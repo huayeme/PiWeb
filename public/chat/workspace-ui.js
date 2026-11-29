@@ -308,12 +308,11 @@
       const trigger = document.querySelector('.workspace-menu summary');
       const view = c.modal({title:t('workspace.switch'), className:'workspace-picker ui-dialog', footer:true});
       const {dialog} = view;
-      let busy = false, expanded = false, entries = [];
+      let busy = false, expanded = false, entries = [], prepared = null;
       const storageKey = 'pi-workspace-hidden-history';
       let hidden;
       try { const saved = JSON.parse(localStorage.getItem(storageKey) || '[]'); hidden = new Set(Array.isArray(saved) ? saved : []); }
       catch { hidden = new Set(); }
-      const note = ui.element('span','foot-note'); note.setAttribute('role','status');
       const list = ui.element('div','workspace-picker-list set-group');
       const section = c.section(t('workspace.history'));
       const more = c.button(t('workspace.expandAll'), {onClick:() => { expanded = !expanded; render(); more.focus(); }});
@@ -324,37 +323,61 @@
       const manual = c.section(t('workspace.openOther'));
       manual.append(c.group(c.field(t('workspace.pathField'),{control:input,description:t('workspace.pathHint')}).item));
       const cancel = c.button(t('common.cancel'),{onClick:() => dialog.close()});
-      const open = c.button(t('common.open'),{kind:'primary',onClick:() => openWorkspace(input.value)});
+      const open = c.button(t('common.open'),{kind:'primary',onClick:submit});
       view.body.classList.add('ui-stack');
       view.body.append(c.toolbar(search.root),section,manual);
       section.append(list,more);
       const actions = c.toolbar(cancel,open); actions.classList.add('ui-actions-end');
-      view.foot.append(note,actions);
+      view.foot.append(actions);
       const setBusy = value => {
         busy=value; dialog.setAttribute('aria-busy',String(value));
         for(const button of dialog.querySelectorAll('button'))button.disabled=value;
         input.disabled=value; search.input.disabled=value;
       };
-      const status = (text,error=false) => {note.textContent=text;note.dataset.error=String(error);};
-      async function openWorkspace(value, id) {
-        const dir=value.trim();
-        if(busy)return;
-        if(!dir){status(t('workspace.needPath'),true);input.focus();return;}
-        const target=window.open('about:blank','_blank');
-        if(!target){status(t('workspace.popupBlocked'),true);return;}
-        target.opener=null;
-        setBusy(true);status(t('workspace.opening'));
+      const showError = text => ui.showNotice(text, {level:'error'});
+      const clearPrepared = () => { prepared = null; open.textContent = t('common.open'); };
+      function submit() {
+        if (busy) return;
+        if (prepared) openTab(prepared, true);
+        else void openWorkspace(input.value, input);
+      }
+      function openTab(entry, retry = false) {
+        const target = window.open(workspacePage(entry.id), '_blank');
+        if (!target) {
+          prepared = entry;
+          open.textContent = t('workspace.openTab');
+          open.focus();
+          showError(t(retry ? 'workspace.popupBlocked' : 'workspace.popupRetry'));
+          return;
+        }
+        target.opener = null;
+        dialog.close(); closeNav();
+        if (hidden.delete(entry.dir)) {
+          try { localStorage.setItem(storageKey, JSON.stringify([...hidden])); }
+          catch { showError(t('workspace.historySaveFailed')); }
+        }
+      }
+      async function openWorkspace(value, retryFocus) {
+        if (busy) return;
+        clearPrepared();
+        const dir = value.trim();
+        if (!dir) { showError(t('workspace.needPath')); input.focus(); return; }
+        setBusy(true);
+        open.textContent = t('workspace.checking');
+        let result, error;
         try {
-          if (!id) {
-            const response=await chatFetch('/api/dirs/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({dir})});
-            const result=await response.json();
-            if(!response.ok)throw new Error(result.error || t('workspace.openFailed'));
-            id = result.workspaceId;
+          // History entries can disappear too. Registration validates the directory before returning its ID.
+          const response = await chatFetch('/api/dirs/add', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({dir})});
+          result = await response.json().catch(() => null);
+          if (!response.ok || typeof result?.workspaceId !== 'string' || !result.workspaceId) {
+            error = result?.error || t('workspace.openFailed');
           }
-          if(hidden.delete(dir))localStorage.setItem(storageKey,JSON.stringify([...hidden]));
-          target.location.replace(workspacePage(id));dialog.close();closeNav();
-        } catch(error) {target.close();status(error.message,true);}
-        finally {if(dialog.isConnected)setBusy(false);}
+        } catch { error = t('workspace.openFailed'); }
+        if (!dialog.open) return;
+        setBusy(false);
+        clearPrepared();
+        if (error) { showError(error); retryFocus?.focus(); return; }
+        openTab({dir, id:result.workspaceId});
       }
       function render() {
         const query=search.input.value.trim().toLocaleLowerCase();
@@ -365,7 +388,7 @@
         list.replaceChildren();
         for(const entry of visible){
           const row=ui.element('div','workspace-picker-row');
-          const select=c.button('',{onClick:() => openWorkspace(entry.dir,entry.id)});
+          const select=c.button('',{onClick:event => openWorkspace(entry.dir,event.currentTarget)});
           select.className='workspace-picker-open';
           const icon=ui.element('span','ui-icon');icon.innerHTML=ui.icons.folder;
           const text=ui.element('span','workspace-picker-text');
@@ -377,8 +400,8 @@
             try {
               const next=new Set(hidden);next.add(entry.dir);
               localStorage.setItem(storageKey,JSON.stringify([...next]));hidden=next;
-              render();status('');ui.showNotice(t('workspace.removed'));search.input.focus();
-            }catch{status(t('workspace.historySaveFailed'),true);}
+              render();ui.showNotice(t('workspace.removed'));search.input.focus();
+            }catch{showError(t('workspace.historySaveFailed'));}
           }});
           row.append(select);
           if(!entry.id || entry.id!==currentWorkspaceId)row.append(remove);
@@ -391,7 +414,8 @@
       }
       dialog.addEventListener('cancel',event => {if(busy)event.preventDefault();});
       view.close.onclick=() => {if(!busy)dialog.close();};
-      input.addEventListener('keydown',event => {if(event.key==='Enter' && !event.isComposing){event.preventDefault();void openWorkspace(input.value);}});
+      input.addEventListener('input', clearPrepared);
+      input.addEventListener('keydown',event => {if(event.key==='Enter' && !event.isComposing){event.preventDefault();submit();}});
       dialog.addEventListener('close',() => {dialog.remove();trigger?.focus({preventScroll:true});},{once:true});
       view.open();view.heading.tabIndex=-1;view.heading.focus();
       list.append(ui.element('div','ui-empty',t('history.reading')));
@@ -404,7 +428,7 @@
       }).catch(error => {
         if(!dialog.open)return;
         list.replaceChildren(ui.element('div','ui-empty',t('history.readFailed')));
-        list.append(c.button(t('common.retry'),{onClick:() => {dialog.close();openDirDialog();}}));status(error.message,true);
+        list.append(c.button(t('common.retry'),{onClick:() => {dialog.close();openDirDialog();}}));showError(error.message);
       });
     };
 

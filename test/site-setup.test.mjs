@@ -136,10 +136,14 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   const context = await engine.newContext();
   const left = await context.newPage();
   const input = page => page.locator('#input');
-  const openWorkspace = async (page, dir) => {
+  const openWorkspacePicker = async page => {
     await page.locator('.workspace-menu summary').click();
     await page.getByRole('button', {name:'切换工作区', exact:true}).click();
-    await page.getByRole('textbox', {name:'工作区路径'}).fill(dir);
+    return page.locator('dialog.workspace-picker[open]');
+  };
+  const openWorkspace = async (page, dir) => {
+    const picker = await openWorkspacePicker(page);
+    await picker.getByRole('textbox', {name:'工作区路径'}).fill(dir);
     const [other, response] = await Promise.all([
       context.waitForEvent('page'),
       page.waitForResponse(res => new URL(res.url()).pathname === '/api/dirs/add' && res.ok()),
@@ -176,6 +180,45 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   // Old authenticated bookmarks convert in place without losing the selected chat.
   await left.goto(origin + workspaceRequest('/?session=' + leftId, a));
   assert.equal(await ready(left, a, aId), leftId);
+  await t.test('workspace picker validates before opening and toasts errors without a blank tab', async () => {
+    const picker = await openWorkspacePicker(left);
+    const field = picker.getByRole('textbox', {name:'工作区路径'});
+    const missing = join(b, 'does-not-exist');
+    const attempts = [];
+    await left.exposeFunction('recordWorkspaceOpen', url => attempts.push(url));
+    await left.evaluate(() => {
+      const original = window.open;
+      window.open = (url, ...args) => {
+        void window.recordWorkspaceOpen(url);
+        if (window.blockWorkspacePopup) { window.blockWorkspacePopup = false; return null; }
+        return original.call(window, url, ...args);
+      };
+    });
+    const open = picker.getByRole('button', {name:'打开', exact:true});
+    const notice = left.locator('.toast-host .toast[data-level="error"]');
+    await open.click();
+    await notice.getByText('请输入工作区路径', {exact:true}).waitFor();
+    await field.fill(missing);
+    await field.press('Enter');
+    await notice.getByText(`目录不存在：${missing}`, {exact:true}).waitFor();
+    assert.deepEqual(attempts, []);
+    assert.equal(await field.inputValue(), missing);
+    assert.equal(await field.evaluate(node => node === document.activeElement), true);
+    assert.ok(await picker.isVisible());
+
+    await left.evaluate(() => { window.blockWorkspacePopup = true; });
+    await field.fill(b);
+    await open.click();
+    const fallback = picker.getByRole('button', {name:'在新标签页打开', exact:true});
+    await fallback.waitFor();
+    await notice.getByText(/自动打开被拦截/).waitFor();
+    const [tab] = await Promise.all([context.waitForEvent('page'), fallback.click()]);
+    await tab.waitForURL(url => url.searchParams.has('workspace'));
+    assert.deepEqual(attempts, [tab.url(), tab.url()]);
+    assert.ok(!await picker.isVisible());
+    await tab.close();
+  });
+
   const leftDraft = '草稿：只给工作区 A';
   const rightDraft = '消息：只给工作区 B';
   await input(left).fill(leftDraft);
@@ -202,6 +245,16 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   assert.equal(new URL(right.url()).searchParams.get('workspace'), bId);
   assert.equal(await right.locator('#send').isDisabled(), true);
   assert.equal(await ready(left, a, aId), leftId);
+
+  await t.test('a missing history directory is validated and shown in a toast', async () => {
+    const picker = await openWorkspacePicker(left);
+    const name = b.split('/').at(-1);
+    const pages = context.pages().length;
+    await picker.locator('.workspace-picker-open').filter({has:left.getByText(name, {exact:true})}).click({timeout:5000});
+    await left.locator('.toast-host .toast[data-level="error"]').getByText(`目录不存在：${b}`, {exact:true}).waitFor();
+    assert.equal(context.pages().length, pages);
+    await picker.getByRole('button', {name:'取消', exact:true}).click();
+  });
 
   await t.test('settings group model controls and disclose site management on demand or search', async () => {
     const header = left.locator('header > .header-actions');
