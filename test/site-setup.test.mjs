@@ -180,6 +180,26 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   // Old authenticated bookmarks convert in place without losing the selected chat.
   await left.goto(origin + workspaceRequest('/?session=' + leftId, a));
   assert.equal(await ready(left, a, aId), leftId);
+  await t.test('workspace picker marks the current row and keeps the open action with its path', async () => {
+    const picker = await openWorkspacePicker(left);
+    const current = picker.locator('.workspace-picker-open[aria-current="true"]');
+    await current.waitFor();
+    const stateMark = picker.locator('.workspace-picker-current');
+    assert.equal(await stateMark.locator('svg[aria-hidden="true"]').count(), 1);
+    assert.equal(await stateMark.textContent(), '');
+    assert.equal(await picker.locator('.sheet-foot').count(), 0);
+    assert.equal(await picker.getByText('输入完整目录路径，在新标签页打开。', {exact:true}).count(), 0);
+    const form = picker.getByRole('form', {name:'打开其他工作区'});
+    assert.ok(await form.getByRole('textbox', {name:'工作区路径'}).isVisible());
+    assert.ok(await form.getByRole('button', {name:'打开', exact:true}).isVisible());
+    const viewport = left.viewportSize();
+    await left.setViewportSize({width:360, height:740});
+    assert.ok(await picker.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth));
+    assert.ok(await form.getByRole('button', {name:'打开', exact:true}).isVisible());
+    await left.setViewportSize(viewport);
+    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+  });
+
   await t.test('workspace picker validates before opening and toasts errors without a blank tab', async () => {
     const picker = await openWorkspacePicker(left);
     const field = picker.getByRole('textbox', {name:'工作区路径'});
@@ -217,6 +237,17 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.deepEqual(attempts, [tab.url(), tab.url()]);
     assert.ok(!await picker.isVisible());
     await tab.close();
+
+    const historyPicker = await openWorkspacePicker(left);
+    const historyRow = historyPicker.locator('.workspace-picker-open').filter({has:left.getByText(b.split('/').at(-1), {exact:true})});
+    await left.evaluate(() => { window.blockWorkspacePopup = true; });
+    await historyRow.click();
+    await notice.getByText('自动打开被拦截，请再点击一次该工作区。', {exact:true}).waitFor();
+    assert.ok(await historyPicker.getByRole('form').getByRole('button', {name:'打开', exact:true}).isVisible());
+    const [historyTab] = await Promise.all([context.waitForEvent('page'), historyRow.click()]);
+    await historyTab.waitForURL(url => url.searchParams.has('workspace'));
+    assert.deepEqual(attempts.slice(2), [historyTab.url(), historyTab.url()]);
+    await historyTab.close();
   });
 
   const leftDraft = '草稿：只给工作区 A';
@@ -253,7 +284,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await picker.locator('.workspace-picker-open').filter({has:left.getByText(name, {exact:true})}).click({timeout:5000});
     await left.locator('.toast-host .toast[data-level="error"]').getByText(`目录不存在：${b}`, {exact:true}).waitFor();
     assert.equal(context.pages().length, pages);
-    await picker.getByRole('button', {name:'取消', exact:true}).click();
+    await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
   await t.test('settings group model controls and disclose site management on demand or search', async () => {

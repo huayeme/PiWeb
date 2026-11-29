@@ -306,48 +306,50 @@
     function openDirDialog() {
       const c = ui.components;
       const trigger = document.querySelector('.workspace-menu summary');
-      const view = c.modal({title:t('workspace.switch'), className:'workspace-picker ui-dialog', footer:true});
+      const view = c.modal({title:t('workspace.switch'), className:'workspace-picker ui-dialog'});
       const {dialog} = view;
       let busy = false, expanded = false, entries = [], prepared = null;
       const storageKey = 'pi-workspace-hidden-history';
       let hidden;
       try { const saved = JSON.parse(localStorage.getItem(storageKey) || '[]'); hidden = new Set(Array.isArray(saved) ? saved : []); }
       catch { hidden = new Set(); }
-      const list = ui.element('div','workspace-picker-list set-group');
-      const section = c.section(t('workspace.history'));
+      const list = c.group();
+      list.classList.add('workspace-picker-list');
+      const history = c.section(t('workspace.history'));
       const more = c.button(t('workspace.expandAll'), {onClick:() => { expanded = !expanded; render(); more.focus(); }});
       const search = c.search({label:t('workspace.searchLabel'),placeholder:t('workspace.searchPlaceholder'),onChange:() => render()});
-      search.root.classList.add('ui-toolbar-kit');
+      search.root.classList.add('ui-toolbar-kit', 'workspace-picker-search');
+      history.append(search.root,list,more);
+
       const input = c.input({label:t('workspace.pathLabel'),placeholder:'/home/…'});
       input.spellcheck = false;
-      const manual = c.section(t('workspace.openOther'));
-      manual.append(c.group(c.field(t('workspace.pathField'),{control:input,description:t('workspace.pathHint')}).item));
-      const cancel = c.button(t('common.cancel'),{onClick:() => dialog.close()});
-      const open = c.button(t('common.open'),{kind:'primary',onClick:submit});
+      const manualTitle = t('workspace.openOther');
+      const manual = c.section(manualTitle);
+      const form = ui.element('form','workspace-picker-form');
+      form.setAttribute('aria-label',manualTitle);
+      const open = c.button('',{kind:'primary',type:'submit'});
+      const openLabel = ui.element('span','',t('common.open'));
+      open.append(openLabel);
+      form.append(input,open);
+      manual.append(c.group(form));
+      form.addEventListener('submit',event => {event.preventDefault();void openWorkspace(input.value,open);});
       view.body.classList.add('ui-stack');
-      view.body.append(c.toolbar(search.root),section,manual);
-      section.append(list,more);
-      const actions = c.toolbar(cancel,open); actions.classList.add('ui-actions-end');
-      view.foot.append(actions);
+      view.body.append(history,manual);
       const setBusy = value => {
         busy=value; dialog.setAttribute('aria-busy',String(value));
         for(const button of dialog.querySelectorAll('button'))button.disabled=value;
         input.disabled=value; search.input.disabled=value;
       };
       const showError = text => ui.showNotice(text, {level:'error'});
-      const clearPrepared = () => { prepared = null; open.textContent = t('common.open'); };
-      function submit() {
-        if (busy) return;
-        if (prepared) openTab(prepared, true);
-        else void openWorkspace(input.value, input);
-      }
+      const clearPrepared = () => { prepared = null; openLabel.textContent = t('common.open'); };
       function openTab(entry, retry = false) {
         const target = window.open(workspacePage(entry.id), '_blank');
         if (!target) {
           prepared = entry;
-          open.textContent = t('workspace.openTab');
-          open.focus();
-          showError(t(retry ? 'workspace.popupBlocked' : 'workspace.popupRetry'));
+          const manual = entry.action === open;
+          if (manual) openLabel.textContent = t('workspace.openTab');
+          entry.action.focus();
+          showError(t(retry ? 'workspace.popupBlocked' : manual ? 'workspace.popupRetry' : 'workspace.popupRetryHistory'));
           return;
         }
         target.opener = null;
@@ -357,13 +359,14 @@
           catch { showError(t('workspace.historySaveFailed')); }
         }
       }
-      async function openWorkspace(value, retryFocus) {
+      async function openWorkspace(value, action) {
         if (busy) return;
-        clearPrepared();
         const dir = value.trim();
+        if (prepared?.action === action && prepared.dir === dir) { openTab(prepared,true); return; }
+        clearPrepared();
         if (!dir) { showError(t('workspace.needPath')); input.focus(); return; }
         setBusy(true);
-        open.textContent = t('workspace.checking');
+        if (action === open) openLabel.textContent = t('workspace.checking');
         let result, error;
         try {
           // History entries can disappear too. Registration validates the directory before returning its ID.
@@ -376,10 +379,11 @@
         if (!dialog.open) return;
         setBusy(false);
         clearPrepared();
-        if (error) { showError(error); retryFocus?.focus(); return; }
-        openTab({dir, id:result.workspaceId});
+        if (error) { showError(error); (action === open ? input : action).focus(); return; }
+        openTab({dir, id:result.workspaceId, action});
       }
       function render() {
+        if (prepared && prepared.action !== open) clearPrepared();
         const query=search.input.value.trim().toLocaleLowerCase();
         const matches=entries.filter(entry => ((entry.id && entry.id===currentWorkspaceId) || !hidden.has(entry.dir)) &&
           (!query || `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query)));
@@ -388,23 +392,35 @@
         list.replaceChildren();
         for(const entry of visible){
           const row=ui.element('div','workspace-picker-row');
-          const select=c.button('',{onClick:event => openWorkspace(entry.dir,event.currentTarget)});
-          select.className='workspace-picker-open';
+          const select=c.button('',{disabled:busy,onClick:event => openWorkspace(entry.dir,event.currentTarget)});
+          select.classList.add('workspace-picker-open');
           const icon=ui.element('span','ui-icon');icon.innerHTML=ui.icons.folder;
           const text=ui.element('span','workspace-picker-text');
           text.append(ui.element('span','workspace-picker-name',entry.label),ui.element('span','workspace-picker-path',shortPath(entry.dir)));
           select.append(icon,text);
-          if(entry.id && entry.id===currentWorkspaceId){const current=ui.element('span','workspace-picker-current',t('workspace.current'));select.setAttribute('aria-current','true');select.append(current);}
-          const remove=c.button(t('workspace.removeHistory'),{onClick:async () => {
-            if(!await ui.confirmText(t('workspace.removeConfirm', { label: entry.label }),{title:t('workspace.removeHistory'),okText:t('workspace.removeHistory')}))return;
-            try {
-              const next=new Set(hidden);next.add(entry.dir);
-              localStorage.setItem(storageKey,JSON.stringify([...next]));hidden=next;
-              render();ui.showNotice(t('workspace.removed'));search.input.focus();
-            }catch{showError(t('workspace.historySaveFailed'));}
-          }});
           row.append(select);
-          if(!entry.id || entry.id!==currentWorkspaceId)row.append(remove);
+          if (entry.id && entry.id === currentWorkspaceId) {
+            select.setAttribute('aria-current','true');
+            const current=ui.element('span','ui-icon workspace-picker-current');
+            current.innerHTML=ui.icons.check;
+            current.setAttribute('aria-hidden','true');
+            row.append(current);
+          } else {
+            const remove=ui.element('button','ui-icon');
+            remove.type='button';
+            remove.disabled=busy;
+            remove.title=remove.ariaLabel=t('workspace.removeHistory');
+            remove.innerHTML=ui.icons.close;
+            remove.onclick=async () => {
+              if(!await ui.confirmText(t('workspace.removeConfirm', { label: entry.label }),{title:t('workspace.removeHistory'),okText:t('workspace.removeHistory')}))return;
+              try {
+                const next=new Set(hidden);next.add(entry.dir);
+                localStorage.setItem(storageKey,JSON.stringify([...next]));hidden=next;
+                render();ui.showNotice(t('workspace.removed'));search.input.focus();
+              }catch{showError(t('workspace.historySaveFailed'));}
+            };
+            row.append(remove);
+          }
           list.append(row);
         }
         if(!visible.length)list.append(ui.element('div','ui-empty',query?t('workspace.noMatch'):t('workspace.noHistory')));
@@ -415,7 +431,6 @@
       dialog.addEventListener('cancel',event => {if(busy)event.preventDefault();});
       view.close.onclick=() => {if(!busy)dialog.close();};
       input.addEventListener('input', clearPrepared);
-      input.addEventListener('keydown',event => {if(event.key==='Enter' && !event.isComposing){event.preventDefault();submit();}});
       dialog.addEventListener('close',() => {dialog.remove();trigger?.focus({preventScroll:true});},{once:true});
       view.open();view.heading.tabIndex=-1;view.heading.focus();
       list.append(ui.element('div','ui-empty',t('history.reading')));
