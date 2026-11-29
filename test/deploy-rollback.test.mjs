@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, existsSync, writeFileSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+const script = readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8');
+const mock = `#!/usr/bin/env bash
+set -eu
+case \${0##*/} in
+  stat) if [[ $1 == -c && $2 == %u ]]; then printf '0\\n'; else exec /usr/bin/stat "$@"; fi ;;
+  getent) printf 'piweb:x:1000:1000::%s:/bin/false\\n' "$ROOT" ;;
+  id) printf '1000\\n' ;;
+  runuser) shift 3; exec "$@" ;;
+  install) args=(); while (($#)); do case $1 in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done; exec /usr/bin/install "\${args[@]}" ;;
+  rsync) from=\${@: -2:1}; to=\${@: -1}; cp -a -- "$from/." "$to/" ;;
+  npm) mkdir -p node_modules; printf 'dependency\\n' >node_modules/fixture ;;
+  node) if [[ $1 == node_modules/playwright/cli.js ]]; then mkdir -p .browsers; fi ;;
+  systemctl)
+    case $1 in
+      show) if [[ $3 == Version ]]; then echo 255; elif [[ -f $UNIT ]]; then echo "$UNIT"; fi ;;
+      is-active) [[ -f $STATE/active ]] ;;
+      is-enabled) [[ -f $STATE/enabled ]] ;;
+      stop) rm -f -- "$STATE/active" ;;
+      reset-failed) rm -f -- "$STATE/rate-limited" ;;
+      start)
+        [[ ! -e $STATE/rate-limited ]] || exit 1
+        if grep -q /current/server.mjs "$UNIT"; then file=$ROOT/current/server.mjs; else file=$ROOT/server.mjs; fi
+        cat "$file" >"$STATE/active"
+        cat "$STATE/active" >>"$STATE/starts"
+        ;;
+      enable) touch "$STATE/enabled" ;;
+      disable) rm -f -- "$STATE/enabled" ;;
+      daemon-reload) : ;;
+      *) exit 2 ;;
+    esac ;;
+  curl)
+    if [[ $(cat "$STATE/active") == "$FAIL_VERSION" ]]; then touch "$STATE/rate-limited"; exit 22; fi
+    while (($#)); do
+      if [[ $1 == -D ]]; then printf 'HTTP/1.1 401 Unauthorized\\r\\nx-pi-site-entry: login\\r\\n' >"$2"; exit; fi
+      shift
+    done ;;
+  journalctl|ss|sleep|nologin|useradd) : ;;
+  *) exit 2 ;;
+esac
+`;
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-deploy-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, 'installed'), bin = join(dir, 'bin'), state = join(dir, 'state');
+  const unit = join(dir, 'piweb.service'), source = join(dir, 'source');
+  for (const path of [bin, state, ...['core', 'features', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
+    mkdirSync(path, { recursive: true });
+  }
+  writeFileSync(join(bin, 'mock'), mock, { mode: 0o755 });
+  for (const name of ['stat', 'getent', 'id', 'runuser', 'install', 'rsync', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep', 'nologin', 'useradd']) symlinkSync('mock', join(bin, name));
+  for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
+  let staged = script;
+  for (const [before, after] of [
+    ['root=/opt/piweb\n', `root='${root}'\n`], ['runtime=/opt/piweb-runtime', `runtime='${dir}/runtime'`],
+    ['unit_file=/etc/systemd/system/$unit', `unit_file='${unit}'`],
+    ["[[ $EUID == 0 ]] || fail 'Run sudo bash deploy.sh.'", ':'],
+    ["[[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail 'Linux with systemd is required.'", ':'],
+    ['/run/piweb-deploy.lock', `'${dir}/deploy.lock'`], ['/opt/.piweb-deploy.XXXXXXXX', `'${dir}/stage.XXXXXXXX'`],
+    ['node_bin=/usr/bin', `node_bin='${bin}'`],
+  ]) {
+    assert.ok(staged.includes(before), before);
+    staged = staged.replace(before, after);
+  }
+  writeFileSync(join(source, 'deploy.sh'), staged);
+  const deploy = (version, failVersion = '') => {
+    writeFileSync(join(source, 'server.mjs'), version + '\n');
+    for (const ext of ['browser', 'schedule']) writeFileSync(join(source, 'agent/extensions', ext, 'index.js'), version + '\n');
+    return spawnSync('bash', [join(source, 'deploy.sh')], {
+      encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion },
+    });
+  };
+  return { root, state, unit, deploy };
+}
+
+function success(result) {
+  assert.equal(result.status, 0, result.stderr || String(result.error));
+}
+
+test('failed upgrade restores the active release and keeps user data', t => {
+  const { root, state, unit, deploy } = fixture(t);
+  success(deploy('one'));
+  const first = readlinkSync(join(root, 'current'));
+  const config = join(root, 'config/keep');
+  writeFileSync(config, 'user config');
+  const schedule = join(root, 'agent/extensions/schedule/data/keep');
+  writeFileSync(schedule, 'task data');
+  success(deploy('two'));
+  const second = readlinkSync(join(root, 'current'));
+  assert.notEqual(second, first);
+  const oldUnit = readFileSync(unit, 'utf8');
+  assert.match(oldUnit, /Environment=PIWEB_DATA_DIR=/);
+  const failed = deploy('broken', 'broken');
+  assert.equal(failed.status, 1, failed.stderr || String(failed.error));
+  assert.match(failed.stderr, /previous release restored/);
+  assert.equal(readlinkSync(join(root, 'current')), second);
+  assert.equal(readFileSync(unit, 'utf8'), oldUnit);
+  assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\ntwo\nbroken\ntwo\n');
+  assert.equal(readFileSync(join(root, 'agent/extensions/browser/index.js'), 'utf8'), 'two\n');
+  assert.equal(readFileSync(join(root, 'current/agent/extensions/schedule/data/keep'), 'utf8'), 'task data');
+  assert.equal(readFileSync(config, 'utf8'), 'user config');
+  assert.deepEqual(readdirSync(join(root, 'releases')).sort(), [first, second].map(path => path.split('/').at(-1)).sort());
+});
+
+test('failed migration restores the flat installation', t => {
+  const { root, state, unit, deploy } = fixture(t);
+  mkdirSync(root, { mode: 0o755 });
+  mkdirSync(join(root, 'deploy'), { mode: 0o755 });
+  mkdirSync(join(root, 'agent/extensions/browser/node_modules'), { recursive: true });
+  const oldUnit = '# Managed by PiWeb deploy.sh\nExecStart=/usr/bin/node ' + join(root, 'server.mjs') + '\n';
+  writeFileSync(unit, oldUnit);
+  writeFileSync(join(state, 'active'), 'legacy\n');
+  writeFileSync(join(root, 'server.mjs'), 'legacy\n');
+  writeFileSync(join(root, 'deploy.sh'), 'legacy deploy');
+  writeFileSync(join(root, 'deploy/nginx.conf'), 'legacy nginx');
+  writeFileSync(join(root, 'agent/extensions/browser/index.js'), 'legacy browser');
+  writeFileSync(join(root, 'agent/extensions/browser/node_modules/keep'), 'legacy dependency');
+  const failed = deploy('broken', 'broken');
+  assert.equal(failed.status, 1, failed.stderr || String(failed.error));
+  assert.match(failed.stderr, /previous release restored/);
+  assert.ok(!existsSync(join(root, 'current')));
+  assert.equal(readFileSync(unit, 'utf8'), oldUnit);
+  assert.equal(readFileSync(join(state, 'active'), 'utf8'), 'legacy\n');
+  assert.equal(readFileSync(join(root, 'deploy.sh'), 'utf8'), 'legacy deploy');
+  assert.equal(readFileSync(join(root, 'deploy/nginx.conf'), 'utf8'), 'legacy nginx');
+  assert.equal(readFileSync(join(root, 'agent/extensions/browser/index.js'), 'utf8'), 'legacy browser');
+  assert.equal(readFileSync(join(root, 'agent/extensions/browser/node_modules/keep'), 'utf8'), 'legacy dependency');
+});
+
+test('failed first install removes the failed service and selector', t => {
+  const { root, state, unit, deploy } = fixture(t);
+  const failed = deploy('broken', 'broken');
+  assert.equal(failed.status, 1, failed.stderr || String(failed.error));
+  assert.match(failed.stderr, /New release did not pass/);
+  assert.ok(!existsSync(unit));
+  assert.ok(!existsSync(join(state, 'active')));
+  assert.ok(!existsSync(join(root, 'current')));
+  assert.deepEqual(readdirSync(join(root, 'releases')), []);
+});

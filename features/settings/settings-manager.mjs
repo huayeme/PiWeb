@@ -1,0 +1,173 @@
+import { t } from '../../core/i18n.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {SCHEMA, SETTINGS} from './settings-schema.mjs';
+
+function setKey(obj, key, value) {
+  const parts = key.split(".");
+  let o = obj;
+  for (const k of parts.slice(0, -1)) {
+    if (!o[k] || typeof o[k] !== "object" || Array.isArray(o[k])) o[k] = {};
+    o = o[k];
+  }
+  o[parts[parts.length - 1]] = value;
+}
+
+function delKey(obj, key) {
+  const parts = key.split(".");
+  const stack = [obj];
+  let o = obj;
+  for (const k of parts.slice(0, -1)) {
+    if (!o?.[k] || typeof o[k] !== "object") return;
+    o = o[k];
+    stack.push(o);
+  }
+  delete o[parts[parts.length - 1]];
+
+  for (let i = stack.length - 1; i > 0; i--) {
+    const parent = stack[i - 1], k = parts[i - 1];
+    if (parent[k] && typeof parent[k] === "object" && !Array.isArray(parent[k]) && Object.keys(parent[k]).length === 0) delete parent[k];
+  }
+}
+
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function coerce(spec, raw) {
+  switch (spec.type) {
+    case "switch":
+      if (typeof raw !== "boolean") return { error: t('settings.error.boolean') };
+      return { value: raw };
+    case "select": {
+      const hit = spec.options.find((o) => sameValue(o, raw));
+      if (hit === undefined) {
+
+        const loose = spec.options.find((o) => String(o) === String(raw));
+        if (loose === undefined) return { error: t('settings.error.oneOf', { options: spec.options.map(String).join(' / ') }) };
+        return { value: loose };
+      }
+      return { value: hit };
+    }
+    case "number": {
+      const n = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(n)) return { error: t('settings.error.number') };
+      if (!Number.isSafeInteger(n) && !Number.isInteger(n)) return { error: t('settings.error.integer') };
+      if (spec.min !== undefined && n < spec.min) return { error: t('settings.error.min', { min: spec.min }) };
+      if (spec.max !== undefined && n > spec.max) return { error: t('settings.error.max', { max: spec.max }) };
+      return { value: n };
+    }
+    case "text":
+    case "path":
+    case "model":
+    case "provider":
+      if (typeof raw !== "string") return { error: t('settings.error.text') };
+      return { value: raw };
+    case "list":
+    case "tools": {
+      const arr = Array.isArray(raw) ? raw : String(raw).split("\n");
+      const list = arr.map((s) => String(s).trim()).filter(Boolean);
+      return { value: list.length ? list : undefined };
+    }
+    case "json":
+      if (raw === undefined || raw === null || raw === "") return { value: undefined };
+      if (typeof raw === "string") {
+        try {
+          return { value: JSON.parse(raw) };
+        } catch (e) {
+          return { error: t('settings.error.json', { message: e.message }) };
+        }
+      }
+      if (!isPlainObject(raw) && !Array.isArray(raw)) return { error: t('settings.error.objectOrArray') };
+      return { value: raw };
+    default:
+      return { error: t('settings.error.unknownType') };
+  }
+}
+
+const TOOL_CHOICES = ["read", "bash", "edit", "write", "grep", "find", "ls", "codemode", "tool_search"];
+const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+
+export function createSettingsManager({piFile,localFile,canChange=()=>true,onChanged=()=>{},io=fs}) {
+ function read(file) {
+  try {const value=JSON.parse(io.readFileSync(file,'utf8'));return isPlainObject(value)?value:{};}
+  catch(error) {if(error.code==='ENOENT')return {};throw fail(t('settings.error.readFailed',{message:error.message}),500);}
+ }
+ const readPi=()=>read(piFile),readLocal=()=>read(localFile);
+function flattenPatch(obj, prefix = "", out = Object.create(null)) {
+  for (const [k, v] of Object.entries(obj)) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (SCHEMA.has(key)) out[key] = v;
+    else if (isPlainObject(v)) flattenPatch(v, key, out);
+    else out[key] = v;
+  }
+  return out;
+}
+
+ function persist(changes) {
+  const prepared=[],committed=[];
+  try {
+   for(const [file,value] of changes) {
+    io.mkdirSync(path.dirname(file),{recursive:true});
+    const original=io.existsSync(file)?io.readFileSync(file):null;
+    const tmp=file+".tmp-PiWeb";prepared.push({file,tmp,original});
+    io.writeFileSync(tmp,JSON.stringify(value,null,2)+'\n',{mode:0o600});
+   }
+   for(const item of prepared) {
+    if(item.file===piFile&&item.original!==null) {
+     try {io.writeFileSync(piFile+".bak-PiWeb",item.original,{mode:0o600});io.chmodSync(piFile+".bak-PiWeb",0o600);} catch {}
+    }
+    io.renameSync(item.tmp,item.file);committed.push(item);
+   }
+  } catch(error) {
+   const failures=[];
+   for(const item of committed.reverse()) {
+    try {
+     if(item.original===null)io.unlinkSync(item.file);
+     else {io.writeFileSync(item.tmp,item.original,{mode:0o600});io.renameSync(item.tmp,item.file);}
+    } catch(rollback) {failures.push(rollback.message);}
+   }
+   throw fail(t('settings.error.writeFailed',{message:error.message,rollback:failures.length?t('settings.error.rollbackFailed',{items:failures.join(', ')}):''}),500);
+  } finally {
+   for(const item of prepared)try {io.unlinkSync(item.tmp);} catch {}
+  }
+ }
+ function payload(context={}) {
+  const values={...readPi(),...readLocal()};let writable=true;
+  try {io.accessSync(path.dirname(piFile),io.constants.W_OK);} catch {writable=false;}
+  return {file:piFile,writable,settings:structuredClone(SETTINGS),values,flat:flattenPatch(values),
+   toolChoices:[...TOOL_CHOICES],activeTools:context.activeTools||[],model:context.model||null};
+ }
+ function save(body) {
+  const patch=flattenPatch(isPlainObject(body.patch)?body.patch:{});
+  const remove=Array.isArray(body.remove)?body.remove.map(String):[];
+  const beforePi=readPi(),beforeLocal=readLocal();
+  const nextPi=structuredClone(beforePi),nextLocal=structuredClone(beforeLocal),applied=[];
+  for(const [key,raw] of Object.entries(patch)) {
+   const spec=SCHEMA.get(key);if(!spec)throw fail(t('settings.error.unknownKey',{key}));
+   const {value,error}=coerce(spec,raw);if(error)throw fail(t('settings.error.invalidValue',{key,message:error}));
+   if(value===undefined)delKey(spec.local?nextLocal:nextPi,key);else setKey(spec.local?nextLocal:nextPi,key,value);
+   applied.push(key);
+  }
+  for(const key of remove) {
+   const spec=SCHEMA.get(key);if(!spec)throw fail(t('settings.error.unknownKey',{key}));
+   delKey(spec.local?nextLocal:nextPi,key);applied.push(key);
+  }
+  if(!applied.length)throw fail(t('settings.error.nothingToChange'));
+  if(!canChange())throw fail(t('settings.error.busy'),409);
+  const changes=[];
+  if(!sameValue(beforePi,nextPi))changes.push([piFile,nextPi]);
+  if(!sameValue(beforeLocal,nextLocal))changes.push([localFile,nextLocal]);
+  if(!changes.length)return {ok:true,applied,values:{...nextPi,...nextLocal},unchanged:true};
+  persist(changes);
+  onChanged(Object.freeze({applied:Object.freeze([...applied])}));
+  return {ok:true,applied,values:{...readPi(),...readLocal()}};
+ }
+ function deviceId() {
+  const values=readPi();if(values.deviceId)return values.deviceId;
+  const id=crypto.randomUUID();values.deviceId=id;
+  try {persist([[piFile,values]]);} catch {}
+  return id;
+ }
+ return Object.freeze({readPi,readLocal,payload,save,deviceId});
+}

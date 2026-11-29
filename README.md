@@ -1,0 +1,43 @@
+# PiWeb 部署与首次启动
+
+## 本机开发
+
+在 PiWeb 目录执行 `npm ci`，再运行 `npm start`（启动 `node server.mjs`）。打开 <http://127.0.0.1:5599>，从服务端终端获取一次性安装码，然后按下文「首次进入」完成设置。
+
+## 生产部署
+
+在运行 systemd 的 Linux 服务器上，从 PiWeb **发布包**目录执行：
+
+```sh
+sudo bash deploy.sh
+```
+
+脚本创建专用账号，安装到 `/opt/piweb`，安装依赖，启动并验证 `piweb.service`。如果 `/usr/bin` 没有兼容的 Node.js（≥ 22.19）和 npm，脚本会在 x86-64 或 arm64 上下载并校验 PiWeb 专用的 Node.js，不修改系统 Node。服务器需要能访问 npm 仓库；下载 Node 时也需访问 nodejs.org。若缺少 `curl`、`rsync` 等系统工具，脚本会在安装前报出缺项。
+
+脚本也会安装浏览器扩展的 Playwright、下载 Chromium 并试启动，服务器需能访问 Playwright 的浏览器下载源。若试启动提示缺系统库，按 [Playwright 的系统依赖说明](https://playwright.dev/docs/browsers#install-system-dependencies)补齐后重试；脚本不会更改系统软件包。
+
+## 接入 HTTPS
+
+脚本成功后，PiWeb 监听 `127.0.0.1:5599`。在对应域名的 **HTTPS** `server` 块内引入参考配置：
+
+```nginx
+include /opt/piweb/deploy/nginx.conf;
+```
+
+Nginx 不在同一台服务器上时，把[参考配置](deploy/nginx.conf)交给接入方，并使用能访问 PiWeb 上游的接入方式。部署脚本不会修改代理、域名或证书。模板使用 32 MiB 的请求上限，与附件接口上限一致；流式响应由 PiWeb 禁用缓冲并发送心跳，无需把 Nginx 的读取超时改为一小时。
+
+登录限流默认按 TCP 对端 IP 计数，经反代时共用反代地址。若需按真实 IP 限流，反代须将 `CF-Connecting-IP` 覆盖为经验证的客户端地址，并给 PiWeb 设置 `SIGNET_TRUSTED_PROXIES`（本机反代例如 `127.0.0.1/32`）。生产服务始终使用 `Secure` Cookie；生产环境的本机明文 HTTP 地址仅用于反代和验活。
+
+## 首次进入
+
+1. 从本机开发的服务端终端，或生产环境的 `sudo journalctl -u piweb.service -o cat` 输出中获取一次性安装码，在网页设置站点密码。生产环境请打开站点的 HTTPS 地址。安装码有效期为 15 分钟，不要公开含安装码的日志。
+2. 选择服务商和模型，填写 API Key，点击「测试并保存」。测试会向模型发送一条短请求，可能计费。也可点击「先跳过」，稍后在设置的服务商账号区配置；已有模型凭据会保留。需要额外参数或 OAuth 的服务商，请在设置中配置。
+3. 之后只需输入站点密码，无需注册或填写用户名。在「设置 → 站点安全」可改密或退出。改密会让其他浏览器退出，当前浏览器保持登录。
+
+开发验证：`node --test test/site-setup.test.mjs`。
+
+## 升级与备份
+
+从新发布包再次执行同一脚本。脚本先准备新版和依赖，再短暂停止服务并切换版本。新版启动或验活失败时，会切回并重新启动原先运行的版本。通过验活的版本保留在 `/opt/piweb/releases/`。
+
+回滚只恢复程序版本，不回退运行数据。升级前请备份 `config/`、`sessions/`、`workspace/` 和 `agent/`，以保留站点密码、模型凭据和聊天数据。版本自带的扩展源码会更新。手工配置的同名 systemd 服务不会被脚本接管。

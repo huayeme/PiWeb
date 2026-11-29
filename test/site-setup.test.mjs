@@ -1,0 +1,391 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const password = 'PiWebFixture!23';
+const newPassword = 'PiWebFixture!45';
+
+async function listen(t, server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+function browser(origin) {
+  const cookies = new Map();
+  return async (path, { data, csrf = true, headers = {} } = {}) => {
+    const requestHeaders = new Headers(headers);
+    requestHeaders.set('cookie', [...cookies].map(([name, value]) => `${name}=${value}`).join('; '));
+    if (data !== undefined) requestHeaders.set('content-type', 'application/json');
+    if (data !== undefined && csrf && cookies.has('csrf')) requestHeaders.set('x-csrf-token', cookies.get('csrf'));
+    const response = await fetch(origin + path, {
+      method: data === undefined ? 'GET' : 'POST', headers: requestHeaders,
+      body: JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
+    });
+    for (const header of response.headers.getSetCookie()) {
+      const eq = header.indexOf('=');
+      cookies.set(header.slice(0, eq), header.slice(eq + 1).split(';', 1)[0]);
+    }
+    return response;
+  };
+}
+
+function workspaceRequest(path, workspace) {
+  const url = new URL(path, 'http://fixture');
+  url.searchParams.set('workspace', workspace);
+  return url.pathname + url.search;
+}
+
+const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+async function checkWorkspaceRoutes(request, a, b) {
+  const source = { 'x-chat-panel': 'workspace-a' };
+  const target = { 'x-chat-panel': 'workspace-b' };
+  const state = async (workspace, headers) => {
+    const response = await request(workspace == null ? '/api/state' : workspaceRequest('/api/state', workspace), { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const initial = await state(null, source);
+  const aId = initial.workspaceId;
+  assert.match(aId, workspaceIdPattern);
+  assert.ok(!JSON.stringify(initial).includes(a), 'state does not expose the working directory');
+  assert.equal((await state(a, source)).workspaceId, aId, 'a registered legacy URL resolves to the new ID');
+  assert.equal((await request(workspaceRequest('/api/state', b), { headers:target })).status, 404, 'an unregistered directory never falls back');
+  const registered = await request(workspaceRequest('/api/dirs/add', aId), { headers:source, data:{dir:b} });
+  assert.equal(registered.status, 200);
+  const {workspaceId:bId} = await registered.json();
+  assert.match(bId, workspaceIdPattern);
+  assert.notEqual(bId, aId);
+  assert.deepEqual(await (await request('/api/dirs/add', { data:{dir:b} })).json(), {ok:true,workspaceId:bId});
+  assert.equal((await state(aId, source)).sessionId, initial.sessionId);
+  const events = new URL(workspaceRequest('/api/events', bId), 'http://fixture');
+  events.searchParams.set('panel', target['x-chat-panel']);
+  const stream = await request(events.pathname + events.search);
+  assert.equal(stream.status, 200);
+  const reader = stream.body.getReader();
+  try {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (!buffer.includes('data: ') || !buffer.endsWith('\n\n')) {
+      const chunk = await reader.read();
+      assert.equal(chunk.done, false);
+      buffer += decoder.decode(chunk.value, {stream:true});
+    }
+    const connection = JSON.parse(buffer.split('\n').find(line => line.startsWith('data: ')).slice(6));
+    assert.equal(connection.kind, 'connection-state');
+    assert.equal(connection.sessionId, null, 'connecting events does not attach another tab’s session');
+  } finally { await reader.cancel(); }
+  assert.equal((await state(bId, target)).workspaceId, bId);
+  const missing = '00000000-0000-4000-8000-000000000000';
+  assert.equal((await request(workspaceRequest('/api/state', missing), { headers:target })).status, 404);
+  assert.equal((await request('/api/dir', { headers:source, data:{workspaceId:bId} })).status, 409);
+  assert.equal((await request(workspaceRequest('/api/new', aId), { headers:source, data:{workspaceId:bId} })).status, 409);
+  assert.equal((await request(workspaceRequest('/api/state', bId), { headers:source })).status, 409, 'a bound panel cannot change workspace by reusing its ID');
+  assert.equal((await request(workspaceRequest('/api/state', bId), { headers:{'x-chat-panel':'wrong-session','x-session-id':initial.sessionId} })).status, 409);
+  const aScope = { headers:source };
+  const bScope = { headers:target };
+  assert.equal((await request(workspaceRequest('/api/dirs/rename', bId), {...bScope,data:{workspaceId:bId,name:'Workspace B'}})).status, 200);
+  const prompt = workspaceRequest('/api/prompt-settings?scope=project', bId);
+  assert.equal((await request(prompt, aScope)).status, 409);
+  const firstPrompt = await (await request(prompt, bScope)).json();
+  const savedPrompt = await request(prompt, {...bScope, data:{scope:'project', revision:firstPrompt.revision, action:'save', content:'Fixture rules'}});
+  assert.equal(savedPrompt.status, 200, await savedPrompt.text());
+  assert.equal(await readFile(join(b, 'AGENTS.md'), 'utf8'), 'Fixture rules');
+  assert.equal((await request(workspaceRequest('/api/new', bId), {...bScope, data:{workspaceId:bId}})).status, 200);
+  const session = await state(bId, target);
+  for (const [id, dir, expected, headers] of [[aId, a, 'Legacy workspace', source], [bId, b, 'Workspace B', target]]) {
+    const dirs = await (await request(workspaceRequest('/api/dirs', id), { headers })).json();
+    assert.equal(dirs.current, id);
+    const chosen = dirs.dirs.filter(dir => dir.current);
+    assert.deepEqual(chosen.map(row => [row.id,row.dir,row.label]), [[id,dir,expected]]);
+    if (id === bId) {
+      const summary = chosen[0].sessions.find(row => row.id === session.sessionId);
+      assert.equal(summary.workspaceId, bId);
+      assert.equal(summary.path, undefined);
+      assert.equal(summary.cwd, undefined);
+    }
+  }
+  assert.equal((await (await request('/api/dirs')).json()).current, aId, 'registration does not change the default');
+  return {aId, bId, sessionId:session.sessionId};
+}
+
+function workspaceChromium() {
+  const extension = new URL('../agent/extensions/browser/', import.meta.url);
+  const localBrowsers = fileURLToPath(new URL('.browsers', extension));
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined && existsSync(localBrowsers)) process.env.PLAYWRIGHT_BROWSERS_PATH = localBrowsers;
+  try {
+    const { chromium } = createRequire(new URL('package.json', extension))('playwright');
+    return existsSync(chromium.executablePath()) ? chromium : null;
+  } catch (error) { if (error.code === 'MODULE_NOT_FOUND') return null; throw error; }
+}
+
+async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
+  const engine = await chromium.launch();
+  t.after(() => engine.close());
+  const context = await engine.newContext();
+  const left = await context.newPage();
+  const input = page => page.locator('#input');
+  const openWorkspace = async (page, dir) => {
+    await page.locator('.workspace-menu summary').click();
+    await page.getByRole('button', {name:'切换工作区', exact:true}).click();
+    await page.getByRole('textbox', {name:'工作区路径'}).fill(dir);
+    const [other, response] = await Promise.all([
+      context.waitForEvent('page'),
+      page.waitForResponse(res => new URL(res.url()).pathname === '/api/dirs/add' && res.ok()),
+      page.getByRole('button', {name:'打开', exact:true}).click(),
+    ]);
+    return {other, workspaceId:(await response.json()).workspaceId};
+  };
+  const ready = async (page, dir, workspaceId) => {
+    await page.bringToFront();
+    await page.waitForFunction(({dir, workspaceId}) => new URL(location.href).searchParams.get('workspace') === workspaceId && !!window.chatSessionId &&
+      document.querySelector('#workspace-info .dir-path')?.title === dir && !document.querySelector('#send').disabled, {dir,workspaceId});
+    assert.ok(!decodeURIComponent(page.url()).includes(dir));
+    return page.evaluate(() => window.chatSessionId);
+  };
+  const send = async (page, text, workspace, sessionId) => {
+    await page.bringToFront();
+    assert.equal(await input(page).inputValue(), text);
+    const [response] = await Promise.all([
+      page.waitForResponse(res => new URL(res.url()).pathname === '/api/prompt' && res.request().method() === 'POST'),
+      page.locator('#send').click(),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+    assert.equal(new URL(response.url()).searchParams.get('workspace'), workspace);
+    assert.deepEqual(response.request().postDataJSON().sessionId, sessionId);
+    await page.locator('.assistant .part').getByText('OK', {exact:true}).waitFor();
+    await page.waitForFunction(() => document.querySelector('#status').dataset.state === 'idle');
+  };
+  await left.goto(origin + workspaceRequest('/', aId));
+  assert.equal(new URL(left.url()).pathname, '/setup.html');
+  assert.equal(new URL(left.url()).searchParams.get('workspace'), aId);
+  await left.locator('#login-password').fill(password);
+  await left.locator('#site-login .primary').click();
+  const leftId = await ready(left, a, aId);
+  // Old authenticated bookmarks convert in place without losing the selected chat.
+  await left.goto(origin + workspaceRequest('/?session=' + leftId, a));
+  assert.equal(await ready(left, a, aId), leftId);
+  const leftDraft = '草稿：只给工作区 A';
+  const rightDraft = '消息：只给工作区 B';
+  await input(left).fill(leftDraft);
+  const {other:right, workspaceId:bId} = await openWorkspace(left, b);
+  assert.match(bId, workspaceIdPattern);
+  const rightId = await ready(right, b, bId);
+  assert.notEqual(leftId, rightId);
+  assert.equal(await ready(left, a, aId), leftId);
+  assert.equal(await input(left).inputValue(), leftDraft);
+  assert.equal(await input(right).inputValue(), '');
+  await input(right).fill(rightDraft);
+  await send(right, rightDraft, bId, rightId);
+  await send(left, leftDraft, aId, leftId);
+  for (const [page, dir, workspace, id, own, foreign] of [[left,a,aId,leftId,leftDraft,rightDraft], [right,b,bId,rightId,rightDraft,leftDraft]]) {
+    await page.reload();
+    assert.equal(await ready(page, dir, workspace), id);
+    await page.locator('.msg.user').getByText(own, {exact:true}).waitFor();
+    assert.equal(await page.locator('.msg.user').getByText(foreign, {exact:true}).count(), 0);
+  }
+
+  await rename(b, b + '-moved');
+  await right.reload();
+  await right.locator('.empty').getByText(/此标签页的工作区不可用/).waitFor();
+  assert.equal(new URL(right.url()).searchParams.get('workspace'), bId);
+  assert.equal(await right.locator('#send').isDisabled(), true);
+  assert.equal(await ready(left, a, aId), leftId);
+
+  await t.test('top-bar logout confirms and returns to sign-in with the workspace link', async () => {
+    const link = new URLSearchParams({workspace:aId, session:leftId});
+    await left.goto(`${origin}/?${link}`);
+    assert.equal(await ready(left, a, aId), leftId);
+    const header = left.locator('header > .header-actions');
+    const logout = header.getByRole('button', {name:'退出站点', exact:true});
+    assert.equal(await logout.locator('svg[aria-hidden="true"]').count(), 1);
+    await header.getByRole('button', {name:'设置', exact:true}).click();
+    const settings = left.getByRole('dialog', {name:'设置', exact:true});
+    await settings.getByRole('button', {name:'更改站点密码', exact:true}).waitFor();
+    assert.equal(await settings.getByRole('button', {name:'退出站点', exact:true}).count(), 0);
+    await settings.getByRole('button', {name:'关闭', exact:true}).click();
+
+    const confirm = left.getByRole('dialog', {name:'退出站点？', exact:true});
+    await logout.click();
+    await confirm.getByRole('heading', {name:'退出站点？', exact:true}).waitFor();
+    assert.equal(await confirm.locator('.modal-content').count(), 0);
+    await confirm.getByRole('button', {name:'取消', exact:true}).click();
+    assert.equal((await context.request.get(origin + '/api/site/access')).status(), 204);
+    await logout.click();
+    await confirm.getByRole('button', {name:'退出站点', exact:true}).click();
+    // The SSE sign-out check can also redirect. Assert the final URL once the sign-in form is visible.
+    await left.locator('#login-password').waitFor();
+    assert.equal(left.url(), `${origin}/setup.html?${link}`);
+    assert.equal((await context.request.get(origin + '/api/site/access')).status(), 401);
+  });
+}
+
+for (const skip of [false, true]) {
+  test(`first-run wizard ${skip ? 'skips' : 'tests and saves'} model configuration`, { timeout: 45000 }, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'piweb-first-run-'));
+    let child;
+    t.after(async () => {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit');
+        child.kill('SIGTERM');
+        await exited;
+      }
+      await rm(dir, { recursive: true, force: true });
+    });
+    await copyFile(join(root, 'server.mjs'), join(dir, 'server.mjs'));
+    for (const name of ['node_modules', 'shared', 'public', 'features', 'routes', 'core']) {
+      await symlink(join(root, name), join(dir, name), 'dir');
+    }
+    const agent = join(dir, 'agent');
+    await mkdir(agent);
+    let probes = 0;
+    const provider = await listen(t, http.createServer(async (req, res) => {
+      if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
+      probes++;
+      for await (const _ of req) { /* drain */ }
+      if (req.headers.authorization !== 'Bearer fixture-key') {
+        return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"message":"invalid key"}}');
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'test', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+      res.end(chunk({ role: 'assistant', content: 'OK' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+    }));
+    if (!skip) {
+      const dirA = join(dir, 'workspace');
+      await mkdir(join(dir, 'config'));
+      await writeFile(join(dir, 'config', 'directories.json'), JSON.stringify({dirs:[dirA], labels:{[dirA]:'Legacy workspace'}, current:dirA}));
+    }
+    const modelsPath = join(agent, 'models.json');
+    await writeFile(modelsPath, JSON.stringify({ providers: { fixture: {
+      baseUrl: `${provider}/v1`, api: 'openai-completions', authHeader: true, models: [{ id: 'fixture-model' }],
+    } } }));
+
+    async function start({ secure = false } = {}) {
+      child = spawn(process.execPath, [join(dir, 'server.mjs')], {
+        cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, PORT: '0', HOST: '127.0.0.1', PI_CODING_AGENT_DIR: agent, PI_MODELS_PATH: modelsPath,
+          PIWEB_CWD: join(dir, 'workspace'), SIGNET_BCRYPT_ROUNDS: '4', SIGNET_COOKIE_SECURE: secure ? '1' : '0',
+          PI_CORS_ORIGINS: '*' },
+      });
+      let code;
+      let output = '';
+      return await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error(`PiWeb did not start: ${output}`)), 10000);
+        child.once('error', reject);
+        child.once('exit', status => { clearTimeout(timeout); reject(new Error(`PiWeb exited: ${status} ${output}`)); });
+        child.stderr.on('data', chunk => {
+          const text = String(chunk);
+          code ||= text.match(/one-time setup code .*: ([\w-]{43})/)?.[1];
+          output += text.replace(/one-time setup code .*: [\w-]{43}/g, 'one-time code printed');
+        });
+        child.stdout.on('data', chunk => {
+          output += String(chunk);
+          const match = output.match(/\[PiWeb\] http:\/\/127\.0\.0\.1:\d+/);
+          if (match) { clearTimeout(timeout); resolve({ code, backend: match[0].split(' ').at(-1) }); }
+        });
+      });
+    }
+    const { code, backend } = await start();
+    assert.ok(code);
+    const origin = backend;
+    const request = browser(origin);
+    const other = browser(origin);
+    const first = await request('/');
+    assert.equal(first.status, 303);
+    assert.equal(first.headers.get('location'), '/setup.html');
+    assert.match(await (await request('/setup.html')).text(), /site-install/);
+    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files']) {
+      assert.equal((await request(path)).status, 401);
+      assert.equal((await fetch(backend + path)).status, 401);
+    }
+    const me = await (await request('/api/me')).json();
+    assert.equal(me.setupRequired, true);
+    assert.equal((await request('/api/setup', { data: { code: 'wrong', password } })).status, 401);
+    assert.equal((await request('/api/setup', { data: { code, password } })).status, 201);
+    assert.equal((await request('/api/setup', { data: { code, password } })).status, 409);
+    assert.equal((await request('/api/settings')).status, 428);
+    assert.equal((await request('/index.html')).status, 303);
+    const catalog = await (await request('/api/site/setup')).json();
+    assert.equal(catalog.complete, false);
+    assert.ok(catalog.providers.some(p => p.id === 'fixture' && p.models.some(m => m.id === 'fixture-model')));
+    assert.equal((await request('/api/site/setup', { data: { skip: true }, csrf: false })).status, 403);
+    if (skip) {
+      assert.equal((await request('/api/site/setup', { data: { skip: true } })).status, 200);
+      assert.equal(probes, 0);
+    } else {
+      const selection = { provider: 'fixture', model: 'fixture-model' };
+      const bad = await request('/api/site/setup', { data: { ...selection, apiKey: 'bad-key' } });
+      assert.equal(bad.status, 422, await bad.text());
+      assert.equal((await request('/api/site/access')).status, 428);
+      const good = await request('/api/site/setup', { data: { ...selection, apiKey: 'fixture-key' } });
+      assert.equal(good.status, 200, await good.text());
+      assert.equal(probes, 2);
+      assert.equal(JSON.parse(await readFile(join(agent, 'settings.json'), 'utf8')).defaultModel, 'fixture-model');
+      assert.equal(JSON.parse(await readFile(join(agent, 'auth.json'), 'utf8')).fixture.key, 'fixture-key');
+    }
+    assert.equal((await request('/api/site/access')).status, 204);
+    const configured = await (await request('/api/site/setup')).json();
+    assert.equal(configured.complete, true);
+    if (!skip) assert.equal(configured.hasModels, true);
+    assert.match(await (await request('/')).text(), /id="chat"/);
+    assert.equal((await request('/api/settings')).status, 200);
+    const cross = await request('/api/settings', { headers: { 'sec-fetch-site': 'same-site', origin: 'http://other.local' } });
+    assert.equal(cross.status, 403);
+    assert.equal(cross.headers.get('access-control-allow-origin'), null);
+    let workspaces;
+    if (!skip) {
+      const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
+      await mkdir(b);
+      await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b); });
+      // Use a fresh directory so the browser also exercises first-time registration.
+      const fresh = join(dir, '新工作区 B + &');
+      await mkdir(fresh);
+      const chromium = workspaceChromium();
+      await t.test('opening and reloading two real tabs keeps their drafts, messages and sidebars separate', {skip:!chromium},
+        t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh));
+    }
+    await other('/api/me');
+    // A TLS-terminating proxy reports the browser scheme; the cookie then needs the Secure mark
+    // even though the socket here is plain HTTP, and must stay usable without it.
+    const proxied = await other('/api/login', { data: { password }, headers: { 'x-forwarded-proto': 'https' } });
+    assert.equal(proxied.status, 200);
+    assert.ok(proxied.headers.getSetCookie().length && proxied.headers.getSetCookie().every(cookie => /;\s*secure/i.test(cookie)));
+    const plain = await request('/api/login', { data: { password } });
+    assert.equal(plain.status, 200);
+    assert.ok(plain.headers.getSetCookie().every(cookie => !/;\s*secure/i.test(cookie)));
+    assert.equal((await request('/api/password', { data: { currentPassword: password, newPassword } })).status, 200);
+    assert.equal((await request('/api/site/access')).status, 204);
+    assert.equal((await other('/api/site/access')).status, 401);
+    const exited = once(child, 'exit');
+    child.kill('SIGTERM');
+    await exited;
+    const restarted = await start({ secure: true });
+    assert.equal(restarted.code, undefined);
+    const afterRestart = browser(restarted.backend);
+    await afterRestart('/api/me');
+    const secureLogin = await afterRestart('/api/login', { data: { password: newPassword } });
+    assert.equal(secureLogin.status, 200);
+    assert.ok(secureLogin.headers.getSetCookie().length && secureLogin.headers.getSetCookie().every(cookie => /;\s*secure/i.test(cookie)));
+    assert.equal((await afterRestart('/api/site/access')).status, 204);
+    if (workspaces) {
+      const {aId,bId,sessionId} = workspaces;
+      const registry = JSON.parse(await readFile(join(dir, 'config', 'directories.json'), 'utf8'));
+      assert.equal(registry.ids[join(dir, 'workspace')], aId);
+      assert.equal(registry.ids[join(dir, '工作区 B + &')], bId);
+      const state = await (await afterRestart(workspaceRequest('/api/state', bId), {headers:{'x-chat-panel':'bookmark','x-session-id':sessionId}})).json();
+      assert.equal(state.workspaceId, bId);
+      assert.equal(state.sessionId, sessionId);
+    }
+  });
+}

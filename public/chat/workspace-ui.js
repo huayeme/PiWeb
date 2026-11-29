@@ -1,0 +1,493 @@
+
+(() => {
+  for (const toggle of document.querySelectorAll('#side [data-sidebar-toggle]')) {
+    const content = document.getElementById(toggle.dataset.sidebarToggle);
+    toggle.addEventListener('click', () => {
+      const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.setAttribute('aria-label', expanded ? PiI18n.t('sidebar.collapseToggle') : PiI18n.t('sidebar.expandToggle'));
+      content.hidden = !expanded;
+    });
+  }
+  const historyTrigger=document.getElementById('historyManage');
+  historyTrigger.title=historyTrigger.ariaLabel=PiI18n.t('sidebar.historyManage');
+  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, status:setStatus, error:systemError}) {
+    const $ = selector => document.querySelector(selector);
+    const {escape:esc,shortPath} = ui;
+    
+    const rel = (stamp) => {
+      const d = (Date.now() - stamp) / 1000;
+      if (d < 60) return t('time.justNow');
+      if (d < 3600) return t('time.minutesAgo', { n: Math.floor(d / 60) });
+      if (d < 86400) return t('time.hoursAgo', { n: Math.floor(d / 3600) });
+      if (d < 7 * 86400) return t('time.daysAgo', { n: Math.floor(d / 86400) });
+      return new Date(stamp).toLocaleDateString(PiI18n.locale, {month:'numeric', day:'numeric'});
+    };
+
+    let currentWorkspaceId = '';
+    let lastDir = null;
+    const workspacePage = (id, sessionId) => {
+      const url = new URL('/', location.origin);
+      url.searchParams.set('workspace', id);
+      if (sessionId) url.searchParams.set('session', sessionId);
+      return url.href;
+    };
+    const sidebar = $('#side'), sessionList = $('#sessions');
+    let scrollbarWidth = 0;
+    const syncScrollbar = () => {
+      if (!sessionList.clientWidth) return;
+      const width = sessionList.offsetWidth - sessionList.clientWidth;
+      if (width === scrollbarWidth) return;
+      scrollbarWidth = width;
+      sidebar.style.setProperty('--sidebar-scrollbar', `${width}px`);
+    };
+    new ResizeObserver(syncScrollbar).observe(sessionList);
+    syncScrollbar();
+    document.addEventListener('click', e => {document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{if(!menu.contains(e.target))menu.open=false;});});
+    document.addEventListener('keydown', e => {if(e.key==='Escape')document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{menu.open=false;menu.querySelector('summary').focus();});});
+    let scrollbarTimer;
+    sessionList.addEventListener('scroll', () => {
+      sessionList.classList.add('is-scrolling');
+      clearTimeout(scrollbarTimer);
+      scrollbarTimer = setTimeout(() => sessionList.classList.remove('is-scrolling'), 800);
+    }, {passive:true});
+    let historyDialog = null;
+    let historyVersion = 0;
+    function renderHistory(dialog, data) {
+      const list = dialog.querySelector('.history-list');
+      const rows = document.createDocumentFragment();
+      const sessions = data.dirs.flatMap(d => d.sessions || []).sort((a,b) => b.modified - a.modified);
+      for (const session of sessions) rows.append(sessEl(session));
+      if (!sessions.length) rows.append(document.createTextNode(t('history.noneArchived')));
+      list.replaceChildren(rows);
+    }
+    async function refreshHistory() {
+      if (!capabilities.workspaces || !historyDialog?.open) return;
+      const dialog = historyDialog, version = ++historyVersion;
+      try {
+        const data = await appData.read('dirs', {url:'/api/dirs?archived=1'});
+        if (dialog !== historyDialog || !dialog.open || version !== historyVersion) return;
+        renderHistory(dialog, data);
+      } catch(error) { if (version === historyVersion && dialog.open) setStatus('error',error.message); }
+    }
+    $('#historyManage').onclick = async () => {
+      const button = $('#historyManage');
+      if (historyDialog?.open || button.disabled) return;
+      button.disabled = true; button.setAttribute('aria-busy','true');
+      button.title = t('history.reading');
+      setStatus('notice', t('history.reading'));
+      try {
+        const data = await appData.read('dirs', {url:'/api/dirs?archived=1'});
+        const view = ui.components.modal({title:t('history.title'),label:t('history.title'),className:'history-dialog ui-dialog', sheet:false});
+        const dialog = view.dialog;
+        view.body.classList.add('ui-stack');
+        view.body.innerHTML = `<div class="set-note">${esc(t('history.archivedHint'))}</div><div class="history-list"></div>`;
+        renderHistory(dialog,data);
+        historyDialog = dialog;
+        dialog.addEventListener('close', () => { historyVersion++; if (historyDialog === dialog) historyDialog = null; dialog.remove(); });
+        view.open();
+      } catch(error) {setStatus('error',error.message);}
+      finally {button.disabled=false;button.removeAttribute('aria-busy');button.title=t('history.title');}
+    };
+    const sessEl = (s) => {
+      const b = document.createElement("button");
+      b.className = "sess";
+      b.dataset.sessionId = s.id;
+      b.title = s.title || t('session.untitled');
+      if (s.current) b.setAttribute("aria-current", "true");
+      b.innerHTML = `<div class="t"><span class="session-kind" aria-label="${ui.attribute(t('session.single'))}">${ui.icons.bubble}</span><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
+        <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }) + (s.running ? t('session.running') : ''))}</span></div>`;
+      b.onclick = async () => {
+        const workspace = currentWorkspaceId || new URLSearchParams(location.search).get('workspace');
+        if (workspace && s.workspaceId !== workspace) {
+          const target = window.open('about:blank', '_blank');
+          if (!target) { setStatus('error', t('workspace.popupBlocked')); return; }
+          target.opener = null;
+          target.location.replace(workspacePage(s.workspaceId, s.id));
+        } else {
+          try {
+            const response = await chatFetch('/api/session', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({id:s.id})});
+            if (!response.ok) throw new Error((await response.json()).error || t('session.switchFailed'));
+          } catch (error) { setStatus('error', error.message); return; }
+        }
+        historyDialog?.close(); closeNav();
+      };
+      const row = document.createElement('div'); row.className = 'session-row'; row.append(b);
+      const action = document.createElement('button'); action.type = 'button'; action.className = 'session-archive-action ui-icon';
+      action.title = action.ariaLabel = s.archived ? t('session.unarchive') : t('session.archive');
+      action.innerHTML = s.archived ? ui.icons.restore : ui.icons.archive;
+      action.disabled = !!s.running;
+      action.onclick = async () => {
+        action.disabled = true;
+        try {
+          const response = await chatFetch('/api/session/archive', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,archived:!s.archived})});
+          const result = await response.json(); if (!response.ok) throw new Error(result.error || t('session.archiveFailed'));
+          onArchive(s.id, !s.archived);
+          await Promise.all([refreshSessions(), refreshHistory()]);
+        } catch(error) { action.disabled = !!s.running; setStatus('error', error.message); }
+      };
+      if (s.archived) { row.append(action); return row; }
+      const star = document.createElement('button');
+      star.type = 'button'; star.className = 'session-star-action ui-icon';
+      const paintStar = () => {
+        star.title = star.ariaLabel = s.starred ? t('session.unstar') : t('session.star');
+        star.setAttribute('aria-pressed', String(!!s.starred));
+      };
+      star.innerHTML = ui.icons.star;
+      paintStar();
+      star.onclick = async () => {
+        star.disabled = true;
+        try {
+          const response = await chatFetch('/api/session/star', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,starred:!s.starred})});
+          const result = await response.json(); if (!response.ok) throw new Error(result.error || t('session.starFailed'));
+          s.starred = result.starred; paintStar();
+          await Promise.all([refreshSessions(), refreshHistory()]);
+        } catch(error) { setStatus('error',error.message); }
+        finally { star.disabled = false; }
+      };
+      const rename = document.createElement('button');
+      rename.type = 'button'; rename.className = 'session-rename-action ui-icon';
+      rename.title = rename.ariaLabel = t('session.rename');
+      rename.innerHTML = ui.icons.rename;
+      rename.onclick = async () => {
+        const input = await PiUI.prompt(t('session.newName'), s.title || '');
+        if (input === null) return;
+        const name = input.trim();
+        if (!name || name.length > PiChatRules.sessionNameLength) { setStatus('error',t('common.nameError', { limit: PiChatRules.sessionNameLength })); return; }
+        rename.disabled = true;
+        try {
+          const response = await chatFetch('/api/session/rename', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,name})});
+          const result = await response.json(); if (!response.ok) throw new Error(result.error || t('session.renameFailed'));
+          await Promise.all([refreshSessions(), refreshHistory()]);
+        } catch(error) { setStatus('error',error.message); }
+        finally { rename.disabled = false; }
+      };
+      row.append(rename, action, star); return row;
+
+    };
+
+    function refreshSessions() {
+      
+      if (new URLSearchParams(location.search).has('chatOnly')) return Promise.resolve();
+      return appData.run('dirs', chatPanelId, renderSessions);
+    }
+    $('#newChat').onclick = async event => {
+      const button = event.currentTarget;
+      if (button.disabled || !currentWorkspaceId) return;
+      button.disabled = true;
+      try {
+        const response = await chatFetch('/api/new', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspaceId:currentWorkspaceId})});
+        if (!response.ok) throw new Error((await response.json()).error || t('session.createFailed'));
+        await refreshSessions();
+      } catch (error) { setStatus('error', error.message); }
+      finally { button.disabled = false; }
+    };
+    $('#batchArchive').onclick = async event => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      const d = lastDir;
+      if (!d) return;
+      const input = await PiUI.prompt(t('session.batchPrompt'), String(0));
+      if (input === null) return;
+      const value = input.trim();
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) { setStatus('error', t('session.batchInvalid')); return; }
+      const sessions = [...(d.sessions || [])];
+      const targets = sessions.slice(Number(value)).filter(session => !session.starred);
+      if (!targets.length) { setStatus('error', t('session.batchEmpty')); return; }
+      if (!await PiUI.confirmText(t('session.batchConfirm', { keep: Number(value), total: targets.length }))) return;
+      button.disabled = true;
+      let archived = 0;
+      try {
+        for (const session of targets) {
+          const response = await chatFetch('/api/session/archive', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:session.id,archived:true})});
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || t('session.archiveFailed'));
+          archived++;
+          onArchive(session.id, true);
+        }
+        setStatus('notice', t('session.archivedCount', { n: archived }));
+      } catch (error) { setStatus('error', t('session.archivedStopped', { n: archived, message: error.message })); }
+      finally {
+        button.disabled = false;
+        await Promise.all([refreshSessions(), refreshHistory()]);
+      }
+    };
+    async function renderSessions() {
+      if (!capabilities.workspaces) return;
+      let data;
+      try { data = await appData.read('dirs'); } catch { return; }
+      const shown = data.dirs.filter(d => d.current);
+      currentWorkspaceId = data.current;
+      const box = $("#sessions");
+      box.innerHTML = "";
+      $("#workspace-info").replaceChildren();
+      lastDir = shown[0] || null;
+      const all = shown.flatMap((d) => d.sessions || []);
+      $("#sessCount").textContent = all.length ? String(all.length) : "";
+
+      for (const d of shown) {
+        const group = document.createElement('div');
+        group.className = 'dir-group';
+        const head = document.createElement('div');
+        head.className = 'workspace-identity';
+        head.innerHTML = `<span class="name">${esc(d.label)}</span><span class="dir-path" title="${esc(d.dir)}">${esc(shortPath(d.dir))}</span>`;
+        const menu = document.createElement('details');
+        menu.className = 'workspace-menu header-tools';
+        const summary = document.createElement('summary');
+        summary.innerHTML = ui.icons.moreCircle; summary.title = summary.ariaLabel = t('workspace.actions');
+        const actions = document.createElement('div'); actions.className = 'header-tools-menu';
+        const rename = document.createElement('button'); rename.type = 'button'; rename.className = 'ghost'; rename.title = rename.ariaLabel = t('workspace.rename'); rename.innerHTML = ui.icons.rename;
+        rename.onclick = async () => {
+          menu.open = false;
+          const name = await PiUI.prompt(t('workspace.name'), d.label);
+          if (name === null) return;
+          try {
+            const response = await chatFetch('/api/dirs/rename', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspaceId:d.id,name})});
+            if (!response.ok) {const result = await response.json(); throw new Error(result.error || t('workspace.renameFailed'));}
+            await refreshSessions();
+          } catch(error) {setStatus('error',error.message);}
+        };
+        const details = document.createElement('button'); details.type = 'button'; details.className = 'ghost'; details.title = details.ariaLabel = t('workspace.details'); details.innerHTML = ui.icons.copy;
+        const showDetails = () => {
+          menu.open = false;
+          const view = ui.components.modal({title:t('workspace.details'),label:t('workspace.details'),className:'history-dialog workspace-details ui-dialog ui-floating', sheet:false});
+          const dialog = view.dialog;
+          const c = ui.components;
+          const section = document.createElement('div');
+          const name = ui.element('span', '', d.label);
+          const directory = ui.element('div', 'workspace-directory'); directory.setAttribute('aria-label', t('workspace.fullPath'));
+          const copy = ui.element('button','ui-icon workspace-copy'); copy.type='button'; copy.title=copy.ariaLabel=t('workspace.copyPath'); copy.innerHTML=ui.icons.copy;
+          section.append(c.group(c.field(t('workspace.fieldName'),{control:name}).item,c.field(t('workspace.fieldChats'),{control:ui.element('span','',String((d.sessions || []).length))}).item,c.field(t('workspace.fieldPath'),{control:directory}).item));
+          const directoryControl = directory.closest('.set-ctl');
+          const directoryRow = ui.element('div','workspace-directory-row');
+          directoryRow.append(directory,copy); directoryControl.append(directoryRow);
+          view.body.append(section);
+          const path = dialog.querySelector('.workspace-directory'); path.textContent = d.dir;
+          const selectPath = () => { const range = document.createRange(); range.selectNodeContents(path); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); };
+          dialog.querySelector('.workspace-copy').onclick = async e => {
+            const button = e.currentTarget;
+            try {
+              if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(d.dir);
+              else { selectPath(); if (!document.execCommand('copy')) throw new Error(t('common.copyFailed')); }
+              button.innerHTML = ui.icons.check; button.title = button.ariaLabel = t('common.copied');
+              setTimeout(() => { button.innerHTML = ui.icons.copy; button.title = button.ariaLabel = t('workspace.copyPath'); }, 1600);
+            } catch { selectPath(); setStatus('notice', t('workspace.copyManually')); }
+          };
+          dialog.addEventListener('close', () => dialog.remove(), {once:true});
+          view.open(); view.close.focus({preventScroll:true});
+        };
+        details.onclick = showDetails;
+        const switchWorkspace = document.createElement('button'); switchWorkspace.type = 'button'; switchWorkspace.className = 'ghost'; switchWorkspace.title = switchWorkspace.ariaLabel = t('workspace.switch'); switchWorkspace.innerHTML = ui.icons.swap;
+        switchWorkspace.onclick = () => {menu.open = false; openDirDialog();};
+        const prompt = document.createElement('button'); prompt.type = 'button'; prompt.className = 'ghost';
+        prompt.title = prompt.ariaLabel = t('workspace.projectPrompt'); prompt.innerHTML = ui.icons.file;
+        prompt.onclick = () => {menu.open = false; void PiPromptSettings.open({request:chatFetch, scope:'project'});};
+        actions.append(rename,details,prompt,switchWorkspace); menu.append(summary,actions);
+        menu.onclick = e => e.stopPropagation();
+        menu.addEventListener('toggle', () => {if(menu.open) document.querySelectorAll('.workspace-menu[open]').forEach(other=>{if(other!==menu)other.open=false;});});
+        head.append(menu);
+        $("#workspace-info").append(head);
+
+        const list = document.createElement("div");
+        list.className = "dir-list";
+        for (const s of d.sessions || []) list.appendChild(sessEl(s));
+        if (!d.sessions?.length) {
+          const e = document.createElement("div");
+          e.className = "dir-empty";
+          e.textContent = t('workspace.noChats');
+          list.appendChild(e);
+        }
+        group.appendChild(list);
+        box.appendChild(group);
+      }
+      window.dispatchEvent(new CustomEvent("workspace-list-rendered", {detail:data}));
+    }
+
+    function openDirDialog() {
+      const c = ui.components;
+      const trigger = document.querySelector('.workspace-menu summary');
+      const view = c.modal({title:t('workspace.switch'), className:'workspace-picker ui-dialog', footer:true});
+      const {dialog} = view;
+      let busy = false, expanded = false, entries = [];
+      const storageKey = 'pi-workspace-hidden-history';
+      let hidden;
+      try { const saved = JSON.parse(localStorage.getItem(storageKey) || '[]'); hidden = new Set(Array.isArray(saved) ? saved : []); }
+      catch { hidden = new Set(); }
+      const note = ui.element('span','foot-note'); note.setAttribute('role','status');
+      const list = ui.element('div','workspace-picker-list set-group');
+      const section = c.section(t('workspace.history'));
+      const more = c.button(t('workspace.expandAll'), {onClick:() => { expanded = !expanded; render(); more.focus(); }});
+      const search = c.search({label:t('workspace.searchLabel'),placeholder:t('workspace.searchPlaceholder'),onChange:() => render()});
+      search.root.classList.add('ui-toolbar-kit');
+      const input = c.input({label:t('workspace.pathLabel'),placeholder:'/home/…'});
+      input.spellcheck = false;
+      const manual = c.section(t('workspace.openOther'));
+      manual.append(c.group(c.field(t('workspace.pathField'),{control:input,description:t('workspace.pathHint')}).item));
+      const cancel = c.button(t('common.cancel'),{onClick:() => dialog.close()});
+      const open = c.button(t('common.open'),{kind:'primary',onClick:() => openWorkspace(input.value)});
+      view.body.classList.add('ui-stack');
+      view.body.append(c.toolbar(search.root),section,manual);
+      section.append(list,more);
+      const actions = c.toolbar(cancel,open); actions.classList.add('ui-actions-end');
+      view.foot.append(note,actions);
+      const setBusy = value => {
+        busy=value; dialog.setAttribute('aria-busy',String(value));
+        for(const button of dialog.querySelectorAll('button'))button.disabled=value;
+        input.disabled=value; search.input.disabled=value;
+      };
+      const status = (text,error=false) => {note.textContent=text;note.dataset.error=String(error);};
+      async function openWorkspace(value, id) {
+        const dir=value.trim();
+        if(busy)return;
+        if(!dir){status(t('workspace.needPath'),true);input.focus();return;}
+        const target=window.open('about:blank','_blank');
+        if(!target){status(t('workspace.popupBlocked'),true);return;}
+        target.opener=null;
+        setBusy(true);status(t('workspace.opening'));
+        try {
+          if (!id) {
+            const response=await chatFetch('/api/dirs/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({dir})});
+            const result=await response.json();
+            if(!response.ok)throw new Error(result.error || t('workspace.openFailed'));
+            id = result.workspaceId;
+          }
+          if(hidden.delete(dir))localStorage.setItem(storageKey,JSON.stringify([...hidden]));
+          target.location.replace(workspacePage(id));dialog.close();closeNav();
+        } catch(error) {target.close();status(error.message,true);}
+        finally {if(dialog.isConnected)setBusy(false);}
+      }
+      function render() {
+        const query=search.input.value.trim().toLocaleLowerCase();
+        const matches=entries.filter(entry => ((entry.id && entry.id===currentWorkspaceId) || !hidden.has(entry.dir)) &&
+          (!query || `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query)));
+        const limit=PiChatRules.workspaceHistoryPreview;
+        const visible=query || expanded ? matches : matches.slice(0,limit);
+        list.replaceChildren();
+        for(const entry of visible){
+          const row=ui.element('div','workspace-picker-row');
+          const select=c.button('',{onClick:() => openWorkspace(entry.dir,entry.id)});
+          select.className='workspace-picker-open';
+          const icon=ui.element('span','ui-icon');icon.innerHTML=ui.icons.folder;
+          const text=ui.element('span','workspace-picker-text');
+          text.append(ui.element('span','workspace-picker-name',entry.label),ui.element('span','workspace-picker-path',shortPath(entry.dir)));
+          select.append(icon,text);
+          if(entry.id && entry.id===currentWorkspaceId){const current=ui.element('span','workspace-picker-current',t('workspace.current'));select.setAttribute('aria-current','true');select.append(current);}
+          const remove=c.button(t('workspace.removeHistory'),{onClick:async () => {
+            if(!await ui.confirmText(t('workspace.removeConfirm', { label: entry.label }),{title:t('workspace.removeHistory'),okText:t('workspace.removeHistory')}))return;
+            try {
+              const next=new Set(hidden);next.add(entry.dir);
+              localStorage.setItem(storageKey,JSON.stringify([...next]));hidden=next;
+              render();status('');ui.showNotice(t('workspace.removed'));search.input.focus();
+            }catch{status(t('workspace.historySaveFailed'),true);}
+          }});
+          row.append(select);
+          if(!entry.id || entry.id!==currentWorkspaceId)row.append(remove);
+          list.append(row);
+        }
+        if(!visible.length)list.append(ui.element('div','ui-empty',query?t('workspace.noMatch'):t('workspace.noHistory')));
+        more.hidden=!!query || matches.length<=limit;
+        more.textContent=expanded?t('workspace.collapseHistory'):t('workspace.expandAllCount', { n: matches.length });
+        more.setAttribute('aria-expanded',String(expanded));
+      }
+      dialog.addEventListener('cancel',event => {if(busy)event.preventDefault();});
+      view.close.onclick=() => {if(!busy)dialog.close();};
+      input.addEventListener('keydown',event => {if(event.key==='Enter' && !event.isComposing){event.preventDefault();void openWorkspace(input.value);}});
+      dialog.addEventListener('close',() => {dialog.remove();trigger?.focus({preventScroll:true});},{once:true});
+      view.open();view.heading.tabIndex=-1;view.heading.focus();
+      list.append(ui.element('div','ui-empty',t('history.reading')));
+      void appData.read('dirs').then(data => {
+        if(!dialog.open)return;
+        const known=new Map(data.dirs.map(entry => [entry.dir,entry]));
+        for(const dir of data.suggestions || [])if(!known.has(dir))known.set(dir,{dir,label:dir.split('/').filter(Boolean).at(-1) || dir});
+        entries=[...known.values()].sort((a,b) => Number(b.id===currentWorkspaceId)-Number(a.id===currentWorkspaceId));
+        render();
+      }).catch(error => {
+        if(!dialog.open)return;
+        list.replaceChildren(ui.element('div','ui-empty',t('history.readFailed')));
+        list.append(c.button(t('common.retry'),{onClick:() => {dialog.close();openDirDialog();}}));status(error.message,true);
+      });
+    };
+
+    const closeNav = () => document.body.classList.remove("nav");
+
+    const narrow = matchMedia('(max-width: 820px)');
+    let rail = localStorage.getItem('pi-rail') === "1";
+    function syncRailHandle() {
+      const handle = document.getElementById('side-resizer');
+      if (!handle) return;
+      handle.title = rail ? t('sidebar.expandHint') : t('sidebar.resizeHint');
+      handle.setAttribute('aria-label', rail ? t('sidebar.expand') : t('sidebar.resize'));
+    }
+    function applyRail() {
+      document.body.classList.toggle("rail", rail);
+      if (!narrow.matches) {
+        $("#nav").title = rail ? t('sidebar.expand') : t('sidebar.collapse');
+        $("#nav").setAttribute("aria-label", rail ? t('sidebar.expand') : t('sidebar.collapse'));
+        if (rail) closeNav();
+      }
+      syncRailHandle();
+    }
+    const setRail = value => { rail = value; localStorage.setItem('pi-rail', value ? "1" : "0"); applyRail(); };
+    applyRail();
+    narrow.addEventListener("change", applyRail);
+
+    $("#nav").onclick = () => {
+      if (narrow.matches) { document.body.classList.toggle("nav"); return; }
+      setRail(!rail);
+    };
+    $("#backdrop").onclick = closeNav;
+
+    (() => {
+      const side = $("#side"), handle = document.createElement("div");
+      handle.id = "side-resizer"; handle.tabIndex = 0;
+      handle.setAttribute("role", "separator");
+      handle.setAttribute("aria-label", t('sidebar.resize'));
+      handle.setAttribute("aria-orientation", "vertical");
+      handle.title = t('sidebar.resizeHint');
+      side.append(handle);
+      let width = Number(localStorage.getItem('pi-sidebar-ratio')) || null, drag = null;
+      const desktop = matchMedia('(min-width:821px)');
+      const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const minimum = () => 18 * rem();
+      const maximum = () => 22.5 * rem();
+      const clampWidth = value => Math.max(minimum(), Math.min(maximum(), value));
+      function apply() {
+        if (width) document.documentElement.style.setProperty("--sidebar-width", `${clampWidth(width * innerWidth)}px`);
+        else document.documentElement.style.removeProperty("--sidebar-width");
+        handle.setAttribute("aria-valuemin", String(Math.round(minimum())));
+        handle.setAttribute("aria-valuemax", String(maximum()));
+        handle.setAttribute("aria-valuenow", String(Math.round(side.getBoundingClientRect().width)));
+        dispatchEvent(new Event("workbenchresize"));
+      }
+      function save(value) {
+        width = clampWidth(value) / innerWidth; apply();
+        localStorage.setItem('pi-sidebar-ratio', String(width));
+      }
+      syncRailHandle();
+      handle.addEventListener("pointerdown", event => {
+        if (document.body.classList.contains("rail")) { if (event.button === 0) { event.preventDefault(); setRail(false); } return; }
+        if (event.button !== 0 || !desktop.matches) return;
+        event.preventDefault();
+        drag = { id:event.pointerId, x:event.clientX, width:side.getBoundingClientRect().width };
+        handle.setPointerCapture(event.pointerId); document.body.classList.add("side-dragging");
+      });
+      handle.addEventListener("pointermove", event => {
+        if (drag?.id === event.pointerId) save(drag.width + event.clientX - drag.x);
+      });
+      const finish = () => { drag = null; document.body.classList.remove("side-dragging"); };
+      for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(name, finish);
+      handle.addEventListener("dblclick", () => { width = null; localStorage.removeItem('pi-sidebar-ratio'); apply(); });
+      handle.addEventListener("keydown", event => {
+        if (document.body.classList.contains("rail")) { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setRail(false); } return; }
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        save(event.key === "Home" ? minimum() : event.key === "End" ? maximum() : side.getBoundingClientRect().width + (event.key === "ArrowLeft" ? -16 : 16));
+      });
+      addEventListener("resize", () => { if (!desktop.matches) finish(); apply(); });
+      apply();
+    })();
+
+    return {refresh:refreshSessions, refreshHistory, row:sessEl, closeNav};
+  }
+  window.PiWorkspaceUI = {create};
+})();

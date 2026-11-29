@@ -1,0 +1,21 @@
+{
+  "name": "PiWeb",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pi Web",
+  "scripts": {
+    "start": "bash start.sh",
+    "check:css": "node scripts/check-css.mjs",
+    "check:layout": "node --test scripts/check-workspace-layout.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "katex": "^0.19.1",
+    "node-signet": "file:vendor/node-signet-1.0.0.tgz",
+    "sherpa-onnx-node": "1.13.8"
+  }
+}

@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 022
+
+root=/opt/piweb
+account=piweb
+unit=piweb.service
+port=5599
+node_version=v22.22.0
+runtime=/opt/piweb-runtime
+source_dir=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+unit_file=/etc/systemd/system/$unit
+releases=$root/releases
+current=$root/current
+
+fail() { printf 'PiWeb: %s\n' "$*" >&2; exit 1; }
+[[ $EUID == 0 ]] || fail 'Run sudo bash deploy.sh.'
+[[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail 'Linux with systemd is required.'
+for cmd in curl rsync ss runuser useradd getent flock sha256sum tar xz systemctl journalctl nologin; do
+  command -v "$cmd" >/dev/null || fail "Missing system command: $cmd"
+done
+for file in package.json package-lock.json server.mjs deploy/nginx.conf vendor/node-signet-1.0.0.tgz agent/extensions/browser/package.json; do
+  [[ -f $source_dir/$file ]] || fail "Incomplete release: $file is missing."
+done
+exec 9>/run/piweb-deploy.lock
+flock -n 9 || fail 'Another PiWeb deployment is in progress.'
+
+# Do not adopt an unrelated service or a directory writable by an existing service.
+systemctl show -p Version --value >/dev/null || fail 'Could not reach systemd.'
+fragment=$(systemctl show -p FragmentPath --value "$unit" 2>/dev/null || true)
+if [[ -n $fragment ]]; then
+  [[ $fragment == "$unit_file" && ! -L $fragment && -f $fragment ]] && grep -qx '# Managed by PiWeb deploy.sh' "$fragment" \
+    || fail "An unmanaged $unit already exists."
+fi
+was_active=0
+if systemctl is-active --quiet "$unit"; then
+  was_active=1
+elif [[ -n $(ss -H -ltn "sport = :$port") ]]; then
+  fail "TCP port $port is already in use."
+fi
+for dir in "$root" "$runtime" "$releases" "$root/deploy"; do
+  if [[ -e $dir || -L $dir ]]; then
+    [[ ! -L $dir && -d $dir && $(stat -c '%u' "$dir") == 0 \
+      && -z $(find "$dir" -maxdepth 0 -perm /022 -print) ]] || fail "Unsafe installation directory: $dir"
+  fi
+done
+
+old_target=
+if [[ -e $current || -L $current ]]; then
+  [[ -L $current && -n $fragment ]] || fail "Invalid release selector: $current"
+  old_target=$(readlink -- "$current")
+  [[ $old_target =~ ^releases/release\.[[:alnum:]]{8}$ && ! -L $root/$old_target && -f $root/$old_target/server.mjs ]] \
+    || fail "Invalid current release: $current"
+fi
+
+stage=$(mktemp -d /opt/.piweb-deploy.XXXXXXXX)
+release= transaction=0 committed=0 started=0 enable_attempted=0 was_enabled=0 unit_touched=0 selector_touched=0
+link_paths=() link_targets=() link_backups=() link_owners=()
+selector_tmp= unit_tmp=
+chmod 0755 "$stage"
+
+link_as() {
+  local owner=$1
+  shift
+  if [[ $owner == "$account" ]]; then runuser -u "$account" -- "$@"; else "$@"; fi
+}
+switch_current() {
+  rm -f -- "$selector_tmp" && ln -sT -- "$1" "$selector_tmp" && mv -Tf -- "$selector_tmp" "$current"
+}
+install_unit() {
+  install -m 0644 "$1" "$unit_tmp" && mv -Tf -- "$unit_tmp" "$unit_file"
+}
+wait_healthy() {
+  local attempt origin=http://127.0.0.1:$port
+  for ((attempt = 0; attempt < 30; attempt++)); do
+    if systemctl is-active --quiet "$unit" \
+      && curl --noproxy '*' -fsS --max-time 2 "$origin/setup.html" -o /dev/null 2>/dev/null \
+      && curl --noproxy '*' -sS --max-time 2 -D "$stage/health.headers" -o /dev/null "$origin/api/site/access" 2>/dev/null \
+      && grep -qE '^HTTP/[^ ]+ 401 ' "$stage/health.headers" \
+      && grep -qiE '^x-pi-site-entry: login[[:space:]]*$' "$stage/health.headers"; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+rollback() {
+  local i path target backup owner ok=0 boot_ok=0
+  if ((started)); then systemctl stop "$unit" || return 1; fi
+  if ((enable_attempted && !was_enabled)); then systemctl disable "$unit" || boot_ok=1; fi
+  if ((selector_touched)); then
+    if [[ -n $old_target ]]; then switch_current "$old_target" || ok=1
+    else rm -f -- "$current" || ok=1; fi
+  fi
+  for ((i = ${#link_paths[@]}-1; i >= 0; i--)); do
+    path=${link_paths[i]} target=${link_targets[i]} backup=${link_backups[i]} owner=${link_owners[i]}
+    if link_as "$owner" test -L "$path" && [[ $(link_as "$owner" readlink -- "$path") == "$target" ]]; then
+      link_as "$owner" rm -- "$path" || ok=1
+    fi
+    if link_as "$owner" test -e "$backup" || link_as "$owner" test -L "$backup"; then
+      link_as "$owner" mv -T -- "$backup" "$path" || ok=1
+    fi
+  done
+  if ((unit_touched)); then
+    if [[ -n $fragment ]]; then install_unit "$stage/previous.service" || ok=1
+    else rm -f -- "$unit_file" || ok=1; fi
+    systemctl daemon-reload || ok=1
+  fi
+  ((ok == 0)) || return 1
+  if ((was_active)); then
+    systemctl reset-failed "$unit" || true
+    systemctl start "$unit" && wait_healthy || return 1
+  fi
+  ((boot_ok == 0)) || return 1
+  if [[ -n $fragment ]]; then printf 'PiWeb: previous release restored.\n' >&2; fi
+}
+finish() {
+  local status=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  if ((!committed)); then
+    if ((transaction)) && ! rollback; then
+      printf 'PiWeb: rollback failed; retained deployment files in %s and %s.\n' "$stage" "$release" >&2
+      exit 1
+    fi
+    if [[ -n $release ]]; then rm -rf -- "$release"; fi
+  fi
+  if [[ -n $selector_tmp ]]; then rm -f -- "$selector_tmp"; fi
+  if [[ -n $unit_tmp ]]; then rm -f -- "$unit_tmp"; fi
+  rm -rf -- "$stage"
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+node_bin=/usr/bin
+node_ok() {
+  [[ -x $1/node && -x $1/npm ]] && "$1/node" -e '
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    process.exit(Number(!(major > 22 || (major === 22 && minor >= 19))));
+  '
+}
+if ! node_ok "$node_bin"; then
+  case $(uname -m) in
+    x86_64) arch=x64 ;;
+    aarch64) arch=arm64 ;;
+    *) fail 'Install Node.js >=22.19 with npm at /usr/bin for this architecture.' ;;
+  esac
+  archive=node-$node_version-linux-$arch.tar.xz
+  node_dir=$runtime/node-$node_version-linux-$arch
+  node_bin=$node_dir/bin
+  if ! node_ok "$node_bin"; then
+    url=https://nodejs.org/dist/$node_version
+    fetch() { curl --proto '=https' --tlsv1.2 --fail --silent --show-error --retry 2 "$@"; }
+    fetch -o "$stage/SHASUMS256.txt" "$url/SHASUMS256.txt"
+    fetch -o "$stage/$archive" "$url/$archive"
+    (cd "$stage"; awk -v file="$archive" '$2 == file {print}' SHASUMS256.txt | sha256sum --check --strict)
+    install -d -m 0755 "$runtime"
+    mkdir "$stage/node"
+    tar -xJf "$stage/$archive" -C "$stage/node" --strip-components=1 --no-same-owner --no-same-permissions
+    node_ok "$stage/node/bin" || fail 'Downloaded Node.js is incompatible with this system.'
+    [[ ! -e $node_dir && ! -L $node_dir ]] || fail "Could not use existing runtime: $node_dir"
+    mv -T -- "$stage/node" "$node_dir"
+  fi
+fi
+
+if ! getent passwd "$account" >/dev/null; then
+  useradd --system --user-group --home-dir "$root" --no-create-home --shell "$(command -v nologin)" "$account"
+fi
+[[ $(id -u "$account") != 0 && $(getent passwd "$account" | cut -d: -f6) == "$root" ]] \
+  || fail "Existing $account account is not dedicated to $root."
+group=$(id -gn "$account")
+
+# Build dependencies without root and before interrupting the running service.
+install -d -m 0755 -o "$account" -g "$group" "$stage/build"
+install -d -m 0755 "$stage/build/vendor"
+install -m 0644 "$source_dir/"{package.json,package-lock.json} "$stage/build/"
+install -m 0644 "$source_dir/vendor/node-signet-1.0.0.tgz" "$stage/build/vendor/"
+(cd "$stage/build"; runuser -u "$account" -- env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" "$node_bin/npm" ci --omit=dev --no-audit --no-fund)
+
+# The browser extension has its own dependencies and expects Chromium in .browsers.
+browser_stage=$stage/browser
+install -d -m 0755 -o "$account" -g "$group" "$browser_stage"
+install -m 0644 "$source_dir/agent/extensions/browser/package.json" "$browser_stage/"
+browser_run() {
+  runuser -u "$account" -- env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" \
+    PLAYWRIGHT_BROWSERS_PATH="$browser_stage/.browsers" "$@"
+}
+(
+  cd "$browser_stage"
+  browser_run "$node_bin/npm" install --no-package-lock --ignore-scripts --omit=dev --no-audit --no-fund
+  browser_run "$node_bin/node" node_modules/playwright/cli.js install chromium
+  browser_run "$node_bin/node" -e '
+    const { chromium } = require("playwright");
+    (async () => {
+      const browser = await chromium.launch({ timeout: 15000 });
+      await browser.close();
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  ' || fail 'Chromium could not start. Check the Playwright system requirements and retry.'
+)
+
+# Assemble a self-contained release before touching the active service. Copy dependencies
+# rather than moving service-account-owned build directories into the installed code.
+install -d -m 0755 "$root" "$releases" "$root/deploy"
+release=$(mktemp -d "$releases/release.XXXXXXXX")
+release_id=${release##*/}
+selector_tmp=$root/.current-$release_id
+for dir in core features public routes shared vendor; do
+  mkdir "$release/$dir"
+  rsync -rt --chmod=D755,F644 "$source_dir/$dir/" "$release/$dir/"
+done
+install -m 0644 "$source_dir/"{package.json,package-lock.json,server.mjs} "$release/"
+install -d -m 0755 "$release/deploy"
+install -m 0644 "$source_dir/deploy/nginx.conf" "$release/deploy/nginx.conf"
+install -m 0755 "$source_dir/deploy.sh" "$release/deploy.sh"
+if [[ -f $source_dir/README.md ]]; then install -m 0644 "$source_dir/README.md" "$release/"; fi
+mkdir "$release/node_modules"
+rsync -rlt --safe-links "$stage/build/node_modules/" "$release/node_modules/"
+for ext in browser schedule; do
+  install -d -m 0755 "$release/agent/extensions/$ext"
+  install -m 0644 "$source_dir/agent/extensions/$ext/"{*.js,package.json} "$release/agent/extensions/$ext/"
+done
+for dir in node_modules .browsers; do
+  mkdir "$release/agent/extensions/browser/$dir"
+  rsync -rlt --safe-links "$browser_stage/$dir/" "$release/agent/extensions/browser/$dir/"
+done
+
+for dir in config sessions workspace agent .cache; do
+  if [[ ! -e $root/$dir && ! -L $root/$dir ]]; then
+    install -d -m 0700 -o "$account" -g "$group" "$root/$dir"
+  fi
+  [[ ! -L $root/$dir && -d $root/$dir ]] || fail "Invalid data directory: $root/$dir"
+  runuser -u "$account" -- test -w "$root/$dir" || fail "Not writable by $account: $root/$dir"
+done
+extensions=$root/agent/extensions
+runuser -u "$account" -- bash -eu -c '
+  for dir in "$1" "$1/browser" "$1/schedule" "$1/schedule/data"; do
+    [[ ! -L $dir ]] || exit 1
+    mkdir -p -- "$dir"
+  done
+' _ "$extensions" || fail "Invalid bundled extension directories: $extensions"
+ln -sT -- "$extensions/schedule/data" "$release/agent/extensions/schedule/data"
+ln -sT -- "$root/.cache" "$release/.cache"
+chmod 0755 "$release"
+
+cat >"$stage/$unit" <<UNIT
+# Managed by PiWeb deploy.sh
+[Unit]
+Description=PiWeb
+After=network.target
+
+[Service]
+Type=simple
+User=$account
+Group=$group
+WorkingDirectory=$root
+Environment=HOME=$root
+Environment=PATH=$node_bin:/usr/bin:/bin
+Environment=HOST=127.0.0.1
+Environment=PORT=$port
+Environment=PIWEB_DATA_DIR=$root
+Environment=SIGNET_COOKIE_SECURE=1
+Environment=PIWEB_DIAGNOSTICS_LOG=$root/config/client-diagnostics.log
+ExecStart=$node_bin/node $current/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+if [[ -n $fragment ]]; then
+  cp -- "$fragment" "$stage/previous.service"
+  if systemctl is-enabled --quiet "$unit"; then was_enabled=1; fi
+fi
+unit_tmp=$(mktemp "$unit_file.new.XXXXXXXX")
+
+# These stable entry points are migrated once. Subsequent deployments change only
+# the selector, so the bundled extension code switches with the server and browser assets.
+link_entry() {
+  local owner=$1 path=$2 target=$3 backup
+  if link_as "$owner" test -L "$path" && [[ $(link_as "$owner" readlink -- "$path") == "$target" ]]; then return; fi
+  backup=${path%/*}/.piweb-legacy-$release_id-${path##*/}
+  if link_as "$owner" test -e "$backup" || link_as "$owner" test -L "$backup"; then
+    fail "Legacy backup already exists: $backup"
+  fi
+  link_paths+=("$path") link_targets+=("$target") link_backups+=("$backup") link_owners+=("$owner")
+  if link_as "$owner" test -e "$path" || link_as "$owner" test -L "$path"; then
+    link_as "$owner" mv -T -- "$path" "$backup"
+  fi
+  link_as "$owner" ln -sT -- "$target" "$path"
+}
+transaction=1
+if [[ -n $fragment ]]; then systemctl stop "$unit"; fi
+link_entry root "$root/deploy.sh" "$current/deploy.sh"
+link_entry root "$root/deploy/nginx.conf" "$current/deploy/nginx.conf"
+for ext in browser schedule; do
+  for file in "$release/agent/extensions/$ext/"{*.js,package.json}; do
+    link_entry "$account" "$extensions/$ext/${file##*/}" "$current/agent/extensions/$ext/${file##*/}"
+  done
+done
+for dir in node_modules .browsers; do
+  link_entry "$account" "$extensions/browser/$dir" "$current/agent/extensions/browser/$dir"
+done
+selector_touched=1
+switch_current "releases/$release_id"
+unit_touched=1
+install_unit "$stage/$unit"
+systemctl daemon-reload
+started=1
+if ! systemctl start "$unit" || ! wait_healthy; then
+  journalctl -u "$unit" -n 30 --no-pager >&2 || true
+  fail 'New release did not pass its local HTTP check.'
+fi
+enable_attempted=1
+systemctl enable "$unit"
+committed=1
+printf '\nPiWeb ready: http://127.0.0.1:%s\nNginx HTTPS template: %s/deploy/nginx.conf\nFirst-run setup code: sudo journalctl -u %s -o cat\n' "$port" "$root" "$unit"

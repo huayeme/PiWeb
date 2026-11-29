@@ -1,0 +1,55 @@
+@import url("/css/ui.css");
+
+/* Onboarding: one quiet column; Signet owns its controls and inherits our tokens. */
+body.onboarding{padding:4rem var(--space-12);--radius-control:.875rem;--control-height:3rem}
+.onboarding .shell{display:block;width:min(18.75rem,100%)}
+.onboard-head{margin-bottom:1.875rem;text-align:center}
+.onboard-brand{display:flex;justify-content:center;margin-bottom:var(--space-10)}
+.onboard-brand .logo{width:3.25rem;height:3.25rem;border-radius:var(--radius-card);display:grid;place-items:center;color:var(--on-accent);background:linear-gradient(180deg,var(--blue-hi),var(--blue))}
+.onboard-brand .logo svg{display:block;width:1.75rem;height:1.75rem}
+.onboarding #site-title{margin:0;font-size:var(--fs-display);font-weight:600;line-height:1.14;letter-spacing:-.018em}
+.onboarding .onboard-head .field-hint{max-width:100%;margin:var(--space-5) auto 0;font-size:var(--fs-control);line-height:1.55;color:var(--text-2);text-wrap:balance}
+.onboarding form{gap:var(--space-8)}
+.onboarding label,.onboarding .field-label{font-size:var(--fs-caption);font-weight:500;color:var(--text-2)}
+
+/* Signet's select popup already uses menu atoms; keep its typography consistent. */
+.onboarding > .menu.dd{font:var(--fs)/var(--lh) var(--font);letter-spacing:-.006em;color:var(--fg)}
+:where(.onboarding > .menu.dd) .item{font-family:inherit;line-height:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.onboarding .custom-sel:focus:not(:focus-visible){box-shadow:none}
+.onboarding .custom-sel:focus-visible,.onboarding > .menu.dd .item:focus-visible{outline:none;outline-offset:0;box-shadow:var(--ring)}
+
+.onboarding .field-note{margin:0;padding-inline:var(--space-1);font-size:var(--fs-caption);line-height:1.5;color:var(--text-2)}
+.onboarding .message{margin:0;padding-inline:var(--space-1);font-size:var(--fs-caption);line-height:1.5;color:var(--text-2);overflow-wrap:anywhere}
+.onboarding .message:empty{display:none}
+#site-signet > .panel > .message{margin-top:var(--space-6)}
+.onboarding form > .message{margin-top:calc(var(--space-5)*-1)}
+/* Step actions: the step's one primary action, with its quiet alternative beside it. */
+.onboard-step-actions{display:flex;align-items:center;gap:var(--space-4)}
+.onboard-step-actions>*{flex:1 1 0;min-width:0;height:var(--control-height);min-height:var(--control-height);margin:0}
+
+/* Signet ships its own control metrics; onboarding keeps the shared atoms instead. */
+.onboarding input{
+  height:var(--control-height);padding:0 var(--space-6);border:1px solid transparent;border-radius:var(--radius-control);
+  background:var(--fill);color:var(--fg);font:var(--input-fs)/1.5 var(--font);
+  transition:border-color .18s var(--ease),box-shadow .18s var(--ease);
+}
+.onboarding .input-wrap input{padding-right:calc(var(--action-size) + var(--space-4))}
+.onboarding input:hover{border-color:transparent}
+.onboarding input:focus{border-color:var(--blue);box-shadow:var(--ring)}
+.onboarding input[aria-invalid="true"],.onboarding input[aria-invalid="true"]:hover{border-color:var(--red)}
+.onboarding input[aria-invalid="true"]:focus{border-color:var(--red);box-shadow:var(--ring-danger)}
+
+.onboarding .primary{
+  position:relative;width:100%;min-height:var(--control-height);height:var(--control-height);padding:0 var(--space-6);border:0;border-radius:var(--radius-control);
+  background:var(--blue);color:var(--on-accent);font:600 var(--control-fs)/var(--fs-title) var(--font);
+  transition:background .18s var(--ease),opacity .18s var(--ease);
+}
+.onboarding .primary:hover:not(:disabled){background:var(--blue-hi)}
+.onboarding .primary:active:not(:disabled){transform:none}
+.onboarding .primary:focus-visible{outline:none;box-shadow:var(--ring)}
+.onboarding .primary:disabled{opacity:.5}
+/* Busy: the label steps aside for an in-place spinner, so the button keeps its size. */
+.onboarding .primary[aria-busy='true']{opacity:1;color:transparent}
+.onboarding .primary[aria-busy='true']::after{content:'';position:absolute;inset:0;margin:auto;width:15px;height:15px;border:2px solid color-mix(in srgb,var(--on-accent) 35%,transparent);border-top-color:var(--on-accent);border-radius:var(--radius-circle);animation:onboarding-spin .75s linear infinite}
+@keyframes onboarding-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.onboarding .primary[aria-busy='true']::after{animation-duration:1.8s}}

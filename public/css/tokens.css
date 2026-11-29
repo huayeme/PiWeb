@@ -1,0 +1,201 @@
+/*
+ * Design tokens: the only place for colors, radii, shadows, type, and motion.
+ * Component and page layers must consume these variables instead of raw values.
+ */
+:root{
+  -webkit-tap-highlight-color:transparent;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,"JetBrains Mono",Consolas,monospace;
+  --ease:cubic-bezier(.32,.72,0,1);
+  --blur:saturate(180%) blur(20px);
+
+  --action-icon:18px; --action-size:32px;
+}
+
+/* Control height: every text control shares one height; icon buttons use --action-size. */
+:root{
+  --control-height:2.25rem;   /* buttons, inputs, selects, steppers, chips, search */
+}
+
+/* Type scale: the roles in the design standard. Nothing else sets a font size. */
+:root{
+  --fs-micro:.6875rem;    /* 11: tags, tree roles */
+  --fs-caption:.75rem;    /* 12: notes, timestamps, errors */
+  --fs-control:.8125rem;  /* 13: buttons, menus, fields, code */
+  --fs-body:.9375rem;     /* 15: body, list names, section titles */
+  --fs-heading:1.0625rem; /* 17: page and panel titles */
+  --fs-title:1.25rem;     /* 20: sheet titles */
+  --fs-glyph:1.5rem;      /* 24: oversized close glyph */
+  --fs-display:1.75rem;   /* 28: onboarding title */
+  --fs:var(--fs-body);
+  --lh:1.6; --pad:10px;
+  --control-fs:var(--fs-control);
+  --input-fs:var(--fs-control);
+  --input-fs-mobile:1rem; /* keeps mobile text inputs at 16px so iOS does not zoom */
+  --text-line:calc(var(--fs)*var(--lh));
+  --bubble:calc(2*var(--pad) + var(--text-line));
+  --avatar:min(var(--bubble),clamp(28px,8vw,44px));
+}
+
+/* Spacing scale for component padding, gaps, and stacks. Page geometry keeps its own numbers. */
+:root{
+  --space-1:.125rem; --space-2:.25rem; --space-3:.375rem; --space-4:.5rem; --space-5:.625rem;
+  --space-6:.75rem; --space-7:.875rem; --space-8:1rem; --space-9:1.125rem; --space-10:1.25rem;
+  --space-12:1.5rem;
+}
+
+/* Radius ladder: six steps plus pill and circle, per the design standard. */
+:root{
+  --radius-xs:.375rem;        /* 6: badges, inline code */
+  --radius-sm:.5rem;          /* 8: small chips */
+  --radius-control:.625rem;   /* 10: buttons, inputs, menu items, code, attachments */
+  --radius-menu:.875rem;      /* 14: menus, notices, confirmations */
+  --radius-card:1.125rem;     /* 18: cards, sheets, form dialogs */
+  --radius-bubble:1.25rem;    /* 20: message bubbles */
+  --radius-composer:1.375rem; /* 22: composer shell */
+  --radius-pill:999px;
+  --radius-circle:50%;
+}
+
+
+html[data-theme="light"],:root{
+  --bg:#f5f5f7; --card:#fff; --fg:#1d1d1f; --dim:#6e6e73; --faint:#86868b;
+  --line:rgba(0,0,0,.08); --hair:rgba(0,0,0,.07); --fill:rgba(120,120,128,.09);
+  --hover:rgba(120,120,128,.13); --glass:rgba(251,251,253,.72); --code:#f6f6f8;
+
+  --side:rgba(252,252,253,.72);
+  --sheen:radial-gradient(1400px 700px at 50% -30%, rgba(0,122,255,.05), transparent 70%);
+  --red:#d70015; --amber:#b25000; --green:#007d3c;
+  --blue:#0071e3; --blue-hi:#0077ed; --blue-press:#0063c8;
+
+  --user-bubble:#e7eef9; --user-fg:var(--fg);
+  --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 22px rgba(0,0,0,.06);
+  --toast-shadow:0 4px 12px rgba(0,0,0,.10),0 1px 2px rgba(0,0,0,.05);
+  --ring:0 0 0 4px rgba(0,113,227,.16);
+}
+html[data-theme="dark"]{
+  --bg:#000; --bg2:#0b0b0d; --card:#1c1c1e; --fg:#f5f5f7; --dim:#98989d; --faint:#8e8e93;
+  --line:rgba(255,255,255,.1); --hair:rgba(255,255,255,.09); --fill:rgba(120,120,128,.2);
+  --hover:rgba(120,120,128,.28); --glass:rgba(24,24,26,.76); --code:#131315;
+
+  --side:rgba(22,22,24,.6);
+  --sheen:radial-gradient(1400px 700px at 50% -30%, rgba(10,132,255,.08), transparent 70%);
+  --bubble-bg:#0a84ff; --bubble-fg:#fff; --red:#ff453a; --amber:#ff9f0a; --green:#30d158;
+  --blue:#0a84ff; --blue-hi:#409cff; --blue-press:#0a7ae0;
+
+  --user-bubble:#2b303a; --user-fg:var(--fg);
+  --shadow:0 1px 2px rgba(0,0,0,.5),0 10px 34px rgba(0,0,0,.5);
+  --toast-shadow:0 6px 20px rgba(0,0,0,.55);
+  --ring:0 0 0 4px rgba(10,132,255,.28);
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]){
+    --bg:#000; --bg2:#0b0b0d; --card:#1c1c1e; --fg:#f5f5f7; --dim:#98989d; --faint:#8e8e93;
+    --line:rgba(255,255,255,.1); --hair:rgba(255,255,255,.09); --fill:rgba(120,120,128,.2);
+    --hover:rgba(120,120,128,.28); --glass:rgba(24,24,26,.76); --code:#131315;
+
+    --side:rgba(22,22,24,.6);
+    --sheen:radial-gradient(1400px 700px at 50% -30%, rgba(10,132,255,.08), transparent 70%);
+    --bubble-bg:#0a84ff; --bubble-fg:#fff; --red:#ff453a; --amber:#ff9f0a; --green:#30d158;
+    --blue:#0a84ff; --blue-hi:#409cff; --blue-press:#0a7ae0;
+
+    --user-bubble:#2b303a; --user-fg:var(--fg);
+    --shadow:0 1px 2px rgba(0,0,0,.5),0 10px 34px rgba(0,0,0,.5);
+    --toast-shadow:0 6px 20px rgba(0,0,0,.55);
+    --ring:0 0 0 4px rgba(10,132,255,.28);
+  }
+}
+
+:root{
+  --on-accent:#fff;
+  --switch-thumb:#fff;
+  --star:#ffcc00;
+  --scrim:rgba(0,0,0,.42);
+  --scrim-soft:rgba(0,0,0,.28);
+  --scrim-medium:rgba(0,0,0,.3);
+  --scrim-strong:rgba(0,0,0,.32);
+  --scrim-image:#0009;
+  --scrim-control:rgba(0,0,0,.55);
+  --scrim-control-hover:rgba(0,0,0,.75);
+  --selection:rgba(0,100,220,.26);
+
+  --shadow-menu:0 14px 44px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.08);
+  --shadow-modal:0 24px 70px rgba(0,0,0,.3),0 2px 8px rgba(0,0,0,.12);
+  --shadow-sheet-page:-12px 0 32px rgba(0,0,0,.10);
+  --shadow-composer:0 1px 2px rgba(0,0,0,.03),0 8px 26px rgba(0,0,0,.05);
+  --shadow-thumb:0 1px 3px rgba(0,0,0,.24),0 3px 10px rgba(0,0,0,.12);
+  --shadow-segment:0 1px 3px rgba(0,0,0,.12);
+  --shadow-accent:0 1px 3px rgba(0,113,227,.35);
+  --shadow-logo:0 8px 22px rgba(0,113,227,.3);
+  --shadow-bubble:0 1px 2px rgba(0,0,0,.12);
+  --shadow-bubble-soft:0 1px 2px rgba(0,0,0,.04);
+  --shadow-inset:inset 0 0 0 1px rgba(0,0,0,.12);
+  --ring-danger:0 0 0 4px color-mix(in srgb, var(--red) 16%, transparent);
+    --status-waking:#b49adf;
+  --status-thinking:#9467cf;
+  --status-executing:#e79838;
+  --status-output:#30a9b4;
+  --status-error:#e45c65;
+  
+  /* Source aliases used by the Signet bridge. */
+  --pi-bg:var(--bg);
+  --pi-card:var(--card);
+  --pi-fg:var(--fg);
+  --pi-dim:var(--dim);
+  --pi-faint:var(--faint);
+  --pi-line:var(--line);
+  --pi-fill:var(--fill);
+  --pi-blue:var(--blue);
+  --pi-blue-hi:var(--blue-hi);
+  --pi-blue-press:var(--blue-press);
+  --pi-red:var(--red);
+  --pi-green:var(--green);
+  --pi-amber:var(--amber);
+  --pi-shadow:var(--shadow);
+  --pi-font:var(--font);
+
+  /* Signet variable contract: Signet keeps its selectors and inherits our values. */
+  --font-ui:var(--pi-font);
+  --surface:var(--pi-card);
+  --surface-solid:var(--pi-card);
+  --thumb:var(--switch-thumb);
+  --field:var(--pi-card);
+  --card-inner:transparent;
+  --text:var(--pi-fg);
+  --text-2:var(--pi-dim);
+  --text-3:var(--pi-faint);
+  --hairline:var(--pi-line);
+  --hairline-2:var(--pi-line);
+  --blue-hover:var(--pi-blue-hi);
+  --blue-press:var(--pi-blue-press);
+  --orange:var(--pi-amber);
+  --radius-ctl:var(--radius-control);
+}
+
+/* Signet's account page sets these locally; supply our values without touching its component rules. */
+.account-page.signet-page{
+  --bg:var(--pi-bg);
+  --surface:var(--pi-card);
+  --text:var(--pi-fg);
+  --text-2:var(--pi-dim);
+  --text-3:var(--pi-faint);
+  --field:var(--pi-card);
+  --hairline:var(--pi-line);
+  --hairline-2:var(--pi-line);
+  --shadow:var(--pi-shadow);
+  --blue:var(--pi-blue);
+  --blue-hover:var(--pi-blue-hi);
+  --blue-press:var(--pi-blue-press);
+  --red:var(--pi-red);
+  --green:var(--pi-green);
+  --orange:var(--pi-amber);
+}
+
+:root{--branch-sage:#37846b;--branch-amber:#a77625;--branch-violet:#8560b3;--branch-slate:#497eaa;--branch-rose:#b2617a;--pane-secondary:#af78e8}
+
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+@media (prefers-color-scheme:light){html:not([data-theme]){color-scheme:light}}
+@media (prefers-color-scheme:dark){html:not([data-theme]){color-scheme:dark}}
+
+@media (max-width:760px){:root{--input-fs:16px}}

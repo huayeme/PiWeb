@@ -1,0 +1,61 @@
+import '../public/chat/voice-rules.js';
+const voiceRules=globalThis.PiVoiceRules;
+
+import path from 'node:path';
+import { moduleFailure } from '../core/module-health.mjs';
+import { t } from '../core/i18n.mjs';
+
+export async function createIndependentRequestHandler({ configDirectory, clientDiagnostics, json, readJson, health }) {
+  const here = specifier => new URL(specifier, import.meta.url).href;
+  const build = async (module, specifier, factory) => {
+    const namespace = await health.load(module, here(specifier));
+    try { return factory(namespace); } catch (error) { health.record(module, error); return health.stub(module); }
+  };
+
+  const appearance = await build("appearance", '../features/settings/appearance-store.mjs', m => m.createAppearanceStore(configDirectory));
+
+  const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
+  const voiceStatus = health.pick("voice", voiceModule, 'voiceStatus');
+  const prepareVoice = health.pick("voice", voiceModule, 'prepareVoice');
+  const transcribeVoice = health.pick("voice", voiceModule, 'transcribeVoice');
+
+  const respondFailure = (res, module, error) => {
+    if (res.headersSent) { res.end(); return true; }
+    json(res, moduleFailure(module, error), 503);
+    return true;
+  };
+  const use = async (module, res, fn) => {
+    try { return await fn(); } catch (error) {
+      if (error?.code === 'MODULE_UNAVAILABLE') return respondFailure(res, error.module || module, error);
+      throw error;
+    }
+  };
+
+  return async function handle(req, res, url) {
+    if (url.pathname === '/api/appearance') {
+      return use("appearance", res, async () => {
+        if (req.method === 'GET') return json(res, appearance.read());
+        if (req.method === 'POST') return json(res, appearance.write(await readJson(req)));
+        return json(res, { error: t('error.unsupportedAction') }, 405);
+      });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/client-diagnostics') {
+      try { await clientDiagnostics(req, res); } catch (error) { console.error('[client-diagnostics]', error.message); if (!res.headersSent) res.writeHead(500).end(); }
+      return;
+    }
+    if (url.pathname === '/api/voice') {
+      return use("voice", res, async () => {
+        if (req.method === 'GET') return json(res, await voiceStatus());
+        if (req.method === 'POST') { void prepareVoice(); return json(res, await voiceStatus()); }
+      });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/voice/transcribe') {
+      return use("voice", res, async () => {
+        const chunks = []; let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > voiceRules.maxWavBytes) { json(res, { error: t('voice.tooLong') }, 413); req.resume(); return; } chunks.push(chunk); }
+        return json(res, { text: await transcribeVoice(Buffer.concat(chunks)) });
+      });
+    }
+    return false;
+  };
+}
