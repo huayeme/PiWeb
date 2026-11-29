@@ -297,6 +297,122 @@
 
     function elementLoading(){const node=document.createElement('div');node.className='set-loading';node.textContent=t('common.loading');return node;}
 
+    function appendUpdates(body) {
+      const title = t('update.title');
+      const section = ui.components.section(title);
+      const check = ui.components.button(t('update.check'), {disabled:true});
+      const install = ui.components.button(t('update.install'), {kind:'primary'});
+      const installed = ui.element('span', 'set-note');
+      const notice = ui.element('span', 'set-note');
+      notice.setAttribute('role', 'status');
+      install.hidden = true;
+      section.dataset.text = [title, check.textContent, install.textContent].join(' ').toLowerCase();
+      const {item} = ui.components.field(title, {control:ui.components.toolbar(installed, check, install, notice)});
+      section.append(ui.components.group(item));
+      body.append(section);
+
+      let selected = null;
+      const say = (key, params) => { notice.textContent = t(key, params); };
+      const showVersion = state => { installed.textContent = t('update.current', {version:state.version}); };
+      const get = async (path = '/api/updates', options = {}) => {
+        const response = await chatFetch(path, {cache:'no-store', ...options});
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).code || 'updateUnavailable');
+        return response.json();
+      };
+      const pause = () => new Promise(resolve => setTimeout(resolve, 2000));
+      const watch = async version => {
+        check.disabled = true;
+        install.hidden = true;
+        say('update.running', {version});
+        const deadline = Date.now() + 36 * 60 * 1000;
+        while (section.isConnected && Date.now() < deadline) {
+          await pause();
+          if (!section.isConnected) return;
+          try {
+            const state = await get();
+            if (state.job?.version !== version) continue;
+            if (state.job.phase === 'failed') {
+              showVersion(state);
+              say('update.failed');
+              check.disabled = false;
+              return;
+            }
+            if (state.job.phase === 'succeeded' && state.version === version) {
+              location.reload();
+              return;
+            }
+          } catch { /* The app can be offline briefly during the restart. */ }
+        }
+        if (section.isConnected) {
+          say('update.statusUnknown');
+          check.disabled = false;
+        }
+      };
+      void get().then(state => {
+        if (!section.isConnected) return;
+        showVersion(state);
+        if (state.job?.phase === 'updating') return watch(state.job.version);
+        if (state.job?.phase === 'failed') say('update.failed');
+        else if (!state.canInstall) say('update.manual');
+        else if (state.job?.phase === 'succeeded' && state.job.version === state.version) say('update.success');
+        check.disabled = false;
+      }).catch(() => {
+        say('update.error');
+        check.disabled = false;
+      });
+      check.onclick = async () => {
+        check.disabled = true;
+        install.hidden = true;
+        selected = null;
+        say('update.checking');
+        let watching = false;
+        try {
+          const state = await get('/api/updates/check');
+          if (!section.isConnected) return;
+          showVersion(state);
+          if (state.job?.phase === 'updating') {
+            watching = true;
+            void watch(state.job.version);
+          } else if (!state.latest) say('update.noRelease');
+          else if (!state.newer) say('update.upToDate');
+          else if (!state.canUpdate) say('update.noSignedPackage', {version:state.latest});
+          else if (!state.canInstall) say('update.manualAvailable', {version:state.latest});
+          else {
+            selected = state.latest;
+            say('update.available', {version:selected});
+            install.hidden = false;
+          }
+        } catch { say('update.checkFailed'); }
+        finally { if (!watching) check.disabled = false; }
+      };
+      install.onclick = async () => {
+        const version = selected;
+        if (!version) return;
+        install.disabled = true;
+        check.disabled = true;
+        let watching = false;
+        try {
+          const yes = await ui.confirmText(t('update.confirm', {version}), {title:t('update.install'), okText:t('update.install')});
+          if (!yes || !section.isConnected) return;
+          await get('/api/updates', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({version})});
+          watching = true;
+          void watch(version);
+        } catch (error) {
+          install.hidden = true;
+          if (error.message === 'updateBusy') {
+            const state = await get().catch(() => null);
+            if (state?.job?.phase === 'updating') {
+              watching = true;
+              void watch(state.job.version);
+            } else say('update.error');
+          } else say(error.message === 'updateVersionChanged' ? 'update.checkAgain' : 'update.error');
+        } finally {
+          install.disabled = false;
+          if (!watching) check.disabled = false;
+        }
+      };
+    }
+
     function appendSite(body) {
       const section = ui.components.section(t('site.security'));
       const password = ui.components.button(t('site.changePassword'));
@@ -411,6 +527,7 @@
 
       appendAppearance(body);
       appendSite(body);
+      appendUpdates(body);
       accounts.append(body);
 
       (async () => {
@@ -463,6 +580,7 @@
         body.innerHTML = "";
         appendAppearance(body);
         appendSite(body);
+        appendUpdates(body);
         accounts.append(body);   
         PiPromptSettings.append(body, {request:chatFetch});
         for (const g of SET.groups || []) {

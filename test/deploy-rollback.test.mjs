@@ -51,12 +51,13 @@ function fixture(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const root = join(dir, 'installed'), bin = join(dir, 'bin'), state = join(dir, 'state');
   const unit = join(dir, 'piweb.service'), source = join(dir, 'source');
-  for (const path of [bin, state, ...['core', 'features', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
+  for (const path of [bin, state, ...['core', 'features/updates', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
     mkdirSync(path, { recursive: true });
   }
   writeFileSync(join(bin, 'mock'), mock, { mode: 0o755 });
   for (const name of ['stat', 'getent', 'id', 'runuser', 'install', 'rsync', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep', 'nologin', 'useradd']) symlinkSync('mock', join(bin, name));
-  for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
+  for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'deploy/update.mjs', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
+  writeFileSync(join(source, 'deploy/enable-updates.sh'), ':\n');
   let staged = script;
   for (const [before, after] of [
     ['root=/opt/piweb\n', `root='${root}'\n`], ['runtime=/opt/piweb-runtime', `runtime='${dir}/runtime'`],
@@ -70,20 +71,36 @@ function fixture(t) {
     staged = staged.replace(before, after);
   }
   writeFileSync(join(source, 'deploy.sh'), staged);
-  const deploy = (version, failVersion = '') => {
+  const deploy = (version, failVersion = '', baseline = '') => {
     writeFileSync(join(source, 'server.mjs'), version + '\n');
     for (const ext of ['browser', 'schedule']) writeFileSync(join(source, 'agent/extensions', ext, 'index.js'), version + '\n');
     return spawnSync('bash', [join(source, 'deploy.sh')], {
       encoding: 'utf8', timeout: 15000,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion, PIWEB_OTA_BASE: baseline },
     });
   };
-  return { root, state, unit, deploy };
+  const check = () => spawnSync('bash', [join(source, 'deploy.sh'), '--check-package'], { encoding: 'utf8', timeout: 5000 });
+  return { root, state, unit, deploy, source, check };
 }
 
 function success(result) {
   assert.equal(result.status, 0, result.stderr || String(result.error));
 }
+
+test('package check fails before deployment if a required updater file is missing', t => {
+  const { root, source, check } = fixture(t);
+  for (const file of ['server.mjs', 'agent/extensions/browser/index.js', 'agent/extensions/schedule/index.js']) writeFileSync(join(source, file), '');
+  success(check());
+  for (const file of ['deploy/update.mjs', 'deploy/enable-updates.sh', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs']) {
+    const path = join(source, file), contents = readFileSync(path);
+    rmSync(path);
+    const result = check();
+    assert.equal(result.status, 1, result.stderr || String(result.error));
+    assert.ok(result.stderr.includes(`Incomplete release: ${file} is missing.`), result.stderr);
+    writeFileSync(path, contents);
+  }
+  assert.ok(!existsSync(root));
+});
 
 test('failed upgrade restores the active release and keeps user data', t => {
   const { root, state, unit, deploy } = fixture(t);
@@ -93,9 +110,13 @@ test('failed upgrade restores the active release and keeps user data', t => {
   writeFileSync(config, 'user config');
   const schedule = join(root, 'agent/extensions/schedule/data/keep');
   writeFileSync(schedule, 'task data');
-  success(deploy('two'));
+  success(deploy('two', '', first));
   const second = readlinkSync(join(root, 'current'));
   assert.notEqual(second, first);
+  const stale = deploy('stale', '', first);
+  assert.equal(stale.status, 1, stale.stderr || String(stale.error));
+  assert.match(stale.stderr, /Installed version changed/);
+  assert.equal(readlinkSync(join(root, 'current')), second);
   const oldUnit = readFileSync(unit, 'utf8');
   assert.match(oldUnit, /Environment=PIWEB_DATA_DIR=/);
   const failed = deploy('broken', 'broken');

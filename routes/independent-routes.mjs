@@ -1,7 +1,7 @@
 import '../public/chat/voice-rules.js';
 const voiceRules=globalThis.PiVoiceRules;
 
-import path from 'node:path';
+import { sendSiteJson } from '../features/settings/site-access.mjs';
 import { moduleFailure } from '../core/module-health.mjs';
 import { t } from '../core/i18n.mjs';
 
@@ -13,6 +13,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
   };
 
   const appearance = await build("appearance", '../features/settings/appearance-store.mjs', m => m.createAppearanceStore(configDirectory));
+  const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates());
 
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
   const voiceStatus = health.pick("voice", voiceModule, 'voiceStatus');
@@ -32,6 +33,23 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
   };
 
   return async function handle(req, res, url) {
+    if (url.pathname === '/api/updates' || url.pathname === '/api/updates/check') {
+      const check = url.pathname.endsWith('/check');
+      try {
+        if (req.method === 'GET') return sendSiteJson(res, 200, await (check ? updates.check() : updates.state()));
+        if (req.method === 'POST' && !check) {
+          const body = await readJson(req, { limit: 512 });
+          return sendSiteJson(res, 202, await updates.install(body?.version));
+        }
+        return sendSiteJson(res, 405, { code: 'updateUnavailable' }, { allow: check ? 'GET' : 'GET, POST' });
+      } catch (error) {
+        if (error.status >= 400 && error.status < 500) {
+          return sendSiteJson(res, error.status, { code: error.status === 409 ? error.code : 'updateUnavailable' });
+        }
+        console.error('[PiWeb updates]', error.message);
+        return sendSiteJson(res, check ? 502 : 503, { code: check ? 'updateCheckFailed' : 'updateUnavailable' });
+      }
+    }
     if (url.pathname === '/api/appearance') {
       return use("appearance", res, async () => {
         if (req.method === 'GET') return json(res, appearance.read());

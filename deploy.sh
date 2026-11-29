@@ -13,17 +13,43 @@ unit_file=/etc/systemd/system/$unit
 releases=$root/releases
 current=$root/current
 
+deploy_files=(nginx.conf update.mjs enable-updates.sh piweb-update.socket piweb-update@.service)
+deploy_paths=()
+for file in "${deploy_files[@]}"; do deploy_paths+=("$source_dir/deploy/$file"); done
+release_dirs=(core features public routes shared vendor)
+bundled_extensions=(browser schedule)
+
 fail() { printf 'PiWeb: %s\n' "$*" >&2; exit 1; }
+check_package() {
+  local file dir ext
+  for dir in "${release_dirs[@]}"; do
+    [[ -d $source_dir/$dir ]] || fail "Incomplete release: $dir/ is missing."
+  done
+  for file in "$source_dir/"{package.json,package-lock.json,server.mjs,vendor/node-signet-1.0.0.tgz,features/updates/releases.mjs,features/updates/service.mjs} "${deploy_paths[@]}"; do
+    [[ -f $file ]] || fail "Incomplete release: ${file#"$source_dir/"} is missing."
+  done
+  for ext in "${bundled_extensions[@]}"; do
+    for file in "$source_dir/agent/extensions/$ext/"{*.js,package.json,index.js}; do
+      [[ -f $file ]] || fail "Incomplete release: ${file#"$source_dir/"} is missing."
+    done
+  done
+}
+if [[ ${1:-} == --check-package && $# == 1 ]]; then
+  check_package
+  exit 0
+fi
+(($# == 0)) || fail 'Usage: bash deploy.sh [--check-package]'
 [[ $EUID == 0 ]] || fail 'Run sudo bash deploy.sh.'
 [[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail 'Linux with systemd is required.'
 for cmd in curl rsync ss runuser useradd getent flock sha256sum tar xz systemctl journalctl nologin; do
   command -v "$cmd" >/dev/null || fail "Missing system command: $cmd"
 done
-for file in package.json package-lock.json server.mjs deploy/nginx.conf vendor/node-signet-1.0.0.tgz agent/extensions/browser/package.json; do
-  [[ -f $source_dir/$file ]] || fail "Incomplete release: $file is missing."
-done
+check_package
 exec 9>/run/piweb-deploy.lock
 flock -n 9 || fail 'Another PiWeb deployment is in progress.'
+if [[ -n ${PIWEB_OTA_BASE:-} && $(readlink -- "$current" || true) != "$PIWEB_OTA_BASE" ]]; then
+  fail 'Installed version changed while the update was being prepared.'
+fi
 
 # Do not adopt an unrelated service or a directory writable by an existing service.
 systemctl show -p Version --value >/dev/null || fail 'Could not reach systemd.'
@@ -207,18 +233,19 @@ install -d -m 0755 "$root" "$releases" "$root/deploy"
 release=$(mktemp -d "$releases/release.XXXXXXXX")
 release_id=${release##*/}
 selector_tmp=$root/.current-$release_id
-for dir in core features public routes shared vendor; do
+for dir in "${release_dirs[@]}"; do
   mkdir "$release/$dir"
   rsync -rt --chmod=D755,F644 "$source_dir/$dir/" "$release/$dir/"
 done
 install -m 0644 "$source_dir/"{package.json,package-lock.json,server.mjs} "$release/"
 install -d -m 0755 "$release/deploy"
-install -m 0644 "$source_dir/deploy/nginx.conf" "$release/deploy/nginx.conf"
+install -m 0644 "${deploy_paths[@]}" "$release/deploy/"
 install -m 0755 "$source_dir/deploy.sh" "$release/deploy.sh"
+ln -sT -- "$node_bin/node" "$release/node"
 if [[ -f $source_dir/README.md ]]; then install -m 0644 "$source_dir/README.md" "$release/"; fi
 mkdir "$release/node_modules"
 rsync -rlt --safe-links "$stage/build/node_modules/" "$release/node_modules/"
-for ext in browser schedule; do
+for ext in "${bundled_extensions[@]}"; do
   install -d -m 0755 "$release/agent/extensions/$ext"
   install -m 0644 "$source_dir/agent/extensions/$ext/"{*.js,package.json} "$release/agent/extensions/$ext/"
 done
@@ -261,6 +288,8 @@ Environment=PATH=$node_bin:/usr/bin:/bin
 Environment=HOST=127.0.0.1
 Environment=PORT=$port
 Environment=PIWEB_DATA_DIR=$root
+Environment=PIWEB_UPDATE_SOCKET=/run/piweb-update/control.sock
+Environment=PIWEB_UPDATE_STATUS=$root/updates/status.json
 Environment=SIGNET_COOKIE_SECURE=1
 Environment=PIWEB_DIAGNOSTICS_LOG=$root/config/client-diagnostics.log
 ExecStart=$node_bin/node $current/server.mjs
@@ -297,7 +326,7 @@ transaction=1
 if [[ -n $fragment ]]; then systemctl stop "$unit"; fi
 link_entry root "$root/deploy.sh" "$current/deploy.sh"
 link_entry root "$root/deploy/nginx.conf" "$current/deploy/nginx.conf"
-for ext in browser schedule; do
+for ext in "${bundled_extensions[@]}"; do
   for file in "$release/agent/extensions/$ext/"{*.js,package.json}; do
     link_entry "$account" "$extensions/$ext/${file##*/}" "$current/agent/extensions/$ext/${file##*/}"
   done
@@ -318,4 +347,7 @@ fi
 enable_attempted=1
 systemctl enable "$unit"
 committed=1
+if ! bash "$release/deploy/enable-updates.sh"; then
+  printf 'PiWeb: in-app updates are unavailable; manual deployment still works.\n' >&2
+fi
 printf '\nPiWeb ready: http://127.0.0.1:%s\nNginx HTTPS template: %s/deploy/nginx.conf\nFirst-run setup code: sudo journalctl -u %s -o cat\n' "$port" "$root" "$unit"

@@ -38,6 +38,8 @@ Nginx 不在同一台服务器上时，把[参考配置](deploy/nginx.conf)交�
 
 ## 升级与备份
 
-从新发布包再次执行同一脚本。脚本先准备新版和依赖，再短暂停止服务并切换版本。新版启动或验活失败时，会切回并重新启动原先运行的版本。通过验活的版本保留在 `/opt/piweb/releases/`。
+在「设置 → PiWeb 更新」查看已安装版本，点击「检查更新」。发现有签名的新稳定版后，可确认「更新并重启」。服务器会验证 GitHub 发布包的签名、构建工作流和版本，再安装并重启。新版启动或验活失败时，会切回并重新启动旧版。
+
+站内更新仅支持 systemd 部署，需要服务器安装近期版本的 [GitHub CLI](https://github.com/cli/cli#installation)（`gh`，无需登录）。旧版用户需先用支持站内更新的发布包手动运行一次 `sudo bash deploy.sh`。若未启用或暂时不可用，仍可从新发布包手动运行同一脚本。通过验活的版本保留在 `/opt/piweb/releases/`；更新日志可通过 `sudo journalctl -u 'piweb-update@*.service'` 查看。
 
 回滚只恢复程序版本，不回退运行数据。升级前请备份 `config/`、`sessions/`、`workspace/` 和 `agent/`，以保留站点密码、模型凭据和聊天数据。版本自带的扩展源码会更新。手工配置的同名 systemd 服务不会被脚本接管。

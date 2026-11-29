@@ -37,6 +37,7 @@ jobs:
       - name: Run tests
         run: |
           bash -n deploy.sh
+          bash -n deploy/enable-updates.sh
           bash -n start.sh
           node --test test/*.test.mjs
           npm run check:css
@@ -48,6 +49,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
@@ -55,7 +58,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Build source package and checksum
+      - name: Build and verify source package
         id: package
         shell: bash
         run: |
@@ -64,13 +67,35 @@ jobs:
           mkdir dist
           git archive --format=tar --prefix=PiWeb/ HEAD | gzip -n > "dist/$archive"
           cd dist
-          tar -tzf "$archive" PiWeb/deploy.sh PiWeb/vendor/node-signet-1.0.0.tgz > /dev/null
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          tar -xzf "$archive" -C "$staging"
+          package="$staging/PiWeb"
+          bash "$package/deploy.sh" --check-package
+          node --input-type=module - "$package" "$RELEASE_TAG" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          const [, , dir, tag] = process.argv;
+          const read = file => JSON.parse(readFileSync(join(dir, file), 'utf8'));
+          const { version } = read('package.json');
+          const lock = read('package-lock.json');
+          if (typeof version !== 'string' || tag !== `v${version}` || lock.version !== version || lock.packages?.['']?.version !== version) {
+            throw new Error('Release tag, package.json and package-lock.json versions must match');
+          }
+          NODE
           sha256sum "$archive" > "$archive.sha256"
           printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+      - name: Sign update package
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ steps.package.outputs.archive }}
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           ARCHIVE: ${{ steps.package.outputs.archive }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
+          cp -- "$BUNDLE" "dist/$ARCHIVE.sigstore.json"
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
-            "dist/$ARCHIVE" "dist/$ARCHIVE.sha256"
+            "dist/$ARCHIVE" "dist/$ARCHIVE.sha256" "dist/$ARCHIVE.sigstore.json"

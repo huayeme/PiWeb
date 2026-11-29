@@ -305,7 +305,7 @@ for (const skip of [false, true]) {
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/setup.html');
     assert.match(await (await request('/setup.html')).text(), /site-install/);
-    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files']) {
+    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
       assert.equal((await fetch(backend + path)).status, 401);
     }
@@ -340,6 +340,15 @@ for (const skip of [false, true]) {
     if (!skip) assert.equal(configured.hasModels, true);
     assert.match(await (await request('/')).text(), /id="chat"/);
     assert.equal((await request('/api/settings')).status, 200);
+    const updates = await request('/api/updates');
+    assert.equal(updates.status, 200);
+    assert.equal(updates.headers.get('cache-control'), 'no-store');
+    const { version } = await updates.json();
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    assert.equal((await request('/api/updates', { data: {version}, csrf: false })).status, 403);
+    const unchanged = await request('/api/updates', { data: {version} });
+    assert.equal(unchanged.status, 409);
+    assert.equal((await unchanged.json()).code, 'updateVersionChanged');
     const cross = await request('/api/settings', { headers: { 'sec-fetch-site': 'same-site', origin: 'http://other.local' } });
     assert.equal(cross.status, 403);
     assert.equal(cross.headers.get('access-control-allow-origin'), null);
