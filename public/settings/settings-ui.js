@@ -6,13 +6,6 @@
     const pretty = model=>model.name || model.id;
     
     let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, footNoteEl = null, footReset = null, footCancel = null, footSave = null, pageHost = null;
-    function appendAppearance(body) {
-      const section = window.PiAppearance?.section?.();
-      if (!section) return;
-      body.append(section);
-      return section;
-    }
-
     const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
     const norm = (v) => (isEmpty(v) ? undefined : v);
     const sameV = (a, b) => JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
@@ -297,19 +290,18 @@
 
     function elementLoading(){const node=document.createElement('div');node.className='set-loading';node.textContent=t('common.loading');return node;}
 
-    function appendUpdates(body) {
+    function appendUpdates(group) {
       const title = t('update.title');
-      const section = ui.components.section(title);
       const check = ui.components.button(t('update.check'), {disabled:true});
       const install = ui.components.button(t('update.install'), {kind:'primary'});
       const installed = ui.element('span', 'set-note');
-      const notice = ui.element('span', 'set-note');
+      const notice = ui.element('div', 'set-note');
       notice.setAttribute('role', 'status');
       install.hidden = true;
-      section.dataset.text = [title, check.textContent, install.textContent].join(' ').toLowerCase();
-      const {item} = ui.components.field(title, {control:ui.components.toolbar(installed, check, install, notice)});
-      section.append(ui.components.group(item));
-      body.append(section);
+      const {item} = ui.components.field(title, {inline:true, control:ui.components.toolbar(installed, check, install)});
+      item.dataset.text = [title, check.textContent, install.textContent].join(' ');
+      item.append(notice);
+      group.append(item);
 
       let selected = null;
       const say = (key, params) => { notice.textContent = t(key, params); };
@@ -325,9 +317,9 @@
         install.hidden = true;
         say('update.running', {version});
         const deadline = Date.now() + 36 * 60 * 1000;
-        while (section.isConnected && Date.now() < deadline) {
+        while (item.isConnected && Date.now() < deadline) {
           await pause();
-          if (!section.isConnected) return;
+          if (!item.isConnected) return;
           try {
             const state = await get();
             if (state.job?.version !== version) continue;
@@ -343,13 +335,13 @@
             }
           } catch { /* The app can be offline briefly during the restart. */ }
         }
-        if (section.isConnected) {
+        if (item.isConnected) {
           say('update.statusUnknown');
           check.disabled = false;
         }
       };
       void get().then(state => {
-        if (!section.isConnected) return;
+        if (!item.isConnected) return;
         showVersion(state);
         if (state.job?.phase === 'updating') return watch(state.job.version);
         if (state.job?.phase === 'failed') say('update.failed');
@@ -368,7 +360,7 @@
         let watching = false;
         try {
           const state = await get('/api/updates/check');
-          if (!section.isConnected) return;
+          if (!item.isConnected) return;
           showVersion(state);
           if (state.job?.phase === 'updating') {
             watching = true;
@@ -393,7 +385,7 @@
         let watching = false;
         try {
           const yes = await ui.confirmText(t('update.confirm', {version}), {title:t('update.install'), okText:t('update.install')});
-          if (!yes || !section.isConnected) return;
+          if (!yes || !item.isConnected) return;
           await get('/api/updates', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({version})});
           watching = true;
           void watch(version);
@@ -413,17 +405,11 @@
       };
     }
 
-    function appendSite(body) {
-      const section = ui.components.section(t('site.security'));
+    function appendSite(group) {
       const password = ui.components.button(t('site.changePassword'));
-      const heading = [t('site.security'), t('site.password'), password.textContent].join(' ');
-      section.dataset.text = heading.toLowerCase();
-      const actions = ui.components.field(t('site.password'), {
-        control: ui.components.toolbar(password),
-      }).item;
-      actions.dataset.text = [t('site.password'), password.textContent].join(' ').toLowerCase();
-      section.append(ui.components.group(actions));
-      body.append(section);
+      const {item} = ui.components.field(t('site.password'), {inline:true, control:password});
+      item.dataset.text = [t('site.security'), t('site.password'), password.textContent].join(' ');
+      group.append(item);
 
       password.onclick = () => {
         const page = pageHost.push({ title: t('site.changePassword') });
@@ -497,12 +483,22 @@
       };
     }
 
+    function settingsSection(title, {note = '', folded = false} = {}) {
+      if (!folded) return ui.components.section(title, {note});
+      const section = ui.element('details', 'set-sec');
+      const head = ui.element('summary', 'set-sec-head');
+      const mark = ui.element('span', 'set-disclosure');
+      mark.innerHTML = ui.icons.disclosure;
+      head.append(mark, ui.element('span', 'st', title));
+      if (note) head.append(ui.element('span', 'sn', note));
+      section.append(head);
+      return section;
+    }
+
     function openSettings() {
       if (sheet) return;
 
       const {back,foot,search}=ui.components.sheet({title:t('settings.title'),search:true,onClose:closeSettings,className:'settings-sheet'});
-      search.id='setSearch';
-      back.querySelector('.sheet-body').append(elementLoading());
       const note=document.createElement('div');note.className='foot-note';
       const reset=ui.components.button(t('settings.reset'),{kind:'danger'});reset.hidden=true;
       const cancel=ui.components.button(t('settings.discard'));cancel.hidden=true;
@@ -510,44 +506,83 @@
       foot.append(note,reset,cancel,save);
       footReset=reset;footCancel=cancel;footSave=save;footNoteEl=note;
 
-      const body = back.querySelector(".sheet-body");
-      const footNote = note;
-      const okBtn = save;
-      const cancelBtn = cancel;
-
-      back.querySelector(".x").onclick = closeSettings;
+      const body = back.querySelector('.sheet-body');
+      const loading = elementLoading();
+      const none = ui.element('div', 'set-none', t('settings.noMatch'));
+      none.hidden = true;
+      const priorDisclosure = new WeakMap();
+      const applySearch = () => {
+        const q = search.value.trim().toLowerCase();
+        let visible = 0;
+        for (const section of body.querySelectorAll(':scope > .set-sec')) {
+          const groupHit = !!q && (section.dataset.text || '').toLowerCase().includes(q);
+          let shown = false;
+          for (const row of section.querySelectorAll('.set-item')) {
+            const providers = [...row.querySelectorAll('.acc-row .an')].map(node => node.textContent);
+            const hit = !q || groupHit || [row.dataset.text, ...providers].join(' ').toLowerCase().includes(q);
+            row.toggleAttribute('data-search-hidden', !hit);
+            if (hit && !row.hidden) shown = true;
+          }
+          const keep = !q || groupHit || shown;
+          section.toggleAttribute('data-search-hidden', !keep);
+          if (keep) visible++;
+          if (section.tagName !== 'DETAILS') continue;
+          if (q) {
+            if (!priorDisclosure.has(section)) priorDisclosure.set(section, section.open);
+            section.open = keep || priorDisclosure.get(section);
+          } else if (priorDisclosure.has(section)) {
+            section.open = priorDisclosure.get(section);
+            priorDisclosure.delete(section);
+          }
+        }
+        none.hidden = !q || visible > 0 || loading.isConnected;
+      };
+      search.oninput = applySearch;
       cancel.onclick = closeSettings;
-      back.onclick = (e) => { if (e.target === back) closeSettings(); };
+      back.onclick = e => { if (e.target === back) closeSettings(); };
 
-      document.body.classList.add("sheet-open");
+      document.body.classList.add('sheet-open');
       document.body.appendChild(back);
       sheet = back;
-      pageHost = createPageHost(back.querySelector(".sheet"));
+      pageHost = createPageHost(back.querySelector('.sheet'));
       accounts.attachHost(pageHost);
 
-      appendAppearance(body);
-      appendSite(body);
-      appendUpdates(body);
-      accounts.append(body);
+      const appearance = window.PiAppearance?.section?.();
+      if (appearance) body.append(appearance);
+      const modelTitle = t('settings.modelAndPrompts');
+      const models = settingsSection(modelTitle);
+      models.dataset.text = [modelTitle, t('settings.group.model')].join(' ');
+      const modelRows = ui.components.group();
+      models.append(modelRows);
+      accounts.append(modelRows, {onListChange:applySearch});
+      modelRows.append(PiPromptSettings.systemRow({request:chatFetch}));
+      const siteTitle = t('settings.siteManagement');
+      const site = settingsSection(siteTitle, {note:t('settings.siteManagementNote'), folded:true});
+      site.dataset.text = siteTitle;
+      const siteRows = ui.components.group();
+      site.append(siteRows);
+      appendSite(siteRows);
+      appendUpdates(siteRows);
+      body.append(models, loading, site, none);
 
       (async () => {
         let data;
         try { data = await appData.read('settings'); }
         catch (e) { data = { error: t('settings.readFailed') + e.message }; }
-        if (sheet !== back) return; 
+        if (sheet !== back) return;
+        loading.remove();
         if (data.error) {
-          body.innerHTML = "";
-          footNote.textContent = data.error;
-          footNote.classList.add("err");
+          note.textContent = data.error;
+          note.classList.add('err');
+          applySearch();
           return;
         }
-        fillSettings(back, data);
+        fillSettings(data, {modelRows, site, applySearch});
       })();
     }
 
-    function fillSettings(back, data) {
+    function fillSettings(data, {modelRows, site, applySearch}) {
       data = window.PiSettingsPresentation.decorate(data);
-      const body = back.querySelector(".sheet-body");
       const footNote = footNoteEl;
       const okBtn = footSave;
       const cancelBtn = footCancel;
@@ -571,80 +606,28 @@
         footNote.classList.remove("err");
       };
 
-      const none = document.createElement("div");
-      none.className = "set-none";
-      none.textContent = t('settings.noMatch');
-      none.hidden = true;
-
+      const rowGroups = new Map([['model', modelRows]]);
+      for (const group of SET.groups || []) {
+        if (rowGroups.has(group.id) || !SET.settings.some(item => item.group === group.id)) continue;
+        const section = settingsSection(group.title, {note:group.note, folded:group.advanced});
+        section.dataset.text = [group.title, group.note].join(' ');
+        const rows = ui.components.group();
+        section.append(rows);
+        site.before(section);
+        rowGroups.set(group.id, rows);
+      }
       const renderRows = () => {
-        body.innerHTML = "";
-        appendAppearance(body);
-        appendSite(body);
-        appendUpdates(body);
-        accounts.append(body);   
-        PiPromptSettings.append(body, {request:chatFetch});
-        for (const g of SET.groups || []) {
-          const items = SET.settings.filter((s) => s.group === g.id);
-          if (!items.length) continue;
-          const sec = document.createElement(g.advanced ? "details" : "section");
-          sec.className = "set-sec";
-          sec.dataset.text = (g.title + " " + (g.note || "")).toLowerCase();
-          const h = document.createElement(g.advanced ? "summary" : "div");
-          h.className = "set-sec-head";
-          if (g.advanced) {
-            const mark = document.createElement("span");
-            mark.className = "set-disclosure";
-            mark.innerHTML = ui.icons.disclosure;
-            h.append(mark);
-          }
-          const title = document.createElement("span");
-          title.className = "st";
-          title.textContent = g.title;
-          const nt = document.createElement("span");
-          nt.className = "sn";
-          nt.textContent = g.note || "";
-          h.append(title, nt);
-          sec.appendChild(h);
-          for (const s of items) {
-            const row = buildRow(s, refreshFoot);
-            
-            row.dataset.text = [s.label, s.desc, s.key, s.group].filter(Boolean).join(" ").toLowerCase();
-            sec.appendChild(row);
-          }
-          body.appendChild(sec);
+        for (const rows of rowGroups.values()) {
+          for (const row of rows.querySelectorAll(':scope > [data-key]')) row.remove();
         }
-        body.appendChild(none);
-        ui.components.groupFields(body);
+        for (const s of SET.settings) {
+          const row = buildRow(s, refreshFoot);
+          row.dataset.text = [s.label, s.desc, s.key, s.group].filter(Boolean).join(' ');
+          rowGroups.get(s.group)?.append(row);
+        }
         applySearch();
       };
       rebuildAllSettings = renderRows;
-
-      const search = back.querySelector("#setSearch");
-
-      // Search reads the sections that are on screen, including the site and account ones,
-      // so a hit anywhere keeps "no match" away instead of contradicting what is visible.
-      const applySearch = () => {
-        const q = search.value.trim().toLowerCase();
-        let visible = 0;
-        for (const sec of body.querySelectorAll(":scope > .set-sec")) {
-          const own = (sec.dataset.text || "").toLowerCase();
-          const groupHit = !!q && (own.includes(q) ||
-            [...sec.querySelectorAll(".acc-row")].some(row => (row.textContent || "").toLowerCase().includes(q)));
-          let shown = 0;
-          for (const row of sec.querySelectorAll(".set-item")) {
-            const hit = !q || groupHit || (row.dataset.text || "").toLowerCase().includes(q);
-            row.toggleAttribute('data-search-hidden', !hit);
-            if (hit && !row.hidden) shown++;
-          }
-          const keep = !q || groupHit || shown > 0;
-          sec.toggleAttribute('data-search-hidden', !keep);
-          if (!keep) continue;
-          visible++;
-          if (q && sec.tagName === "DETAILS") sec.open = true;
-        }
-        none.hidden = !q || visible > 0;
-      };
-      search.oninput = applySearch;
 
       resetAllBtn.onclick = async () => {
         const n = savedCount();

@@ -108,13 +108,12 @@
     document.body.append(dialog); dialog.showModal();
     await load();
   }
-  function append(body, {request}) {
-    const c = PiUI.components, section = c.section(t('prompt.section'));
-    section.dataset.text = [t('prompt.section'), t('prompt.system'), 'system prompt'].join(' ');
+  function systemRow({request}) {
+    const c = PiUI.components;
     const button = c.button(t('prompt.editSystem'), {onClick:() => open({request, scope:'system'})});
-    const row = c.field(t('prompt.system'), {control:c.toolbar(button)}).item;
-    row.dataset.text = section.dataset.text;
-    section.append(c.group(row)); body.append(section); return section;
+    const {item} = c.field(t('prompt.system'), {inline:true, control:button});
+    item.dataset.text = [t('prompt.section'), t('prompt.system'), button.textContent, 'system prompt'].join(' ');
+    return item;
   }
-  window.PiPromptSettings = {open, append};
+  window.PiPromptSettings = {open, systemRow};
 })();

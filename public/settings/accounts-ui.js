@@ -4,7 +4,7 @@
     
     const ACC_KIND = { oauth: t('acc.kind.oauth'), api_key: 'API Key' };
     const ACC_SOURCE = { env: t('acc.source.env'), stored: t('acc.source.stored'), config: t('acc.source.config') };
-    let pageHost = null;
+    let pageHost = null, accountList, onAccountListChange;
 
     const authText = (id) => "auth-text:" + id;
 
@@ -15,33 +15,32 @@
     }
 
     const accEl = ui.element;
-    function accountSection(box) {
-      
-      const sec = accEl("section", "set-sec set-acc");
-      sec.dataset.text = [t('acc.title'), 'account', t('acc.login'), t('acc.logout'), t('acc.provider'), 'api key', t('acc.kind.oauth')].join(' ');
-      const head = accEl("div", "set-sec-head");
-      head.append(accEl("span", "st", t('acc.title')));
-      const list = accEl("div", "acc-list");
-      const acts = accEl("div", "set-acts");
+    function appendAccounts(group, {onListChange} = {}) {
+      const title = t('settings.providerAccounts');
+      const list = accEl('div', 'acc-list');
       const addBtn = ui.components.button(t('acc.add'));
       const reloadBtn = ui.components.button(t('acc.refresh'));
-      acts.append(addBtn, reloadBtn);
-      const actionRow=accEl("div","set-item");actionRow.append(acts);
-      sec.append(head,ui.components.group(list,actionRow));
-      box.appendChild(sec);
-      addBtn.onclick = () => openAccounts();
+      const {item} = ui.components.field(title, {inline:true, control:ui.components.toolbar(addBtn, reloadBtn)});
+      item.dataset.text = [title, t('acc.title'), 'account', t('acc.login'), t('acc.logout'), t('acc.provider'), 'api key', t('acc.kind.oauth'), addBtn.textContent, reloadBtn.textContent].join(' ');
+      item.append(list);
+      group.append(item);
+      accountList = list;
+      onAccountListChange = onListChange;
+      addBtn.onclick = openAccounts;
       reloadBtn.onclick = () => refreshAccounts(list);
       refreshAccounts(list);
-      accountSection.list = list;   
-      return sec;
     }
 
     function rebuildAccounts() {
-      const list = accountSection.list;
-      if (list && list.isConnected) refreshAccounts(list);
+      if (accountList?.isConnected) refreshAccounts(accountList);
     }
 
     async function refreshAccounts(list) {
+      try { await renderAccounts(list); }
+      finally { if (list === accountList && list.isConnected) onAccountListChange?.(); }
+    }
+
+    async function renderAccounts(list) {
       list.innerHTML = "";
       list.appendChild(accEl("div", "acc-empty", t('acc.reading')));
       let d;
@@ -261,7 +260,7 @@
       deliverAuthEvent(e);
     }
 
-    return {append:accountSection, handleEvent:handleAuthEvent, close:closeAuthSheet, attachHost:(host)=>{pageHost=host;}, get opened(){return !!pageHost && pageHost.depth>0;}};
+    return {append:appendAccounts, handleEvent:handleAuthEvent, close:closeAuthSheet, attachHost:(host)=>{pageHost=host;}, get opened(){return !!pageHost && pageHost.depth>0;}};
   }
   window.PiAccountsUI = {create};
 })();

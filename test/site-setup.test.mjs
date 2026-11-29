@@ -203,6 +203,44 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   assert.equal(await right.locator('#send').isDisabled(), true);
   assert.equal(await ready(left, a, aId), leftId);
 
+  await t.test('settings group model controls and disclose site management on demand or search', async () => {
+    const header = left.locator('header > .header-actions');
+    await header.getByRole('button', {name:'设置', exact:true}).click();
+    const settings = left.getByRole('dialog', {name:'设置', exact:true});
+    const sections = settings.locator('.sheet-body > .set-sec');
+    assert.equal(await sections.first().locator('.st').textContent(), '外观');
+    assert.equal(await sections.nth(1).locator('.st').textContent(), '模型与提示词');
+    const models = sections.nth(1).locator(':scope > .set-group');
+    await models.getByRole('button', {name:'添加账户', exact:true}).waitFor();
+    await models.getByRole('button', {name:'编辑系统提示词', exact:true}).waitFor();
+    await models.getByText('默认厂商', {exact:true}).waitFor();
+    const site = sections.filter({has:left.getByText('站点管理', {exact:true})});
+    const changePassword = site.getByRole('button', {name:'更改站点密码', exact:true});
+    const check = site.getByRole('button', {name:'检查更新', exact:true});
+    assert.equal(await changePassword.isVisible(), false);
+    assert.equal(await check.isVisible(), false);
+    const search = settings.getByPlaceholder('搜索设置…');
+    await search.fill('检查更新');
+    await check.waitFor();
+    assert.equal(await changePassword.isVisible(), false);
+    assert.equal(await models.isVisible(), false);
+    await search.fill('');
+    assert.equal(await check.isVisible(), false);
+    await site.locator('summary').press('Enter');
+    await changePassword.waitFor();
+    await check.waitFor();
+    await search.fill('系统提示词');
+    await models.getByRole('button', {name:'编辑系统提示词', exact:true}).waitFor();
+    assert.equal(await models.getByRole('button', {name:'添加账户', exact:true}).isVisible(), false);
+    await search.fill('');
+    await check.waitFor();
+    const viewport = left.viewportSize();
+    await left.setViewportSize({width:390, height:800});
+    assert.equal(await settings.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth), true);
+    await left.setViewportSize(viewport);
+    await settings.getByRole('button', {name:'关闭', exact:true}).click();
+  });
+
   await t.test('top-bar logout confirms and returns to sign-in with the workspace link', async () => {
     const link = new URLSearchParams({workspace:aId, session:leftId});
     await left.goto(`${origin}/?${link}`);
@@ -212,7 +250,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await logout.locator('svg[aria-hidden="true"]').count(), 1);
     await header.getByRole('button', {name:'设置', exact:true}).click();
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
-    await settings.getByRole('button', {name:'更改站点密码', exact:true}).waitFor();
+    await settings.getByText('站点管理', {exact:true}).waitFor();
     assert.equal(await settings.getByRole('button', {name:'退出站点', exact:true}).count(), 0);
     await settings.getByRole('button', {name:'关闭', exact:true}).click();
 

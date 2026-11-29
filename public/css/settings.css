@@ -71,10 +71,11 @@
 .set-err{margin-top:var(--space-3);font-size:var(--fs-caption);color:var(--red)}
 .stack{display:flex;flex-direction:column;gap:var(--space-3);width:100%}
 .set-acts{display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap;margin-top:var(--space-5)}
-.set-group>.acc-list{border-radius:0;background:transparent}
 .set-group>.set-item>.set-acts:first-child{margin-top:0}
-.settings-sheet .set-acc .acc-list{border-radius:var(--radius-card) var(--radius-card) 0 0}
-.settings-sheet .set-acc>.set-acts{margin:0;padding:var(--space-6) var(--space-8);background:var(--card);border-top:1px solid var(--hair);border-radius:0 0 var(--radius-card) var(--radius-card)}
+.settings-sheet .set-head>.set-ctl>.set-acts{margin-top:0}
+.settings-sheet .set-item>.set-note:not(:empty){margin-top:var(--space-4)}
+.settings-sheet .set-item>.acc-list{padding:0;border-radius:0;background:transparent}
+.settings-sheet .acc-list>:is(.acc-row,.acc-empty){padding-block:var(--space-4)}
 
 .chat-management-avatar{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-6)}
 .chat-management-avatar .set-acts{margin-top:0}
