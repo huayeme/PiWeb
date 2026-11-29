@@ -41,6 +41,8 @@ fi
 (($# == 0)) || fail 'Usage: bash deploy.sh [--check-package]'
 [[ $EUID == 0 ]] || fail 'Run sudo bash deploy.sh.'
 [[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail 'Linux with systemd is required.'
+# Older updater services invoke this script with a PATH that omits system administration tools.
+export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/sbin:/sbin"
 for cmd in curl rsync ss runuser useradd getent flock sha256sum tar xz systemctl journalctl nologin; do
   command -v "$cmd" >/dev/null || fail "Missing system command: $cmd"
 done

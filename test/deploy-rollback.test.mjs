@@ -49,13 +49,14 @@ esac
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-deploy-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const root = join(dir, 'installed'), bin = join(dir, 'bin'), state = join(dir, 'state');
+  const root = join(dir, 'installed'), bin = join(dir, 'bin'), sbin = join(dir, 'sbin'), state = join(dir, 'state');
   const unit = join(dir, 'piweb.service'), source = join(dir, 'source');
-  for (const path of [bin, state, ...['core', 'features/updates', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
+  for (const path of [bin, sbin, state, ...['core', 'features/updates', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
     mkdirSync(path, { recursive: true });
   }
   writeFileSync(join(bin, 'mock'), mock, { mode: 0o755 });
-  for (const name of ['stat', 'getent', 'id', 'runuser', 'install', 'rsync', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep', 'nologin', 'useradd']) symlinkSync('mock', join(bin, name));
+  for (const name of ['stat', 'getent', 'id', 'install', 'rsync', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep']) symlinkSync('mock', join(bin, name));
+  for (const name of ['runuser', 'nologin', 'useradd']) symlinkSync(join(bin, 'mock'), join(sbin, name));
   for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'deploy/update.mjs', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
   writeFileSync(join(source, 'deploy/enable-updates.sh'), ':\n');
   let staged = script;
@@ -66,6 +67,7 @@ function fixture(t) {
     ["[[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail 'Linux with systemd is required.'", ':'],
     ['/run/piweb-deploy.lock', `'${dir}/deploy.lock'`], ['/opt/.piweb-deploy.XXXXXXXX', `'${dir}/stage.XXXXXXXX'`],
     ['node_bin=/usr/bin', `node_bin='${bin}'`],
+    ['/usr/local/sbin:/usr/sbin:/sbin', sbin],
   ]) {
     assert.ok(staged.includes(before), before);
     staged = staged.replace(before, after);
@@ -76,7 +78,8 @@ function fixture(t) {
     for (const ext of ['browser', 'schedule']) writeFileSync(join(source, 'agent/extensions', ext, 'index.js'), version + '\n');
     return spawnSync('bash', [join(source, 'deploy.sh')], {
       encoding: 'utf8', timeout: 15000,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion, PIWEB_OTA_BASE: baseline },
+      // Match the v0.1.2/v0.1.3 updater environment, where sbin is not inherited.
+      env: { ...process.env, PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion, PIWEB_OTA_BASE: baseline },
     });
   };
   const check = () => spawnSync('bash', [join(source, 'deploy.sh'), '--check-package'], { encoding: 'utf8', timeout: 5000 });
@@ -102,7 +105,7 @@ test('package check fails before deployment if a required updater file is missin
   assert.ok(!existsSync(root));
 });
 
-test('failed upgrade restores the active release and keeps user data', t => {
+test('the old updater PATH supports upgrading and rolling back without losing data', t => {
   const { root, state, unit, deploy } = fixture(t);
   success(deploy('one'));
   const first = readlinkSync(join(root, 'current'));

@@ -10,7 +10,7 @@ ExecStart=/usr/bin/flock -n -E 75 /opt/piweb/updates/lock /opt/piweb/current/nod
 StandardInput=socket
 StandardOutput=journal
 StandardError=journal
-Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RuntimeMaxSec=30min
 TimeoutStopSec=90s
 SuccessExitStatus=75
