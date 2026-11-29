@@ -48,23 +48,29 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Build source package and checksum
+        id: package
         shell: bash
         run: |
+          safe_tag=${RELEASE_TAG//[^a-zA-Z0-9._-]/_}
+          archive="PiWeb-${safe_tag}-$(date -u +%Y%m%d)-linux-src.tar.gz"
           mkdir dist
-          git archive --format=tar --prefix=PiWeb/ HEAD | gzip -n > dist/PiWeb.tar.gz
+          git archive --format=tar --prefix=PiWeb/ HEAD | gzip -n > "dist/$archive"
           cd dist
-          tar -tzf PiWeb.tar.gz PiWeb/deploy.sh PiWeb/vendor/node-signet-1.0.0.tgz > /dev/null
-          sha256sum PiWeb.tar.gz > PiWeb.tar.gz.sha256
+          tar -tzf "$archive" PiWeb/deploy.sh PiWeb/vendor/node-signet-1.0.0.tgz > /dev/null
+          sha256sum "$archive" > "$archive.sha256"
+          printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
-            dist/PiWeb.tar.gz dist/PiWeb.tar.gz.sha256
+            "dist/$ARCHIVE" "dist/$ARCHIVE.sha256"
