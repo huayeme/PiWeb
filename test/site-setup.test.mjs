@@ -293,12 +293,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
     const sections = settings.locator('.sheet-body > .set-sec');
     assert.equal(await sections.first().locator('.st').textContent(), '外观');
-    assert.equal(await sections.nth(1).locator('.st').textContent(), '模型与提示词');
+    assert.equal(await sections.nth(1).locator('.st').textContent(), '服务商与模型');
     const models = sections.nth(1).locator(':scope > .set-group');
     await models.getByRole('button', {name:'添加账户', exact:true}).waitFor();
     await models.getByRole('button', {name:'编辑系统提示词', exact:true}).waitFor();
     await models.getByText('默认厂商', {exact:true}).waitFor();
     const site = sections.filter({has:left.getByText('站点管理', {exact:true})});
+    assert.equal((await site.locator('summary').textContent()).trim(), '站点管理');
     const changePassword = site.getByRole('button', {name:'更改站点密码', exact:true});
     const check = site.getByRole('button', {name:'检查更新', exact:true});
     assert.equal(await changePassword.isVisible(), false);

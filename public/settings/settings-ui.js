@@ -592,7 +592,7 @@
 
       const appearance = window.PiAppearance?.section?.();
       if (appearance) body.append(appearance);
-      const modelTitle = t('settings.modelAndPrompts');
+      const modelTitle = t('settings.providersAndModels');
       const models = settingsSection(modelTitle);
       models.dataset.text = [modelTitle, t('settings.group.model')].join(' ');
       const modelRows = ui.components.group();
@@ -600,7 +600,7 @@
       accounts.append(modelRows, {onListChange:applySearch});
       modelRows.append(PiPromptSettings.systemRow({request:chatFetch}));
       const siteTitle = t('settings.siteManagement');
-      const site = settingsSection(siteTitle, {note:t('settings.siteManagementNote'), folded:true});
+      const site = settingsSection(siteTitle, {folded:true});
       site.dataset.text = siteTitle;
       const siteRows = ui.components.group();
       site.append(siteRows);
