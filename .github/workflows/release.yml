@@ -1,0 +1,70 @@
+name: Release PiWeb
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/agent/extensions/browser/.browsers
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium for tests
+        working-directory: agent/extensions/browser
+        run: |
+          npm install --no-package-lock --ignore-scripts --omit=dev --no-audit --no-fund
+          node node_modules/playwright/cli.js install --with-deps chromium
+      - name: Run tests
+        run: |
+          bash -n deploy.sh
+          bash -n start.sh
+          node --test test/*.test.mjs
+          npm run check:css
+          npm run check:layout
+
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build source package and checksum
+        shell: bash
+        run: |
+          mkdir dist
+          git archive --format=tar --prefix=PiWeb/ HEAD | gzip -n > dist/PiWeb.tar.gz
+          cd dist
+          tar -tzf PiWeb.tar.gz PiWeb/deploy.sh PiWeb/vendor/node-signet-1.0.0.tgz > /dev/null
+          sha256sum PiWeb.tar.gz > PiWeb.tar.gz.sha256
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
+            dist/PiWeb.tar.gz dist/PiWeb.tar.gz.sha256
