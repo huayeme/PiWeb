@@ -4,6 +4,7 @@ import { isNewer, isVersion, latestRelease } from './releases.mjs';
 
 const packageFile = new URL('../../package.json', import.meta.url);
 const MAX_UPDATING_MS = 35 * 60 * 1000;
+const UPDATE_STEPS = new Set(['downloading', 'verifying', 'installing', 'restarting']);
 const error = (status, code) => Object.assign(new Error(code), { status, code });
 
 export function requestInstall(path, tag) {
@@ -54,7 +55,9 @@ export async function createUpdates({
     catch (err) { if (err.code === 'ENOENT') return null; throw err; }
     if (!['updating', 'succeeded', 'failed'].includes(state?.phase) || !isVersion(state.version) || !Number.isFinite(state.at)) return null;
     const stale = state.phase === 'updating' && now() - state.at >= MAX_UPDATING_MS;
-    return { phase: stale ? 'failed' : state.phase, version: state.version };
+    const job = { phase: stale ? 'failed' : state.phase, version: state.version };
+    if (UPDATE_STEPS.has(state.step)) job.step = state.step;
+    return job;
   };
   const state = async () => ({ version, canInstall: await available(), job: await status() });
   return {

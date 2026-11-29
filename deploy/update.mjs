@@ -36,11 +36,29 @@ async function download({ url, size }, destination) {
   throw new Error('Too many release download redirects');
 }
 
-function run(command, args, options = {}) {
+function run(command, args, { onRestart, ...options } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'inherit', 'inherit'], ...options });
+    const child = spawn(command, args, { stdio: ['ignore', 'inherit', 'inherit', ...(onRestart ? ['pipe'] : [])], ...options });
+    let reporting;
+    if (onRestart) {
+      const marker = 'restarting\n';
+      let received = '';
+      child.stdio[3].on('error', err => console.error('[PiWeb update progress]', err.message));
+      child.stdio[3].on('data', chunk => {
+        if (received === null) return;
+        received += chunk.subarray(0, marker.length - received.length).toString('ascii');
+        if (received === marker) {
+          received = null;
+          reporting = Promise.resolve().then(onRestart).catch(err => console.error('[PiWeb update progress]', err.message));
+        } else if (!marker.startsWith(received)) received = null;
+      });
+    }
     child.once('error', reject);
-    child.once('exit', (code, signal) => code === 0 ? resolve() : reject(new Error(`${command} failed (${signal ?? code})`)));
+    child.once('close', async (code, signal) => {
+      await reporting;
+      if (code === 0) resolve();
+      else reject(new Error(`${command} failed (${signal ?? code})`));
+    });
   });
 }
 
@@ -57,22 +75,27 @@ async function unpack(archive, stage) {
   return join(stage, 'PiWeb');
 }
 
-export async function applyUpdate({ tag, current, baseline, stage }, {
+export async function applyUpdate({ tag, current, baseline, stage, progress = async () => {} }, {
   latest = latestRelease, commit = releaseCommit, downloadAsset = download, verifyAsset = verify, extract = unpack,
-  deploy = (script, expected) => run('/usr/bin/bash', [script], { env: { ...process.env, PIWEB_OTA_BASE: expected } }),
+  deploy = (script, expected, onRestart) => run('/usr/bin/bash', [script], {
+    env: { ...process.env, PIWEB_OTA_BASE: expected, PIWEB_OTA_RESTART_REPORT: '1' }, onRestart,
+  }),
 } = {}) {
   if (typeof tag !== 'string' || !tag.startsWith('v') || !isNewer(tag.slice(1), current)) throw new Error('Update must be newer than the installed version');
   const release = await latest();
   if (release?.tag !== tag || !release.files) throw new Error('Requested version is not the latest signed release');
   const sha = await commit(tag);
   const archive = join(stage, 'release.tar.gz'), bundle = join(stage, 'release.sigstore.json');
+  await progress('downloading');
   await downloadAsset(release.files.archive, archive);
   await downloadAsset(release.files.bundle, bundle);
+  await progress('verifying');
   await verifyAsset({ archive, bundle, tag, sha, stage });
   const source = await extract(archive, stage);
   const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
   if (manifest.name !== 'PiWeb' || manifest.version !== tag.slice(1)) throw new Error('Signed package version does not match the release tag');
-  await deploy(join(source, 'deploy.sh'), baseline);
+  await progress('installing');
+  await deploy(join(source, 'deploy.sh'), baseline, () => progress('restarting'));
 }
 
 function receive(socket) {
@@ -99,10 +122,10 @@ function receive(socket) {
 export async function serveUpdate(socket, { root = ROOT, owner = 0, apply = applyUpdate, log = console.error } = {}) {
   const updateDir = join(root, 'updates');
   const base = join(root, 'current');
-  let stage, tag, accepted = false;
+  let stage, tag, step, startedAt, accepted = false;
   const report = async phase => {
     const temporary = join(stage, 'status.json');
-    await writeFile(temporary, JSON.stringify({ phase, version: tag.slice(1), at: Date.now() }), { mode: 0o600 });
+    await writeFile(temporary, JSON.stringify({ phase, step, version: tag.slice(1), at: phase === 'updating' ? startedAt : Date.now() }), { mode: 0o600 });
     // Only this root-owned status file is shared with the web process.
     await chmod(temporary, 0o644);
     await rename(temporary, join(updateDir, 'status.json'));
@@ -116,10 +139,14 @@ export async function serveUpdate(socket, { root = ROOT, owner = 0, apply = appl
     const { version: current } = JSON.parse(await readFile(join(root, baseline, 'package.json'), 'utf8'));
     if (!tag.startsWith('v') || !isNewer(tag.slice(1), current)) throw new Error('Invalid update version');
     stage = await mkdtemp(join(updateDir, '.stage-'));
+    startedAt = Date.now();
     await report('updating');
     accepted = true;
     socket.end('accepted\n', () => socket.destroy());
-    await apply({ tag, current, baseline, stage });
+    await apply({ tag, current, baseline, stage, progress: async next => {
+      step = next;
+      await report('updating');
+    } });
     await report('succeeded');
     return true;
   } catch (err) {

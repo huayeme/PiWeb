@@ -12,7 +12,7 @@ case \${0##*/} in
   stat) if [[ $1 == -c && $2 == %u ]]; then printf '0\\n'; else exec /usr/bin/stat "$@"; fi ;;
   getent) printf 'piweb:x:1000:1000::%s:/bin/false\\n' "$ROOT" ;;
   id) printf '1000\\n' ;;
-  runuser) shift 3; exec "$@" ;;
+  runuser) [[ ! -e /proc/$$/fd/3 ]]; shift 3; exec "$@" ;;
   install) args=(); while (($#)); do case $1 in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done; exec /usr/bin/install "\${args[@]}" ;;
   rsync) from=\${@: -2:1}; to=\${@: -1}; cp -a -- "$from/." "$to/" ;;
   npm) mkdir -p node_modules; printf 'dependency\\n' >node_modules/fixture ;;
@@ -77,9 +77,10 @@ function fixture(t) {
     writeFileSync(join(source, 'server.mjs'), version + '\n');
     for (const ext of ['browser', 'schedule']) writeFileSync(join(source, 'agent/extensions', ext, 'index.js'), version + '\n');
     return spawnSync('bash', [join(source, 'deploy.sh')], {
-      encoding: 'utf8', timeout: 15000,
-      // Match the v0.1.2/v0.1.3 updater environment, where sbin is not inherited.
-      env: { ...process.env, PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion, PIWEB_OTA_BASE: baseline },
+      encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      // Match the old updater environment, where sbin is not inherited.
+      env: { ...process.env, PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion,
+        PIWEB_OTA_BASE: baseline, PIWEB_OTA_RESTART_REPORT: baseline ? '1' : '' },
     });
   };
   const check = () => spawnSync('bash', [join(source, 'deploy.sh'), '--check-package'], { encoding: 'utf8', timeout: 5000 });
@@ -113,12 +114,15 @@ test('the old updater PATH supports upgrading and rolling back without losing da
   writeFileSync(config, 'user config');
   const schedule = join(root, 'agent/extensions/schedule/data/keep');
   writeFileSync(schedule, 'task data');
-  success(deploy('two', '', first));
+  const upgraded = deploy('two', '', first);
+  success(upgraded);
+  assert.equal(upgraded.output[3], 'restarting\n');
   const second = readlinkSync(join(root, 'current'));
   assert.notEqual(second, first);
   const stale = deploy('stale', '', first);
   assert.equal(stale.status, 1, stale.stderr || String(stale.error));
   assert.match(stale.stderr, /Installed version changed/);
+  assert.equal(stale.output[3], '');
   assert.equal(readlinkSync(join(root, 'current')), second);
   const oldUnit = readFileSync(unit, 'utf8');
   assert.match(oldUnit, /Environment=PIWEB_DATA_DIR=/);

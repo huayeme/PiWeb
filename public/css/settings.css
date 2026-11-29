@@ -73,7 +73,14 @@
 .set-acts{display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap;margin-top:var(--space-5)}
 .set-group>.set-item>.set-acts:first-child{margin-top:0}
 .settings-sheet .set-head>.set-ctl>.set-acts{margin-top:0}
-.settings-sheet .set-item>.set-note:not(:empty){margin-top:var(--space-4)}
+.update-status{display:flex;align-items:center;gap:var(--space-4);margin-top:var(--space-5);padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);background:var(--fill);font-size:var(--fs-control);line-height:1.5}
+.update-status-icon{display:grid;place-items:center;flex:none;color:var(--dim)}
+.update-status-icon svg{width:var(--action-icon);height:var(--action-icon)}
+.update-status[data-tone="active"] .update-status-icon{color:var(--blue)}
+.update-status[data-tone="success"] .update-status-icon{color:var(--green)}
+.update-status[data-tone="error"] .update-status-icon{color:var(--red)}
+.update-status-text{min-width:0;overflow-wrap:anywhere}
+.update-status-target{margin-inline-start:auto;color:var(--dim);font-size:var(--fs-caption);white-space:nowrap}
 .settings-sheet .set-item>.acc-list{padding:0;border-radius:0;background:transparent}
 .settings-sheet .acc-list>:is(.acc-row,.acc-empty){padding-block:var(--space-4)}
 

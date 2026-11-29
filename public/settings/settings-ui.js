@@ -295,8 +295,14 @@
       const check = ui.components.button(t('update.check'), {disabled:true});
       const install = ui.components.button(t('update.install'), {kind:'primary'});
       const installed = ui.element('span', 'set-note');
-      const notice = ui.element('div', 'set-note');
+      const notice = ui.element('div', 'update-status');
+      const icon = ui.element('span', 'update-status-icon');
+      const message = ui.element('span', 'update-status-text');
+      const target = ui.element('span', 'update-status-target');
+      notice.hidden = true;
       notice.setAttribute('role', 'status');
+      icon.setAttribute('aria-hidden', 'true');
+      notice.append(icon, message, target);
       install.hidden = true;
       const {item} = ui.components.field(title, {inline:true, control:ui.components.toolbar(installed, check, install)});
       item.dataset.text = [title, check.textContent, install.textContent].join(' ');
@@ -304,24 +310,50 @@
       group.append(item);
 
       let selected = null;
-      const say = (key, params) => { notice.textContent = t(key, params); };
+      const stages = new Map([
+        ['downloading', ['update.downloading', 'download']],
+        ['verifying', ['update.verifying', 'shieldCheck']],
+        ['installing', ['update.installing', 'package']],
+        ['restarting', ['update.restarting', 'retry']],
+      ]);
+      const failureMessages = new Set(['update.failed', 'update.error', 'update.checkFailed', 'update.statusUnknown']);
+      const say = (key, params, { symbol, tone, version } = {}) => {
+        const failed = failureMessages.has(key);
+        const success = key === 'update.success' || key === 'update.upToDate';
+        const text = t(key, params);
+        const targetText = version ? `v${version}` : '';
+        symbol ??= failed ? 'alert' : success ? 'check' : key === 'update.checking' ? 'search' : 'info';
+        tone ??= failed ? 'error' : success ? 'success' : key === 'update.checking' ? 'active' : 'neutral';
+        if (icon.dataset.symbol !== symbol) { icon.dataset.symbol = symbol; icon.innerHTML = ui.icons[symbol]; }
+        notice.dataset.tone = tone;
+        if (message.textContent !== text) message.textContent = text;
+        if (target.textContent !== targetText) target.textContent = targetText;
+        target.hidden = !targetText;
+        notice.hidden = false;
+      };
+      const showProgress = job => {
+        const [key, symbol] = stages.get(job.step) || ['update.running', 'history'];
+        say(key, {}, {symbol, tone:'active', version:job.version});
+      };
       const showVersion = state => { installed.textContent = t('update.current', {version:state.version}); };
       const get = async (path = '/api/updates', options = {}) => {
         const response = await chatFetch(path, {cache:'no-store', ...options});
         if (!response.ok) throw new Error((await response.json().catch(() => ({}))).code || 'updateUnavailable');
         return response.json();
       };
-      const pause = () => new Promise(resolve => setTimeout(resolve, 2000));
-      const watch = async version => {
+      const pause = () => new Promise(resolve => setTimeout(resolve, 1000));
+      const watch = async job => {
         check.disabled = true;
         install.hidden = true;
-        say('update.running', {version});
+        showProgress(job);
+        const version = job.version;
         const deadline = Date.now() + 36 * 60 * 1000;
         while (item.isConnected && Date.now() < deadline) {
           await pause();
           if (!item.isConnected) return;
           try {
-            const state = await get();
+            const state = await get('/api/updates', {signal:AbortSignal.timeout(5000)});
+            if (!item.isConnected) return;
             if (state.job?.version !== version) continue;
             if (state.job.phase === 'failed') {
               showVersion(state);
@@ -330,10 +362,21 @@
               return;
             }
             if (state.job.phase === 'succeeded' && state.version === version) {
-              location.reload();
+              showVersion(state);
+              say('update.success');
+              await pause();
+              if (item.isConnected) location.reload();
               return;
             }
-          } catch { /* The app can be offline briefly during the restart. */ }
+            if (state.job.phase === 'updating') {
+              job = state.job;
+              showProgress(job);
+            }
+          } catch {
+            if (item.isConnected && job.step !== 'restarting') {
+              say('update.reconnecting', {}, {symbol:'connection', tone:'active', version});
+            }
+          }
         }
         if (item.isConnected) {
           say('update.statusUnknown');
@@ -343,7 +386,7 @@
       void get().then(state => {
         if (!item.isConnected) return;
         showVersion(state);
-        if (state.job?.phase === 'updating') return watch(state.job.version);
+        if (state.job?.phase === 'updating') return watch(state.job);
         if (state.job?.phase === 'failed') say('update.failed');
         else if (!state.canInstall) say('update.manual');
         else if (state.job?.phase === 'succeeded' && state.job.version === state.version) say('update.success');
@@ -364,7 +407,7 @@
           showVersion(state);
           if (state.job?.phase === 'updating') {
             watching = true;
-            void watch(state.job.version);
+            void watch(state.job);
           } else if (!state.latest) say('update.noRelease');
           else if (!state.newer) say('update.upToDate');
           else if (!state.canUpdate) say('update.noSignedPackage', {version:state.latest});
@@ -386,16 +429,16 @@
         try {
           const yes = await ui.confirmText(t('update.confirm', {version}), {title:t('update.install'), okText:t('update.install')});
           if (!yes || !item.isConnected) return;
-          await get('/api/updates', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({version})});
+          const job = await get('/api/updates', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({version})});
           watching = true;
-          void watch(version);
+          void watch(job);
         } catch (error) {
           install.hidden = true;
           if (error.message === 'updateBusy') {
             const state = await get().catch(() => null);
             if (state?.job?.phase === 'updating') {
               watching = true;
-              void watch(state.job.version);
+              void watch(state.job);
             } else say('update.error');
           } else say(error.message === 'updateVersionChanged' ? 'update.checkAgain' : 'update.error');
         } finally {

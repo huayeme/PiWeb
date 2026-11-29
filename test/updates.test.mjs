@@ -67,6 +67,10 @@ test('update check is explicit and installation queues only the selected newer v
   await writeFile(statusFile, JSON.stringify({ version: '0.1.2', phase: 'updating', at: now }));
   await assert.rejects(updates.install('0.1.2'), { code: 'updateBusy' });
   assert.deepEqual((await updates.state()).job, { phase: 'updating', version: '0.1.2' });
+  await writeFile(statusFile, JSON.stringify({ version: '0.1.2', phase: 'updating', step: 'verifying', at: now }));
+  assert.deepEqual((await updates.state()).job, { phase: 'updating', version: '0.1.2', step: 'verifying' });
+  await writeFile(statusFile, JSON.stringify({ version: '0.1.2', phase: 'updating', step: 'unknown', at: now }));
+  assert.deepEqual((await updates.state()).job, { phase: 'updating', version: '0.1.2' });
   now += 36 * 60000;
   assert.deepEqual((await updates.state()).job, { phase: 'failed', version: '0.1.2' });
 });
@@ -80,11 +84,16 @@ test('the updater acknowledges the request and records failure independently of 
   await writeFile(join(root, baseline, 'package.json'), JSON.stringify({ version: '0.1.1' }));
   const socket = join(root, 'control.sock');
   const release = Promise.withResolvers();
+  const begin = Promise.withResolvers();
+  const reported = Promise.withResolvers();
   let job;
   const listener = createServer(connection => {
     job = serveUpdate(connection, { root, owner: process.getuid(), log: () => {}, apply: async request => {
       assert.equal(request.tag, tag);
       assert.equal(request.baseline, baseline);
+      await begin.promise;
+      await request.progress('installing');
+      reported.resolve();
       await release.promise;
       throw new Error('fixture: deployment rolled back');
     } });
@@ -94,10 +103,15 @@ test('the updater acknowledges the request and records failure independently of 
   t.after(() => new Promise(resolve => listener.close(resolve)));
   await requestInstall(socket, tag);
   const status = async () => JSON.parse(await readFile(join(root, 'updates/status.json'), 'utf8'));
-  assert.equal((await status()).phase, 'updating');
+  const initial = await status();
+  assert.equal(initial.phase, 'updating');
+  begin.resolve();
+  await reported.promise;
+  assert.deepEqual(await status(), { ...initial, step: 'installing' });
   release.resolve();
   assert.equal(await job, false);
   assert.equal((await status()).phase, 'failed');
+  assert.equal((await status()).step, 'installing');
 });
 
 test('privileged updater never extracts an unsigned archive or runs a mismatched package', async t => {
@@ -124,5 +138,11 @@ test('privileged updater never extracts an unsigned archive or runs a mismatched
   assert.deepEqual(calls.splice(0), [archive, `${archive}.sigstore.json`, 'verify', 'extract']);
   await writeFile(join(stage, 'package.json'), JSON.stringify({ name: 'PiWeb', version: '0.1.2' }));
   await applyUpdate(input, configured);
-  assert.deepEqual(calls, [archive, `${archive}.sigstore.json`, 'verify', 'extract', 'deploy']);
+  assert.deepEqual(calls.splice(0), [archive, `${archive}.sigstore.json`, 'verify', 'extract', 'deploy']);
+  await writeFile(join(stage, 'deploy.sh'), 'test "$PIWEB_OTA_RESTART_REPORT" = 1\nprintf rest >&3\nprintf "arting\\n" >&3\n');
+  await applyUpdate({ ...input, progress: async step => { calls.push(step); } }, { ...configured, deploy: undefined });
+  assert.deepEqual(calls.splice(0), ['downloading', archive, `${archive}.sigstore.json`, 'verifying', 'verify', 'extract', 'installing', 'restarting']);
+  await writeFile(join(stage, 'deploy.sh'), ':\n');
+  await applyUpdate({ ...input, progress: async step => { calls.push(step); } }, { ...configured, deploy: undefined });
+  assert.equal(calls.at(-1), 'installing', 'older deployment scripts need not send a restart marker');
 });

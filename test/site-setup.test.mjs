@@ -325,6 +325,45 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await settings.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
+  await t.test('in-app update shows reported stages and recovers from temporary disconnection', async () => {
+    const matcher = /\/api\/updates(?:\?|$)/;
+    const job = { phase:'updating', version:'9.0.0' };
+    let offline = false;
+    await left.route(matcher, route => offline ? route.fulfill({status:503, json:{}}) : route.fulfill({json:{version:'0.1.4', canInstall:true, job}}));
+    const settings = left.getByRole('dialog', {name:'设置', exact:true});
+    try {
+      await left.locator('header > .header-actions').getByRole('button', {name:'设置', exact:true}).click();
+      await settings.locator('summary').getByText('站点管理', {exact:true}).click();
+      const panel = settings.locator('.update-status');
+      const label = panel.locator('.update-status-text');
+      const assertStatus = async (text, symbol) => {
+        await label.getByText(text, {exact:true}).waitFor({timeout:5000});
+        assert.equal(await panel.locator('.update-status-icon').getAttribute('data-symbol'), symbol);
+        assert.equal(await panel.locator('.update-status-icon svg[aria-hidden="true"]').count(), 1);
+      };
+      await assertStatus('更新进行中…', 'history');
+      assert.equal(await panel.locator('.update-status-target').textContent(), 'v9.0.0');
+      job.step = 'downloading';
+      await assertStatus('正在下载更新包…', 'download');
+      job.step = 'verifying';
+      await assertStatus('正在验证更新签名…', 'shieldCheck');
+      offline = true;
+      await assertStatus('正在等待 PiWeb 重新连接…', 'connection');
+      offline = false;
+      job.step = 'installing';
+      await assertStatus('正在安装更新…', 'package');
+      job.step = 'restarting';
+      await assertStatus('正在重启服务，页面可能短暂离线。', 'retry');
+      job.phase = 'failed';
+      await assertStatus('更新未完成。你可以重新检查更新，或查看服务日志。', 'alert');
+      assert.equal(await panel.getAttribute('data-tone'), 'error');
+      assert.equal(await settings.getByRole('button', {name:'检查更新', exact:true}).isEnabled(), true);
+    } finally {
+      if (await settings.isVisible()) await settings.getByRole('button', {name:'关闭', exact:true}).click();
+      await left.unroute(matcher);
+    }
+  });
+
   await t.test('top-bar logout confirms and returns to sign-in with the workspace link', async () => {
     const link = new URLSearchParams({workspace:aId, session:leftId});
     await left.goto(`${origin}/?${link}`);

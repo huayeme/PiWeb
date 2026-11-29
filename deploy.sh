@@ -87,10 +87,11 @@ link_paths=() link_targets=() link_backups=() link_owners=()
 selector_tmp= unit_tmp=
 chmod 0755 "$stage"
 
+as_piweb() { runuser -u "$account" -- "$@" 3>&-; }
 link_as() {
   local owner=$1
   shift
-  if [[ $owner == "$account" ]]; then runuser -u "$account" -- "$@"; else "$@"; fi
+  if [[ $owner == "$account" ]]; then as_piweb "$@"; else "$@"; fi
 }
 switch_current() {
   rm -f -- "$selector_tmp" && ln -sT -- "$1" "$selector_tmp" && mv -Tf -- "$selector_tmp" "$current"
@@ -206,14 +207,14 @@ install -d -m 0755 -o "$account" -g "$group" "$stage/build"
 install -d -m 0755 "$stage/build/vendor"
 install -m 0644 "$source_dir/"{package.json,package-lock.json} "$stage/build/"
 install -m 0644 "$source_dir/vendor/node-signet-1.0.0.tgz" "$stage/build/vendor/"
-(cd "$stage/build"; runuser -u "$account" -- env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" "$node_bin/npm" ci --omit=dev --no-audit --no-fund)
+(cd "$stage/build"; as_piweb env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" "$node_bin/npm" ci --omit=dev --no-audit --no-fund)
 
 # The browser extension has its own dependencies and expects Chromium in .browsers.
 browser_stage=$stage/browser
 install -d -m 0755 -o "$account" -g "$group" "$browser_stage"
 install -m 0644 "$source_dir/agent/extensions/browser/package.json" "$browser_stage/"
 browser_run() {
-  runuser -u "$account" -- env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" \
+  as_piweb env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" \
     PLAYWRIGHT_BROWSERS_PATH="$browser_stage/.browsers" "$@"
 }
 (
@@ -261,10 +262,10 @@ for dir in config sessions workspace agent .cache; do
     install -d -m 0700 -o "$account" -g "$group" "$root/$dir"
   fi
   [[ ! -L $root/$dir && -d $root/$dir ]] || fail "Invalid data directory: $root/$dir"
-  runuser -u "$account" -- test -w "$root/$dir" || fail "Not writable by $account: $root/$dir"
+  as_piweb test -w "$root/$dir" || fail "Not writable by $account: $root/$dir"
 done
 extensions=$root/agent/extensions
-runuser -u "$account" -- bash -eu -c '
+as_piweb bash -eu -c '
   for dir in "$1" "$1/browser" "$1/schedule" "$1/schedule/data"; do
     [[ ! -L $dir ]] || exit 1
     mkdir -p -- "$dir"
@@ -325,6 +326,8 @@ link_entry() {
   link_as "$owner" ln -sT -- "$target" "$path"
 }
 transaction=1
+# The updater's private pipe survives the web restart. A manual deployment has no listener.
+if [[ ${PIWEB_OTA_RESTART_REPORT:-} == 1 ]]; then printf 'restarting\n' 2>/dev/null >&3 || true; fi
 if [[ -n $fragment ]]; then systemctl stop "$unit"; fi
 link_entry root "$root/deploy.sh" "$current/deploy.sh"
 link_entry root "$root/deploy/nginx.conf" "$current/deploy/nginx.conf"
