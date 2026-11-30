@@ -104,19 +104,26 @@
       }
       if (page.removed) return;
       body.innerHTML = "";
-      const box = accEl("div", "dlg-picks");
-      body.appendChild(box);
+      const content = accEl('div', 'settings-content settings-form-content');
+      const box = ui.components.group();
+      content.append(box);
+      body.append(content);
       const draw = () => {
         box.innerHTML = "";
         const s = q.value.trim().toLowerCase();
         const list = d.providers
           .filter((p) => !s || p.name.toLowerCase().includes(s) || p.id.includes(s))
           .sort((a, b) => (a.status.configured === b.status.configured ? a.name.localeCompare(b.name) : a.status.configured ? 1 : -1));
-        if (!list.length) { box.appendChild(accEl("div", "acc-empty", d.providers.length ? t('acc.noProviders') : t('acc.emptyProviders'))); return; }
+        if (!list.length) { box.appendChild(accEl('div', 'set-item set-note', d.providers.length ? t('acc.noProviders') : t('acc.emptyProviders'))); return; }
         for (const p of list) {
           const kinds = [p.oauth ? "oauth" : null, p.apiKey ? "api_key" : null].filter(Boolean);
-          const b = ui.components.button("");
-          b.append(accEl("span", "an", p.name), accEl("span", "src", `${kinds.map((k) => ACC_KIND[k]).join(" / ")}${p.status.configured ? t('acc.loggedInSuffix') : ""}`));
+          const b = accEl('button', 'set-item dlg-provider');
+          b.type = 'button';
+          const label = accEl('span', 'dlg-provider-copy');
+          label.append(accEl('span', 'set-label', p.name), accEl('span', 'set-note', `${kinds.map(k => ACC_KIND[k]).join(' / ')}${p.status.configured ? t('acc.loggedInSuffix') : ''}`));
+          const arrow = accEl('span', 'dlg-provider-arrow');
+          arrow.innerHTML = ui.icons.chevronRight;
+          b.append(label, arrow);
           b.onclick = () => startLogin(p, kinds[0]);
           box.appendChild(b);
         }
@@ -130,15 +137,17 @@
       if (!pageHost) return;
       const page = pageHost.push({ title: t('acc.loginProvider', { provider: provider.name }), onBack: abortFlow, onClose: abortFlow, instant: true });
       const body = page.body;
-      const steps = accEl("div", "dlg-steps");
-      body.appendChild(steps);
+      const content = accEl('div', 'settings-content settings-form-content');
+      const steps = ui.components.group();
+      content.append(steps);
+      body.append(content);
       let wait = null;
       const setWait = (txt) => {
         if (wait) wait.remove(), (wait = null);
-        if (txt) { wait = accEl("div", "dlg-wait"); wait.append(accEl("span", "dot"), accEl("span", "", txt)); body.append(wait); }
+        if (txt) { wait = accEl("div", "dlg-wait"); wait.append(accEl("span", "dot"), accEl("span", "", txt)); content.append(wait); }
       };
       const addStep = (k, value, opts = {}) => {
-        const box = accEl("div", "dlg-step");
+        const box = accEl("div", "set-item dlg-step");
         if (k) box.appendChild(accEl("div", "k", k));
         const v = accEl("div", "v" + (opts.mono ? " mono" : ""));
         if (opts.link) { const a = accEl("a", "", value); a.href = opts.link; a.target = "_blank"; a.rel = "noreferrer"; v.appendChild(a); }
@@ -161,7 +170,7 @@
           setWait(null);
           if (p.type === "secret" || p.type === "text" || p.type === "manual_code") {
             const saved = localStorage.getItem(authText(provider.id));
-            const box = addStep(p.type === "manual_code" ? t('acc.enterCode') : "", p.message || (p.type === "secret" ? t('acc.pasteKey') : t('acc.pleaseInput')), { hint: p.placeholder ? t('acc.example', { value: p.placeholder }) : "" });
+            const box = addStep(p.type === "manual_code" ? t('acc.enterCode') : "", p.message || (p.type === "secret" ? t('acc.pasteKey') : t('acc.pleaseInput')));
             const row = accEl("div", "row");
             const inp = ui.components.input();
             inp.type = p.type === "secret" ? "password" : "text";
@@ -181,7 +190,7 @@
             box.appendChild(row);
             setTimeout(() => inp.focus(), 20);
           } else if (p.type === "select") {
-            const box = addStep("", p.message || t('acc.chooseOne'), { hint: t('acc.chooseHint') });
+            const box = addStep("", p.message || t('acc.chooseOne'));
             const sel = accEl("div", "dlg-sel");
             for (const op of p.options || []) {
               const b = ui.components.button(op.label);

@@ -8,10 +8,29 @@
  const avatarFormats=avatarRules.formats.map(format=>format.label).reduce((list,label,index,formats)=>list+(index?(index===formats.length-1?t('common.or'):t('common.listSep')):'')+label,'');
  const invalidAvatar=()=>t('manage.invalidAvatar',{maxMiB:avatarRules.maxMiB,formats:avatarFormats});
 
- const view=PiUI.components.modal({title:t('manage.title'),label:t('manage.title'),footer:true,onClose:close,dismissOnBackdrop:true});
+ const c=PiUI.components;
+ const view=c.modal({title:t('manage.title'),footer:true,onClose:close,dismissOnBackdrop:true,className:'settings-detail-sheet'});
  const panel=view.dialog;panel.id='member-panel';view.close.id='close-panel';document.body.append(panel);
- const form=document.createElement('form');form.id='member-editor';
- form.innerHTML=`<section class="set-sec"><div class="set-sec-head"><span class="st">${esc(t('manage.member'))}</span></div><div class="set-item"><div class="chat-management-avatar"><span id="member-avatar-preview"></span><div class="set-acts"><button type="button" class="ui-button" id="pick-member-avatar">${esc(t('manage.pickAvatar'))}</button><button type="button" class="ui-button" id="clear-member-avatar">${esc(t('manage.clearAvatar'))}</button></div><input type="file" id="member-avatar-file" accept="${esc(avatarTypes.join(','))}" hidden></div></div></section><section class="set-sec"><div class="set-sec-head"><span class="st">${esc(t('manage.session'))}</span></div><div class="set-item"><div class="set-acts"><button class="ui-button" id="compact-chat" type="button">${esc(t('manage.compactNow'))}</button><button class="ui-button" id="export-chat-md" type="button">${esc(t('manage.exportMd'))}</button><button class="ui-button" id="export-chat-json" type="button">${esc(t('manage.exportJson'))}</button></div></div></section>`;
+ const form=PiUI.element('form','settings-content settings-form-content');form.id='member-editor';
+ const section=(title,group)=>{const block=c.section(t(title));block.append(group);form.append(block);return block;};
+ const action=(label,id)=>{const button=c.button(t(label));button.id=id;return button;};
+ const memberList=PiUI.element('div');memberList.id='member-list';memberList.setAttribute('role','group');memberList.setAttribute('aria-label',t('manage.member'));memberList.tabIndex=0;
+ section('manage.member',c.group(memberList));
+ const profile=c.group();
+ section('manage.memberSettings',profile);
+ const avatarPreview=PiUI.element('span');avatarPreview.id='member-avatar-preview';
+ const avatarInput=PiUI.element('input');avatarInput.id='member-avatar-file';avatarInput.type='file';avatarInput.accept=avatarTypes.join(',');avatarInput.hidden=true;
+ const avatarControls=c.toolbar(action('manage.pickAvatar','pick-member-avatar'),action('manage.clearAvatar','clear-member-avatar'));
+ const avatarRow=c.field(t('manage.memberAvatar'),{inline:true,control:avatarControls});
+ avatarRow.label.before(avatarPreview);avatarRow.head.classList.add('chat-management-avatar');avatarRow.item.append(avatarInput);
+ profile.append(avatarRow.item);
+ const agent=c.group();
+ const agentSection=section('manage.agentSettings',agent);
+ const sessionActions=c.group(
+   c.field(t('manage.context'),{inline:true,control:action('manage.compactNow','compact-chat')}).item,
+   c.field(t('manage.export'),{inline:true,control:c.toolbar(action('manage.exportMd','export-chat-md'),action('manage.exportJson','export-chat-json'))}).item,
+ );
+ section('manage.session',sessionActions);
 
  const makeControl=(tag,className,id,label)=>{const node=PiUI.element(tag,className);node.id=id;node.setAttribute('aria-label',label);return node;};
  const nameControl=makeControl('input','txt','member-name',t('manage.name'));nameControl.maxLength=PiChatRules.memberNameLength;
@@ -21,23 +40,23 @@
  for(const value of PiChatRules.thinkingLevels){const option=PiUI.element('option','',thinkingLabels[value]);option.value=value;thinkingControl.append(option);}
  const toolsControl=makeControl('select','sel','member-tools',t('manage.tools'));
  for(const value of PiChatRules.tools){const option=PiUI.element('option','',toolLabels[value]);option.value=value;toolsControl.append(option);}
- const memberSection=form.querySelector('.set-sec');
- for(const [label,control] of [[t('manage.name'),nameControl],[t('manage.prompt'),promptControl],[t('manage.model'),modelControl],[t('manage.thinking'),thinkingControl],[t('manage.tools'),toolsControl]])memberSection.append(PiUI.components.field(label,{control}).item);
+ profile.append(c.field(t('manage.name'),{inline:true,control:nameControl}).item);
+ const visibility=PiUI.element('label','set-item chat-management-compact');
+ visibility.innerHTML=`<span class="set-label">${esc(t('manage.showAvatar'))}</span><input type="checkbox" id="member-show-avatar">`;
+ profile.append(visibility);
+ for(const [label,control] of [[t('manage.model'),modelControl],[t('manage.thinking'),thinkingControl],[t('manage.tools'),toolsControl]])agent.append(c.field(label,{inline:true,control}).item);
+ agent.append(c.field(t('manage.prompt'),{control:promptControl}).item);
  view.body.append(form);PiUI.enhanceSelects(form);PiUI.syncSelects(form);
  view.foot.innerHTML=`<span id="saved" class="foot-note" role="status"></span><button class="ui-button" id="cancel-chat-management" type="button">${esc(t('common.cancel'))}</button><button class="ui-button ui-primary" type="submit" form="member-editor">${esc(t('common.save'))}</button>`;
  const button=document.createElement('button');button.type='button';button.id='open-chat-management';button.className='ghost';button.innerHTML=PiUI.icons.groupManage;button.title=button.ariaLabel=t('manage.title');button.setAttribute('aria-controls','member-panel');button.setAttribute('aria-expanded','false');
  const tree=$('treePreviewToggle'),actions=document.createElement('div');actions.className='conversation-actions';tree.before(actions);actions.append(button,tree);
- const listSection=document.createElement('section');listSection.className='set-sec';
- listSection.innerHTML=`<div class="set-sec-head"><span class="st">${esc(t('manage.member'))}</span></div><div class="set-item"><div class="member-browser"><div id="member-list" role="group" aria-label="${esc(t('manage.member'))}" tabindex="0"></div></div></div>`;
- const editorSection=$('member-editor').querySelector('.set-sec');editorSection.querySelector('.st').textContent=t('manage.memberSettings');editorSection.before(listSection);
- const memberList=$('member-list');let editing='ai';
+ let editing='ai';
  function renderMembers(){memberList.replaceChildren();for(const [id,data] of [['user',userMember],['ai',aiDraft]]){const item=document.createElement('button');item.type='button';item.className='member-item';item.dataset.memberId=id;item.setAttribute('aria-pressed',String(editing===id));const picture=document.createElement('span');picture.className='member-avatar';picture.setAttribute('aria-hidden','true');if(data.avatar){const image=document.createElement('img');image.src=data.avatar;image.alt='';picture.append(image);}else picture.textContent=(data.name||(id==='ai'?'AI':t('chat.userName'))).slice(0,1);const name=document.createElement('span');name.textContent=data.name||(id==='ai'?'AI':t('chat.userName'));item.append(picture,name);item.disabled=busy||loading||session.archived();item.onclick=()=>{if(editing===id)return;capture();editing=id;editMember();memberList.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});};memberList.append(item);}}
- const visibility=document.createElement('div');visibility.className='set-item';visibility.innerHTML=`<label class="chat-management-compact"><span class="set-label">${esc(t('manage.showAvatar'))}</span><input type="checkbox" id="member-show-avatar"></label>`;editorSection.append(visibility);
  const normalizeMember=value=>({name:value?.name||t('chat.userName'),avatar:value?.avatar||'',hidden:value?.hidden===true});
  let userMember=normalizeMember(),aiDraft={};
  const keys=['name','prompt','model','thinking','tools'];let avatar='',baseline='',bound='',busy=false,loading=false;
  function capture(){if(editing==='user')userMember={name:$('member-name').value,avatar,hidden:!$('member-show-avatar').checked};else aiDraft={...Object.fromEntries(keys.map(k=>[k,$('member-'+k).value])),avatar};}
- function editMember(){const human=editing==='user',data=human?userMember:aiDraft;for(const key of keys){$('member-'+key).value=data[key]||'';if(key!=='name')$('member-'+key).closest('.set-item').hidden=human;}avatar=data.avatar||'';visibility.hidden=!human;$('member-show-avatar').checked=!data.hidden;paintAvatar();renderMembers();PiUI.syncSelects(form);}
+ function editMember(){const human=editing==='user',data=human?userMember:aiDraft;for(const key of keys)$('member-'+key).value=data[key]||'';agentSection.hidden=human;avatar=data.avatar||'';visibility.hidden=!human;$('member-show-avatar').checked=!data.hidden;paintAvatar();renderMembers();PiUI.syncSelects(form);}
  const draft=()=>{capture();return {...aiDraft,userMember};};
  const dirty=()=>baseline&&JSON.stringify(draft())!==baseline;
  const call=async(data)=>{const response=await request('/api/chat-management',data?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}:{});const result=await response.json();if(!response.ok)throw new Error(result.error||t('data.readFailed'));return result;};

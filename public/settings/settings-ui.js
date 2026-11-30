@@ -207,7 +207,7 @@
 
       function push({ title, search, onBack, onClose, instant = false }) {
         const page = document.createElement("section");
-        page.className = instant ? "sheet-page sheet-page-instant" : "sheet-page";
+        page.className = instant ? "sheet-page settings-subpage sheet-page-instant" : "sheet-page settings-subpage";
         page.setAttribute("role", "dialog");
         page.setAttribute("aria-label", title || "");
         const head = document.createElement("div");
@@ -467,9 +467,9 @@
 
       password.onclick = () => {
         const page = pageHost.push({ title: t('site.changePassword') });
-        const form = document.createElement('form');
+        const form = ui.element('form', 'settings-content settings-form-content');
+        form.id = 'site-password-form';
         form.method = 'post';
-        const section = ui.components.section(t('site.password'));
         const group = ui.components.group();
         const field = (key, autocomplete) => {
           const input = ui.components.input({ label: t(key) });
@@ -490,18 +490,18 @@
         confirm.input.setAttribute('aria-describedby', mismatch.id);
         const save = ui.components.button(t('common.save'), { kind: 'primary' });
         save.type = 'submit';
-        const status = ui.element('span', 'set-note');
+        save.setAttribute('form', form.id);
+        const status = ui.element('span', 'foot-note');
         status.setAttribute('role', 'status');
-        const actions = ui.element('div', 'set-item');
-        actions.append(ui.components.toolbar(save, status));
-        group.append(actions);
-        section.append(group);
-        form.append(section);
+        const foot = ui.element('div', 'sheet-foot');
+        foot.append(status, save);
+        form.append(group);
         page.body.append(form);
+        page.el.append(foot);
         current.input.focus();
         const say = (text, error = false) => {
           status.textContent = text || '';
-          status.className = error ? 'set-err' : 'set-note';
+          status.classList.toggle('err', error);
         };
         const clearMismatch = () => {
           mismatch.hidden = true;

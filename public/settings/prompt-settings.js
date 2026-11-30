@@ -6,8 +6,8 @@
     const ui = PiUI, c = ui.components, system = scope === 'system';
     const title = system ? t('prompt.system') : t('prompt.project');
     const previousFocus = document.activeElement;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'sheet ui-dialog ui-scope'; dialog.setAttribute('aria-label', title);
+    const view = c.modal({title, footer:true, onClose:close, className:'settings-detail-sheet prompt-editor'});
+    const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
     const text = c.input({label:title, multiline:true}); text.rows = rows; text.maxLength = maxLength;
@@ -15,21 +15,23 @@
     const state = ui.element('span', 'foot-note', t('prompt.reading')); state.setAttribute('role', 'status');
     const sourceList = c.stack();
     const sourceSection = c.section(t('prompt.currentSource'));
-    sourceSection.append(c.group(c.field(t('prompt.source'), {control:sourceList}).item));
-    const contentSection = c.section(system ? t('prompt.globalRules') : t('prompt.workspaceRules'));
-    const contentGroup = c.group(c.field(title, {control:text}).item);
-    contentSection.append(contentGroup);
+    const sources = ui.element('div', 'set-item');
+    sources.append(sourceList);
+    sourceSection.append(c.group(sources));
+    const textRow = ui.element('div', 'set-item');
+    textRow.append(text);
+    const contentGroup = c.group(textRow);
     const dirty = () => saved && (resetDraft || text.value !== baseline);
-    const close = async () => {
+    async function close() {
       if (busy || closing) return;
       closing = true;
       try {
         if (dirty() && !await ui.confirmText(t('prompt.discardClose'), {title:t('manage.discardOk')})) return;
         dialog.close();
       } finally { closing = false; }
-    };
-    const view = c.sheet({title, onClose:close});
-    const form = document.createElement('form'); form.className = 'ui-form-shell';
+    }
+    const form = ui.element('form', 'settings-content settings-form-content');
+    form.id = 'prompt-settings-form';
     const refresh = c.button(t('prompt.reload'), {onClick:async () => {
       if (dirty() && !await ui.confirmText(t('prompt.reloadConfirm'))) return;
       await load();
@@ -41,11 +43,13 @@
     reset.hidden = !system;
     const cancel = c.button(t('common.cancel'), {onClick:close});
     const save = c.button(t('common.save'), {kind:'primary', disabled:true}); save.type = 'submit';
-    const tools = c.toolbar(refresh, reset);
-    contentGroup.append(c.field(t('prompt.actions'), {control:tools}).item);
-    view.body.append(contentSection, sourceSection);
+    save.setAttribute('form', form.id);
+    const actions = ui.element('div', 'set-item');
+    actions.append(c.toolbar(refresh, reset));
+    contentGroup.append(actions);
+    form.append(contentGroup, sourceSection);
+    view.body.append(form);
     view.foot.append(state, cancel, save);
-    form.append(...view.sheet.children); dialog.append(form);
     function changed() { save.disabled = busy || !dirty(); }
     text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
     function lock(value) {
@@ -95,8 +99,6 @@
       } catch (error) { state.textContent = error.message; }
       finally { save.textContent = t('common.save'); lock(false); }
     };
-    dialog.addEventListener('keydown', event => { if (event.key === 'Escape') event.stopPropagation(); });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); void close(); });
     dialog.addEventListener('close', () => {
       active = null; dialog.remove(); window.removeEventListener('beforeunload', beforeUnload);
       const focus = previousFocus?.isConnected ? previousFocus : document.getElementById(system ? 'settings' : 'nav');
@@ -104,7 +106,7 @@
     }, {once:true});
     const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
-    document.body.append(dialog); dialog.showModal();
+    view.open();
     await load();
   }
   function systemRow({request}) {

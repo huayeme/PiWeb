@@ -321,6 +321,14 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await content.getByText('较高档位会增加响应时间和费用。', {exact:true}).count(), 0);
     await add.click();
     const providers = settings.getByRole('dialog', {name:'添加账户', exact:true});
+    const provider = providers.locator('.dlg-provider').first();
+    await provider.waitFor();
+    const providerSearch = providers.getByRole('searchbox');
+    await providerSearch.fill('no-matching-provider-fixture');
+    await providers.locator('.set-group > .set-note').waitFor();
+    assert.equal(await provider.count(), 0);
+    await providerSearch.fill('');
+    await provider.waitFor();
     await providers.getByRole('button', {name:'返回', exact:true}).click();
     await providers.waitFor({state:'detached'});
     assert.equal(await edit.isVisible(), false);
@@ -330,6 +338,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const editor = prompt.getByRole('textbox', {name:'系统提示词', exact:true});
     await editor.waitFor();
     await prompt.getByRole('button', {name:'重新读取', exact:true}).click();
+    await editor.fill('Fixture system prompt');
+    const [promptSaved] = await Promise.all([
+      left.waitForResponse(response => new URL(response.url()).pathname === '/api/prompt-settings' && response.request().method() === 'POST'),
+      prompt.getByRole('button', {name:'保存', exact:true}).click(),
+    ]);
+    assert.equal(promptSaved.ok(), true);
+    assert.equal((await promptSaved.json()).content, 'Fixture system prompt');
     await prompt.getByRole('button', {name:'取消', exact:true}).click();
     await prompt.waitFor({state:'detached'});
     assert.equal(await add.isVisible(), false);
@@ -337,6 +352,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await password.waitFor();
     await password.click();
     const change = settings.getByRole('dialog', {name:'更改站点密码'});
+    await change.getByRole('textbox', {name:'当前密码', exact:true}).fill('fixture-current');
+    await change.getByRole('textbox', {name:'新密码', exact:true}).fill('fixture-new');
+    const confirmationInput = change.getByRole('textbox', {name:'确认密码', exact:true});
+    await confirmationInput.fill('fixture-mismatch');
+    await change.getByRole('button', {name:'保存', exact:true}).click();
+    await change.getByText('两次输入的密码不一致。', {exact:true}).waitFor();
+    assert.equal(await confirmationInput.getAttribute('aria-invalid'), 'true');
     await change.getByRole('button', {name:'返回', exact:true}).click();
     await change.waitFor({state:'detached'});
     await password.waitFor();
@@ -389,6 +411,34 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await confirmation.getByRole('button', {name:'取消', exact:true}).click();
     assert.equal(await save.isVisible(), false);
     await settings.getByRole('button', {name:'关闭', exact:true}).click();
+  });
+
+  await t.test('conversation settings keep member fields and session actions available on mobile', async () => {
+    const viewport = left.viewportSize();
+    await left.setViewportSize({width:320, height:640});
+    const trigger = left.getByRole('button', {name:'成员与会话设置', exact:true});
+    const dialog = left.getByRole('dialog', {name:'成员与会话设置', exact:true});
+    await trigger.click();
+    const AI = dialog.locator('[data-member-id="ai"]');
+    const human = dialog.locator('[data-member-id="user"]');
+    const prompt = dialog.getByRole('textbox', {name:'角色提示词', exact:true});
+    await AI.waitFor();
+    assert.equal(await AI.getAttribute('aria-pressed'), 'true');
+    await prompt.waitFor();
+    await human.click();
+    assert.equal(await human.getAttribute('aria-pressed'), 'true');
+    assert.equal(await prompt.isVisible(), false);
+    await dialog.getByRole('checkbox', {name:'显示头像', exact:true}).waitFor();
+    const body = dialog.locator(':scope > .sheet-body');
+    assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    const exportJson = dialog.getByRole('button', {name:'导出 JSON', exact:true});
+    const [download] = await Promise.all([left.waitForEvent('download'), exportJson.click()]);
+    assert.match(download.suggestedFilename(), /\.json$/);
+    await AI.click();
+    await prompt.waitFor();
+    await dialog.getByRole('button', {name:'关闭', exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await left.setViewportSize(viewport);
   });
 
   await t.test('in-app update shows reported stages and recovers from temporary disconnection', async () => {
