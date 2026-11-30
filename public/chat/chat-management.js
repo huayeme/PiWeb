@@ -12,12 +12,12 @@
  const view=c.modal({title:t('manage.title'),footer:true,onClose:close,dismissOnBackdrop:true,className:'settings-detail-sheet'});
  const panel=view.dialog;panel.id='member-panel';view.close.id='close-panel';document.body.append(panel);
  const form=PiUI.element('form','settings-content settings-form-content');form.id='member-editor';
- const section=(title,group)=>{const block=c.section(t(title));block.append(group);form.append(block);return block;};
+ const section=(title,group)=>{const block=c.section(t(title));block.append(group);return block;};
+ const page=(...sections)=>{const content=PiUI.element('div','settings-page');content.append(...sections);form.append(content);return content;};
  const action=(label,id)=>{const button=c.button(t(label));button.id=id;return button;};
  const memberList=PiUI.element('div');memberList.id='member-list';memberList.setAttribute('role','group');memberList.setAttribute('aria-label',t('manage.member'));memberList.tabIndex=0;
- section('manage.member',c.group(memberList));
  const profile=c.group();
- section('manage.memberSettings',profile);
+ const profilePage=page(c.group(memberList),section('manage.identity',profile));
  const avatarPreview=PiUI.element('span');avatarPreview.id='member-avatar-preview';
  const avatarInput=PiUI.element('input');avatarInput.id='member-avatar-file';avatarInput.type='file';avatarInput.accept=avatarTypes.join(',');avatarInput.hidden=true;
  const avatarControls=c.toolbar(action('manage.pickAvatar','pick-member-avatar'),action('manage.clearAvatar','clear-member-avatar'));
@@ -25,12 +25,12 @@
  avatarRow.label.before(avatarPreview);avatarRow.head.classList.add('chat-management-avatar');avatarRow.item.append(avatarInput);
  profile.append(avatarRow.item);
  const agent=c.group();
- const agentSection=section('manage.agentSettings',agent);
+ const agentPage=page(agent);
  const sessionActions=c.group(
    c.field(t('manage.context'),{inline:true,control:action('manage.compactNow','compact-chat')}).item,
    c.field(t('manage.export'),{inline:true,control:c.toolbar(action('manage.exportMd','export-chat-md'),action('manage.exportJson','export-chat-json'))}).item,
  );
- section('manage.session',sessionActions);
+ const sessionPage=page(sessionActions);
 
  const makeControl=(tag,className,id,label)=>{const node=PiUI.element(tag,className);node.id=id;node.setAttribute('aria-label',label);return node;};
  const nameControl=makeControl('input','txt','member-name',t('manage.name'));nameControl.maxLength=PiChatRules.memberNameLength;
@@ -55,16 +55,21 @@
  const normalizeMember=value=>({name:value?.name||t('chat.userName'),avatar:value?.avatar||'',hidden:value?.hidden===true});
  let userMember=normalizeMember(),aiDraft={};
  const keys=['name','prompt','model','thinking','tools'];let avatar='',baseline='',bound='',busy=false,loading=false;
+ const navigator=c.settingsNavigator({...view,pages:[
+   {title:'manage.member',icon:'groupManage',content:profilePage},
+   {title:'manage.agentSettings',icon:'grid',content:agentPage},
+   {title:'manage.session',icon:'history',content:sessionPage},
+ ],onSelect:({content})=>{if(content===agentPage&&editing==='user'){capture();editing='ai';editMember();}}});
  function capture(){if(editing==='user')userMember={name:$('member-name').value,avatar,hidden:!$('member-show-avatar').checked};else aiDraft={...Object.fromEntries(keys.map(k=>[k,$('member-'+k).value])),avatar};}
- function editMember(){const human=editing==='user',data=human?userMember:aiDraft;for(const key of keys)$('member-'+key).value=data[key]||'';agentSection.hidden=human;avatar=data.avatar||'';visibility.hidden=!human;$('member-show-avatar').checked=!data.hidden;paintAvatar();renderMembers();PiUI.syncSelects(form);}
+ function editMember(){const human=editing==='user',data=human?userMember:aiDraft;for(const key of keys)$('member-'+key).value=data[key]||'';avatar=data.avatar||'';visibility.hidden=!human;$('member-show-avatar').checked=!data.hidden;paintAvatar();renderMembers();PiUI.syncSelects(form);}
  const draft=()=>{capture();return {...aiDraft,userMember};};
  const dirty=()=>baseline&&JSON.stringify(draft())!==baseline;
  const call=async(data)=>{const response=await request('/api/chat-management',data?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}:{});const result=await response.json();if(!response.ok)throw new Error(result.error||t('data.readFailed'));return result;};
- const lock=()=>{for(const el of $('member-panel').querySelectorAll('input,textarea,select,button'))el.disabled=busy||loading||session.archived();$('close-panel').disabled=busy;};
+ const lock=()=>{for(const el of form.elements)el.disabled=busy||loading||session.archived();$('cancel-chat-management').disabled=busy||loading||session.archived();$('close-panel').disabled=busy;navigator.setDisabled(busy||loading);};
  let closing=false;
  async function close(){if(busy||closing)return false;if(dirty()){closing=true;const abandon=await PiUI.confirm(t('manage.discardTitle'),t('manage.discardBody'),t('manage.discardOk'),{danger:true});closing=false;if(!abandon)return false;}$('member-panel').close();button.setAttribute('aria-expanded','false');baseline='';button.focus();return true;}
  function paintAvatar(){const node=$('member-avatar-preview');node.replaceChildren();if(avatar){const img=document.createElement('img');img.src=avatar;img.alt=t('manage.memberAvatar');node.append(img);}else node.textContent=$('member-name').value.slice(0,1)||"AI";}
- async function open(){if($('member-panel').open)return;bound=session.id();if(!bound)return;baseline='';view.open();button.setAttribute('aria-expanded','true');loading=true;lock();$('saved').textContent=t('manage.loading');$('close-panel').focus();try{const [data,models]=await Promise.all([call(),request('/api/models').then(r=>{if(!r.ok)throw new Error(t('manage.modelsFailed'));return r.json();})]);if(bound!==session.id())throw new Error(t('error.sessionChangedShort'));const items=Array.isArray(models)?models:models.models||[];$('member-model').innerHTML=items.length?items.map(m=>`<option value="${esc(m.provider+'/'+m.id)}">${esc(m.name||m.id)}</option>`).join(''):`<option value="" selected>${esc(t('model.none'))}</option>`;for(const key of keys)$('member-'+key).value=data[key]||'';avatar=data.avatar||'';aiDraft={...data};userMember=normalizeMember(data.userMember);editing='ai';editMember();paintAvatar();baseline=JSON.stringify(draft());$('saved').textContent='';}catch(e){$('saved').textContent=e.message;}finally{loading=false;lock();}}
+ async function open(){if($('member-panel').open)return;bound=session.id();if(!bound)return;baseline='';navigator.reset({showDetail:false});view.open();button.setAttribute('aria-expanded','true');loading=true;lock();$('saved').textContent=t('manage.loading');$('close-panel').focus();try{const [data,models]=await Promise.all([call(),request('/api/models').then(r=>{if(!r.ok)throw new Error(t('manage.modelsFailed'));return r.json();})]);if(bound!==session.id())throw new Error(t('error.sessionChangedShort'));const items=Array.isArray(models)?models:models.models||[];$('member-model').innerHTML=items.length?items.map(m=>`<option value="${esc(m.provider+'/'+m.id)}">${esc(m.name||m.id)}</option>`).join(''):`<option value="" selected>${esc(t('model.none'))}</option>`;for(const key of keys)$('member-'+key).value=data[key]||'';avatar=data.avatar||'';aiDraft={...data};userMember=normalizeMember(data.userMember);editing='ai';editMember();paintAvatar();baseline=JSON.stringify(draft());$('saved').textContent='';}catch(e){$('saved').textContent=e.message;}finally{loading=false;lock();}}
  async function run(action){if(busy||loading)return;if(bound!==session.id()){$('saved').textContent=t('manage.sessionChangedReopen');return;}busy=true;lock();$('saved').textContent='';try{await action();}catch(e){$('saved').textContent=e.message;}finally{busy=false;lock();}}
  button.onclick=open;$('cancel-chat-management').onclick=close;
  $('member-editor').onsubmit=e=>{e.preventDefault();void run(async()=>{await call(draft());renderMembers();baseline=JSON.stringify(draft());PiUI.showNotice(t('manage.saved'));await changed();});};

@@ -105,27 +105,34 @@
       if (page.removed) return;
       body.innerHTML = "";
       const content = accEl('div', 'settings-content settings-form-content');
-      const box = ui.components.group();
-      content.append(box);
       body.append(content);
       const draw = () => {
-        box.innerHTML = "";
-        const s = q.value.trim().toLowerCase();
-        const list = d.providers
-          .filter((p) => !s || p.name.toLowerCase().includes(s) || p.id.includes(s))
-          .sort((a, b) => (a.status.configured === b.status.configured ? a.name.localeCompare(b.name) : a.status.configured ? 1 : -1));
-        if (!list.length) { box.appendChild(accEl('div', 'set-item set-note', d.providers.length ? t('acc.noProviders') : t('acc.emptyProviders'))); return; }
-        for (const p of list) {
-          const kinds = [p.oauth ? "oauth" : null, p.apiKey ? "api_key" : null].filter(Boolean);
-          const b = accEl('button', 'set-item dlg-provider');
-          b.type = 'button';
-          const label = accEl('span', 'dlg-provider-copy');
-          label.append(accEl('span', 'set-label', p.name), accEl('span', 'set-note', `${kinds.map(k => ACC_KIND[k]).join(' / ')}${p.status.configured ? t('acc.loggedInSuffix') : ''}`));
-          const arrow = accEl('span', 'dlg-provider-arrow');
-          arrow.innerHTML = ui.icons.chevronRight;
-          b.append(label, arrow);
-          b.onclick = () => startLogin(p, kinds[0]);
-          box.appendChild(b);
+        content.replaceChildren();
+        const term = q.value.trim().toLowerCase();
+        const list = d.providers.filter(p => !term || p.name.toLowerCase().includes(term) || p.id.includes(term));
+        if (!list.length) {
+          content.append(ui.components.group(accEl('div', 'set-item set-note', d.providers.length ? t('acc.noProviders') : t('acc.emptyProviders'))));
+          return;
+        }
+        for (const [configured, title] of [[true,'acc.connected'],[false,'acc.available']]) {
+          const providers = list.filter(p => Boolean(p.status.configured) === configured);
+          if (!providers.length) continue;
+          const section = ui.components.section(t(title));
+          const rows = ui.components.group();
+          for (const p of providers) {
+            const kinds = [p.oauth ? 'oauth' : null, p.apiKey ? 'api_key' : null].filter(Boolean);
+            const b = accEl('button', 'set-item dlg-provider');
+            b.type = 'button';
+            const label = accEl('span', 'dlg-provider-copy');
+            label.append(accEl('span', 'set-label', p.name), accEl('span', 'set-note', kinds.map(k => ACC_KIND[k]).join(' / ')));
+            const arrow = accEl('span', 'dlg-provider-arrow');
+            arrow.innerHTML = ui.icons.chevronRight;
+            b.append(label, arrow);
+            b.onclick = () => startLogin(p, kinds[0]);
+            rows.append(b);
+          }
+          section.append(rows);
+          content.append(section);
         }
       };
       q.oninput = draw;

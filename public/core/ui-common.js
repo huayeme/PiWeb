@@ -374,6 +374,69 @@ const components = Object.freeze({
     back.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();dismiss();}});
     return {back,sheet,body,foot,search:searchInput};
   },
+  settingsNavigator({dialog, head, body, pages, onSelect}) {
+    const compact = matchMedia('(max-width:760px)');
+    const layout = element('div', 'settings-layout');
+    const sidebar = element('div', 'settings-sidebar');
+    const nav = element('nav', 'settings-nav');
+    nav.setAttribute('aria-label', t('settings.categories'));
+    sidebar.append(nav);
+    layout.append(sidebar, body);
+    head.after(layout);
+    dialog.classList.add('settings-navigator');
+
+    const title = head.querySelector('.sheet-title');
+    const detail = element('span', 'settings-detail-title');
+    detail.tabIndex = -1;
+    title.replaceChildren(element('span', 'settings-window-title', title.textContent), detail);
+    const back = element('button', 'ui-icon settings-back');
+    back.type = 'button';
+    back.ariaLabel = back.title = t('common.back');
+    back.innerHTML = ICON.chevronLeft;
+    head.prepend(back);
+
+    const buttons = new Map();
+    let selected;
+    function select(page, {showDetail = true, focus = false} = {}) {
+      selected = page;
+      detail.textContent = t(page.title);
+      for (const [item, button] of buttons) {
+        if (item === page) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+        item.content.hidden = item !== page;
+      }
+      layout.classList.toggle('settings-detail', showDetail);
+      onSelect?.(page);
+      body.scrollTop = 0;
+      if (focus && compact.matches) (showDetail ? detail : buttons.get(page)).focus({preventScroll:true});
+    }
+    for (const page of pages) {
+      const button = element('button', 'settings-nav-item');
+      button.type = 'button';
+      const icon = element('span', 'settings-nav-icon');
+      icon.innerHTML = ICON[page.icon];
+      const arrow = element('span', 'settings-nav-arrow');
+      arrow.innerHTML = ICON.chevronRight;
+      button.append(icon, element('span', '', t(page.title)), arrow);
+      button.onclick = () => select(page, {focus:true});
+      buttons.set(page, button);
+      nav.append(button);
+    }
+    back.onclick = () => {
+      layout.classList.remove('settings-detail');
+      buttons.get(selected)?.focus({preventScroll:true});
+    };
+    dialog.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !compact.matches || !layout.classList.contains('settings-detail')) return;
+      event.preventDefault();
+      back.click();
+    });
+    select(pages[0], {showDetail:false});
+    return {
+      reset: options => select(pages[0], options),
+      setDisabled: value => { for (const button of buttons.values()) button.disabled = value; },
+    };
+  },
   modal({title='', label='', className='', sheet=true, footer=false, onClose, dismissOnBackdrop=false}={}) {
     const dialog=element('dialog',(sheet?'sheet ':'')+'ui-scope'+(className?' '+className:''));
     dialog.setAttribute('aria-label',label||title);

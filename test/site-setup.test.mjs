@@ -323,6 +323,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const providers = settings.getByRole('dialog', {name:'添加账户', exact:true});
     const provider = providers.locator('.dlg-provider').first();
     await provider.waitFor();
+    await providers.getByText('可连接', {exact:true}).waitFor();
     const providerSearch = providers.getByRole('searchbox');
     await providerSearch.fill('no-matching-provider-fixture');
     await providers.locator('.set-group > .set-note').waitFor();
@@ -337,6 +338,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const prompt = left.getByRole('dialog', {name:'系统提示词', exact:true});
     const editor = prompt.getByRole('textbox', {name:'系统提示词', exact:true});
     await editor.waitFor();
+    const promptNav = prompt.getByRole('navigation', {name:'设置分类'});
+    await promptNav.getByRole('button', {name:'加载来源', exact:true}).click();
+    await prompt.locator('.settings-content').getByText('工作区', {exact:true}).waitFor();
+    assert.equal(await editor.isVisible(), false);
+    await promptNav.getByRole('button', {name:'编辑', exact:true}).click();
     await prompt.getByRole('button', {name:'重新读取', exact:true}).click();
     await editor.fill('Fixture system prompt');
     const [promptSaved] = await Promise.all([
@@ -413,29 +419,38 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await settings.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
-  await t.test('conversation settings keep member fields and session actions available on mobile', async () => {
+  await t.test('conversation settings separate member, model, and session controls on mobile', async () => {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     const trigger = left.getByRole('button', {name:'成员与会话设置', exact:true});
     const dialog = left.getByRole('dialog', {name:'成员与会话设置', exact:true});
+    const nav = dialog.getByRole('navigation', {name:'设置分类'});
+    const category = name => nav.getByRole('button', {name, exact:true});
+    const goBack = dialog.getByRole('button', {name:'返回', exact:true});
     await trigger.click();
-    const AI = dialog.locator('[data-member-id="ai"]');
+    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['成员', '模型与权限', '会话操作']);
+    const ai = dialog.locator('[data-member-id="ai"]');
     const human = dialog.locator('[data-member-id="user"]');
     const prompt = dialog.getByRole('textbox', {name:'角色提示词', exact:true});
-    await AI.waitFor();
-    assert.equal(await AI.getAttribute('aria-pressed'), 'true');
-    await prompt.waitFor();
+    await category('成员').click();
+    await ai.waitFor();
+    assert.equal(await ai.getAttribute('aria-pressed'), 'true');
     await human.click();
     assert.equal(await human.getAttribute('aria-pressed'), 'true');
-    assert.equal(await prompt.isVisible(), false);
     await dialog.getByRole('checkbox', {name:'显示头像', exact:true}).waitFor();
-    const body = dialog.locator(':scope > .sheet-body');
+    const body = dialog.locator('.settings-layout > .sheet-body');
     assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    assert.equal(await prompt.isVisible(), false);
+    await goBack.click();
+    await category('模型与权限').click();
+    await prompt.waitFor();
+    assert.equal(await human.isVisible(), false);
+    assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    await left.keyboard.press('Escape');
+    await category('会话操作').click();
     const exportJson = dialog.getByRole('button', {name:'导出 JSON', exact:true});
     const [download] = await Promise.all([left.waitForEvent('download'), exportJson.click()]);
     assert.match(download.suggestedFilename(), /\.json$/);
-    await AI.click();
-    await prompt.waitFor();
     await dialog.getByRole('button', {name:'关闭', exact:true}).click();
     await dialog.waitFor({state:'hidden'});
     await left.setViewportSize(viewport);

@@ -13,11 +13,8 @@
     const text = c.input({label:title, multiline:true}); text.rows = rows; text.maxLength = maxLength;
     text.spellcheck = false; text.disabled = true;
     const state = ui.element('span', 'foot-note', t('prompt.reading')); state.setAttribute('role', 'status');
-    const sourceList = c.stack();
-    const sourceSection = c.section(t('prompt.currentSource'));
-    const sources = ui.element('div', 'set-item');
-    sources.append(sourceList);
-    sourceSection.append(c.group(sources));
+    const sourceGroup = c.group();
+    const sourceRow = (label, value) => c.field(label, {inline:true, control:ui.element('span', 'set-note', value)}).item;
     const textRow = ui.element('div', 'set-item');
     textRow.append(text);
     const contentGroup = c.group(textRow);
@@ -47,26 +44,31 @@
     const actions = ui.element('div', 'set-item');
     actions.append(c.toolbar(refresh, reset));
     contentGroup.append(actions);
-    form.append(contentGroup, sourceSection);
+    form.append(contentGroup, sourceGroup);
     view.body.append(form);
     view.foot.append(state, cancel, save);
+    const navigator = c.settingsNavigator({...view, pages:[
+      {title:'prompt.editor', icon:'rename', content:contentGroup},
+      {title:'prompt.currentSource', icon:'file', content:sourceGroup},
+    ]});
     function changed() { save.disabled = busy || !dirty(); }
     text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
     function lock(value) {
       busy = value; dialog.setAttribute('aria-busy', String(value));
-      for (const button of dialog.querySelectorAll('button')) button.disabled = value;
+      for (const button of [view.close, cancel, refresh, reset]) button.disabled = value;
       text.disabled = value || !saved;
       reset.disabled = value || !saved?.exists;
       changed();
     }
     function render(data) {
       saved = data; resetDraft = false; text.value = data.content; baseline = text.value;
-      sourceList.replaceChildren();
-      sourceList.append(ui.element('div', 'set-note', t('prompt.workspaceNote', { dir: data.dir })));
-      sourceList.append(ui.element('div', 'set-note', t('prompt.readParentNote', { state: data.readParentAgents ? t('common.on') : t('common.off') })));
+      sourceGroup.replaceChildren(
+        sourceRow(t('prompt.workspace'), data.dir),
+        sourceRow(t('settings.readParentAgents.label'), t(data.readParentAgents ? 'common.on' : 'common.off')),
+      );
       for (const source of data.sources) {
         const label = source.kind === 'system' ? t('prompt.system') : t('prompt.project');
-        sourceList.append(ui.element('div', 'set-note', label + ' · ' + (source.path || t('prompt.piDefault'))));
+        sourceGroup.append(sourceRow(label, source.path || t('prompt.piDefault')));
       }
       state.textContent = system && !data.exists ? t('prompt.usingDefault') : '';
       if (data.content.length > maxLength) state.textContent = t('prompt.tooLongNow', { max: maxLength });
@@ -107,6 +109,7 @@
     const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     view.open();
+    navigator.reset({showDetail:true});
     await load();
   }
   function systemRow({request}) {

@@ -133,11 +133,11 @@
 }
 
 /* Adwaita-inspired navigation and grouped preference rows. */
-.sheet.settings-sheet{width:min(100%,58rem);height:min(88dvh,48rem)}
+.sheet:is(.settings-sheet,.settings-navigator){width:min(100%,58rem);height:min(88dvh,48rem)}
 :is(.settings-sheet,.settings-subpage,.settings-detail-sheet)>.sheet-head{justify-content:space-between;flex-wrap:nowrap;padding:var(--space-5) var(--space-8);border-bottom:1px solid var(--hair)}
 :is(.settings-sheet,.settings-detail-sheet)>.sheet-head::before{content:"";width:30px;flex:none}
 :is(.settings-sheet,.settings-subpage,.settings-detail-sheet)>.sheet-head .sheet-title{text-align:center;font-size:var(--fs-body);font-weight:700}
-.settings-sheet :is(.settings-back,.settings-detail-title){display:none}
+:is(.settings-sheet,.settings-navigator) :is(.settings-back,.settings-detail-title){display:none}
 .settings-detail-title:focus{outline:none}
 .settings-layout{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);flex:1;min-height:0}
 .settings-sidebar{display:flex;flex-direction:column;min-height:0;background:var(--side);border-inline-end:1px solid var(--hair)}
@@ -154,6 +154,8 @@
 .settings-layout>.sheet-body{padding:calc(var(--space-12) + var(--space-4)) var(--space-12);scrollbar-gutter:stable both-edges}
 .settings-content{width:min(100%,39rem);margin-inline:auto}
 .settings-form-content{max-width:34rem}
+.settings-page>.set-sec{margin-block-start:var(--space-12)}
+.settings-password-form .set-head>.set-ctl{flex:0 1 62%}
 .settings-form-content>.set-sec:first-child{margin-block-start:0}
 .settings-subpage>.sheet-search{background:var(--bg);padding:var(--space-6) var(--space-8) 0}
 .settings-subpage>.sheet-search>.ui-search-field{width:min(100%,34rem);margin-inline:auto}
@@ -182,7 +184,7 @@
 .settings-inline-row .set-ctl>.sel{max-width:15rem}
 .settings-sheet>.sheet-foot[hidden]{display:none}
 @media(max-width:760px){
- .sheet.settings-sheet{width:100%;height:100%}
+ .sheet:is(.settings-sheet,.settings-navigator){width:100%;height:100%}
  .settings-layout{display:flex;flex-direction:column}
  .settings-sidebar{flex:1;border:0}
  .settings-layout>.sheet-body{display:none;scrollbar-gutter:auto;padding:var(--space-8)}
@@ -190,10 +192,10 @@
  .settings-layout.settings-detail>.sheet-body,.settings-layout.settings-searching>.sheet-body{display:block}
  .settings-layout.settings-searching>.settings-sidebar{flex:none}
  .settings-layout.settings-searching .settings-nav{display:none}
- .settings-sheet:has(.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
- .settings-sheet:has(.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
- .settings-sheet:has(.settings-detail:not(.settings-searching))>.sheet-head::before{display:none}
- .settings-sheet:has(.settings-detail:not(.settings-searching)) .settings-back,.settings-nav-arrow{display:grid}
+ :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
+ :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
+ :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head::before{display:none}
+ :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching)) .settings-back,.settings-nav-arrow{display:grid}
  .settings-nav-item[aria-current="page"]{background:none;font-weight:400}
  .settings-nav-item[aria-current="page"]:hover{background:var(--hover)}
  .settings-heading{font-size:var(--fs-title);margin-block-end:var(--space-8)}

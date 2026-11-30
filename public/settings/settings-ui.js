@@ -470,19 +470,22 @@
         const form = ui.element('form', 'settings-content settings-form-content');
         form.id = 'site-password-form';
         form.method = 'post';
-        const group = ui.components.group();
-        const field = (key, autocomplete) => {
+        const currentGroup = ui.components.group();
+        const replacement = ui.components.section(t('site.passwordReplacement'));
+        const replacementGroup = ui.components.group();
+        replacement.append(replacementGroup);
+        const field = (group, key, autocomplete) => {
           const input = ui.components.input({ label: t(key) });
           input.type = 'password';
           input.autocomplete = autocomplete;
           input.required = true;
-          const item = ui.components.field(t(key), { control: ui.passwordToggle(input) }).item;
+          const item = ui.components.field(t(key), { inline:true, control:ui.passwordToggle(input) }).item;
           group.append(item);
           return { input, item };
         };
-        const current = field('site.currentPassword', 'current-password');
-        const next = field('site.newPassword', 'new-password');
-        const confirm = field('site.confirmPassword', 'new-password');
+        const current = field(currentGroup, 'site.currentPassword', 'current-password');
+        const next = field(replacementGroup, 'site.newPassword', 'new-password');
+        const confirm = field(replacementGroup, 'site.confirmPassword', 'new-password');
         const mismatch = ui.element('div', 'set-err');
         mismatch.id = 'site-password-mismatch';
         mismatch.hidden = true;
@@ -495,7 +498,8 @@
         status.setAttribute('role', 'status');
         const foot = ui.element('div', 'sheet-foot');
         foot.append(status, save);
-        form.append(group);
+        form.classList.add('settings-password-form');
+        form.append(currentGroup, replacement);
         page.body.append(form);
         page.el.append(foot);
         current.input.focus();
