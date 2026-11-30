@@ -130,7 +130,6 @@
       if (!pageHost) return;
       const page = pageHost.push({ title: t('acc.loginProvider', { provider: provider.name }), onBack: abortFlow, onClose: abortFlow, instant: true });
       const body = page.body;
-      body.appendChild(accEl("div", "set-desc", t('acc.loginHint')));
       const steps = accEl("div", "dlg-steps");
       body.appendChild(steps);
       let wait = null;

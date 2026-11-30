@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SETTINGS } from '../features/settings/settings-schema.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const password = 'PiWebFixture!23';
@@ -293,7 +294,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
     const nav = settings.getByRole('navigation', {name:'设置分类'});
     const category = name => nav.getByRole('button', {name, exact:true});
-    const heading = name => settings.getByRole('heading', {name, exact:true});
+    const content = settings.locator('.settings-content');
+    const heading = name => content.getByRole('heading', {name, exact:true});
     const search = settings.getByPlaceholder('搜索设置…');
     const add = settings.getByRole('button', {name:'添加账户', exact:true});
     const edit = settings.getByRole('button', {name:'编辑系统提示词', exact:true});
@@ -301,8 +303,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const check = settings.getByRole('button', {name:'检查更新', exact:true});
     const defaults = settings.getByText('默认厂商', {exact:true});
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '服务商与模型', '工具与权限', '数据与隐私', '高级', 'PiWeb 更新']);
-    await heading('外观').waitFor();
+    assert.equal(await content.getByText('外观', {exact:true}).count(), 0);
     const thinking = settings.getByRole('switch', {name:'显示思考过程', exact:true});
+    await thinking.waitFor();
+    assert.equal(await content.getByText('不影响思考档位和费用。', {exact:true}).count(), 0);
+    const fields = await content.locator('[data-key]').evaluateAll(rows => rows.map(row => row.dataset.key).sort());
+    assert.deepEqual(fields, SETTINGS.map(field => field.key).sort());
     const original = await thinking.getAttribute('aria-checked');
     await thinking.click();
     const save = settings.getByRole('button', {name:'保存 1 项', exact:true});
@@ -311,9 +317,21 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await category('服务商与模型').click();
     await add.waitFor();
     await defaults.waitFor();
+    assert.equal(await content.getByText('服务商与模型', {exact:true}).count(), 0);
+    assert.equal(await content.getByText('较高档位会增加响应时间和费用。', {exact:true}).count(), 0);
+    await add.click();
+    const providers = settings.getByRole('dialog', {name:'添加账户', exact:true});
+    await providers.getByRole('button', {name:'返回', exact:true}).click();
+    await providers.waitFor({state:'detached'});
     assert.equal(await edit.isVisible(), false);
     await category('工具与权限').click();
-    await edit.waitFor();
+    await edit.click();
+    const prompt = left.getByRole('dialog', {name:'系统提示词', exact:true});
+    const editor = prompt.getByRole('textbox', {name:'系统提示词', exact:true});
+    await editor.waitFor();
+    await prompt.getByRole('button', {name:'重新读取', exact:true}).click();
+    await prompt.getByRole('button', {name:'取消', exact:true}).click();
+    await prompt.waitFor({state:'detached'});
     assert.equal(await add.isVisible(), false);
     await category('数据与隐私').click();
     await password.waitFor();
@@ -321,7 +339,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const change = settings.getByRole('dialog', {name:'更改站点密码'});
     await change.getByRole('button', {name:'返回', exact:true}).click();
     await change.waitFor({state:'detached'});
-    await heading('数据与隐私').waitFor();
+    await password.waitFor();
+    assert.equal(await content.getByText('数据与隐私', {exact:true}).count(), 0);
     await save.waitFor();
     await category('外观').click();
     assert.notEqual(await thinking.getAttribute('aria-checked'), original);
@@ -339,6 +358,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     await password.waitFor();
+    const header = settings.locator(':scope > .sheet-head');
+    await header.getByText('数据与隐私', {exact:true}).waitFor();
     const scroll = settings.locator('.settings-layout > .sheet-body');
     assert.equal(await scroll.evaluate(body => body.scrollWidth <= body.clientWidth), true);
     await settings.getByRole('button', {name:'返回', exact:true}).click();
@@ -351,11 +372,23 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await search.fill('');
     await category('服务商与模型').click();
     await defaults.waitFor();
+    await header.getByText('服务商与模型', {exact:true}).waitFor();
     assert.equal(await nav.isVisible(), false);
     assert.equal(await scroll.evaluate(body => body.scrollWidth <= body.clientWidth), true);
-    await settings.getByRole('button', {name:'关闭', exact:true}).click();
+    await save.click();
+    await settings.waitFor({state:'detached'});
     assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
+    const persisted = await (await context.request.get(origin + '/api/settings')).json();
+    assert.equal(persisted.flat.showThinking, original !== 'true');
     await left.setViewportSize(viewport);
+    await trigger.click();
+    await category('高级').click();
+    const reset = settings.getByRole('button', {name:'重置', exact:true});
+    await reset.click();
+    const confirmation = left.getByRole('dialog', {name:'全部恢复默认', exact:true});
+    await confirmation.getByRole('button', {name:'取消', exact:true}).click();
+    assert.equal(await save.isVisible(), false);
+    await settings.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
   await t.test('in-app update shows reported stages and recovers from temporary disconnection', async () => {

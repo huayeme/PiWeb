@@ -146,7 +146,8 @@
 .settings-sheet>.sheet-head{justify-content:space-between;flex-wrap:nowrap;padding:var(--space-5) var(--space-8);background:var(--settings-header);border-bottom:1px solid var(--hair)}
 .settings-sheet>.sheet-head::before{content:"";width:30px;flex:none}
 .settings-sheet>.sheet-head .sheet-title{text-align:center;font-size:var(--fs-body);font-weight:700}
-.settings-sheet .settings-back{display:none}
+.settings-sheet :is(.settings-back,.settings-detail-title){display:none}
+.settings-detail-title:focus{outline:none}
 .settings-layout{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);flex:1;min-height:0}
 .settings-sidebar{display:flex;flex-direction:column;min-height:0;background:var(--settings-sidebar);border-inline-end:1px solid var(--hair)}
 .settings-sidebar .sheet-search{padding:var(--space-6) var(--space-6) var(--space-4)}
@@ -162,8 +163,9 @@
 .settings-layout>.sheet-body{background:var(--settings-surface);padding:calc(var(--space-12) + var(--space-4)) var(--space-12);scrollbar-gutter:stable both-edges}
 .settings-content{width:min(100%,39rem);margin-inline:auto}
 .settings-heading{margin:0 0 var(--space-12);font-size:var(--fs-display);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
-.settings-heading:focus{outline:none}
+.settings-heading[hidden]{display:none}
 .settings-content>.set-sec{margin-block-start:var(--space-12)}
+.settings-content:has(>.settings-heading[hidden])>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0}
 .settings-content .set-sec-head .st{font-size:var(--fs-body);font-weight:700;letter-spacing:normal}
 .settings-content .set-group{background:var(--settings-card);border:1px solid var(--hair);border-radius:var(--radius-menu)}
 .settings-content .set-group>.set-item{padding:var(--space-6) var(--space-8);background:none}
@@ -184,6 +186,8 @@
  .settings-layout.settings-detail>.sheet-body,.settings-layout.settings-searching>.sheet-body{display:block}
  .settings-layout.settings-searching>.settings-sidebar{flex:none}
  .settings-layout.settings-searching .settings-nav{display:none}
+ .settings-sheet:has(.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
+ .settings-sheet:has(.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
  .settings-sheet:has(.settings-detail:not(.settings-searching))>.sheet-head::before{display:none}
  .settings-sheet:has(.settings-detail:not(.settings-searching)) .settings-back,.settings-nav-arrow{display:grid}
  .settings-nav-item[aria-current="page"]{background:none;font-weight:400}

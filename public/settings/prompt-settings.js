@@ -17,8 +17,7 @@
     const sourceSection = c.section(t('prompt.currentSource'));
     sourceSection.append(c.group(c.field(t('prompt.source'), {control:sourceList}).item));
     const contentSection = c.section(system ? t('prompt.globalRules') : t('prompt.workspaceRules'));
-    const contentGroup = c.group(c.field(title, {control:text,
-      description:system ? t('prompt.systemDesc') : ''}).item);
+    const contentGroup = c.group(c.field(title, {control:text}).item);
     contentSection.append(contentGroup);
     const dirty = () => saved && (resetDraft || text.value !== baseline);
     const close = async () => {

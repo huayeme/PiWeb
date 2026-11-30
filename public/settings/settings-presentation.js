@@ -11,7 +11,7 @@
   const groups = {
     display: ['settings.section.display', 'appearance'],
     input: ['settings.group.input', 'appearance'],
-    accounts: ['settings.providerAccounts', 'model'],
+    accounts: ['settings.section.accounts', 'model'],
     model: ['settings.section.defaults', 'model'],
     tuning: ['settings.section.tuning', 'model'],
     prompts: ['prompt.section', 'tools'],
@@ -31,19 +31,16 @@
   "defaultProvider": {
     "group": "model",
     "label": "i18n:settings.defaultProvider.label",
-    "desc": "",
     "placeholder": ""
   },
   "defaultModel": {
     "group": "model",
     "label": "i18n:settings.defaultModel.label",
-    "desc": "",
     "placeholder": ""
   },
   "defaultThinkingLevel": {
     "group": "model",
     "label": "i18n:settings.defaultThinkingLevel.label",
-    "desc": "i18n:settings.defaultThinkingLevel.desc",
     "labels": {
       "off": "i18n:settings.defaultThinkingLevel.labels.off",
       "minimal": "i18n:settings.defaultThinkingLevel.labels.minimal",
@@ -69,13 +66,11 @@
   "enabledModels": {
     "group": "tuning",
     "label": "i18n:settings.enabledModels.label",
-    "desc": "",
     "placeholder": "i18n:settings.enabledModels.placeholder"
   },
   "cacheWarming": {
     "group": "tuning",
     "label": "i18n:settings.cacheWarming.label",
-    "desc": "i18n:settings.cacheWarming.desc",
     "labels": {
       "off": "i18n:settings.cacheWarming.labels.off",
       "streaming": "i18n:settings.cacheWarming.labels.streaming",
@@ -85,7 +80,6 @@
   "steeringMode": {
     "group": "input",
     "label": "i18n:settings.steeringMode.label",
-    "desc": "",
     "labels": {
       "one-at-a-time": "i18n:settings.steeringMode.labels.one-at-a-time",
       "all": "i18n:settings.steeringMode.labels.all"
@@ -94,7 +88,6 @@
   "followUpMode": {
     "group": "input",
     "label": "i18n:settings.followUpMode.label",
-    "desc": "",
     "labels": {
       "one-at-a-time": "i18n:settings.followUpMode.labels.one-at-a-time",
       "all": "i18n:settings.followUpMode.labels.all"
@@ -131,18 +124,15 @@
   },
   "compaction.enabled": {
     "group": "context",
-    "label": "i18n:settings.compaction.enabled.label",
-    "desc": "i18n:settings.compaction.enabled.desc"
+    "label": "i18n:settings.compaction.enabled.label"
   },
   "compaction.reserveTokens": {
     "group": "context",
-    "label": "i18n:settings.compaction.reserveTokens.label",
-    "desc": "i18n:settings.compaction.reserveTokens.desc"
+    "label": "i18n:settings.compaction.reserveTokens.label"
   },
   "compaction.keepRecentTokens": {
     "group": "context",
-    "label": "i18n:settings.compaction.keepRecentTokens.label",
-    "desc": "i18n:settings.compaction.keepRecentTokens.desc"
+    "label": "i18n:settings.compaction.keepRecentTokens.label"
   },
   "compaction.modelOverrides": {
     "group": "context",
@@ -152,8 +142,7 @@
   },
   "branchSummary.reserveTokens": {
     "group": "context",
-    "label": "i18n:settings.branchSummary.reserveTokens.label",
-    "desc": "i18n:settings.branchSummary.reserveTokens.desc"
+    "label": "i18n:settings.branchSummary.reserveTokens.label"
   },
   "branchSummary.skipPrompt": {
     "group": "context",
@@ -177,8 +166,7 @@
   },
   "retry.enabled": {
     "group": "network",
-    "label": "i18n:settings.retry.enabled.label",
-    "desc": "i18n:settings.retry.enabled.desc"
+    "label": "i18n:settings.retry.enabled.label"
   },
   "retry.maxRetries": {
     "group": "network",
@@ -211,19 +199,16 @@
   "shellPath": {
     "group": "runtime",
     "label": "i18n:settings.shellPath.label",
-    "desc": "",
     "placeholder": "i18n:settings.shellPath.placeholder"
   },
   "shellCommandPrefix": {
     "group": "runtime",
     "label": "i18n:settings.shellCommandPrefix.label",
-    "desc": "",
     "placeholder": "i18n:settings.shellCommandPrefix.placeholder"
   },
   "npmCommand": {
     "group": "runtime",
     "label": "i18n:settings.npmCommand.label",
-    "desc": "",
     "placeholder": "i18n:settings.npmCommand.placeholder"
   },
   "packages": {
@@ -241,19 +226,16 @@
   "skills": {
     "group": "extensions",
     "label": "i18n:settings.skills.label",
-    "desc": "",
     "placeholder": "i18n:settings.skills.placeholder"
   },
   "prompts": {
     "group": "extensions",
     "label": "i18n:settings.prompts.label",
-    "desc": "",
     "placeholder": "i18n:settings.prompts.placeholder"
   },
   "enableSkillCommands": {
     "group": "extensions",
-    "label": "i18n:settings.enableSkillCommands.label",
-    "desc": "i18n:settings.enableSkillCommands.desc"
+    "label": "i18n:settings.enableSkillCommands.label"
   },
   "enableInstallTelemetry": {
     "group": "privacy",
@@ -262,8 +244,7 @@
   },
   "images.autoResize": {
     "group": "input",
-    "label": "i18n:settings.images.autoResize.label",
-    "desc": "i18n:settings.images.autoResize.desc"
+    "label": "i18n:settings.images.autoResize.label"
   },
   "images.blockImages": {
     "group": "input",
@@ -271,8 +252,7 @@
   },
   "showThinking": {
     "group": "display",
-    "label": "i18n:settings.showThinking.label",
-    "desc": "i18n:settings.showThinking.desc"
+    "label": "i18n:settings.showThinking.label"
   },
   "detectInputDevice": {
     "group": "input",

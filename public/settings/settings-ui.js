@@ -302,7 +302,7 @@
     function elementLoading(){const node=document.createElement('div');node.className='set-loading';node.textContent=t('common.loading');return node;}
 
     function appendUpdates(group) {
-      const title = t('update.title');
+      const title = t('settings.section.softwareVersion');
       const check = ui.components.button(t('update.check'), {disabled:true});
       const install = ui.components.button(t('update.install'), {kind:'primary'});
       const installed = ui.element('span', 'set-note');
@@ -548,6 +548,11 @@
       backButton.innerHTML = ICON.chevronLeft;
       backButton.setAttribute('aria-label', t('common.back'));
       head.prepend(backButton);
+      const title = head.querySelector('.sheet-title');
+      const windowTitle = ui.element('span', 'settings-window-title', title.textContent);
+      const detailTitle = ui.element('span', 'settings-detail-title');
+      detailTitle.tabIndex = -1;
+      title.replaceChildren(windowTitle, detailTitle);
       const layout = ui.element('div', 'settings-layout');
       const sidebar = ui.element('div', 'settings-sidebar');
       const nav = ui.element('nav', 'settings-nav');
@@ -556,8 +561,7 @@
       layout.append(sidebar, body);
       head.after(layout);
       const content = ui.element('div', 'settings-content');
-      const heading = ui.element('h2', 'settings-heading');
-      heading.tabIndex = -1;
+      const heading = ui.element('h2', 'settings-heading', t('settings.searchResults'));
       content.append(heading);
       body.append(content);
 
@@ -591,7 +595,8 @@
       const applySearch = () => {
         const q = searchResults();
         layout.classList.toggle('settings-searching', !!q);
-        heading.textContent = t(q ? 'settings.searchResults' : selected.title);
+        heading.hidden = !q;
+        detailTitle.textContent = t(selected.title);
         let visible = 0;
         for (const section of sections.values()) {
           const page = pages.find(page => page.id === section.dataset.page);
@@ -621,7 +626,7 @@
           search.dispatchEvent(new Event('input', {bubbles:true}));
         } else applySearch();
         body.scrollTop = 0;
-        if (compact.matches) heading.focus({preventScroll:true});
+        if (compact.matches) detailTitle.focus({preventScroll:true});
       }
       for (const page of pages) {
         const button = ui.element('button', 'settings-nav-item');
@@ -641,7 +646,7 @@
         buttons.get(selected.id).focus({preventScroll:true});
       };
       search.oninput = () => { applySearch(); body.scrollTop = 0; };
-      layout.addEventListener('keydown', event => {
+      windowEl.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
         if (search.value) {
           search.value = '';
