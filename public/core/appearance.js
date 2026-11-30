@@ -69,29 +69,16 @@
       applyStyle();
     });
 
-    function section() {
-      const wrap = document.createElement('div');
-      wrap.id = 'appearanceControls';
-      const row = document.createElement('div');
-      row.className = 'appearance-row';
-      const text = document.createElement('span');
-      text.textContent = t('appearance.chatStyle');
-      row.append(text, styleSeg);
-      wrap.append(row);
-      const box = document.createElement('section');
-      box.className = 'set-sec appearance-section';
-      box.dataset.text = [t('appearance.title'), t('appearance.bare'), t('appearance.bubble'), t('appearance.chatStyle'), 'appearance'].join(' ');
-      const head = document.createElement('div');
-      head.className = 'set-sec-head';
-      const title = document.createElement('span');
-      title.className = 'st';
-      title.textContent = t('appearance.title');
-      head.append(title);
-      box.append(head, wrap);
-      return box;
+    function settingsRow() {
+      const item = PiUI.element('div', 'set-item');
+      item.dataset.text = [t('appearance.title'), t('appearance.bare'), t('appearance.bubble'), t('appearance.chatStyle'), 'appearance'].join(' ');
+      const row = PiUI.element('div', 'appearance-row');
+      row.append(PiUI.element('span', '', t('appearance.chatStyle')), styleSeg);
+      item.append(row);
+      return item;
     }
-    window.PiAppearance.section = section;
-    return {section};
+    window.PiAppearance.settingsRow = settingsRow;
+    return {settingsRow};
   }
   window.PiAppearance = {create};
 })();

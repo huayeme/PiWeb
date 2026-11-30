@@ -1,28 +1,32 @@
 
 (() => {
-  const groups = [
-  {
-    "id": "model",
-    "title": "i18n:settings.group.model"
-  },
-  {
-    "id": "input",
-    "title": "i18n:settings.group.input"
-  },
-  {
-    "id": "tools",
-    "title": "i18n:settings.group.tools"
-  },
-  {
-    "id": "privacy",
-    "title": "i18n:settings.group.privacy"
-  },
-  {
-    "id": "advanced",
-    "title": "i18n:settings.group.advanced",
-    "advanced": true
-  }
-];
+  const pages = [
+    {id:'appearance', title:'appearance.title', icon:'systemTheme'},
+    {id:'model', title:'settings.providersAndModels', icon:'grid'},
+    {id:'tools', title:'settings.group.tools', icon:'terminal'},
+    {id:'privacy', title:'settings.group.privacy', icon:'shieldCheck'},
+    {id:'advanced', title:'settings.group.advanced', icon:'settings'},
+    {id:'updates', title:'update.title', icon:'package'},
+  ];
+  const groups = {
+    display: ['settings.section.display', 'appearance'],
+    input: ['settings.group.input', 'appearance'],
+    accounts: ['settings.providerAccounts', 'model'],
+    model: ['settings.section.defaults', 'model'],
+    tuning: ['settings.section.tuning', 'model'],
+    prompts: ['prompt.section', 'tools'],
+    tools: ['settings.section.permissions', 'tools'],
+    extensions: ['settings.section.extensions', 'tools'],
+    security: ['site.security', 'privacy'],
+    privacy: ['settings.section.usageData', 'privacy'],
+    context: ['settings.section.context', 'advanced'],
+    network: ['settings.section.network', 'advanced'],
+    runtime: ['settings.section.runtime', 'advanced'],
+    other: ['settings.group.other', 'advanced'],
+    reset: ['settings.section.reset', 'advanced'],
+    updates: ['settings.section.version', 'updates'],
+  };
+  // Navigation order is independent of schema order; only populated groups are displayed.
   const fields = {
   "defaultProvider": {
     "group": "model",
@@ -51,25 +55,25 @@
     }
   },
   "modelThinkingLevels": {
-    "group": "advanced",
+    "group": "tuning",
     "label": "i18n:settings.modelThinkingLevels.label",
     "desc": "i18n:settings.modelThinkingLevels.desc",
     "placeholder": "i18n:settings.modelThinkingLevels.placeholder"
   },
   "thinkingBudgets": {
-    "group": "advanced",
+    "group": "tuning",
     "label": "i18n:settings.thinkingBudgets.label",
     "desc": "i18n:settings.thinkingBudgets.desc",
     "placeholder": "i18n:settings.thinkingBudgets.placeholder"
   },
   "enabledModels": {
-    "group": "advanced",
+    "group": "tuning",
     "label": "i18n:settings.enabledModels.label",
     "desc": "",
     "placeholder": "i18n:settings.enabledModels.placeholder"
   },
   "cacheWarming": {
-    "group": "advanced",
+    "group": "tuning",
     "label": "i18n:settings.cacheWarming.label",
     "desc": "i18n:settings.cacheWarming.desc",
     "labels": {
@@ -112,7 +116,7 @@
     "desc": "i18n:settings.defaultTools.desc"
   },
   "codemode.mode": {
-    "group": "advanced",
+    "group": "runtime",
     "label": "i18n:settings.codemode.mode.label",
     "desc": "i18n:settings.codemode.mode.desc",
     "labels": {
@@ -121,133 +125,133 @@
     }
   },
   "codemode.inlineBudget": {
-    "group": "advanced",
+    "group": "runtime",
     "label": "i18n:settings.codemode.inlineBudget.label",
     "desc": "i18n:settings.codemode.inlineBudget.desc"
   },
   "compaction.enabled": {
-    "group": "advanced",
+    "group": "context",
     "label": "i18n:settings.compaction.enabled.label",
     "desc": "i18n:settings.compaction.enabled.desc"
   },
   "compaction.reserveTokens": {
-    "group": "advanced",
+    "group": "context",
     "label": "i18n:settings.compaction.reserveTokens.label",
     "desc": "i18n:settings.compaction.reserveTokens.desc"
   },
   "compaction.keepRecentTokens": {
-    "group": "advanced",
+    "group": "context",
     "label": "i18n:settings.compaction.keepRecentTokens.label",
     "desc": "i18n:settings.compaction.keepRecentTokens.desc"
   },
   "compaction.modelOverrides": {
-    "group": "advanced",
+    "group": "context",
     "label": "i18n:settings.compaction.modelOverrides.label",
     "desc": "i18n:settings.compaction.modelOverrides.desc",
     "placeholder": "i18n:settings.compaction.modelOverrides.placeholder"
   },
   "branchSummary.reserveTokens": {
-    "group": "advanced",
+    "group": "context",
     "label": "i18n:settings.branchSummary.reserveTokens.label",
     "desc": "i18n:settings.branchSummary.reserveTokens.desc"
   },
   "branchSummary.skipPrompt": {
-    "group": "advanced",
+    "group": "context",
     "label": "i18n:settings.branchSummary.skipPrompt.label",
     "desc": "i18n:settings.branchSummary.skipPrompt.desc"
   },
   "httpProxy": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.httpProxy.label",
     "placeholder": "i18n:settings.httpProxy.placeholder"
   },
   "httpIdleTimeoutMs": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.httpIdleTimeoutMs.label",
     "desc": "i18n:settings.httpIdleTimeoutMs.desc"
   },
   "websocketConnectTimeoutMs": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.websocketConnectTimeoutMs.label",
     "desc": "i18n:settings.websocketConnectTimeoutMs.desc"
   },
   "retry.enabled": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.retry.enabled.label",
     "desc": "i18n:settings.retry.enabled.desc"
   },
   "retry.maxRetries": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.retry.maxRetries.label"
   },
   "retry.baseDelayMs": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.retry.baseDelayMs.label",
     "desc": "i18n:settings.retry.baseDelayMs.desc"
   },
   "retry.maxAgentDelayMs": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.retry.maxAgentDelayMs.label"
   },
   "retry.provider.timeoutMs": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.retry.provider.timeoutMs.label",
     "desc": "i18n:settings.retry.provider.timeoutMs.desc"
   },
   "retry.provider.maxRetries": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.retry.provider.maxRetries.label",
     "desc": "i18n:settings.retry.provider.maxRetries.desc"
   },
   "retry.provider.maxRetryDelayMs": {
-    "group": "advanced",
+    "group": "network",
     "label": "i18n:settings.retry.provider.maxRetryDelayMs.label",
     "desc": "i18n:settings.retry.provider.maxRetryDelayMs.desc"
   },
   "shellPath": {
-    "group": "advanced",
+    "group": "runtime",
     "label": "i18n:settings.shellPath.label",
     "desc": "",
     "placeholder": "i18n:settings.shellPath.placeholder"
   },
   "shellCommandPrefix": {
-    "group": "advanced",
+    "group": "runtime",
     "label": "i18n:settings.shellCommandPrefix.label",
     "desc": "",
     "placeholder": "i18n:settings.shellCommandPrefix.placeholder"
   },
   "npmCommand": {
-    "group": "advanced",
+    "group": "runtime",
     "label": "i18n:settings.npmCommand.label",
     "desc": "",
     "placeholder": "i18n:settings.npmCommand.placeholder"
   },
   "packages": {
-    "group": "tools",
+    "group": "extensions",
     "label": "i18n:settings.packages.label",
     "desc": "i18n:settings.packages.desc",
     "placeholder": "i18n:settings.packages.placeholder"
   },
   "extensions": {
-    "group": "tools",
+    "group": "extensions",
     "label": "i18n:settings.extensions.label",
     "desc": "i18n:settings.extensions.desc",
     "placeholder": "i18n:settings.extensions.placeholder"
   },
   "skills": {
-    "group": "tools",
+    "group": "extensions",
     "label": "i18n:settings.skills.label",
     "desc": "",
     "placeholder": "i18n:settings.skills.placeholder"
   },
   "prompts": {
-    "group": "tools",
+    "group": "extensions",
     "label": "i18n:settings.prompts.label",
     "desc": "",
     "placeholder": "i18n:settings.prompts.placeholder"
   },
   "enableSkillCommands": {
-    "group": "tools",
+    "group": "extensions",
     "label": "i18n:settings.enableSkillCommands.label",
     "desc": "i18n:settings.enableSkillCommands.desc"
   },
@@ -257,16 +261,16 @@
     "desc": "i18n:settings.enableInstallTelemetry.desc"
   },
   "images.autoResize": {
-    "group": "advanced",
+    "group": "input",
     "label": "i18n:settings.images.autoResize.label",
     "desc": "i18n:settings.images.autoResize.desc"
   },
   "images.blockImages": {
-    "group": "tools",
+    "group": "input",
     "label": "i18n:settings.images.blockImages.label"
   },
   "showThinking": {
-    "group": "model",
+    "group": "display",
     "label": "i18n:settings.showThinking.label",
     "desc": "i18n:settings.showThinking.desc"
   },
@@ -276,7 +280,7 @@
     "desc": "i18n:settings.detectInputDevice.desc"
   },
   "readParentAgents": {
-    "group": "tools",
+    "group": "prompts",
     "label": "i18n:settings.readParentAgents.label",
     "desc": "i18n:settings.readParentAgents.desc"
   }
@@ -290,8 +294,7 @@
       return {...merged, label: tr(merged.label), desc: tr(merged.desc), placeholder: tr(merged.placeholder), labels: trMap(merged.labels), options: trMap(merged.options)};
     });
     settings.sort((a,b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity));
-    const list = settings.some(s=>s.group==='other') ? [...groups,{id:'other',title:'i18n:settings.group.other'}] : groups;
-    return {...data,settings,groups:list.map(group => ({...group,title:tr(group.title)}))};
+    return {...data,settings};
   }
-  window.PiSettingsPresentation = {decorate};
+  window.PiSettingsPresentation = {decorate, pages, groups};
 })();

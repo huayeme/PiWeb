@@ -199,3 +199,13 @@ html[data-theme="dark"]{color-scheme:dark}
 @media (prefers-color-scheme:dark){html:not([data-theme]){color-scheme:dark}}
 
 @media (max-width:760px){:root{--input-fs:16px}}
+
+/* Opaque window surfaces for the settings navigator. */
+:root,html[data-theme="light"]{
+  --settings-header:#ebebeb; --settings-sidebar:#ededed; --settings-surface:#fafafa;
+  --settings-card:#fff; --settings-selected:rgba(0,0,0,.09);
+}
+html[data-theme="dark"]{
+  --settings-header:#303030; --settings-sidebar:#303030; --settings-surface:#242424;
+  --settings-card:#333; --settings-selected:rgba(255,255,255,.12);
+}

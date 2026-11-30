@@ -4,8 +4,10 @@
     const $ = selector => document.querySelector(selector);
     const {icons:ICON,confirm:askConfirm} = ui;
     const pretty = model=>model.name || model.id;
+    const {pages, groups, decorate} = PiSettingsPresentation;
+    const compact = matchMedia('(max-width:760px)');
     
-    let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, footNoteEl = null, footReset = null, footCancel = null, footSave = null, pageHost = null;
+    let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, pageHost = null, returnFocus = null;
     const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
     const norm = (v) => (isEmpty(v) ? undefined : v);
     const sameV = (a, b) => JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
@@ -15,9 +17,16 @@
     const optLabel = (s, o) => s.labels?.[String(o)] ?? String(o);
 
     function buildRow(s, rebuildAll) {
-      const {item,control:ctl}=ui.components.field(s.label,{
-        inline:s.type === 'switch',description:s.desc
-      });
+      const inline = ['switch', 'number', 'model', 'provider'].includes(s.type);
+      const {item,head,control:ctl}=ui.components.field(s.label,{inline,description:s.desc});
+      if (inline) {
+        const copy = ui.element('div', 'settings-row-copy');
+        copy.append(head.firstElementChild);
+        const desc = item.querySelector('.set-desc');
+        if (desc) copy.append(desc);
+        head.prepend(copy);
+        item.classList.add('settings-inline-row');
+      }
       item.dataset.key = s.key;
 
       const rebuild = () => {
@@ -286,6 +295,8 @@
       sheet = null;
       rebuildAllSettings = null;
       document.body.classList.remove("sheet-open");
+      returnFocus?.focus({preventScroll:true});
+      returnFocus = null;
     }
 
     function elementLoading(){const node=document.createElement('div');node.className='set-loading';node.textContent=t('common.loading');return node;}
@@ -526,39 +537,65 @@
       };
     }
 
-    function settingsSection(title, {note = '', folded = false} = {}) {
-      if (!folded) return ui.components.section(title, {note});
-      const section = ui.element('details', 'set-sec');
-      const head = ui.element('summary', 'set-sec-head');
-      const mark = ui.element('span', 'set-disclosure');
-      mark.innerHTML = ui.icons.disclosure;
-      head.append(mark, ui.element('span', 'st', title));
-      if (note) head.append(ui.element('span', 'sn', note));
-      section.append(head);
-      return section;
-    }
-
     function openSettings() {
       if (sheet) return;
 
-      const {back,foot,search}=ui.components.sheet({title:t('settings.title'),search:true,onClose:closeSettings,className:'settings-sheet'});
-      const note=document.createElement('div');note.className='foot-note';
-      const reset=ui.components.button(t('settings.reset'),{kind:'danger'});reset.hidden=true;
-      const cancel=ui.components.button(t('settings.discard'));cancel.hidden=true;
-      const save=ui.components.button(t('common.save'),{kind:'primary',disabled:true});
-      foot.append(note,reset,cancel,save);
-      footReset=reset;footCancel=cancel;footSave=save;footNoteEl=note;
+      const {back, sheet:windowEl, body, foot, search}=ui.components.sheet({title:t('settings.title'),search:true,onClose:closeSettings,className:'settings-sheet'});
+      returnFocus = document.activeElement;
+      const head = windowEl.querySelector('.sheet-head');
+      const backButton = ui.components.button(t('common.back'));
+      backButton.className = 'ui-icon settings-back';
+      backButton.innerHTML = ICON.chevronLeft;
+      backButton.setAttribute('aria-label', t('common.back'));
+      head.prepend(backButton);
+      const layout = ui.element('div', 'settings-layout');
+      const sidebar = ui.element('div', 'settings-sidebar');
+      const nav = ui.element('nav', 'settings-nav');
+      nav.setAttribute('aria-label', t('settings.categories'));
+      sidebar.append(windowEl.querySelector('.sheet-search'), nav);
+      layout.append(sidebar, body);
+      head.after(layout);
+      const content = ui.element('div', 'settings-content');
+      const heading = ui.element('h2', 'settings-heading');
+      heading.tabIndex = -1;
+      content.append(heading);
+      body.append(content);
 
-      const body = back.querySelector('.sheet-body');
+      const note = ui.element('div', 'foot-note');
+      note.setAttribute('role', 'status');
+      const reset = ui.components.button(t('settings.reset'), {kind:'danger'});
+      const cancel = ui.components.button(t('settings.discard'));
+      const save = ui.components.button(t('common.save'),{kind:'primary',disabled:true});
+      foot.append(note,cancel,save);
+      foot.hidden = true;
+
       const loading = elementLoading();
       const none = ui.element('div', 'set-none', t('settings.noMatch'));
-      none.hidden = true;
-      const priorDisclosure = new WeakMap();
+      const sections = new Map();
+      const rowGroups = new Map();
+      for (const [id, [titleKey, page]] of Object.entries(groups)) {
+        const title = t(titleKey);
+        const section = ui.components.section(title);
+        section.dataset.page = page;
+        section.dataset.text = title;
+        const rows = ui.components.group();
+        section.append(rows);
+        content.append(section);
+        sections.set(id, section);
+        rowGroups.set(id, rows);
+      }
+      content.append(loading, none);
+      let selected = pages[0];
+      const buttons = new Map();
+      const searchResults = () => search.value.trim().toLowerCase();
       const applySearch = () => {
-        const q = search.value.trim().toLowerCase();
+        const q = searchResults();
+        layout.classList.toggle('settings-searching', !!q);
+        heading.textContent = t(q ? 'settings.searchResults' : selected.title);
         let visible = 0;
-        for (const section of body.querySelectorAll(':scope > .set-sec')) {
-          const groupHit = !!q && (section.dataset.text || '').toLowerCase().includes(q);
+        for (const section of sections.values()) {
+          const page = pages.find(page => page.id === section.dataset.page);
+          const groupHit = !!q && [section.dataset.text, t(page.title)].some(text => text.toLowerCase().includes(q));
           let shown = false;
           for (const row of section.querySelectorAll('.set-item')) {
             const providers = [...row.querySelectorAll('.acc-row .an')].map(node => node.textContent);
@@ -566,47 +603,75 @@
             row.toggleAttribute('data-search-hidden', !hit);
             if (hit && !row.hidden) shown = true;
           }
-          const keep = !q || groupHit || shown;
-          section.toggleAttribute('data-search-hidden', !keep);
-          if (keep) visible++;
-          if (section.tagName !== 'DETAILS') continue;
-          if (q) {
-            if (!priorDisclosure.has(section)) priorDisclosure.set(section, section.open);
-            section.open = keep || priorDisclosure.get(section);
-          } else if (priorDisclosure.has(section)) {
-            section.open = priorDisclosure.get(section);
-            priorDisclosure.delete(section);
-          }
+          section.hidden = !shown || (!q && page !== selected);
+          if (!section.hidden) visible++;
         }
+        loading.hidden = !q && visible > 0;
         none.hidden = !q || visible > 0 || loading.isConnected;
       };
-      search.oninput = applySearch;
+      function select(page) {
+        selected = page;
+        layout.classList.add('settings-detail');
+        for (const [id, button] of buttons) {
+          if (id === page.id) button.setAttribute('aria-current', 'page');
+          else button.removeAttribute('aria-current');
+        }
+        if (search.value) {
+          search.value = '';
+          search.dispatchEvent(new Event('input', {bubbles:true}));
+        } else applySearch();
+        body.scrollTop = 0;
+        if (compact.matches) heading.focus({preventScroll:true});
+      }
+      for (const page of pages) {
+        const button = ui.element('button', 'settings-nav-item');
+        button.type = 'button';
+        const icon = ui.element('span', 'settings-nav-icon');
+        icon.innerHTML = ICON[page.icon];
+        const arrow = ui.element('span', 'settings-nav-arrow');
+        arrow.innerHTML = ICON.chevronRight;
+        button.append(icon, ui.element('span', '', t(page.title)), arrow);
+        button.onclick = () => select(page);
+        nav.append(button);
+        buttons.set(page.id, button);
+      }
+      buttons.get(selected.id).setAttribute('aria-current', 'page');
+      backButton.onclick = () => {
+        layout.classList.remove('settings-detail');
+        buttons.get(selected.id).focus({preventScroll:true});
+      };
+      search.oninput = () => { applySearch(); body.scrollTop = 0; };
+      layout.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        if (search.value) {
+          search.value = '';
+          search.dispatchEvent(new Event('input', {bubbles:true}));
+          search.focus();
+        } else if (compact.matches && layout.classList.contains('settings-detail')) backButton.click();
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+      });
       cancel.onclick = closeSettings;
-      back.onclick = e => { if (e.target === back) closeSettings(); };
-
       document.body.classList.add('sheet-open');
       document.body.appendChild(back);
       sheet = back;
-      pageHost = createPageHost(back.querySelector('.sheet'));
+      pageHost = createPageHost(windowEl);
       accounts.attachHost(pageHost);
 
-      const appearance = window.PiAppearance?.section?.();
-      if (appearance) body.append(appearance);
-      const modelTitle = t('settings.providersAndModels');
-      const models = settingsSection(modelTitle);
-      models.dataset.text = [modelTitle, t('settings.group.model')].join(' ');
-      const modelRows = ui.components.group();
-      models.append(modelRows);
-      accounts.append(modelRows, {onListChange:applySearch});
-      modelRows.append(PiPromptSettings.systemRow({request:chatFetch}));
-      const siteTitle = t('settings.siteManagement');
-      const site = settingsSection(siteTitle, {folded:true});
-      site.dataset.text = siteTitle;
-      const siteRows = ui.components.group();
-      site.append(siteRows);
-      appendSite(siteRows);
-      appendUpdates(siteRows);
-      body.append(models, loading, site, none);
+      const appearance = window.PiAppearance?.settingsRow?.();
+      if (appearance) rowGroups.get('display').append(appearance);
+      accounts.append(rowGroups.get('accounts'), {onListChange:applySearch});
+      rowGroups.get('prompts').append(PiPromptSettings.systemRow({request:chatFetch}));
+      appendSite(rowGroups.get('security'));
+      appendUpdates(rowGroups.get('updates'));
+      const resetRow = ui.components.field(t('settings.resetAll'), {inline:true, control:reset}).item;
+      resetRow.dataset.text = [t('settings.resetAll'), reset.textContent].join(' ');
+      resetRow.hidden = true;
+      rowGroups.get('reset').append(resetRow);
+      applySearch();
+      // Do not bring up the keyboard merely by opening settings on a phone.
+      (compact.matches ? buttons.get(selected.id) : search).focus({preventScroll:true});
 
       (async () => {
         let data;
@@ -617,18 +682,17 @@
         if (data.error) {
           note.textContent = data.error;
           note.classList.add('err');
+          foot.hidden = false;
+          cancel.hidden = save.hidden = true;
           applySearch();
           return;
         }
-        fillSettings(data, {modelRows, site, applySearch});
+        fillSettings(data, {rowGroups, resetRow, reset, foot, note, save, applySearch});
       })();
     }
 
-    function fillSettings(data, {modelRows, site, applySearch}) {
-      data = window.PiSettingsPresentation.decorate(data);
-      const footNote = footNoteEl;
-      const okBtn = footSave;
-      const cancelBtn = footCancel;
+    function fillSettings(data, {rowGroups, resetRow, reset, foot, note:footNote, save:okBtn, applySearch}) {
+      data = decorate(data);
 
       updateInputDeviceSetting(data.flat?.detectInputDevice ?? data.values?.detectInputDevice);
       updateThinkingVisibility(data.flat?.showThinking ?? data.values?.showThinking);
@@ -636,29 +700,18 @@
       SET.saved = JSON.parse(JSON.stringify(data.flat || {}));
       draft = JSON.parse(JSON.stringify(SET.saved));
 
-      const resetAllBtn = footReset;
       const savedCount = () => SET.settings.filter((s) => norm(SET.saved[s.key]) !== undefined).length;
-      resetAllBtn.hidden = savedCount() === 0;
+      resetRow.hidden = savedCount() === 0;
 
       const refreshFoot = () => {
         const n = SET.settings.filter((s) => !sameV(draft[s.key], SET.saved[s.key])).length;
         okBtn.disabled = n === 0;
         okBtn.textContent = n ? t('settings.saveCount', { n }) : t('common.save');
-        cancelBtn.hidden = n === 0;
+        foot.hidden = n === 0;
         footNote.textContent = "";
         footNote.classList.remove("err");
       };
 
-      const rowGroups = new Map([['model', modelRows]]);
-      for (const group of SET.groups || []) {
-        if (rowGroups.has(group.id) || !SET.settings.some(item => item.group === group.id)) continue;
-        const section = settingsSection(group.title, {note:group.note, folded:group.advanced});
-        section.dataset.text = [group.title, group.note].join(' ');
-        const rows = ui.components.group();
-        section.append(rows);
-        site.before(section);
-        rowGroups.set(group.id, rows);
-      }
       const renderRows = () => {
         for (const rows of rowGroups.values()) {
           for (const row of rows.querySelectorAll(':scope > [data-key]')) row.remove();
@@ -672,7 +725,7 @@
       };
       rebuildAllSettings = renderRows;
 
-      resetAllBtn.onclick = async () => {
+      reset.onclick = async () => {
         const n = savedCount();
         const yes = await askConfirm(
           t('settings.resetAll'),
@@ -680,7 +733,7 @@
           t('settings.resetDefault'),
           {danger:true},
         );
-        if (!yes) return;
+        if (!yes || !reset.isConnected) return;
         for (const s of SET.settings) draft[s.key] = undefined;
         renderRows();
         refreshFoot();
@@ -709,6 +762,7 @@
         } catch (e) {
           r = { error: e.message };
         }
+        if (!okBtn.isConnected) return;
         if (r.error) {
           refreshFoot();
           footNote.textContent = r.error;
