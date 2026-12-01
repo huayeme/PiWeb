@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from 'node:module';
 import { createModuleHealth } from './core/module-health.mjs';
 import { sendText } from './core/http-response.mjs';
-import { readUploadBody } from './core/upload-body.mjs';
+import { pipeline } from 'node:stream/promises';
+import { outputFileChunks } from './core/output-files.mjs';
 import { createSiteAccess, sendSiteJson } from './features/settings/site-access.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -858,23 +859,31 @@ async function prompt(req, res) {
 
 async function upload(req, res, url) {
   const name = path.basename(url.searchParams.get("name") || "file") || "file";
-  const data = await readUploadBody(req);
-  try { json(res, await sessionRegistry.uploadInput({name, data})); }
-  catch (e) { if (e.status === 400) return json(res, {error:e.message}, 400); throw e; }
+  try {
+    const result = await sessionRegistry.uploadInput({name, req});
+    if (!res.destroyed) return json(res, result);
+  } catch (error) {
+    if (error.code !== 'ECONNRESET' || req.complete) throw error;
+  }
 }
 
 async function deliveredFile(req, res, url) {
   let file;
   try {
-    file = await sessionRegistry.readDeliveredFile({ sessionId: url.searchParams.get('sessionId'), target: url.searchParams.get('path') });
+    file = await sessionRegistry.openDeliveredFile({ sessionId: url.searchParams.get('sessionId'), target: url.searchParams.get('path') });
   } catch (error) {
     if (error.statusCode === 404 || error.statusCode === 403) return json(res, { error: error.message }, error.statusCode);
     throw error;
   }
-  const inline = url.searchParams.get('inline') === '1' && /^image\/(png|jpeg|gif|webp)$/.test(file.mimeType);
-  res.writeHead(200, { 'content-type': file.mimeType, 'content-length': file.data.length, 'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}` });
-  return res.end(file.data);
+  try {
+    if (res.destroyed) return;
+    const inline = url.searchParams.get('inline') === '1' && /^image\/(png|jpeg|gif|webp)$/.test(file.mimeType);
+    res.writeHead(200, { 'content-type': file.mimeType, 'content-length': file.size, 'cache-control': 'no-store',
+      'x-accel-buffering': 'no', 'x-content-type-options': 'nosniff',
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}` });
+    try { await pipeline(outputFileChunks(file), res); }
+    catch (error) { if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error; }
+  } finally { await file.handle.close(); }
 }
 
 async function listWorkspaceFiles(req, res, url) {

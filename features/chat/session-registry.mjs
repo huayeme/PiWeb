@@ -11,7 +11,8 @@ import {createTreeQuery} from './tree-query.mjs';
 import {createTargetsQuery} from './targets-query.mjs';
 import {createSessionCommands} from './session-commands.mjs';
 import {createSessionModels, projectModel, configuredModel} from './session-models.mjs';
-import {readOutputFile} from '../../core/output-files.mjs';
+import {openOutputFile} from '../../core/output-files.mjs';
+import {saveUploadBody} from '../../core/upload-body.mjs';
 import {} from '../../shared/message-content.js';
 import {configureRuntime, configureManagement, configurationSnapshot, savedManagement, validateManagement} from './session-configuration.mjs';
 import {createReplyTiming} from './reply-timing.mjs';
@@ -328,7 +329,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     await tasks.stop(record, {compaction:true});
   }
 
-  async function readDeliveredFile({sessionId, target}) {
+  async function openDeliveredFile({sessionId, target}) {
     const record = sessionId ? liveSessions.get(sessionId) : slot();
     if (!record) throw Object.assign(new Error(t('error.sessionMissing')), {statusCode:404});
     const manager = record.session.sessionManager;
@@ -336,8 +337,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
       globalThis.PiMessageContent.assistantParts(entry.message).some(part => part.attachments?.some(link => link.target === target)));
     if (!declared) throw Object.assign(new Error(t('file.notDelivered')), {statusCode:403});
     const cwd = manager.getCwd();
-    const file = await readOutputFile(target, {cwd});
-    return {data:Buffer.from(file.data), name:file.name, mimeType:file.mimeType};
+    return openOutputFile(target, {cwd});
   }
 
   function assertCurrent(record) {
@@ -518,15 +518,13 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     return sessionBranches.fork(slot(), load);
   }
 
-  async function uploadInput({name, data}) {
+  async function uploadInput({name, req}) {
     const record = slot();
     if (record) assertCurrent(record);
-    if (!data?.length) throw Object.assign(new Error(t('file.isEmpty')), {status:400});
     await fs.promises.mkdir(attachmentDir, {recursive:true});
     const dest = path.join(attachmentDir, `${Date.now()}-${crypto.randomBytes(3).toString('hex')}-${name}`);
-    await fs.promises.writeFile(dest, data);
-    if (record) assertCurrent(record);
-    return {ok:true, path:dest, size:data.length};
+    const size = await saveUploadBody(req, dest, {beforeCommit: () => { if (record) assertCurrent(record); }});
+    return {ok:true, path:dest, size};
   }
 
   async function configureRequest({kind, value, match}) {
@@ -561,7 +559,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     if (context) bindPanel(context.panel, context.slot, {onlyIfAbsent:true});
   }
 
-  return {readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId, readSettingsContext, managementOperations, commandOperations, abortRequest, readDeliveredFile, captureOperationIdentity, configuration, configure, notify, compact, subscribe, disconnect, write, broadcast, assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, readCommands, clearCommandCaches, readModels, hasBusySessions:()=>[...liveSessions.values()].some(record=>tasks.busy(record)),
+  return {readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId, readSettingsContext, managementOperations, commandOperations, abortRequest, openDeliveredFile, captureOperationIdentity, configuration, configure, notify, compact, subscribe, disconnect, write, broadcast, assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, readCommands, clearCommandCaches, readModels, hasBusySessions:()=>[...liveSessions.values()].some(record=>tasks.busy(record)),
     newSession, openLiveSession, switchSession, ensureDefaultSession, rebuildSession, resolve, invalidate,
     promptRequest, navigateRequest, forkRequest, uploadInput, configureRequest, deliver, runRequest, requestArchived, bindRequestPanel,
     get selected() { return selectedSlot; }};

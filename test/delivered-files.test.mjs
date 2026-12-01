@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { outputFileChunks } from '../core/output-files.mjs';
 import { createSessionRegistry } from '../features/chat/session-registry.mjs';
 
 test('downloads declared files without directory exclusions, retaining session and size checks', async t => {
@@ -14,7 +15,7 @@ test('downloads declared files without directory exclusions, retaining session a
   for (const target of targets) {
     const file = join(cwd, target);
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, 'fixture');
+    await writeFile(file, Buffer.alloc(150 * 1024, 42));
   }
   const large = join(cwd, 'large.bin');
   await writeFile(large, '');
@@ -31,8 +32,16 @@ test('downloads declared files without directory exclusions, retaining session a
       ],
     },
   });
-  const download = (target, sessionId = 'session') => registry.readDeliveredFile({ target, sessionId });
-  for (const target of targets) assert.equal((await download(target)).data.toString(), 'fixture');
+  const download = (target, sessionId = 'session') => registry.openDeliveredFile({ target, sessionId });
+  for (const target of targets) {
+    const file = await download(target);
+    try {
+      const chunks = [];
+      for await (const chunk of outputFileChunks(file)) chunks.push(chunk);
+      assert.deepEqual(chunks.map(chunk => chunk.length), [64, 64, 22].map(kib => kib * 1024));
+      assert.deepEqual(Buffer.concat(chunks), Buffer.alloc(file.size, 42));
+    } finally { await file.handle.close(); }
+  }
   await assert.rejects(download(targets[0], 'other-session'), { statusCode: 404 });
   await assert.rejects(download('./large.bin'), { statusCode: 403 });
   await assert.rejects(download('large.bin'), /50 MiB/);
