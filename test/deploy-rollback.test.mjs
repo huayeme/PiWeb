@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, existsSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, existsSync, writeFileSync, symlinkSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -106,10 +106,29 @@ test('package check fails before deployment if a required updater file is missin
   assert.ok(!existsSync(root));
 });
 
+test('deployment creates a private writable Git configuration without opening the install root', t => {
+  const { root, deploy } = fixture(t);
+  success(deploy('one'));
+  const mode = path => statSync(join(root, path)).mode & 0o777;
+  assert.equal(mode('.'), 0o755);
+  assert.equal(mode('.config'), 0o700);
+  assert.equal(mode('.config/git'), 0o700);
+  assert.equal(mode('.config/git/config'), 0o600);
+  const key = 'credential.https://github.com.helper';
+  const git = spawnSync('git', ['config', '--global', key, '!gh auth git-credential'], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' },
+  });
+  success(git);
+  assert.ok(!existsSync(join(root, '.gitconfig')));
+  assert.match(readFileSync(join(root, '.config/git/config'), 'utf8'), /helper = !gh auth git-credential/);
+});
+
 test('the old updater PATH supports upgrading and rolling back without losing data', t => {
   const { root, state, unit, deploy } = fixture(t);
   success(deploy('one'));
   const first = readlinkSync(join(root, 'current'));
+  // Simulate a release installed before the tool configuration directory was provisioned.
+  rmSync(join(root, '.config'), { recursive: true });
   const config = join(root, 'config/keep');
   writeFileSync(config, 'user config');
   const schedule = join(root, 'agent/extensions/schedule/data/keep');
@@ -119,6 +138,9 @@ test('the old updater PATH supports upgrading and rolling back without losing da
   assert.equal(upgraded.output[3], 'restarting\n');
   const second = readlinkSync(join(root, 'current'));
   assert.notEqual(second, first);
+  const gitConfig = join(root, '.config/git/config');
+  assert.equal(readFileSync(gitConfig, 'utf8'), '');
+  writeFileSync(gitConfig, '[user]\n\tname = A User\n');
   const stale = deploy('stale', '', first);
   assert.equal(stale.status, 1, stale.stderr || String(stale.error));
   assert.match(stale.stderr, /Installed version changed/);
@@ -135,7 +157,25 @@ test('the old updater PATH supports upgrading and rolling back without losing da
   assert.equal(readFileSync(join(root, 'agent/extensions/browser/index.js'), 'utf8'), 'two\n');
   assert.equal(readFileSync(join(root, 'current/agent/extensions/schedule/data/keep'), 'utf8'), 'task data');
   assert.equal(readFileSync(config, 'utf8'), 'user config');
+  assert.equal(readFileSync(gitConfig, 'utf8'), '[user]\n\tname = A User\n');
   assert.deepEqual(readdirSync(join(root, 'releases')).sort(), [first, second].map(path => path.split('/').at(-1)).sort());
+});
+
+test('deployment rejects a symlinked Git config without touching the running release', t => {
+  const { root, state, deploy } = fixture(t);
+  success(deploy('one'));
+  const current = readlinkSync(join(root, 'current'));
+  const config = join(root, '.config/git/config'), target = join(state, 'keep');
+  rmSync(config);
+  writeFileSync(target, 'keep');
+  symlinkSync(target, config);
+  const result = deploy('two');
+  assert.equal(result.status, 1, result.stderr || String(result.error));
+  assert.match(result.stderr, /Invalid Git configuration directory/);
+  assert.equal(readlinkSync(config), target);
+  assert.equal(readFileSync(target, 'utf8'), 'keep');
+  assert.equal(readlinkSync(join(root, 'current')), current);
+  assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\n');
 });
 
 test('failed migration restores the flat installation', t => {

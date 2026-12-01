@@ -16,6 +16,8 @@ sudo bash deploy.sh
 
 脚本也会安装浏览器扩展的 Playwright、下载 Chromium 并试启动，服务器需能访问 Playwright 的浏览器下载源。若试启动提示缺系统库，按 [Playwright 的系统依赖说明](https://playwright.dev/docs/browsers#install-system-dependencies)补齐后重试；脚本不会更改系统软件包。
 
+安装和升级会为 `piweb` 准备私有的 `/opt/piweb/.config/`，供 `gh auth login` 和 Git 全局配置使用，不开放安装根目录的写权限，也不覆盖已有配置。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。站内更新本身无需登录 GitHub。
+
 ## 接入 HTTPS
 
 脚本成功后，PiWeb 监听 `127.0.0.1:5599`。在对应域名的 **HTTPS** `server` 块内引入参考配置：

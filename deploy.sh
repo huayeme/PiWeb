@@ -257,13 +257,28 @@ for dir in node_modules .browsers; do
   rsync -rlt --safe-links "$browser_stage/$dir/" "$release/agent/extensions/browser/$dir/"
 done
 
-for dir in config sessions workspace agent .cache; do
+for dir in config sessions workspace agent .cache .config; do
   if [[ ! -e $root/$dir && ! -L $root/$dir ]]; then
     install -d -m 0700 -o "$account" -g "$group" "$root/$dir"
   fi
   [[ ! -L $root/$dir && -d $root/$dir ]] || fail "Invalid data directory: $root/$dir"
   as_piweb test -w "$root/$dir" || fail "Not writable by $account: $root/$dir"
 done
+# Git writes --global here if the XDG config exists and ~/.gitconfig does not.
+# Set it up as piweb so root does not write inside the service-owned directory.
+as_piweb bash -eu -c '
+  umask 077
+  git_dir=$1/git
+  [[ ! -L $git_dir ]]
+  mkdir -p -- "$git_dir"
+  config=$git_dir/config
+  [[ ! -L $config ]]
+  if [[ -e $config ]]; then
+    [[ -f $config && -w $config ]]
+  else
+    (set -o noclobber; : > "$config")
+  fi
+' _ "$root/.config" || fail "Invalid Git configuration directory: $root/.config/git"
 extensions=$root/agent/extensions
 as_piweb bash -eu -c '
   for dir in "$1" "$1/browser" "$1/schedule" "$1/schedule/data"; do
