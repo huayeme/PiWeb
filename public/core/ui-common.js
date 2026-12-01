@@ -130,7 +130,39 @@ const selectParts=new WeakMap();
 function closeSelect(){if(!openSelect)return;openSelect.menu.remove();openSelect.button.setAttribute('aria-expanded','false');openSelect=null;}
 document.addEventListener('pointerdown',event=>{if(openSelect&&!openSelect.menu.contains(event.target)&&!openSelect.button.contains(event.target))closeSelect();},true);
 document.addEventListener('keydown',event=>{if(openSelect&&event.key==='Escape'){event.stopPropagation();const button=openSelect.button;closeSelect();button.focus();}},true);
-window.addEventListener('resize',closeSelect);
+// Keyboard resize and pan can change the visible rectangle without resizing the layout viewport.
+function visibleViewport(){
+  const view=window.visualViewport, root=document.documentElement;
+  return {left:view?.offsetLeft ?? 0,top:view?.offsetTop ?? 0,width:view?.width ?? root.clientWidth,height:view?.height ?? root.clientHeight};
+}
+function placeSelect(state, view){
+  const {button,menu}=state;
+  const rect=button.getBoundingClientRect(),gap=6,margin=8;
+  const right=view.left+view.width,bottom=view.top+view.height;
+  if(!button.isConnected || !menu.isConnected || !rect.width || !rect.height ||
+    rect.bottom<=view.top || rect.top>=bottom || rect.right<=view.left || rect.left>=right){closeSelect();return false;}
+  menu.style.maxWidth=`${Math.max(1,view.width-2*margin)}px`;
+  menu.style.width=`${Math.max(rect.width,200)}px`;
+  const above=rect.top-view.top-gap-margin,below=bottom-rect.bottom-gap-margin;
+  const natural=menu.scrollHeight+menu.offsetHeight-menu.clientHeight;
+  const upwards=natural>below && above>below;
+  const height=Math.floor(Math.min(upwards?above:below,480,view.height*.6));
+  if(height<1){closeSelect();return false;}
+  menu.style.maxHeight=`${height}px`;
+  menu.style.left=`${Math.max(view.left+margin,Math.min(rect.left,right-menu.offsetWidth-margin))}px`;
+  menu.style.top=`${upwards?rect.top-gap-menu.offsetHeight:rect.bottom+gap}px`;
+  state.rect=rect;
+  return true;
+}
+function syncViewport(){
+  const view=visibleViewport(),style=document.documentElement.style;
+  for(const [name,value] of Object.entries(view))style.setProperty(`--view-${name}`,`${value}px`);
+  if(openSelect)placeSelect(openSelect,view);
+}
+window.addEventListener('resize',syncViewport);
+window.visualViewport?.addEventListener('resize',syncViewport);
+window.visualViewport?.addEventListener('scroll',syncViewport);
+syncViewport();
 document.addEventListener('scroll',event=>{if(!openSelect||openSelect.menu.contains(event.target))return;const rect=openSelect.button.getBoundingClientRect();if(Math.abs(rect.top-openSelect.rect.top)<1&&Math.abs(rect.left-openSelect.rect.left)<1)return;closeSelect();},true);
 function enhanceSelect(select){
   if(select.dataset.enhanced)return;select.dataset.enhanced='1';
@@ -157,20 +189,10 @@ function enhanceSelect(select){
       menu.append(item);
     }
     (button.closest('dialog, .sheet-back')||document.body).append(menu);
-    const rect=button.getBoundingClientRect();
-    menu.style.maxWidth='calc(100dvw - 16px)';
     menu.onkeydown=event=>{const items=[...menu.querySelectorAll('.item:not(:disabled)')],index=items.indexOf(document.activeElement);if(event.key==='ArrowDown'){event.preventDefault();(items[index+1]||items[0])?.focus();}else if(event.key==='ArrowUp'){event.preventDefault();(items[index-1]||items.at(-1))?.focus();}};
-    menu.style.width=Math.max(rect.width,200)+'px';
-    menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-menu.getBoundingClientRect().width-8))+'px';
-    // A menu taller than the space on its side must shrink to that side, or opening it upwards
-    // puts the first options above the viewport where they can be neither seen nor clicked.
-    const gap=6,margin=8,room=side=>Math.max(80,Math.floor(side-gap-margin));
-    const natural=menu.getBoundingClientRect().height,below=room(innerHeight-rect.bottom),above=room(rect.top);
-    const upwards=natural>below&&above>below;
-    menu.style.maxHeight=Math.min(upwards?above:below,Math.min(480,Math.round(innerHeight*.6)))+'px';
-    if(upwards){menu.style.top='auto';menu.style.bottom=(innerHeight-rect.top+gap)+'px';}
-    else{menu.style.top=(rect.bottom+gap)+'px';menu.style.bottom='auto';}
-    button.setAttribute('aria-expanded','true');openSelect={button,menu,rect};
+    openSelect={button,menu};
+    if(!placeSelect(openSelect,visibleViewport()))return;
+    button.setAttribute('aria-expanded','true');
     requestAnimationFrame(()=>menu.classList.add('on'));
     (menu.querySelector('[aria-checked="true"]')||menu.firstElementChild)?.focus({preventScroll:true});
   };

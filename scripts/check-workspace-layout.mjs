@@ -15,6 +15,7 @@ const { chromium } = createRequire(new URL('package.json', extension))('playwrig
 const publicDir = new URL('../public/', import.meta.url);
 const scripts = new Map([
   ['/i18n.js', new URL('../shared/i18n.js', import.meta.url)],
+  ['/core/toast.js', new URL('core/toast.js', publicDir)],
   ['/core/ui-common.js', new URL('core/ui-common.js', publicDir)],
   ['/chat/workspace-ui.js', new URL('chat/workspace-ui.js', publicDir)],
 ]);
@@ -126,3 +127,67 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.deepEqual(errors, []);
   });
 }
+
+test('dialogs, notices, and selects stay within the mobile keyboard viewport', {timeout:20000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:760}, isMobile:true, hasTouch:true, reducedMotion:'reduce'});
+  await loadWorkspace(page, 'light');
+
+  // Headless Chromium has no OS keyboard; shrink and pan its reported visible area.
+  const view = (top, height, event) => page.evaluate(({top,height,event}) => {
+    const viewport = window.visualViewport;
+    Object.defineProperties(viewport, {
+      offsetTop:{value:top,configurable:true}, height:{value:height,configurable:true},
+    });
+    viewport.dispatchEvent(new Event(event));
+  }, {top,height,event});
+  const fits = async (locator, top, bottom, label) => {
+    const box = await locator.boundingBox();
+    assert.ok(box && box.height > 0 && box.y >= top - 1 && box.y + box.height <= bottom + 1,
+      `${label}: ${JSON.stringify(box)} must fit between ${top} and ${bottom}`);
+    return box;
+  };
+
+  for (const className of ['workspace-picker ui-dialog', 'settings-detail-sheet prompt-editor', 'settings-detail-sheet']) {
+    await view(0,760,'resize');
+    await page.evaluate(className => {
+      const ui = PiUI.components;
+      const view = ui.modal({title:'Editor',className,footer:true});
+      view.body.append(ui.input({label:'Edit',multiline:true}));
+      view.foot.append(ui.button('Save'));
+      view.open();
+    }, className);
+    const dialog = page.locator('dialog[open]');
+    await dialog.getByRole('textbox').fill('draft');
+    await view(0,480,'resize');
+    await view(230,480,'scroll');
+    await fits(dialog.locator('.sheet-head'),230,710,`${className} heading`);
+    await fits(dialog.getByRole('button',{name:'Save'}),230,710,`${className} save action`);
+    await view(0,760,'resize');
+    assert.equal((await fits(dialog,0,760,className)).height,760);
+    assert.equal(await dialog.getByRole('textbox').inputValue(),'draft');
+    await dialog.evaluate(node => { node.close(); node.remove(); });
+  }
+
+  await view(0,480,'resize');
+  await page.evaluate(() => {
+    const ui = PiUI.components;
+    const sheet = ui.sheet({title:'Settings',search:true,className:'settings-sheet'});
+    const spacer = document.createElement('div');
+    spacer.style.height = '180px';
+    sheet.body.append(spacer,ui.select({label:'Options',options:Array.from({length:20},(_,i)=>({value:String(i),text:`Option ${i}`}))}));
+    document.body.append(sheet.back);
+    PiUI.enhanceSelects(sheet.body);
+    sheet.search.focus();
+    PiToast.show('Saved', {duration:0});
+  });
+  await page.getByRole('button',{name:'Options',exact:true}).click();
+  const menu = page.getByRole('listbox');
+  await fits(menu,0,480,'select menu after resize');
+  await view(230,480,'scroll');
+  await fits(menu,230,710,'open select menu after pan');
+  await fits(page.locator('.toast'),230,710,'notice after pan');
+  await menu.getByRole('option',{name:'Option 19',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Options',exact:true}).textContent(),'Option 19');
+});
