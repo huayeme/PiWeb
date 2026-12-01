@@ -341,7 +341,10 @@ function resizeInput() {
 function refreshViewport() {
   const v = window.visualViewport;
   const root = document.documentElement;
-  root.style.setProperty("--app-height", v && Math.abs(v.scale - 1) < .01 ? `${v.height}px` : "100dvh");
+  const fit = v && Math.abs(v.scale - 1) < .01;
+  // Focusing the composer can pan the visual viewport as well as shrink it.
+  root.style.setProperty("--app-top", fit ? `${v.offsetTop}px` : "0px");
+  root.style.setProperty("--app-height", fit ? `${v.height}px` : "100dvh");
   for (const [name, value] of Object.entries({ left: v?.offsetLeft || 0, top: v?.offsetTop || 0, width: v?.width || root.clientWidth, height: v?.height || root.clientHeight })) root.style.setProperty(`--view-${name}`, `${value}px`);
   resizeInput();
   repositionPanels();

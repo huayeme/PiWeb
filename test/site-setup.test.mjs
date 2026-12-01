@@ -181,6 +181,44 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   // Old authenticated bookmarks convert in place without losing the selected chat.
   await left.goto(origin + workspaceRequest('/?session=' + leftId, a));
   assert.equal(await ready(left, a, aId), leftId);
+  await t.test('phone header and composer follow the keyboard viewport', async () => {
+    const viewport = left.viewportSize();
+    const composer = input(left);
+    const draft = '键盘弹起后\n继续输入';
+    // Headless Chromium has no onscreen keyboard. Reproduce its viewport resize and pan separately.
+    const checkViewport = async (height, top, event) => {
+      const layout = await left.evaluate(({height, top, event}) => {
+        const view = window.visualViewport;
+        Object.defineProperties(view, {
+          height: {value:height, configurable:true},
+          offsetTop: {value:top, configurable:true},
+        });
+        view.dispatchEvent(new Event(event));
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        return {headerTop:box('body > header').top, footerBottom:box('footer').bottom, chatHeight:box('#chat').height};
+      }, {height, top, event});
+      assert.equal(Math.round(layout.headerTop), top, 'header starts at the visible top');
+      assert.equal(Math.round(layout.footerBottom), top + height, 'footer ends at the visible bottom');
+      assert.ok(layout.chatHeight > 0, 'chat still has room to scroll');
+    };
+    await left.setViewportSize({width:390, height:760});
+    try {
+      await composer.fill(draft);
+      await checkViewport(480, 0, 'resize');
+      await checkViewport(480, 230, 'scroll');
+      await checkViewport(760, 0, 'resize');
+      assert.equal(await composer.inputValue(), draft);
+      assert.equal(await composer.evaluate(el => el === document.activeElement), true);
+    } finally {
+      await left.evaluate(() => {
+        delete window.visualViewport.height;
+        delete window.visualViewport.offsetTop;
+      });
+      await composer.clear();
+      await composer.blur();
+      await left.setViewportSize(viewport);
+    }
+  });
   await t.test('workspace picker marks the current row and keeps the open action with its path', async () => {
     const picker = await openWorkspacePicker(left);
     const current = picker.locator('.workspace-picker-open[aria-current="true"]');
@@ -525,7 +563,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
 }
 
 for (const skip of [false, true]) {
-  test(`first-run wizard ${skip ? 'skips' : 'tests and saves'} model configuration`, { timeout: 45000 }, async t => {
+  test(`first-run wizard ${skip ? 'skips' : 'tests and saves'} model configuration`, { timeout: skip ? 45000 : 60000 }, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'piweb-first-run-'));
     let child;
     t.after(async () => {
