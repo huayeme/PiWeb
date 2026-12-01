@@ -178,6 +178,7 @@
       try {
         const response = await chatFetch('/api/new', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspaceId:currentWorkspaceId})});
         if (!response.ok) throw new Error((await response.json()).error || t('session.createFailed'));
+        closeNav();
         await refreshSessions();
       } catch (error) { setStatus('error', error.message); }
       finally { button.disabled = false; }

@@ -312,6 +312,26 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await page.locator('.msg.user').getByText(foreign, {exact:true}).count(), 0);
   }
 
+  await t.test('creating a session on a phone reveals the new chat and closes the sidebar', async t => {
+    const phone = await engine.newContext({
+      storageState: await context.storageState(), viewport:{width:390,height:760},
+      isMobile:true, hasTouch:true, reducedMotion:'reduce',
+    });
+    t.after(() => phone.close());
+    const page = await phone.newPage();
+    page.setDefaultTimeout(5000);
+    await page.goto(origin + workspaceRequest('/?session=' + leftId, aId));
+    assert.equal(await ready(page, a, aId), leftId);
+    await page.locator('.msg.user').getByText(leftDraft, {exact:true}).waitFor();
+    await page.locator('#nav').tap();
+    assert.equal(await page.locator('body.nav').count(), 1);
+    await page.locator('#newChat').tap();
+    await page.waitForFunction(oldId => window.chatSessionId && window.chatSessionId !== oldId, leftId);
+    await page.locator('#chat .empty').waitFor();
+    await page.locator('body.nav').waitFor({state:'detached'});
+    assert.equal(await page.locator('#backdrop').evaluate(el => getComputedStyle(el).pointerEvents), 'none');
+  });
+
   await rename(b, b + '-moved');
   await right.reload();
   await right.locator('.empty').getByText(/此标签页的工作区不可用/).waitFor();
