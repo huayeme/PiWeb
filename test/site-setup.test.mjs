@@ -330,6 +330,23 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await page.locator('#chat .empty').waitFor();
     await page.locator('body.nav').waitFor({state:'detached'});
     assert.equal(await page.locator('#backdrop').evaluate(el => getComputedStyle(el).pointerEvents), 'none');
+
+    await t.test('an empty branch panel stays empty after returning to the app', async () => {
+      const branchResponse = () => page.waitForResponse(res => new URL(res.url()).pathname === '/api/tree' && res.ok());
+      const [initial] = await Promise.all([branchResponse(), page.locator('#treePreviewToggle').tap()]);
+      const empty = page.locator('#treePreview').getByText('开始聊天后，这里会显示会话分支', {exact:true});
+      await empty.waitFor();
+      const [resumed] = await Promise.all([branchResponse(), page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      })]);
+      const snapshot = await initial.json();
+      assert.deepEqual(snapshot.nodes, []);
+      assert.deepEqual(await resumed.json(), snapshot);
+      await empty.waitFor();
+    });
   });
 
   await rename(b, b + '-moved');

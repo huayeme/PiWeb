@@ -57,6 +57,7 @@ function treeBranchStyles(nodes) {
     <div class="tree-scroll"><div class="tree-origin">${esc(t('tree.origin'))} <span>${esc(t('tree.originNote'))}</span></div><div class="tree-nodes" role="group" aria-label="${attr(t('tree.nodes'))}"></div><p class="tree-no-results" hidden>${esc(t('tree.noResults'))}</p></div>
     <div class="tree-actions"><button class="ui-button tree-return" disabled>${esc(t('tree.returnCurrent'))}</button><button class="ui-button ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button></div>`;
 
+  const notice = panel.querySelector('.tree-no-results');
   const search = PiUI.components.searchField({label:t('tree.search'),placeholder:t('tree.searchPlaceholder')});
   panel.querySelector('.tree-search').append(search.root);
   const chatPane = treeHost;
@@ -121,9 +122,9 @@ function treeBranchStyles(nodes) {
     if (treeLoading) return;
     treeLoading = true;
     const requestedSession = session.id();
-    if (!nodes.length) {
-      panel.querySelector('.tree-no-results').hidden = false;
-      panel.querySelector('.tree-no-results').textContent = t('tree.loading');
+    if (!nodes.length && !treeSignature) {
+      notice.hidden = false;
+      notice.textContent = t('tree.loading');
     }
     const version = ++loadVersion;
     try {
@@ -132,7 +133,7 @@ function treeBranchStyles(nodes) {
       if (!response.ok) throw new Error(data.error || t('tree.loadFailed'));
       if (version !== loadVersion || panel.hidden || (requestedSession && requestedSession !== session.id())) return;
       const signature = JSON.stringify(data);
-      if (signature === treeSignature) return;
+      if (signature === treeSignature) { renderNotice(); return; }
       treeSignature = signature;
       if (treeSessionId !== data.sessionId) { collapsed.clear(); initialHistoryCollapsed = false; selected = null; }
       treeSessionId = data.sessionId;
@@ -148,8 +149,8 @@ function treeBranchStyles(nodes) {
       render();
       panel.querySelector('.tree-continue').disabled = session.archived() || navigating || data.streaming || !selected || nodes.find(n => n.id === selected)?.current;
     } catch (e) {
-      panel.querySelector('.tree-no-results').hidden = false;
-      panel.querySelector('.tree-no-results').textContent = t('tree.loadFailedDetail', { message: e.message });
+      notice.hidden = false;
+      notice.textContent = t('tree.loadFailedDetail', { message: e.message });
     } finally { treeLoading = false; }
   }
   panel.querySelector('.tree-continue').addEventListener('click', async () => {
@@ -198,6 +199,10 @@ function treeBranchStyles(nodes) {
     panel.querySelector('.tree-continue').disabled = session.archived() || navigating || session.streaming() || item.current;
     list.querySelectorAll('.tree-message').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
 
+  }
+  function renderNotice() {
+    notice.hidden = list.children.length > 0;
+    notice.textContent = nodes.length ? t('tree.noResults') : t('tree.empty');
   }
   function render() {
     const matches = new Set();
@@ -266,8 +271,7 @@ function treeBranchStyles(nodes) {
       } else children.forEach(visit);
     }
     nodes.filter(n => n.parent === null).forEach(visit);
-    panel.querySelector('.tree-no-results').hidden = list.children.length > 0;
-    panel.querySelector('.tree-no-results').textContent = nodes.length ? t('tree.noResults') : t('tree.empty');
+    renderNotice();
     select(selected);
   }
   let treeWidthInitialized = false;
