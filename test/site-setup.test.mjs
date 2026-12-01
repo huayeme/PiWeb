@@ -314,7 +314,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
 
   await t.test('creating a session on a phone reveals the new chat and closes the sidebar', async t => {
     const phone = await engine.newContext({
-      storageState: await context.storageState(), viewport:{width:390,height:760},
+      storageState: await context.storageState(), viewport:{width:320,height:640},
       isMobile:true, hasTouch:true, reducedMotion:'reduce',
     });
     t.after(() => phone.close());
@@ -323,6 +323,25 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await page.goto(origin + workspaceRequest('/?session=' + leftId, aId));
     assert.equal(await ready(page, a, aId), leftId);
     await page.locator('.msg.user').getByText(leftDraft, {exact:true}).waitFor();
+
+    await t.test('the branch panel fits a narrow phone and its search restores the grouped records', async () => {
+      await page.locator('#treePreviewToggle').tap();
+      const panel = page.getByRole('complementary', {name:'会话分支', exact:true});
+      const records = panel.getByRole('group', {name:'会话记录', exact:true});
+      await records.getByText(leftDraft, {exact:true}).waitFor();
+      await records.getByText('当前位置', {exact:true}).waitFor();
+      assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      assert.ok(await panel.getByRole('button', {name:'返回当前分支', exact:true}).isVisible());
+      assert.ok(await panel.getByRole('button', {name:'从此处继续', exact:true}).isVisible());
+      await panel.getByRole('searchbox', {name:'搜索消息'}).fill('no-matching-branch-fixture');
+      await panel.getByRole('status').getByText('未找到匹配的记录', {exact:true}).waitFor();
+      assert.equal(await records.isVisible(), false);
+      await panel.getByRole('button', {name:'清除搜索'}).tap();
+      await records.getByText(leftDraft, {exact:true}).waitFor();
+      await panel.getByRole('button', {name:'关闭会话分支', exact:true}).tap();
+      await panel.waitFor({state:'hidden'});
+    });
+
     await page.locator('#nav').tap();
     assert.equal(await page.locator('body.nav').count(), 1);
     await page.locator('#newChat').tap();
@@ -334,7 +353,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await t.test('an empty branch panel stays empty after returning to the app', async () => {
       const branchResponse = () => page.waitForResponse(res => new URL(res.url()).pathname === '/api/tree' && res.ok());
       const [initial] = await Promise.all([branchResponse(), page.locator('#treePreviewToggle').tap()]);
-      const empty = page.locator('#treePreview').getByText('开始聊天后，这里会显示会话分支', {exact:true});
+      const empty = page.locator('#treePreview').getByText('暂无会话分支', {exact:true});
       await empty.waitFor();
       const [resumed] = await Promise.all([branchResponse(), page.evaluate(() => {
         Object.defineProperty(document, 'hidden', {configurable:true, value:true});
