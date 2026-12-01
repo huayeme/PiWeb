@@ -193,6 +193,13 @@ const promptSettings = health.create("promptSettings", () => createPromptSetting
 
 const isArchivedSession = async id => (await sessionArchive.list()).has(id);
 
+const deliveredFilePrivatePaths = [CONFIG, AGENT_DIR, path.join(os.homedir(), '.ssh')];
+const installedHome = path.join(DATA_DIR, 'home');
+if (path.resolve(os.homedir()) === installedHome) {
+  // The installer preserves old copies of account configuration for rollback.
+  deliveredFilePrivatePaths.push(installedHome, ...['.config', '.gitconfig', '.git-credentials', '.ssh', '.netrc', '.npmrc'].map(name => path.join(DATA_DIR, name)));
+}
+
 const serverEpoch = crypto.randomUUID();
 const send = payload => sessionRegistry.deliver(payload);
 const broadcast = payload => sessionRegistry.broadcast(payload);
@@ -203,7 +210,7 @@ const sessionRegistry = health.create("sessionRegistry", () => createSessionRegi
   archived:isArchivedSession,
   commandModels:{match:(value, available) => findExactModelReferenceMatch(value, available)},
   existingSessionNames:async () => (await sessionIndex.list()).map(session => session.name).filter(Boolean),
-  deliveredFilePrivateDirs:[CONFIG, AGENT_DIR, path.join(os.homedir(), '.ssh')], buildSession: (...args) => buildSession(...args),
+  deliveredFilePrivateDirs:deliveredFilePrivatePaths, buildSession: (...args) => buildSession(...args),
   recentUnarchived, getCurrentCwd: defaultCwd,
   loadSession: (...args) => sessionFiles.load(...args), reopenSession: manager => sessionFiles.reopen(manager),
   archivedSessions: isArchivedSession,

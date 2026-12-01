@@ -3,6 +3,7 @@ set -Eeuo pipefail
 umask 022
 
 root=/opt/piweb
+home=$root/home
 account=piweb
 unit=piweb.service
 port=5599
@@ -43,7 +44,7 @@ fi
 [[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail 'Linux with systemd is required.'
 # Older updater services invoke this script with a PATH that omits system administration tools.
 export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/sbin:/sbin"
-for cmd in curl rsync ss runuser useradd getent flock sha256sum tar xz systemctl journalctl nologin; do
+for cmd in curl rsync ss runuser useradd usermod getent flock sha256sum tar xz systemctl journalctl nologin; do
   command -v "$cmd" >/dev/null || fail "Missing system command: $cmd"
 done
 check_package
@@ -82,12 +83,13 @@ if [[ -e $current || -L $current ]]; then
 fi
 
 stage=$(mktemp -d /opt/.piweb-deploy.XXXXXXXX)
-release= transaction=0 committed=0 started=0 enable_attempted=0 was_enabled=0 unit_touched=0 selector_touched=0
+release= transaction=0 committed=0 started=0 enable_attempted=0 was_enabled=0 unit_touched=0 selector_touched=0 home_touched=0
 link_paths=() link_targets=() link_backups=() link_owners=()
 selector_tmp= unit_tmp=
 chmod 0755 "$stage"
 
 as_piweb() { runuser -u "$account" -- "$@" 3>&-; }
+account_home() { getent passwd "$account" | cut -d: -f6; }
 link_as() {
   local owner=$1
   shift
@@ -134,6 +136,9 @@ rollback() {
     if [[ -n $fragment ]]; then install_unit "$stage/previous.service" || ok=1
     else rm -f -- "$unit_file" || ok=1; fi
     systemctl daemon-reload || ok=1
+  fi
+  if ((home_touched)) && [[ $(account_home) != "$previous_home" ]]; then
+    usermod --home "$previous_home" "$account" || ok=1
   fi
   ((ok == 0)) || return 1
   if ((was_active)); then
@@ -196,9 +201,10 @@ if ! node_ok "$node_bin"; then
 fi
 
 if ! getent passwd "$account" >/dev/null; then
-  useradd --system --user-group --home-dir "$root" --no-create-home --shell "$(command -v nologin)" "$account"
+  useradd --system --user-group --home-dir "$home" --no-create-home --shell "$(command -v nologin)" "$account"
 fi
-[[ $(id -u "$account") != 0 && $(getent passwd "$account" | cut -d: -f6) == "$root" ]] \
+previous_home=$(account_home)
+[[ $(id -u "$account") != 0 && ( $previous_home == "$root" || $previous_home == "$home" ) ]] \
   || fail "Existing $account account is not dedicated to $root."
 group=$(id -gn "$account")
 
@@ -257,28 +263,19 @@ for dir in node_modules .browsers; do
   rsync -rlt --safe-links "$browser_stage/$dir/" "$release/agent/extensions/browser/$dir/"
 done
 
-for dir in config sessions workspace agent .cache .config; do
+for dir in config sessions workspace agent .cache; do
   if [[ ! -e $root/$dir && ! -L $root/$dir ]]; then
     install -d -m 0700 -o "$account" -g "$group" "$root/$dir"
   fi
   [[ ! -L $root/$dir && -d $root/$dir ]] || fail "Invalid data directory: $root/$dir"
   as_piweb test -w "$root/$dir" || fail "Not writable by $account: $root/$dir"
 done
-# Git writes --global here if the XDG config exists and ~/.gitconfig does not.
-# Set it up as piweb so root does not write inside the service-owned directory.
-as_piweb bash -eu -c '
-  umask 077
-  git_dir=$1/git
-  [[ ! -L $git_dir ]]
-  mkdir -p -- "$git_dir"
-  config=$git_dir/config
-  [[ ! -L $config ]]
-  if [[ -e $config ]]; then
-    [[ -f $config && -w $config ]]
-  else
-    (set -o noclobber; : > "$config")
-  fi
-' _ "$root/.config" || fail "Invalid Git configuration directory: $root/.config/git"
+if [[ ! -e $home && ! -L $home ]]; then
+  install -d -m 0700 -o "$account" -g "$group" "$home"
+fi
+[[ ! -L $home && -d $home && -z $(find "$home" -maxdepth 0 -perm /077 -print) ]] \
+  && as_piweb bash -c '[[ -O $1 && -r $1 && -w $1 && -x $1 ]]' _ "$home" \
+  || fail "Unsafe home directory: $home"
 extensions=$root/agent/extensions
 as_piweb bash -eu -c '
   for dir in "$1" "$1/browser" "$1/schedule" "$1/schedule/data"; do
@@ -301,7 +298,7 @@ Type=simple
 User=$account
 Group=$group
 WorkingDirectory=$root
-Environment=HOME=$root
+Environment=HOME=$home
 Environment=PATH=$node_bin:/usr/bin:/bin
 Environment=HOST=127.0.0.1
 Environment=PORT=$port
@@ -344,6 +341,25 @@ transaction=1
 # The updater's private pipe survives the web restart. A manual deployment has no listener.
 if [[ ${PIWEB_OTA_RESTART_REPORT:-} == 1 ]]; then printf 'restarting\n' 2>/dev/null >&3 || true; fi
 if [[ -n $fragment ]]; then systemctl stop "$unit"; fi
+if [[ $previous_home == "$root" ]]; then
+  # Keep original files available to the previous release on rollback. Copy only
+  # account configuration, never the install root, workspaces, or model cache.
+  as_piweb bash -eu -s -- "$root" "$home" <<'MIGRATE_HOME' || fail "Could not copy account configuration to $home."
+umask 077
+old=$1 new=$2
+stage=$(mktemp -d "$new/.migration.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+for entry in .config .gitconfig .git-credentials .ssh .netrc .npmrc; do
+  src=$old/$entry dest=$new/$entry
+  if [[ -e $dest || -L $dest || ( ! -e $src && ! -L $src ) ]]; then continue; fi
+  [[ ! -L $src && ( -f $src || -d $src ) ]] || { printf 'Unsupported account configuration: %s\n' "$src" >&2; exit 1; }
+  cp -aT -- "$src" "$stage/$entry"
+  mv -nT -- "$stage/$entry" "$dest"
+done
+MIGRATE_HOME
+  home_touched=1
+  usermod --home "$home" "$account" || fail "Could not change the home directory for $account. Close other $account sessions and try again."
+fi
 link_entry root "$root/deploy.sh" "$current/deploy.sh"
 link_entry root "$root/deploy/nginx.conf" "$current/deploy/nginx.conf"
 for ext in "${bundled_extensions[@]}"; do

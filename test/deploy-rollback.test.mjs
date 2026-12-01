@@ -10,7 +10,7 @@ const mock = `#!/usr/bin/env bash
 set -eu
 case \${0##*/} in
   stat) if [[ $1 == -c && $2 == %u ]]; then printf '0\\n'; else exec /usr/bin/stat "$@"; fi ;;
-  getent) printf 'piweb:x:1000:1000::%s:/bin/false\\n' "$ROOT" ;;
+  getent) [[ -f $STATE/home ]] || exit 2; printf 'piweb:x:1000:1000::%s:/bin/false\\n' "$(cat "$STATE/home")" ;;
   id) printf '1000\\n' ;;
   runuser) [[ ! -e /proc/$$/fd/3 ]]; shift 3; exec "$@" ;;
   install) args=(); while (($#)); do case $1 in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done; exec /usr/bin/install "\${args[@]}" ;;
@@ -41,7 +41,12 @@ case \${0##*/} in
       if [[ $1 == -D ]]; then printf 'HTTP/1.1 401 Unauthorized\\r\\nx-pi-site-entry: login\\r\\n' >"$2"; exit; fi
       shift
     done ;;
-  journalctl|ss|sleep|nologin|useradd) : ;;
+  useradd) while [[ $1 != --home-dir ]]; do shift; done; printf '%s\\n' "$2" >"$STATE/home" ;;
+  usermod)
+    [[ $1 == --home && $3 == piweb && ! -e $STATE/active && ! -e $STATE/busy ]] || exit 8
+    printf '%s\\n' "$2" >"$STATE/home"
+    printf '%s\\n' "$2" >>"$STATE/home-changes" ;;
+  journalctl|ss|sleep|nologin) : ;;
   *) exit 2 ;;
 esac
 `;
@@ -56,7 +61,7 @@ function fixture(t) {
   }
   writeFileSync(join(bin, 'mock'), mock, { mode: 0o755 });
   for (const name of ['stat', 'getent', 'id', 'install', 'rsync', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep']) symlinkSync('mock', join(bin, name));
-  for (const name of ['runuser', 'nologin', 'useradd']) symlinkSync(join(bin, 'mock'), join(sbin, name));
+  for (const name of ['runuser', 'nologin', 'useradd', 'usermod']) symlinkSync(join(bin, 'mock'), join(sbin, name));
   for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'deploy/update.mjs', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
   writeFileSync(join(source, 'deploy/enable-updates.sh'), ':\n');
   let staged = script;
@@ -106,31 +111,33 @@ test('package check fails before deployment if a required updater file is missin
   assert.ok(!existsSync(root));
 });
 
-test('deployment creates a private writable Git configuration without opening the install root', t => {
-  const { root, deploy } = fixture(t);
+test('deployment sets a private writable account and service home without opening the install root', t => {
+  const { root, unit, state, deploy } = fixture(t);
   success(deploy('one'));
+  const home = join(root, 'home');
+  assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), home);
+  assert.ok(readFileSync(unit, 'utf8').split('\n').includes(`Environment=HOME=${home}`));
   const mode = path => statSync(join(root, path)).mode & 0o777;
   assert.equal(mode('.'), 0o755);
-  assert.equal(mode('.config'), 0o700);
-  assert.equal(mode('.config/git'), 0o700);
-  assert.equal(mode('.config/git/config'), 0o600);
+  assert.equal(mode('home'), 0o700);
+  assert.equal(mode('workspace'), 0o700);
   const key = 'credential.https://github.com.helper';
   const git = spawnSync('git', ['config', '--global', key, '!gh auth git-credential'], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' },
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
   });
   success(git);
   assert.ok(!existsSync(join(root, '.gitconfig')));
-  assert.match(readFileSync(join(root, '.config/git/config'), 'utf8'), /helper = !gh auth git-credential/);
+  assert.match(readFileSync(join(home, '.gitconfig'), 'utf8'), /helper = !gh auth git-credential/);
 });
 
 test('the old updater PATH supports upgrading and rolling back without losing data', t => {
   const { root, state, unit, deploy } = fixture(t);
   success(deploy('one'));
   const first = readlinkSync(join(root, 'current'));
-  // Simulate a release installed before the tool configuration directory was provisioned.
-  rmSync(join(root, '.config'), { recursive: true });
   const config = join(root, 'config/keep');
   writeFileSync(config, 'user config');
+  const gitConfig = join(root, 'home/.gitconfig');
+  writeFileSync(gitConfig, '[user]\n\tname = A User\n');
   const schedule = join(root, 'agent/extensions/schedule/data/keep');
   writeFileSync(schedule, 'task data');
   const upgraded = deploy('two', '', first);
@@ -138,9 +145,6 @@ test('the old updater PATH supports upgrading and rolling back without losing da
   assert.equal(upgraded.output[3], 'restarting\n');
   const second = readlinkSync(join(root, 'current'));
   assert.notEqual(second, first);
-  const gitConfig = join(root, '.config/git/config');
-  assert.equal(readFileSync(gitConfig, 'utf8'), '');
-  writeFileSync(gitConfig, '[user]\n\tname = A User\n');
   const stale = deploy('stale', '', first);
   assert.equal(stale.status, 1, stale.stderr || String(stale.error));
   assert.match(stale.stderr, /Installed version changed/);
@@ -158,22 +162,68 @@ test('the old updater PATH supports upgrading and rolling back without losing da
   assert.equal(readFileSync(join(root, 'current/agent/extensions/schedule/data/keep'), 'utf8'), 'task data');
   assert.equal(readFileSync(config, 'utf8'), 'user config');
   assert.equal(readFileSync(gitConfig, 'utf8'), '[user]\n\tname = A User\n');
+  assert.ok(!existsSync(join(state, 'home-changes')));
   assert.deepEqual(readdirSync(join(root, 'releases')).sort(), [first, second].map(path => path.split('/').at(-1)).sort());
 });
 
-test('deployment rejects a symlinked Git config without touching the running release', t => {
+function legacyHome({ root, state, unit }) {
+  writeFileSync(join(state, 'home'), root + '\n');
+  writeFileSync(unit, readFileSync(unit, 'utf8').replace(`Environment=HOME=${root}/home\n`, `Environment=HOME=${root}\n`));
+}
+
+test('upgrade migrates old account configuration, preserves existing home files and leaves projects in place', t => {
+  const setup = fixture(t);
+  const { root, unit, state, deploy } = setup;
+  success(deploy('one'));
+  legacyHome(setup);
+  mkdirSync(join(root, '.config/gh'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, '.config/gh/hosts.yml'), 'fixture config', { mode: 0o600 });
+  writeFileSync(join(root, '.gitconfig'), 'old git config');
+  writeFileSync(join(root, 'home/.gitconfig'), 'new git config');
+  writeFileSync(join(root, 'workspace/keep'), 'project');
+  success(deploy('two'));
+  const home = join(root, 'home');
+  assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), home);
+  assert.equal(readFileSync(join(state, 'home-changes'), 'utf8'), home + '\n');
+  assert.ok(readFileSync(unit, 'utf8').split('\n').includes(`Environment=HOME=${home}`));
+  assert.equal(readFileSync(join(home, '.config/gh/hosts.yml'), 'utf8'), 'fixture config');
+  assert.equal(statSync(join(home, '.config/gh/hosts.yml')).mode & 0o777, 0o600);
+  assert.equal(readFileSync(join(root, '.config/gh/hosts.yml'), 'utf8'), 'fixture config');
+  assert.equal(readFileSync(join(home, '.gitconfig'), 'utf8'), 'new git config');
+  assert.equal(readFileSync(join(root, 'workspace/keep'), 'utf8'), 'project');
+  assert.ok(!existsSync(join(home, 'workspace')));
+  assert.ok(!existsSync(join(home, '.cache')));
+});
+
+test('a busy service account prevents migration and the previous release restarts', t => {
+  const setup = fixture(t);
+  const { root, unit, state, deploy } = setup;
+  success(deploy('one'));
+  legacyHome(setup);
+  const current = readlinkSync(join(root, 'current'));
+  const oldUnit = readFileSync(unit, 'utf8');
+  writeFileSync(join(state, 'busy'), 'external shell');
+  const result = deploy('two');
+  assert.equal(result.status, 1, result.stderr || String(result.error));
+  assert.match(result.stderr, /Close other piweb sessions/);
+  assert.match(result.stderr, /previous release restored/);
+  assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), root);
+  assert.equal(readlinkSync(join(root, 'current')), current);
+  assert.equal(readFileSync(unit, 'utf8'), oldUnit);
+  assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\none\n');
+});
+
+test('deployment rejects a symlinked home without touching the running release', t => {
   const { root, state, deploy } = fixture(t);
   success(deploy('one'));
   const current = readlinkSync(join(root, 'current'));
-  const config = join(root, '.config/git/config'), target = join(state, 'keep');
-  rmSync(config);
-  writeFileSync(target, 'keep');
-  symlinkSync(target, config);
+  const home = join(root, 'home');
+  rmSync(home, { recursive: true });
+  symlinkSync(state, home);
   const result = deploy('two');
   assert.equal(result.status, 1, result.stderr || String(result.error));
-  assert.match(result.stderr, /Invalid Git configuration directory/);
-  assert.equal(readlinkSync(config), target);
-  assert.equal(readFileSync(target, 'utf8'), 'keep');
+  assert.match(result.stderr, /Unsafe home directory/);
+  assert.equal(readlinkSync(home), state);
   assert.equal(readlinkSync(join(root, 'current')), current);
   assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\n');
 });
@@ -183,9 +233,11 @@ test('failed migration restores the flat installation', t => {
   mkdirSync(root, { mode: 0o755 });
   mkdirSync(join(root, 'deploy'), { mode: 0o755 });
   mkdirSync(join(root, 'agent/extensions/browser/node_modules'), { recursive: true });
-  const oldUnit = '# Managed by PiWeb deploy.sh\nExecStart=/usr/bin/node ' + join(root, 'server.mjs') + '\n';
+  const oldUnit = `# Managed by PiWeb deploy.sh\nEnvironment=HOME=${root}\nExecStart=/usr/bin/node ${join(root, 'server.mjs')}\n`;
   writeFileSync(unit, oldUnit);
   writeFileSync(join(state, 'active'), 'legacy\n');
+  writeFileSync(join(state, 'home'), root + '\n');
+  writeFileSync(join(root, '.gitconfig'), 'legacy git config');
   writeFileSync(join(root, 'server.mjs'), 'legacy\n');
   writeFileSync(join(root, 'deploy.sh'), 'legacy deploy');
   writeFileSync(join(root, 'deploy/nginx.conf'), 'legacy nginx');
@@ -197,6 +249,9 @@ test('failed migration restores the flat installation', t => {
   assert.ok(!existsSync(join(root, 'current')));
   assert.equal(readFileSync(unit, 'utf8'), oldUnit);
   assert.equal(readFileSync(join(state, 'active'), 'utf8'), 'legacy\n');
+  assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), root);
+  assert.equal(readFileSync(join(state, 'home-changes'), 'utf8'), `${join(root, 'home')}\n${root}\n`);
+  assert.equal(readFileSync(join(root, '.gitconfig'), 'utf8'), 'legacy git config');
   assert.equal(readFileSync(join(root, 'deploy.sh'), 'utf8'), 'legacy deploy');
   assert.equal(readFileSync(join(root, 'deploy/nginx.conf'), 'utf8'), 'legacy nginx');
   assert.equal(readFileSync(join(root, 'agent/extensions/browser/index.js'), 'utf8'), 'legacy browser');

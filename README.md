@@ -16,7 +16,7 @@ sudo bash deploy.sh
 
 脚本也会安装浏览器扩展的 Playwright、下载 Chromium 并试启动，服务器需能访问 Playwright 的浏览器下载源。若试启动提示缺系统库，按 [Playwright 的系统依赖说明](https://playwright.dev/docs/browsers#install-system-dependencies)补齐后重试；脚本不会更改系统软件包。
 
-安装和升级会为 `piweb` 准备私有的 `/opt/piweb/.config/`，供 `gh auth login` 和 Git 全局配置使用，不开放安装根目录的写权限，也不覆盖已有配置。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。站内更新本身无需登录 GitHub。
+`piweb` 的家目录是私有可写的 `/opt/piweb/home/`，与工作区 `/opt/piweb/workspace/` 和程序目录 `/opt/piweb/current/` 分开；安装根目录仍由 root 管理。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。站内更新无需登录 GitHub。
 
 ## 接入 HTTPS
 
@@ -44,4 +44,6 @@ Nginx 不在同一台服务器上时，把[参考配置](deploy/nginx.conf)交�
 
 站内更新仅支持 systemd 部署，需要服务器安装近期版本的 [GitHub CLI](https://github.com/cli/cli#installation)（`gh`，无需登录）。旧版用户需先用支持站内更新的发布包手动运行一次 `sudo bash deploy.sh`。若未启用或暂时不可用，仍可从新发布包手动运行同一脚本。通过验活的版本保留在 `/opt/piweb/releases/`；更新日志可通过 `sudo journalctl -u 'piweb-update@*.service'` 查看。
 
-回滚只恢复程序版本，不回退运行数据。升级前请备份 `config/`、`sessions/`、`workspace/` 和 `agent/`，以保留站点密码、模型凭据和聊天数据。版本自带的扩展源码会更新。手工配置的同名 systemd 服务不会被脚本接管。
+从家目录仍为 `/opt/piweb` 的版本升级时，安装脚本会把现有 Git、SSH 等常用账号配置复制到 `home/`，不覆盖新家目录里的文件，也不移动项目或应用数据。升级前请退出额外的 `piweb` 终端会话；若升级失败，脚本会还原服务和账号的旧家目录设置。
+
+回滚不回退运行数据。升级前请安全备份 `config/`、`sessions/`、`workspace/`、`agent/` 和 `home/`（若存在），以保留站点密码、模型凭据、聊天数据和账号配置。版本自带的扩展源码会更新。手工配置的同名 systemd 服务不会被脚本接管。
