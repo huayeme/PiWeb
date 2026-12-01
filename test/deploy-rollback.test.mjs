@@ -171,7 +171,7 @@ function legacyHome({ root, state, unit }) {
   writeFileSync(unit, readFileSync(unit, 'utf8').replace(`Environment=HOME=${root}/home\n`, `Environment=HOME=${root}\n`));
 }
 
-test('upgrade migrates old account configuration, preserves existing home files and leaves projects in place', t => {
+test('upgrade switches home without copying old configuration or moving projects', t => {
   const setup = fixture(t);
   const { root, unit, state, deploy } = setup;
   success(deploy('one'));
@@ -186,16 +186,16 @@ test('upgrade migrates old account configuration, preserves existing home files 
   assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), home);
   assert.equal(readFileSync(join(state, 'home-changes'), 'utf8'), home + '\n');
   assert.ok(readFileSync(unit, 'utf8').split('\n').includes(`Environment=HOME=${home}`));
-  assert.equal(readFileSync(join(home, '.config/gh/hosts.yml'), 'utf8'), 'fixture config');
-  assert.equal(statSync(join(home, '.config/gh/hosts.yml')).mode & 0o777, 0o600);
+  assert.ok(!existsSync(join(home, '.config')));
   assert.equal(readFileSync(join(root, '.config/gh/hosts.yml'), 'utf8'), 'fixture config');
+  assert.equal(readFileSync(join(root, '.gitconfig'), 'utf8'), 'old git config');
   assert.equal(readFileSync(join(home, '.gitconfig'), 'utf8'), 'new git config');
   assert.equal(readFileSync(join(root, 'workspace/keep'), 'utf8'), 'project');
   assert.ok(!existsSync(join(home, 'workspace')));
   assert.ok(!existsSync(join(home, '.cache')));
 });
 
-test('a busy service account prevents migration and the previous release restarts', t => {
+test('a busy service account prevents the home switch and the previous release restarts', t => {
   const setup = fixture(t);
   const { root, unit, state, deploy } = setup;
   success(deploy('one'));

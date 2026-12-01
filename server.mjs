@@ -196,7 +196,7 @@ const isArchivedSession = async id => (await sessionArchive.list()).has(id);
 const deliveredFilePrivatePaths = [CONFIG, AGENT_DIR, path.join(os.homedir(), '.ssh')];
 const installedHome = path.join(DATA_DIR, 'home');
 if (path.resolve(os.homedir()) === installedHome) {
-  // The installer preserves old copies of account configuration for rollback.
+  // Legacy account configuration remains at its original paths after switching home.
   deliveredFilePrivatePaths.push(installedHome, ...['.config', '.gitconfig', '.git-credentials', '.ssh', '.netrc', '.npmrc'].map(name => path.join(DATA_DIR, name)));
 }
 

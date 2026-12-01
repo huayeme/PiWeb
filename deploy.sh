@@ -342,21 +342,6 @@ transaction=1
 if [[ ${PIWEB_OTA_RESTART_REPORT:-} == 1 ]]; then printf 'restarting\n' 2>/dev/null >&3 || true; fi
 if [[ -n $fragment ]]; then systemctl stop "$unit"; fi
 if [[ $previous_home == "$root" ]]; then
-  # Keep original files available to the previous release on rollback. Copy only
-  # account configuration, never the install root, workspaces, or model cache.
-  as_piweb bash -eu -s -- "$root" "$home" <<'MIGRATE_HOME' || fail "Could not copy account configuration to $home."
-umask 077
-old=$1 new=$2
-stage=$(mktemp -d "$new/.migration.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
-for entry in .config .gitconfig .git-credentials .ssh .netrc .npmrc; do
-  src=$old/$entry dest=$new/$entry
-  if [[ -e $dest || -L $dest || ( ! -e $src && ! -L $src ) ]]; then continue; fi
-  [[ ! -L $src && ( -f $src || -d $src ) ]] || { printf 'Unsupported account configuration: %s\n' "$src" >&2; exit 1; }
-  cp -aT -- "$src" "$stage/$entry"
-  mv -nT -- "$stage/$entry" "$dest"
-done
-MIGRATE_HOME
   home_touched=1
   usermod --home "$home" "$account" || fail "Could not change the home directory for $account. Close other $account sessions and try again."
 fi

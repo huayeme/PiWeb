@@ -44,6 +44,6 @@ Nginx 不在同一台服务器上时，把[参考配置](deploy/nginx.conf)交�
 
 站内更新仅支持 systemd 部署，需要服务器安装近期版本的 [GitHub CLI](https://github.com/cli/cli#installation)（`gh`，无需登录）。旧版用户需先用支持站内更新的发布包手动运行一次 `sudo bash deploy.sh`。若未启用或暂时不可用，仍可从新发布包手动运行同一脚本。通过验活的版本保留在 `/opt/piweb/releases/`；更新日志可通过 `sudo journalctl -u 'piweb-update@*.service'` 查看。
 
-从家目录仍为 `/opt/piweb` 的版本升级时，安装脚本会把现有 Git、SSH 等常用账号配置复制到 `home/`，不覆盖新家目录里的文件，也不移动项目或应用数据。升级前请退出额外的 `piweb` 终端会话；若升级失败，脚本会还原服务和账号的旧家目录设置。
+从家目录仍为 `/opt/piweb` 的版本升级时，安装脚本只切换家目录，不复制旧账号配置，也不移动项目或应用数据。升级前请退出额外的 `piweb` 终端会话；若升级失败，脚本会还原服务和账号的旧家目录设置。
 
 回滚不回退运行数据。升级前请安全备份 `config/`、`sessions/`、`workspace/`、`agent/` 和 `home/`（若存在），以保留站点密码、模型凭据、聊天数据和账号配置。版本自带的扩展源码会更新。手工配置的同名 systemd 服务不会被脚本接管。
