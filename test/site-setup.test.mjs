@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { SETTINGS } from '../features/settings/settings-schema.mjs';
 
@@ -134,8 +135,10 @@ function workspaceChromium() {
 async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   const engine = await chromium.launch();
   t.after(() => engine.close());
-  const context = await engine.newContext();
+  const context = await engine.newContext({reducedMotion:'reduce'});
+  context.setDefaultTimeout(10000);
   const left = await context.newPage();
+  await left.clock.install();
   const input = page => page.locator('#input');
   const openWorkspacePicker = async page => {
     await page.locator('.workspace-menu summary').click();
@@ -510,21 +513,25 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
         assert.equal(await panel.locator('.update-status-icon').getAttribute('data-symbol'), symbol);
         assert.equal(await panel.locator('.update-status-icon svg[aria-hidden="true"]').count(), 1);
       };
+      const pollStatus = async (text, symbol) => {
+        await left.clock.fastForward(1000); // Run the next production poll without spending a real second on it.
+        await assertStatus(text, symbol);
+      };
       await assertStatus('更新进行中…', 'history');
       assert.equal(await panel.locator('.update-status-target').textContent(), 'v9.0.0');
       job.step = 'downloading';
-      await assertStatus('正在下载更新包…', 'download');
+      await pollStatus('正在下载更新包…', 'download');
       job.step = 'verifying';
-      await assertStatus('正在验证更新签名…', 'shieldCheck');
+      await pollStatus('正在验证更新签名…', 'shieldCheck');
       offline = true;
-      await assertStatus('正在等待 PiWeb 重新连接…', 'connection');
+      await pollStatus('正在等待 PiWeb 重新连接…', 'connection');
       offline = false;
       job.step = 'installing';
-      await assertStatus('正在安装更新…', 'package');
+      await pollStatus('正在安装更新…', 'package');
       job.step = 'restarting';
-      await assertStatus('正在重启服务，页面可能短暂离线。', 'retry');
+      await pollStatus('正在重启服务，页面可能短暂离线。', 'retry');
       job.phase = 'failed';
-      await assertStatus('更新未完成。你可以重新检查更新，或查看服务日志。', 'alert');
+      await pollStatus('更新未完成。你可以重新检查更新，或查看服务日志。', 'alert');
       assert.equal(await panel.getAttribute('data-tone'), 'error');
       assert.equal(await settings.getByRole('button', {name:'检查更新', exact:true}).isEnabled(), true);
     } finally {
@@ -602,32 +609,39 @@ for (const skip of [false, true]) {
       baseUrl: `${provider}/v1`, api: 'openai-completions', authHeader: true, models: [{ id: 'fixture-model' }],
     } } }));
 
-    async function start({ secure = false } = {}) {
+    async function start({ secure = false, expectSetupCode = false } = {}) {
+      // This suite also runs from a live PiWeb agent; never inherit its state paths or credentials.
+      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:PI_|PIWEB_|SIGNET_)/i.test(name)));
       child = spawn(process.execPath, [join(dir, 'server.mjs')], {
         cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, PORT: '0', HOST: '127.0.0.1', PI_CODING_AGENT_DIR: agent, PI_MODELS_PATH: modelsPath,
-          PIWEB_CWD: join(dir, 'workspace'), SIGNET_BCRYPT_ROUNDS: '4', SIGNET_COOKIE_SECURE: secure ? '1' : '0',
-          PI_CORS_ORIGINS: '*' },
+        env: { ...env, PORT: '0', HOST: '127.0.0.1', PIWEB_DATA_DIR: dir,
+          PI_CODING_AGENT_DIR: agent, PI_MODELS_PATH: modelsPath, PIWEB_CWD: join(dir, 'workspace'),
+          SIGNET_BCRYPT_ROUNDS: '4', SIGNET_COOKIE_SECURE: secure ? '1' : '0', PI_CORS_ORIGINS: '*' },
       });
-      let code;
+      let code, backend;
       let output = '';
       return await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error(`PiWeb did not start: ${output}`)), 10000);
-        child.once('error', reject);
+        const finish = () => {
+          if (!backend || (expectSetupCode && !code)) return;
+          clearTimeout(timeout);
+          resolve({ code, backend });
+        };
+        child.once('error', error => { clearTimeout(timeout); reject(error); });
         child.once('exit', status => { clearTimeout(timeout); reject(new Error(`PiWeb exited: ${status} ${output}`)); });
-        child.stderr.on('data', chunk => {
-          const text = String(chunk);
+        createInterface({input:child.stderr}).on('line', text => {
           code ||= text.match(/one-time setup code .*: ([\w-]{43})/)?.[1];
-          output += text.replace(/one-time setup code .*: [\w-]{43}/g, 'one-time code printed');
+          output += text.replace(/one-time setup code .*: [\w-]{43}/g, 'one-time code printed') + '\n';
+          finish();
         });
-        child.stdout.on('data', chunk => {
-          output += String(chunk);
-          const match = output.match(/\[PiWeb\] http:\/\/127\.0\.0\.1:\d+/);
-          if (match) { clearTimeout(timeout); resolve({ code, backend: match[0].split(' ').at(-1) }); }
+        createInterface({input:child.stdout}).on('line', text => {
+          output += text + '\n';
+          backend ||= text.match(/\[PiWeb\] (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+          finish();
         });
       });
     }
-    const { code, backend } = await start();
+    const { code, backend } = await start({expectSetupCode:true});
     assert.ok(code);
     const origin = backend;
     const request = browser(origin);
