@@ -46,37 +46,19 @@ function treeBranchStyles(nodes) {
   trigger.id = 'treePreviewToggle';
   trigger.title = trigger.ariaLabel = t('tree.title');
   trigger.setAttribute('aria-expanded', 'false');
-  trigger.setAttribute('aria-controls', 'treePreview');
   trigger.innerHTML = PiUI.icons.tree;
   triggerAnchor.before(trigger);
   const panel = document.createElement('aside');
   panel.id = 'treePreview';
   panel.hidden = true;
-  panel.setAttribute('aria-labelledby', 'treeTitle');
-  panel.innerHTML = `<div class="tree-width-handle" role="separator" aria-label="${attr(t('tree.resize'))}" aria-orientation="vertical" tabindex="0"></div>
-    <div class="tree-head"><h2 id="treeTitle">${esc(t('tree.title'))}</h2><button type="button" class="ui-icon tree-close" aria-label="${attr(t('tree.close'))}">${PiUI.icons.close}</button></div>
+  panel.setAttribute('aria-label', t('tree.title'));
+  panel.innerHTML = `<div class="tree-width-handle" role="separator" aria-label="${attr(t('tree.resize'))}" aria-orientation="vertical" tabindex="0"></div><div class="tree-head"><h2>${esc(t('tree.title'))}</h2><button type="button" class="ghost tree-close" aria-label="${attr(t('tree.close'))}">${PiUI.icons.close}</button></div>
     <div class="tree-search"></div>
-    <div class="tree-scroll">
-      <h3 class="tree-section-title" id="treeHistoryTitle" hidden>${esc(t('tree.nodes'))}</h3>
-      <div class="tree-nodes ui-card" role="group" aria-labelledby="treeHistoryTitle"></div>
-      <div class="tree-notice" role="status" hidden><span class="tree-notice-icon" aria-hidden="true"></span><p class="tree-notice-title"></p><p class="tree-notice-detail" hidden></p></div>
-    </div>
-    <div class="tree-actions"><button type="button" class="ui-button tree-return" disabled>${esc(t('tree.returnCurrent'))}</button><button type="button" class="ui-button ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button></div>`;
+    <div class="tree-scroll"><div class="tree-origin">${esc(t('tree.origin'))} <span>${esc(t('tree.originNote'))}</span></div><div class="tree-nodes" role="group" aria-label="${attr(t('tree.nodes'))}"></div><p class="tree-no-results" hidden>${esc(t('tree.noResults'))}</p></div>
+    <div class="tree-actions"><button class="ui-button tree-return" disabled>${esc(t('tree.returnCurrent'))}</button><button class="ui-button ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button></div>`;
 
-  const notice = panel.querySelector('.tree-notice');
-  const noticeIcons = {empty:PiUI.icons.tree, search:PiUI.icons.search, loading:PiUI.icons.tree, error:PiUI.icons.alert};
-  function showNotice(kind, title, detail = '') {
-    if (notice.dataset.kind !== kind) {
-      notice.dataset.kind = kind;
-      notice.querySelector('.tree-notice-icon').innerHTML = noticeIcons[kind];
-    }
-    notice.querySelector('.tree-notice-title').textContent = title;
-    const description = notice.querySelector('.tree-notice-detail');
-    description.textContent = detail;
-    description.hidden = !detail;
-    notice.hidden = false;
-  }
-  const search = PiUI.components.search({label:t('tree.search'),placeholder:t('tree.searchPlaceholder')});
+  const notice = panel.querySelector('.tree-no-results');
+  const search = PiUI.components.searchField({label:t('tree.search'),placeholder:t('tree.searchPlaceholder')});
   panel.querySelector('.tree-search').append(search.root);
   const chatPane = treeHost;
   const chatBody = document.createElement('div');
@@ -140,7 +122,10 @@ function treeBranchStyles(nodes) {
     if (treeLoading) return;
     treeLoading = true;
     const requestedSession = session.id();
-    if (!nodes.length && !treeSignature) showNotice('loading', t('tree.loading'));
+    if (!nodes.length && !treeSignature) {
+      notice.hidden = false;
+      notice.textContent = t('tree.loading');
+    }
     const version = ++loadVersion;
     try {
       const response = await chatFetch("/api/tree");
@@ -164,7 +149,8 @@ function treeBranchStyles(nodes) {
       render();
       panel.querySelector('.tree-continue').disabled = session.archived() || navigating || data.streaming || !selected || nodes.find(n => n.id === selected)?.current;
     } catch (e) {
-      showNotice('error', t('tree.loadFailed'), t('tree.loadFailedDetail', { message: e.message }));
+      notice.hidden = false;
+      notice.textContent = t('tree.loadFailedDetail', { message: e.message });
     } finally { treeLoading = false; }
   }
   panel.querySelector('.tree-continue').addEventListener('click', async () => {
@@ -197,7 +183,6 @@ function treeBranchStyles(nodes) {
     }
   });
   const list = panel.querySelector('.tree-nodes');
-  const sectionTitle = panel.querySelector('.tree-section-title');
   const collapsed = new Set();
   let initialHistoryCollapsed = false;
   let selected = null;
@@ -216,11 +201,8 @@ function treeBranchStyles(nodes) {
 
   }
   function renderNotice() {
-    const hasResults = list.children.length > 0;
-    sectionTitle.hidden = !hasResults;
-    if (hasResults) notice.hidden = true;
-    else if (nodes.length) showNotice('search', t('tree.noResults'), t('tree.noResultsDetail'));
-    else showNotice('empty', t('tree.empty'), t('tree.emptyDetail'));
+    notice.hidden = list.children.length > 0;
+    notice.textContent = nodes.length ? t('tree.noResults') : t('tree.empty');
   }
   function render() {
     const matches = new Set();
@@ -264,33 +246,28 @@ function treeBranchStyles(nodes) {
         row.append(toggle);
       } else {
         const dot = document.createElement('span');
-        dot.className = 'tree-leaf-dot';
-        dot.setAttribute('aria-hidden', 'true');
+        dot.className = 'tree-leaf-dot tree-marker-empty';
         row.append(dot);
       }
       const message = document.createElement('button');
-      message.type = 'button'; message.className = 'tree-message'; message.dataset.id = n.id;
+      message.className = 'tree-message'; message.dataset.id = n.id;
+      const role = document.createElement('span'); role.className = 'tree-role' + (n.who === 'π' ? ' tree-role-ai' : ''); role.textContent = n.who === 'ai' ? 'Pi' : n.who === 'you' ? t('tree.you') : '·';
       const title = document.createElement('span'); title.className = 'tree-summary'; title.textContent = n.text; title.title = n.text;
-      const meta = document.createElement('span'); meta.className = 'tree-meta';
-      const role = document.createElement('span');
-      role.textContent = n.who === 'ai' ? 'Pi' : n.who === 'you' ? t('tree.you') : t(['toolResult', 'bashExecution'].includes(n.role) ? 'tree.tool' : 'tree.record');
-      meta.append(role);
-      if (n.time) { const time = document.createElement('span'); time.className = 'tree-time'; time.textContent = n.time; meta.append(time); }
-      if (n.current) { const badge = document.createElement('span'); badge.className = 'tree-current'; badge.textContent = t('tree.currentBadge'); meta.append(badge); }
-      message.append(title, meta);
+      message.append(role, title);
+      if (n.current) { const badge = document.createElement('span'); badge.className = 'tree-current'; badge.textContent = t('tree.currentBadge'); badge.title = t('tree.currentBadgeTitle'); message.append(badge); }
       message.addEventListener('click', () => { select(n.id); browse(n.id); message.focus({preventScroll:true}); });
       row.append(message); list.append(row);
       if (!query && isInitial && initialHistoryCollapsed) {
         const hint = document.createElement('span'); hint.className = 'tree-fold-hint';
         hint.textContent = t('tree.collapsed', { n: initial.hidden.length, current: initial.hidden.some(item => item.current) ? t('tree.includesCurrent') : '' });
-        meta.append(hint);
+        message.append(hint);
         if (initial.boundary && initial.boundary.id !== n.id) visit(initial.boundary);
         else if (initial.boundary) children.forEach(visit);
       } else if (!query && collapsed.has(n.id)) {
         const hidden = descendants(n.id);
         const hint = document.createElement('span'); hint.className = 'tree-fold-hint';
-        hint.textContent = t('tree.collapsed', { n: hidden.length, current: hidden.some(d => d.current) ? t('tree.includesCurrent') : '' });
-        meta.append(hint);
+        hint.textContent = t('tree.collapsedShort', { n: hidden.length, current: hidden.some(d => d.current) ? t('tree.includesCurrent') : '' });
+        message.append(hint);
       } else children.forEach(visit);
     }
     nodes.filter(n => n.parent === null).forEach(visit);
