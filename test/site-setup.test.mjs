@@ -721,7 +721,11 @@ for (const skip of [false, true]) {
     assert.equal(configured.complete, true);
     if (!skip) assert.equal(configured.hasModels, true);
     assert.match(await (await request('/')).text(), /id="chat"/);
-    assert.equal((await request('/api/settings')).status, 200);
+    const settingsResponse = await request('/api/settings');
+    assert.equal(settingsResponse.status, 200);
+    const { settings } = await settingsResponse.json();
+    assert.equal(settings.find(field => field.key === 'cacheWarming')?.default, 'idle');
+    assert.equal(settings.some(field => field.key === 'enableInstallTelemetry'), false);
     const updates = await request('/api/updates');
     assert.equal(updates.status, 200);
     assert.equal(updates.headers.get('cache-control'), 'no-store');

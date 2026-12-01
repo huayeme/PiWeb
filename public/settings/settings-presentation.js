@@ -18,7 +18,6 @@
     tools: ['settings.section.permissions', 'tools'],
     extensions: ['settings.section.extensions', 'tools'],
     security: ['site.security', 'privacy'],
-    privacy: ['settings.section.usageData', 'privacy'],
     context: ['settings.section.context', 'advanced'],
     network: ['settings.section.network', 'advanced'],
     runtime: ['settings.section.runtime', 'advanced'],
@@ -236,11 +235,6 @@
   "enableSkillCommands": {
     "group": "extensions",
     "label": "i18n:settings.enableSkillCommands.label"
-  },
-  "enableInstallTelemetry": {
-    "group": "privacy",
-    "label": "i18n:settings.enableInstallTelemetry.label",
-    "desc": "i18n:settings.enableInstallTelemetry.desc"
   },
   "images.autoResize": {
     "group": "input",

@@ -32,7 +32,7 @@ export const SETTINGS = [
   {
     "key": "cacheWarming",
     "type": "select",
-    "default": "streaming",
+    "default": "idle",
     "options": [
       "off",
       "streaming",
@@ -230,11 +230,6 @@ export const SETTINGS = [
   },
   {
     "key": "enableSkillCommands",
-    "type": "switch",
-    "default": true
-  },
-  {
-    "key": "enableInstallTelemetry",
     "type": "switch",
     "default": true
   },
