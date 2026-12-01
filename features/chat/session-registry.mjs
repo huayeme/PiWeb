@@ -19,7 +19,7 @@ import {createChatTasks} from './chat-tasks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveRequestSession } from './session-routing.mjs';
 
-export function createSessionRegistry({clients: initialClients = [], buildSession, recentUnarchived, getCurrentCwd, loadSession, reopenSession, onRecoveryError = () => {}, onReady = () => {}, deliveredFilePrivateDirs = [], existingSessionNames = null, stateQuery, treeQuery, targetsQuery, commandsQuery, modelsQuery, archived: archivedQuery = null, commandModels: {match: commandModelMatch = null} = {}, archivedSessions: archivedLookup = null, managers = null, directory = null, attachmentDir = null}) {
+export function createSessionRegistry({clients: initialClients = [], buildSession, recentUnarchived, getCurrentCwd, loadSession, reopenSession, onRecoveryError = () => {}, onReady = () => {}, existingSessionNames = null, stateQuery, treeQuery, targetsQuery, commandsQuery, modelsQuery, archived: archivedQuery = null, commandModels: {match: commandModelMatch = null} = {}, archivedSessions: archivedLookup = null, managers = null, directory = null, attachmentDir = null}) {
 
   if (typeof archivedQuery !== 'function') throw new Error(t('error.missingArchiveCheck'));
   if (typeof commandModelMatch !== 'function') throw new Error(t('error.missingModelMatch'));
@@ -328,7 +328,6 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     await tasks.stop(record, {compaction:true});
   }
 
-  const deliveredPrivateDirs = [...deliveredFilePrivateDirs];
   async function readDeliveredFile({sessionId, target}) {
     const record = sessionId ? liveSessions.get(sessionId) : slot();
     if (!record) throw Object.assign(new Error(t('error.sessionMissing')), {statusCode:404});
@@ -337,7 +336,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
       globalThis.PiMessageContent.assistantParts(entry.message).some(part => part.attachments?.some(link => link.target === target)));
     if (!declared) throw Object.assign(new Error(t('file.notDelivered')), {statusCode:403});
     const cwd = manager.getCwd();
-    const file = await readOutputFile(target, {cwd, privateDirs:deliveredPrivateDirs});
+    const file = await readOutputFile(target, {cwd});
     return {data:Buffer.from(file.data), name:file.name, mimeType:file.mimeType};
   }
 

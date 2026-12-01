@@ -5,14 +5,10 @@ const MAX_LOCAL_FILE_BYTES = 52428800;
 
 const outputMime = file => ({".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".pdf":"application/pdf",".txt":"text/plain; charset=utf-8"})[path.extname(file).toLowerCase()] || "application/octet-stream";
 
-export async function readOutputFile(target, { cwd, privateDirs = [] }) {
+export async function readOutputFile(target, { cwd }) {
   let decoded;
   try { decoded = decodeURIComponent(target); } catch { throw new Error(t('file.invalidEncoding')); }
   const file = await fs.realpath(path.resolve(cwd, decoded));
-  for (const dir of privateDirs) {
-    let root; try { root = await fs.realpath(dir); } catch { root = path.resolve(dir); }
-    if (file === root || file.startsWith(root + path.sep)) throw new Error(t('file.privatePath'));
-  }
   if (!(await fs.stat(file)).isFile()) throw new Error(t('file.notRegular'));
   const handle = await fs.open(file, 'r');
   try {

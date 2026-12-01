@@ -654,7 +654,6 @@
       'error.unsupportedAction': "不支持的操作",
       'error.stopReplyFirst': "请先停止当前回复",
       'file.invalidEncoding': "文件路径编码无效",
-      'file.privatePath': "不能读取凭据或内部配置文件",
       'file.notRegular': "只能读取普通文件",
       'file.tooLarge': "文件超过 50 MiB",
       'file.empty': "文件为空",

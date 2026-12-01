@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { createSessionRegistry } from '../features/chat/session-registry.mjs';
+
+test('downloads declared files without directory exclusions, retaining session and size checks', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'piweb-delivery-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = join(root, 'workspace');
+  await mkdir(cwd);
+  const targets = ['../home/.ssh/example.txt', '../.config/example.txt', '../config/example.txt', '../agent/example.txt'];
+  for (const target of targets) {
+    const file = join(cwd, target);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, 'fixture');
+  }
+  const large = join(cwd, 'large.bin');
+  await writeFile(large, '');
+  await truncate(large, 50 * 1024 * 1024 + 1);
+  const registry = createSessionRegistry({ archived: async () => false, commandModels: { match: () => null } });
+  const links = paths => [{ type: 'text', text: paths.map(path => `[file](${path})`).join('\n') }];
+  registry.switchSession({
+    sessionId: 'session', subscribe: () => () => {},
+    sessionManager: {
+      getCwd: () => cwd,
+      getEntries: () => [
+        { type: 'message', message: { role: 'assistant', content: links([...targets, 'large.bin']) } },
+        { type: 'message', message: { role: 'user', content: links(['./large.bin']) } },
+      ],
+    },
+  });
+  const download = (target, sessionId = 'session') => registry.readDeliveredFile({ target, sessionId });
+  for (const target of targets) assert.equal((await download(target)).data.toString(), 'fixture');
+  await assert.rejects(download(targets[0], 'other-session'), { statusCode: 404 });
+  await assert.rejects(download('./large.bin'), { statusCode: 403 });
+  await assert.rejects(download('large.bin'), /50 MiB/);
+});
