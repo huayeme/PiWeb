@@ -107,6 +107,7 @@
       'chat.seconds': "{n}秒",
       'chat.quoteMessage': "引用这条消息",
       'chat.cancelQuote': "取消引用",
+      'chat.replyNotFinished': "当前回复还没完成，请稍后再引用。",
       'chat.nothingToQuote': "这条消息没有可引用的内容",
       'chat.forkFromUser': "从这条提问创建分支",
       'chat.forkFromAssistant': "从这条回复之后创建分支",

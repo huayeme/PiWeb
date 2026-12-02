@@ -508,6 +508,7 @@ function addQuoteButton(el, meta) {
   const button = document.createElement('button'); button.type = 'button'; button.className = 'copy quote-message'; button.innerHTML = PiUI.icons.quote; button.title = button.ariaLabel = t('chat.quoteMessage');
   button.onclick = () => {
     if (currentArchived) return;
+    if (!treeBrowsing && streaming && turn?.el === el) { setStatus('notice', t('chat.replyNotFinished')); return; }
     const role = el.classList.contains('user') ? 'user' : 'assistant';
     const text = role === 'user' ? el.quoteContent.text : [...el.querySelectorAll('.body > .part')].map(p => p.quoteText ?? p.textContent).join('\n\n');
     const images = role === 'user' ? el.quoteContent.images : [...el.querySelectorAll('.body > .atts .att')].map(cell => cell.quoteImage).filter(Boolean);
