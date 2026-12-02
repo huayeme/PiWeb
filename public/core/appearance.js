@@ -7,6 +7,8 @@
     const labels = {light:t('appearance.light'), dark:t('appearance.dark'), system:t('appearance.system')};
     let theme = localStorage.getItem('pi-theme') || 'system';
     if (!modes.includes(theme)) theme = 'system';
+    const themeOptions = modes.map(value => ({value,text:labels[value]}));
+    const themeSeg = PiUI.components.segmented({label:t('appearance.theme'),options:themeOptions,value:theme,onChange:setTheme});
     function applyTheme() {
       const dark = theme === 'system' ? prefersDark.matches : theme === 'dark';
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -16,6 +18,7 @@
       button.dataset.themeMode = theme;
       button.title = t('appearance.themeTitle', { current: labels[theme], next: labels[modes[(modes.indexOf(theme) + 1) % modes.length]] });
       button.setAttribute('aria-label', button.title);
+      themeSeg.value = theme;
     }
 
     let themeRevision = 0;
@@ -32,14 +35,15 @@
       applyTheme();
     }).catch(() => {});
     applyTheme();
-    $("#theme").onclick = () => {
-      theme = modes[(modes.indexOf(theme) + 1) % modes.length];
+    function setTheme(value) {
+      if (value === theme) return;
+      theme = value;
       localStorage.setItem('pi-theme', theme);
       themeRevision++;
       applyTheme();
-      const selected = theme;
-      saveQueue = saveQueue.then(() => themeRequest({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({theme:selected})})).catch(() => {});
-    };
+      saveQueue = saveQueue.then(() => themeRequest({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({theme:value})})).catch(() => {});
+    }
+    $("#theme").onclick = () => setTheme(modes[(modes.indexOf(theme) + 1) % modes.length]);
     prefersDark.addEventListener("change", applyTheme);
 
     window.addEventListener('storage', event => {
@@ -69,16 +73,20 @@
       applyStyle();
     });
 
-    function settingsRow() {
-      const item = PiUI.element('div', 'set-item');
-      item.dataset.text = [t('appearance.title'), t('appearance.bare'), t('appearance.bubble'), t('appearance.chatStyle'), 'appearance'].join(' ');
-      const row = PiUI.element('div', 'appearance-row');
-      row.append(PiUI.element('span', '', t('appearance.chatStyle')), styleSeg);
-      item.append(row);
-      return item;
+    function settingsRows() {
+      const row = (labelKey, control, aliases) => {
+        const label = t(labelKey);
+        const {item} = PiUI.components.field(label, {inline:true, control});
+        item.dataset.text = [label, ...aliases].join(' ');
+        return item;
+      };
+      return [
+        row('appearance.theme', themeSeg, Object.values(labels)),
+        row('appearance.chatStyle', styleSeg, [t('appearance.bare'), t('appearance.bubble')]),
+      ];
     }
-    window.PiAppearance.settingsRow = settingsRow;
-    return {settingsRow};
+    window.PiAppearance.settingsRows = settingsRows;
+    return {settingsRows};
   }
   window.PiAppearance = {create};
 })();

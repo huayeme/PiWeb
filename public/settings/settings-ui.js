@@ -5,6 +5,7 @@
     const {icons:ICON,confirm:askConfirm} = ui;
     const pretty = model=>model.name || model.id;
     const {pages, groups, decorate} = PiSettingsPresentation;
+    const pageById = new Map(pages.map(page => [page.id, page]));
     const compact = matchMedia('(max-width:760px)');
     
     let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, pageHost = null, returnFocus = null;
@@ -463,7 +464,11 @@
       const password = ui.components.button(t('site.changePassword'));
       const {item} = ui.components.field(t('site.password'), {inline:true, control:password});
       item.dataset.text = [t('site.security'), t('site.password'), password.textContent].join(' ');
-      group.append(item);
+      const logout = ui.components.button(t('site.logout'), {kind:'danger'});
+      const {item:logoutRow} = ui.components.field(t('site.loginStatus'), {inline:true, control:logout});
+      logoutRow.dataset.text = [t('site.loginStatus'), t('site.logout')].join(' ');
+      logout.onclick = () => logoutFromSite(logout);
+      group.append(item, logoutRow);
 
       password.onclick = () => {
         const page = pageHost.push({ title: t('site.changePassword') });
@@ -565,13 +570,13 @@
       layout.append(sidebar, body);
       head.after(layout);
       const content = ui.element('div', 'settings-content');
-      const heading = ui.element('h2', 'settings-heading', t('settings.searchResults'));
+      const heading = ui.element('h2', 'settings-heading');
       content.append(heading);
       body.append(content);
 
       const note = ui.element('div', 'foot-note');
       note.setAttribute('role', 'status');
-      const reset = ui.components.button(t('settings.reset'), {kind:'danger'});
+      const reset = ui.components.button(t('settings.resetDefault'), {kind:'danger', disabled:true});
       const cancel = ui.components.button(t('settings.discard'));
       const save = ui.components.button(t('common.save'),{kind:'primary',disabled:true});
       foot.append(note,cancel,save);
@@ -579,17 +584,15 @@
 
       const loading = elementLoading();
       const none = ui.element('div', 'set-none', t('settings.noMatch'));
-      const sections = new Map();
+      const sections = [];
       const rowGroups = new Map();
-      for (const [id, [titleKey, page]] of Object.entries(groups)) {
-        const title = t(titleKey);
-        const section = ui.components.section(title);
-        section.dataset.page = page;
-        section.dataset.text = title;
+      for (const [id, [titleKey, pageId]] of Object.entries(groups)) {
+        const groupTitle = titleKey ? t(titleKey) : '';
+        const section = ui.components.section(groupTitle);
         const rows = ui.components.group();
         section.append(rows);
         content.append(section);
-        sections.set(id, section);
+        sections.push({section, page:pageById.get(pageId), groupTitle, head:section.querySelector('.set-sec-head')});
         rowGroups.set(id, rows);
       }
       content.append(loading, none);
@@ -599,12 +602,16 @@
       const applySearch = () => {
         const q = searchResults();
         layout.classList.toggle('settings-searching', !!q);
-        heading.hidden = !q;
+        heading.textContent = t(q ? 'settings.searchResults' : selected.title);
         detailTitle.textContent = t(selected.title);
         let visible = 0;
-        for (const section of sections.values()) {
-          const page = pages.find(page => page.id === section.dataset.page);
-          const groupHit = !!q && [section.dataset.text, t(page.title)].some(text => text.toLowerCase().includes(q));
+        for (const {section, page, groupTitle, head} of sections) {
+          const category = t(page.title);
+          const groupHit = !!q && [groupTitle, category].some(text => text.toLowerCase().includes(q));
+          head.hidden = !q && !groupTitle;
+          head.firstElementChild.textContent = q
+            ? (groupTitle ? t('settings.searchPath', {category,group:groupTitle}) : category)
+            : groupTitle;
           let shown = false;
           for (const row of section.querySelectorAll('.set-item')) {
             const providers = [...row.querySelectorAll('.acc-row .an')].map(node => node.textContent);
@@ -668,15 +675,20 @@
       pageHost = createPageHost(windowEl);
       accounts.attachHost(pageHost);
 
-      const appearance = window.PiAppearance?.settingsRow?.();
-      if (appearance) rowGroups.get('display').append(appearance);
+      rowGroups.get('display').append(...(window.PiAppearance?.settingsRows?.() ?? []));
       accounts.append(rowGroups.get('accounts'), {onListChange:applySearch});
       rowGroups.get('prompts').append(PiPromptSettings.systemRow({request:chatFetch}));
       appendSite(rowGroups.get('security'));
       appendUpdates(rowGroups.get('updates'));
-      const resetRow = ui.components.field(t('settings.resetAll'), {inline:true, control:reset}).item;
-      resetRow.dataset.text = [t('settings.resetAll'), reset.textContent].join(' ');
-      resetRow.hidden = true;
+      const {item:resetRow} = ui.components.field(t('settings.resetScope'), {
+        inline:true, control:reset, description:t('settings.resetScopeDesc'),
+      });
+      resetRow.dataset.text = [t('settings.resetScope'), reset.textContent].join(' ');
+      const resetStatus = ui.element('p', 'set-desc settings-reset-status', t('common.loading'));
+      resetStatus.setAttribute('role', 'status');
+      const resetList = ui.element('ul', 'settings-reset-list');
+      resetList.hidden = true;
+      resetRow.append(resetStatus, resetList);
       rowGroups.get('reset').append(resetRow);
       applySearch();
       // Do not bring up the keyboard merely by opening settings on a phone.
@@ -684,11 +696,12 @@
 
       (async () => {
         let data;
-        try { data = await appData.read('settings'); }
+        try { data = decorate(await appData.read('settings')); }
         catch (e) { data = { error: t('settings.readFailed') + e.message }; }
         if (sheet !== back) return;
         loading.remove();
         if (data.error) {
+          resetStatus.textContent = t('settings.resetUnavailable');
           note.textContent = data.error;
           note.classList.add('err');
           foot.hidden = false;
@@ -696,23 +709,31 @@
           applySearch();
           return;
         }
-        fillSettings(data, {rowGroups, resetRow, reset, foot, note, save, applySearch});
+        fillSettings(data, {rowGroups, reset, resetStatus, resetList, foot, note, save, applySearch});
       })();
     }
 
-    function fillSettings(data, {rowGroups, resetRow, reset, foot, note:footNote, save:okBtn, applySearch}) {
-      data = decorate(data);
-
+    function fillSettings(data, {rowGroups, reset, resetStatus, resetList, foot, note:footNote, save:okBtn, applySearch}) {
       updateInputDeviceSetting(data.flat?.detectInputDevice ?? data.values?.detectInputDevice);
       updateThinkingVisibility(data.flat?.showThinking ?? data.values?.showThinking);
       SET = data;
       SET.saved = JSON.parse(JSON.stringify(data.flat || {}));
       draft = JSON.parse(JSON.stringify(SET.saved));
 
-      const savedCount = () => SET.settings.filter((s) => norm(SET.saved[s.key]) !== undefined).length;
-      resetRow.hidden = savedCount() === 0;
-
+      const affected = () => SET.settings.filter(s => norm(SET.saved[s.key]) !== undefined || isSet(s));
+      const refreshReset = () => {
+        const settings = affected();
+        reset.disabled = !settings.some(isSet);
+        resetStatus.textContent = !settings.length ? t('settings.resetNone')
+          : reset.disabled ? t('settings.resetPending') : t('settings.resetAffected', {n:settings.length});
+        resetList.replaceChildren(...settings.map(s => {
+          const category = t(pageById.get(groups[s.group][1]).title);
+          return ui.element('li', '', t('settings.searchPath', {category,group:s.label}));
+        }));
+        resetList.hidden = !settings.length;
+      };
       const refreshFoot = () => {
+        refreshReset();
         const n = SET.settings.filter((s) => !sameV(draft[s.key], SET.saved[s.key])).length;
         okBtn.disabled = n === 0;
         okBtn.textContent = n ? t('settings.saveCount', { n }) : t('common.save');
@@ -727,18 +748,18 @@
         }
         for (const s of SET.settings) {
           const row = buildRow(s, refreshFoot);
-          row.dataset.text = [s.label, s.desc, s.key, s.group].filter(Boolean).join(' ');
-          rowGroups.get(s.group)?.append(row);
+          row.dataset.text = [s.label, s.desc, s.key].filter(Boolean).join(' ');
+          rowGroups.get(s.group).append(row);
         }
         applySearch();
       };
       rebuildAllSettings = renderRows;
 
       reset.onclick = async () => {
-        const n = savedCount();
+        const n = affected().length;
         const yes = await askConfirm(
-          t('settings.resetAll'),
-          t('settings.resetAllBody', { n }),
+          t('settings.resetDefault'),
+          t('settings.resetConfirm', { n }),
           t('settings.resetDefault'),
           {danger:true},
         );
@@ -789,15 +810,16 @@
 
     $("#settings").onclick = openSettings;
     const logout = $("#siteLogout");
-    logout.onclick = async () => {
+    logout.onclick = () => logoutFromSite(logout);
+    async function logoutFromSite(button) {
       if (!await ui.confirm(t('site.logoutTitle'), '', t('site.logout'), { danger: true })) return;
-      logout.disabled = true;
+      button.disabled = true;
       try {
         const result = await chatFetch('/api/logout', { method: 'POST' });
         if (!result.ok) throw new Error();
         location.replace('/setup.html' + PiWorkspaceLink.search(location.search));
-      } catch { setStatus('notice', t('site.tryAgain')); logout.disabled = false; }
-    };
+      } catch { setStatus('notice', t('site.tryAgain')); button.disabled = false; }
+    }
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") accounts.close(true); });
 
     return {open:openSettings, close:closeSettings, get opened(){return !!sheet;}};
