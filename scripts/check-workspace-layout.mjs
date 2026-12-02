@@ -128,6 +128,44 @@ for (const [mode, viewport, isMobile, theme] of [
   });
 }
 
+test('short assistant bubbles fit their content on phones', {timeout:20000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:760}, isMobile:true, hasTouch:true, reducedMotion:'reduce'});
+  await loadWorkspace(page, 'dark');
+  const sizes = await page.locator('#stream').evaluate(stream => {
+    stream.innerHTML = `<div class="msg assistant"><div class="col">
+      <div class="line"><div class="who"></div><div class="body"><div class="part"><p>会呀。</p></div></div></div>
+      <div class="meta"><button class="copy">C</button><span class="stats">12/2 22:15 · 2秒</span></div>
+    </div></div>`;
+    const body = stream.querySelector('.body');
+    const paragraph = body.querySelector('p');
+    const line = stream.querySelector('.line');
+    const measure = () => {
+      const box = body.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      const style = getComputedStyle(body);
+      const inset = ['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth']
+        .reduce((sum, key) => sum + parseFloat(style[key]), 0);
+      return {width:box.width, right:box.right, lineRight:line.getBoundingClientRect().right,
+        textWidth:range.getBoundingClientRect().width, rows:range.getClientRects().length, inset};
+    };
+    const short = measure();
+    paragraph.textContent = '这是一条需要折行的较长回复。'.repeat(12);
+    const long = measure();
+    paragraph.textContent = '会呀。';
+    document.documentElement.dataset.style = 'bare';
+    return {short, long, bare:measure()};
+  });
+  assert.ok(Math.abs(sizes.short.width - sizes.short.textWidth - sizes.short.inset) <= 1,
+    `short reply should not stretch: ${JSON.stringify(sizes.short)}`);
+  assert.ok(sizes.long.rows > 1 && Math.abs(sizes.long.right - sizes.long.lineRight) <= 1,
+    'a long reply still uses the available width and wraps');
+  assert.ok(Math.abs(sizes.bare.right - sizes.bare.lineRight) <= 1,
+    'the bare style still uses the full line width');
+});
+
 test('dialogs, notices, and selects stay within the mobile keyboard viewport', {timeout:20000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

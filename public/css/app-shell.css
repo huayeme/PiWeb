@@ -252,6 +252,7 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .chat-with-tree .tree-backdrop{display:none}
 @container chatpanel (max-width:560px){
   .wrap{padding-inline:3%}
+  html:not([data-style="bare"]) .msg.assistant .body{flex-grow:0}
   .chat-with-tree .tree-backdrop:not([hidden]){display:block;position:absolute;inset:0;z-index:19;padding:0;border:0;border-radius:0;background:var(--scrim-medium);cursor:default}
   .chat-with-tree #treePreview{position:absolute;inset:0 0 0 auto;z-index:20;width:80%;max-width:none;border-left:1px solid var(--hair);box-shadow:var(--shadow)}
   .chat-with-tree .tree-width-handle{display:none}
