@@ -31,7 +31,7 @@ let turn = null;
 const tools = new Map();
 let streaming = false, stick = true, raf = null;
 
-PiAppearance.create({icons:ICON});
+PiAppearance.create();
 
 /*
  * Formulas are typeset before the markdown pass and stand in as opaque placeholders, so

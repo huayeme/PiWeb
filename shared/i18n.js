@@ -70,7 +70,6 @@
       'update.checkAgain': '可用版本已变化，请重新检查。',
       // --- shell / header ---
       'nav.sessions': '会话列表',
-      'nav.theme': '切换主题',
       'nav.settings': '设置',
       'sidebar.sessions': '会话列表',
       'sidebar.batchArchive': '批量归档',
@@ -521,7 +520,6 @@
       'appearance.light': "浅色",
       'appearance.dark': "深色",
       'appearance.system': "跟随系统",
-      'appearance.themeTitle': "主题：{current}；点击切换为{next}",
       'appearance.unavailable': "主题服务暂不可用",
       'appearance.displayStyle': "对话显示风格",
       'appearance.bare': "简约",

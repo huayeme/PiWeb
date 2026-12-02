@@ -1,7 +1,6 @@
 
 (() => {
-  function create({icons:ICON}) {
-    const $ = selector => document.querySelector(selector);
+  function create() {
     const prefersDark = matchMedia("(prefers-color-scheme: dark)");
     const modes = ["light","dark","system"];
     const labels = {light:t('appearance.light'), dark:t('appearance.dark'), system:t('appearance.system')};
@@ -12,12 +11,6 @@
     function applyTheme() {
       const dark = theme === 'system' ? prefersDark.matches : theme === 'dark';
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      const button = $("#theme");
-      button.innerHTML = theme === 'system' ? ICON.systemTheme : theme === 'dark' ? ICON.moon : ICON.sun;
-      button.removeAttribute('aria-pressed');
-      button.dataset.themeMode = theme;
-      button.title = t('appearance.themeTitle', { current: labels[theme], next: labels[modes[(modes.indexOf(theme) + 1) % modes.length]] });
-      button.setAttribute('aria-label', button.title);
       themeSeg.value = theme;
     }
 
@@ -43,7 +36,6 @@
       applyTheme();
       saveQueue = saveQueue.then(() => themeRequest({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({theme:value})})).catch(() => {});
     }
-    $("#theme").onclick = () => setTheme(modes[(modes.indexOf(theme) + 1) % modes.length]);
     prefersDark.addEventListener("change", applyTheme);
 
     window.addEventListener('storage', event => {

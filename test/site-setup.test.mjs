@@ -384,8 +384,16 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '对话', '服务商与模型', '提示词', '工具与扩展', '网络与重试', '站点安全', '软件更新', '恢复默认']);
     await heading('外观').waitFor();
     assert.equal(await enter.isVisible(), false);
-    await settings.getByRole('radiogroup', {name:'主题', exact:true}).getByRole('radio', {name:'深色', exact:true}).click();
-    assert.equal(await left.locator('#theme').getAttribute('data-theme-mode'), 'dark');
+    assert.equal(await left.locator('header > .header-actions').getByRole('button', {name:/主题/}).count(), 0);
+    const dark = settings.getByRole('radiogroup', {name:'主题', exact:true}).getByRole('radio', {name:'深色', exact:true});
+    const [themeSaved] = await Promise.all([
+      left.waitForResponse(response => new URL(response.url()).pathname === '/api/appearance' && response.request().method() === 'POST'),
+      dark.click(),
+    ]);
+    assert.equal(themeSaved.ok(), true);
+    assert.equal((await themeSaved.json()).theme, 'dark');
+    assert.equal(await dark.getAttribute('aria-checked'), 'true');
+    assert.equal(await left.locator('html').getAttribute('data-theme'), 'dark');
     const thinking = settings.getByRole('switch', {name:'显示思考过程', exact:true});
     await thinking.waitFor();
     assert.equal(await content.getByText('不影响思考档位和费用。', {exact:true}).count(), 0);
@@ -531,7 +539,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.equal(pending.length, 1);
       assert.deepEqual(pending[0].patch, {});
       assert.deepEqual(pending[0].remove.sort(), customized.sort());
-      assert.equal(await left.locator('#theme').getAttribute('data-theme-mode'), 'dark');
+      assert.equal(await left.locator('html').getAttribute('data-theme'), 'dark');
     } finally {
       await left.unroute(matcher);
     }
