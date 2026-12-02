@@ -22,14 +22,18 @@
 <main>
   <aside id="side">
     <div id="workspace-info" class="side-head"></div>
-    <div id="chat-list-head" class="side-head sidebar-section-head">
-      <button type="button" class="tree-disclosure" data-sidebar-toggle="sessions" data-i18n-label="sidebar.collapse" aria-controls="sessions" aria-expanded="true" data-ui-icon="disclosure"></button>
-      <span class="sidebar-section-title" data-i18n="sidebar.sessions"></span><span id="sessCount"></span>
-      <button type="button" id="batchArchive" data-i18n-title="sidebar.batchArchive" data-ui-icon="archive"></button>
-      <button type="button" id="newChat" data-i18n-title="sidebar.newChat" data-ui-icon="plus"></button>
-      <button type="button" id="historyManage" data-i18n-title="sidebar.historyManage" data-ui-icon="history"></button>
+    <div class="sidebar-controls">
+      <button type="button" id="newChat"><span data-ui-icon="plus"></span><span data-i18n="sidebar.newChat"></span></button>
+      <label class="sidebar-search">
+        <span data-ui-icon="search"></span>
+        <input id="sessionSearch" type="search" autocomplete="off" data-i18n-label="sidebar.search" data-i18n-placeholder="sidebar.search" />
+      </label>
     </div>
-    <div id="sessions"></div>
+    <div id="sessions" data-i18n-label="sidebar.sessions"></div>
+    <div class="sidebar-footer">
+      <button type="button" id="historyManage"><span data-ui-icon="history"></span><span data-i18n="sidebar.historyManage"></span></button>
+      <button type="button" id="batchArchive" data-i18n-title="sidebar.batchArchive" data-ui-icon="archive"></button>
+    </div>
 
   </aside>
   <div id="backdrop"></div>

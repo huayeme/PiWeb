@@ -1,17 +1,8 @@
 
 (() => {
-  for (const toggle of document.querySelectorAll('#side [data-sidebar-toggle]')) {
-    const content = document.getElementById(toggle.dataset.sidebarToggle);
-    toggle.addEventListener('click', () => {
-      const expanded = toggle.getAttribute('aria-expanded') !== 'true';
-      toggle.setAttribute('aria-expanded', String(expanded));
-      toggle.setAttribute('aria-label', expanded ? PiI18n.t('sidebar.collapseToggle') : PiI18n.t('sidebar.expandToggle'));
-      content.hidden = !expanded;
-    });
-  }
   const historyTrigger=document.getElementById('historyManage');
   historyTrigger.title=historyTrigger.ariaLabel=PiI18n.t('sidebar.historyManage');
-  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, status:setStatus, error:systemError}) {
+  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, status:setStatus, error:systemError}) {
     const $ = selector => document.querySelector(selector);
     const {escape:esc,shortPath} = ui;
     
@@ -32,25 +23,12 @@
       if (sessionId) url.searchParams.set('session', sessionId);
       return url.href;
     };
-    const sidebar = $('#side'), sessionList = $('#sessions');
-    let scrollbarWidth = 0;
-    const syncScrollbar = () => {
-      if (!sessionList.clientWidth) return;
-      const width = sessionList.offsetWidth - sessionList.clientWidth;
-      if (width === scrollbarWidth) return;
-      scrollbarWidth = width;
-      sidebar.style.setProperty('--sidebar-scrollbar', `${width}px`);
-    };
-    new ResizeObserver(syncScrollbar).observe(sessionList);
-    syncScrollbar();
+    const sessionList = $('#sessions');
     document.addEventListener('click', e => {document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{if(!menu.contains(e.target))menu.open=false;});});
     document.addEventListener('keydown', e => {if(e.key==='Escape')document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{menu.open=false;menu.querySelector('summary').focus();});});
-    let scrollbarTimer;
-    sessionList.addEventListener('scroll', () => {
-      sessionList.classList.add('is-scrolling');
-      clearTimeout(scrollbarTimer);
-      scrollbarTimer = setTimeout(() => sessionList.classList.remove('is-scrolling'), 800);
-    }, {passive:true});
+    const closeSessionMenus = () => sessionList.querySelectorAll('.session-menu:popover-open').forEach(menu => menu.hidePopover());
+    window.addEventListener('resize', closeSessionMenus);
+    sessionList.addEventListener('scroll', closeSessionMenus, {passive:true});
     let historyDialog = null;
     let historyVersion = 0;
     function renderHistory(dialog, data) {
@@ -97,21 +75,23 @@
       if (s.current) b.setAttribute("aria-current", "true");
       b.innerHTML = `<div class="t"><span class="session-kind" aria-label="${ui.attribute(t('session.single'))}">${ui.icons.bubble}</span><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
         <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }) + (s.running ? t('session.running') : ''))}</span></div>`;
-      b.onclick = async () => {
+      const select = async () => {
         const workspace = currentWorkspaceId || new URLSearchParams(location.search).get('workspace');
         if (workspace && s.workspaceId !== workspace) {
           const target = window.open('about:blank', '_blank');
-          if (!target) { setStatus('error', t('workspace.popupBlocked')); return; }
+          if (!target) { setStatus('error', t('workspace.popupBlocked')); return false; }
           target.opener = null;
           target.location.replace(workspacePage(s.workspaceId, s.id));
         } else {
           try {
             const response = await chatFetch('/api/session', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({id:s.id})});
             if (!response.ok) throw new Error((await response.json()).error || t('session.switchFailed'));
-          } catch (error) { setStatus('error', error.message); return; }
+          } catch (error) { setStatus('error', error.message); return false; }
         }
         historyDialog?.close(); closeNav();
+        return true;
       };
+      b.onclick = select;
       const row = document.createElement('div'); row.className = 'session-row'; row.append(b);
       const action = document.createElement('button'); action.type = 'button'; action.className = 'session-archive-action ui-icon';
       action.title = action.ariaLabel = s.archived ? t('session.unarchive') : t('session.archive');
@@ -162,9 +142,61 @@
         } catch(error) { setStatus('error',error.message); }
         finally { rename.disabled = false; }
       };
-      row.append(rename, action, star); return row;
-
+      const menu = document.createElement('div');
+      menu.className = 'session-menu';
+      menu.setAttribute('popover', 'auto');
+      const trigger = ui.element('button', 'session-more ui-icon');
+      trigger.type = 'button';
+      trigger.title = trigger.ariaLabel = t('sidebar.sessionActions', {title:s.title || t('session.untitled')});
+      trigger.innerHTML = ui.icons.more;
+      trigger.popoverTargetElement = menu;
+      const settings = ui.element('button', 'session-settings-action');
+      settings.type = 'button'; settings.title = settings.ariaLabel = t('sidebar.sessionSettings');
+      settings.innerHTML = ui.icons.settings;
+      settings.onclick = async () => {
+        if (s.current) closeNav();
+        if (s.current || await select()) onSessionSettings?.(s.id, trigger);
+      };
+      for (const item of [settings, rename, star, action]) {
+        const label = ui.element('span', '', item.title);
+        item.classList.remove('ui-icon');
+        item.append(label);
+        item.addEventListener('click', () => menu.hidePopover(), {capture:true});
+        menu.append(item);
+      }
+      menu.addEventListener('beforetoggle', event => {
+        if (event.newState !== 'open') return;
+        const anchor = trigger.getBoundingClientRect();
+        menu.style.setProperty('--session-menu-right', `${Math.max(8, innerWidth - anchor.right)}px`);
+        const below = innerHeight - anchor.bottom;
+        const openBelow = below >= 196 || below >= anchor.top;
+        menu.style.setProperty('--session-menu-top', openBelow ? `${anchor.bottom + 4}px` : 'auto');
+        menu.style.setProperty('--session-menu-bottom', openBelow ? 'auto' : `${innerHeight - anchor.top + 4}px`);
+        menu.style.setProperty('--session-menu-space', `${Math.max(0, (openBelow ? below : anchor.top) - 12)}px`);
+      });
+      row.append(trigger, menu);
+      return row;
     };
+
+    const search = $('#sessionSearch');
+    function paintSessionList() {
+      const sessions = lastDir?.sessions || [];
+      const query = search.value.trim().toLocaleLowerCase();
+      const matches = sessions.filter(s => !query || (s.title || t('session.untitled')).toLocaleLowerCase().includes(query));
+      const groups = document.createDocumentFragment();
+      for (const [key, entries] of [['sidebar.starred', matches.filter(s => s.starred)], ['sidebar.recent', matches.filter(s => !s.starred)]]) {
+        if (!entries.length) continue;
+        const group = ui.element('section', 'dir-group');
+        const label = ui.element('h2', 'sidebar-section-title', t(key));
+        const list = ui.element('div', 'dir-list');
+        list.append(...entries.map(sessEl));
+        group.append(label, list);
+        groups.append(group);
+      }
+      if (!matches.length) groups.append(ui.element('div', 'dir-empty', t(query ? 'sidebar.noMatches' : 'workspace.noChats')));
+      sessionList.replaceChildren(groups);
+    }
+    search.addEventListener('input', paintSessionList);
 
     function refreshSessions() {
       
@@ -219,16 +251,11 @@
       try { data = await appData.read('dirs'); } catch { return; }
       const shown = data.dirs.filter(d => d.current);
       currentWorkspaceId = data.current;
-      const box = $("#sessions");
-      box.innerHTML = "";
       $("#workspace-info").replaceChildren();
       lastDir = shown[0] || null;
-      const all = shown.flatMap((d) => d.sessions || []);
-      $("#sessCount").textContent = all.length ? String(all.length) : "";
+      paintSessionList();
 
       for (const d of shown) {
-        const group = document.createElement('div');
-        group.className = 'dir-group';
         const head = document.createElement('div');
         head.className = 'workspace-identity';
         head.innerHTML = `<span class="name">${esc(d.label)}</span><span class="dir-path" title="${esc(d.dir)}">${esc(shortPath(d.dir))}</span>`;
@@ -288,18 +315,6 @@
         menu.addEventListener('toggle', () => {if(menu.open) document.querySelectorAll('.workspace-menu[open]').forEach(other=>{if(other!==menu)other.open=false;});});
         head.append(menu);
         $("#workspace-info").append(head);
-
-        const list = document.createElement("div");
-        list.className = "dir-list";
-        for (const s of d.sessions || []) list.appendChild(sessEl(s));
-        if (!d.sessions?.length) {
-          const e = document.createElement("div");
-          e.className = "dir-empty";
-          e.textContent = t('workspace.noChats');
-          list.appendChild(e);
-        }
-        group.appendChild(list);
-        box.appendChild(group);
       }
       window.dispatchEvent(new CustomEvent("workspace-list-rendered", {detail:data}));
     }
@@ -448,7 +463,7 @@
       });
     };
 
-    const closeNav = () => document.body.classList.remove("nav");
+    const closeNav = () => { closeSessionMenus(); document.body.classList.remove('nav'); };
 
     const narrow = matchMedia('(max-width: 820px)');
     let rail = localStorage.getItem('pi-rail') === "1";

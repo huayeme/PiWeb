@@ -917,6 +917,7 @@ function setStreaming(v) {
 const workspaceUI = PiWorkspaceHost.create({ui:PiUI, request:chatFetch, data:appData, bridge:panelBridge,
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus, error:systemError,
   onArchive:(id,value)=>{if(id===currentSessionId)setArchivedView(value);},
+  onSessionSettings:(id,trigger)=>{if(id===currentSessionId)void chatManagement.open(trigger);},
 });
 const sessEl = workspaceUI.row;
 const closeNav = workspaceUI.closeNav;
@@ -1081,7 +1082,7 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#emojiPicker")) closeEmoji();
   if (!e.target.closest(".composer")) closeCmds();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeEmoji(); closeNav(); closeCmds(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeEmoji(); closeNav(); closeCmds(); } });
 
 function loadModels() {
   return appData.run('models', dataScope(), renderModels);
