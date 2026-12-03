@@ -123,7 +123,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 @media(hover:hover) and (min-width:821px){
   .session-row:not(:hover):not(:focus-within):not(:has([aria-current="true"],.session-menu:popover-open)) .session-more{opacity:0}
 }
-.session-menu{position:fixed;inset:var(--session-menu-top) var(--session-menu-right) var(--session-menu-bottom) auto;margin:0;width:min(11.25rem,calc(100vw - 1rem));max-height:var(--session-menu-space);overflow:auto;padding:var(--space-4);border:1px solid var(--hair);border-radius:var(--radius-menu);background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
+.session-menu{--session-menu-width:min(11.25rem,calc(100vw - 1rem));position:fixed;inset:var(--session-menu-top) auto var(--session-menu-bottom) clamp(.5rem,calc(var(--session-menu-left) + var(--space-3)),calc(100vw - var(--session-menu-width) - .5rem));margin:0;width:var(--session-menu-width);max-height:var(--session-menu-space);overflow:auto;padding:var(--space-4);border:1px solid var(--hair);border-radius:var(--radius-menu);background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
 .session-menu button{display:flex;align-items:center;gap:var(--space-4);width:100%;min-height:var(--control-height);padding-inline:var(--space-4);border-radius:var(--radius-control);text-align:start}
 .session-menu button:hover:not(:disabled),.session-archive-action:hover:not(:disabled){background:var(--hover)}
 .session-menu button:disabled,.session-archive-action:disabled{opacity:.5;cursor:default}

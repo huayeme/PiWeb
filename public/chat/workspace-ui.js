@@ -168,12 +168,12 @@
       menu.addEventListener('beforetoggle', event => {
         if (event.newState !== 'open') return;
         const anchor = trigger.getBoundingClientRect();
-        menu.style.setProperty('--session-menu-right', `${Math.max(8, innerWidth - anchor.right)}px`);
-        const below = innerHeight - anchor.bottom;
-        const openBelow = below >= 196 || below >= anchor.top;
-        menu.style.setProperty('--session-menu-top', openBelow ? `${anchor.bottom + 4}px` : 'auto');
-        menu.style.setProperty('--session-menu-bottom', openBelow ? 'auto' : `${innerHeight - anchor.top + 4}px`);
-        menu.style.setProperty('--session-menu-space', `${Math.max(0, (openBelow ? below : anchor.top) - 12)}px`);
+        const below = innerHeight - anchor.top;
+        const alignTop = below >= 196 || below >= anchor.bottom;
+        menu.style.setProperty('--session-menu-left', `${anchor.right}px`);
+        menu.style.setProperty('--session-menu-top', alignTop ? `${anchor.top}px` : 'auto');
+        menu.style.setProperty('--session-menu-bottom', alignTop ? 'auto' : `${innerHeight - anchor.bottom}px`);
+        menu.style.setProperty('--session-menu-space', `${Math.max(0, (alignTop ? below : anchor.bottom) - 8)}px`);
       });
       row.append(trigger, menu);
       return row;
