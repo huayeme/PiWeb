@@ -104,7 +104,8 @@
     };
     dialog.addEventListener('close', () => {
       active = null; dialog.remove(); window.removeEventListener('beforeunload', beforeUnload);
-      const focus = previousFocus?.isConnected ? previousFocus : document.getElementById(system ? 'settings' : 'nav');
+      const nav = document.getElementById('nav');
+      const focus = previousFocus?.isConnected && previousFocus.getClientRects().length ? previousFocus : system ? document.getElementById('settings') : nav?.getClientRects().length ? nav : document.getElementById('sideToggle');
       focus?.focus({preventScroll:true});
     }, {once:true});
     const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };

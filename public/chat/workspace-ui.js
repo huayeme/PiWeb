@@ -467,7 +467,7 @@
       });
     };
 
-    const closeNav = () => { closeSessionMenus(); document.body.classList.remove('nav'); };
+    const closeNav = () => { closeSessionMenus(); document.body.classList.remove('nav'); syncNav(); };
 
     const narrow = matchMedia('(max-width: 820px)');
     let rail = localStorage.getItem('pi-rail') === "1";
@@ -477,22 +477,31 @@
       handle.title = rail ? t('sidebar.expandHint') : t('sidebar.resizeHint');
       handle.setAttribute('aria-label', rail ? t('sidebar.expand') : t('sidebar.resize'));
     }
+    const openSide = $("#nav"), closeSide = $("#sideToggle");
+    function syncNav() {
+      const expanded = narrow.matches ? document.body.classList.contains('nav') : !rail;
+      openSide.setAttribute('aria-expanded', String(expanded));
+      openSide.title = openSide.ariaLabel = t('sidebar.expand');
+    }
     function applyRail() {
-      document.body.classList.toggle("rail", rail);
-      if (!narrow.matches) {
-        $("#nav").title = rail ? t('sidebar.expand') : t('sidebar.collapse');
-        $("#nav").setAttribute("aria-label", rail ? t('sidebar.expand') : t('sidebar.collapse'));
-        if (rail) closeNav();
-      }
+      document.body.classList.toggle('rail', rail);
+      if (!narrow.matches) closeNav();
+      syncNav();
       syncRailHandle();
     }
     const setRail = value => { rail = value; localStorage.setItem('pi-rail', value ? "1" : "0"); applyRail(); };
     applyRail();
     narrow.addEventListener("change", applyRail);
 
-    $("#nav").onclick = () => {
-      if (narrow.matches) { document.body.classList.toggle("nav"); return; }
-      setRail(!rail);
+    openSide.onclick = () => {
+      if (narrow.matches) { document.body.classList.add('nav'); syncNav(); }
+      else setRail(false);
+      closeSide.focus({preventScroll:true});
+    };
+    closeSide.onclick = () => {
+      if (narrow.matches) closeNav();
+      else setRail(true);
+      openSide.focus({preventScroll:true});
     };
     $("#backdrop").onclick = closeNav;
 

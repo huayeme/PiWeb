@@ -91,6 +91,20 @@ for (const [mode, viewport, isMobile, theme] of [
     const menu = page.locator('.workspace-menu');
     const summary = menu.locator('summary');
     const activate = locator => isMobile ? locator.tap() : locator.click();
+    const sidebar = page.locator('#side');
+    const header = page.locator('body > header');
+    const sideToggle = page.locator('#sideToggle');
+    const openSidebar = page.locator('#nav');
+    const sideBox = await sidebar.boundingBox();
+    const headerBox = await header.boundingBox();
+    assert.equal(sideBox.y, headerBox.y, 'sidebar starts at the top of the header');
+    if (!isMobile) assert.equal(sideBox.x + sideBox.width, headerBox.x, 'desktop header starts after sidebar');
+    const menuBox = await summary.boundingBox();
+    assert.ok((await sideToggle.boundingBox()).x >= menuBox.x + menuBox.width, 'sidebar toggle sits to the right of workspace actions');
+    await activate(sideToggle);
+    assert.equal(await openSidebar.getAttribute('aria-expanded'), 'false');
+    await activate(openSidebar);
+    assert.equal(await openSidebar.getAttribute('aria-expanded'), 'true');
     assert.equal(await menuState(summary), false, 'closed menu starts unhighlighted');
     if (!isMobile) {
       await summary.hover();
