@@ -190,7 +190,8 @@
 .settings-nav-divider{height:1px;margin:var(--space-6) var(--space-6);background:var(--hair)}
 .settings-sheet .settings-content{width:100%;--preference-row-block:var(--space-5);--preference-row-inline:0px}
 .settings-sheet .settings-content>.set-sec{margin-block-start:calc(var(--space-12) + var(--space-8))}
-.settings-sheet .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:var(--space-8)}
+.settings-sheet .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0}
+.settings-sheet .settings-searching .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:var(--space-8)}
 .settings-sheet .settings-content>.set-sec>.set-sec-head .st{font-size:var(--fs-body)}
 .settings-sheet .settings-content>.set-sec>.set-group{border:0;border-radius:0;background:transparent}
 .settings-sheet .settings-content>.set-sec>.set-group>.set-item{border-radius:0}
@@ -229,8 +230,6 @@
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching)) .settings-back,.settings-nav-arrow{display:grid}
  .settings-nav-item[aria-current="page"]{background:none;font-weight:400}
  .settings-nav-item[aria-current="page"]:hover{background:var(--fill)}
- .settings-layout:not(.settings-searching) .settings-heading{display:none}
- .settings-layout:not(.settings-searching) .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0}
  .settings-inline-row .set-head{flex-wrap:wrap}
  :is(.settings-inline-row,.settings-form-content) .set-ctl>.sel{max-width:100%}
 }

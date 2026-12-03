@@ -382,7 +382,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const defaults = settings.getByText('默认服务商', {exact:true});
     const enter = settings.getByRole('switch', {name:'手机和平板用 Enter 换行', exact:true});
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '对话', '服务商与模型', '提示词', '工具与扩展', '网络与重试', '站点安全', '软件更新', '恢复默认']);
-    await heading('外观').waitFor();
+    assert.equal(await category('外观').getAttribute('aria-current'), 'page');
+    assert.equal(await content.getByRole('heading').count(), 0);
     assert.equal(await enter.isVisible(), false);
     assert.equal(await left.locator('header > .header-actions').getByRole('button', {name:/主题/}).count(), 0);
     const dark = settings.getByRole('radiogroup', {name:'主题', exact:true}).getByRole('radio', {name:'深色', exact:true});
@@ -421,7 +422,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await category('服务商与模型').click();
     await add.waitFor();
     await defaults.waitFor();
-    await heading('服务商与模型').waitFor();
+    assert.equal(await category('服务商与模型').getAttribute('aria-current'), 'page');
+    assert.equal(await content.getByRole('heading').count(), 0);
     assert.equal(await content.getByText('较高档位会增加响应时间和费用。', {exact:true}).count(), 0);
     await add.click();
     const providers = settings.getByRole('dialog', {name:'添加账户', exact:true});
@@ -483,7 +485,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await change.getByRole('button', {name:'返回', exact:true}).click();
     await change.waitFor({state:'detached'});
     await password.waitFor();
-    await heading('站点安全').waitFor();
+    assert.equal(await category('站点安全').getAttribute('aria-current'), 'page');
+    assert.equal(await content.getByRole('heading').count(), 0);
     await save.waitFor();
     await category('外观').click();
     assert.notEqual(await thinking.getAttribute('aria-checked'), original);

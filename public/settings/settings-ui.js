@@ -570,8 +570,9 @@
       layout.append(sidebar, body);
       head.after(layout);
       const content = ui.element('div', 'ui-preferences settings-content');
-      const heading = ui.element('h2', 'settings-heading');
-      content.append(heading);
+      const searchHeading = ui.element('h2', 'settings-heading', t('settings.searchResults'));
+      searchHeading.hidden = true;
+      content.append(searchHeading);
       body.append(content);
 
       const note = ui.element('div', 'foot-note');
@@ -602,7 +603,7 @@
       const applySearch = () => {
         const q = searchResults();
         layout.classList.toggle('settings-searching', !!q);
-        heading.textContent = t(q ? 'settings.searchResults' : selected.title);
+        searchHeading.hidden = !q;
         detailTitle.textContent = t(selected.title);
         let visible = 0;
         for (const {section, page, groupTitle, head} of sections) {
