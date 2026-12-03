@@ -87,7 +87,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .header-tools summary svg{width:18px;height:18px}
 .header-tools[open] > summary{background:var(--fill);color:var(--fg)}
 @media(hover:hover){.header-tools > summary:hover{background:var(--fill);color:var(--fg)}}
-.header-tools > summary:active{background:var(--hover);color:var(--fg)}
+.header-tools:not([open]) > summary:active{background:var(--hover);color:var(--fg)}
 .header-tools-menu{position:absolute;right:0;top:40px;min-width:170px}
 .header-tools-menu button.ghost{display:flex;width:100%;height:auto;gap:var(--space-4);justify-content:flex-start}
 .header-tools-menu button.ghost svg{flex:none}

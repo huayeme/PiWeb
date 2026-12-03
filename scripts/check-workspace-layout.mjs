@@ -185,6 +185,18 @@ for (const [mode, viewport, isMobile, theme] of [
     if (!isMobile) await page.mouse.move(viewport.width - 1, viewport.height - 1);
     assert.equal(await menu.evaluate(el => el.open), true);
     assert.equal(await menuState(summary), true, 'open menu stays highlighted without hover');
+    if (isMobile) {
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await cdp.send('DOM.enable');
+        await cdp.send('CSS.enable');
+        const {root} = await cdp.send('DOM.getDocument');
+        const {nodeId} = await cdp.send('DOM.querySelector', {nodeId:root.nodeId, selector:'.workspace-menu > summary'});
+        await cdp.send('CSS.forcePseudoState', {nodeId, forcedPseudoClasses:['active']});
+        assert.equal(await menuState(summary), true, 'open highlight wins over a lingering touch press');
+        await cdp.send('CSS.forcePseudoState', {nodeId, forcedPseudoClasses:[]});
+      } finally { await cdp.detach(); }
+    }
 
     await activate(menu.getByRole('button', { name: '工作区详情' }));
     const details = page.locator('dialog.workspace-details[open]');
