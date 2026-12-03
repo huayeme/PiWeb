@@ -67,6 +67,22 @@
       } catch(error) {setStatus('error',error.message);}
       finally {button.disabled=false;button.removeAttribute('aria-busy');button.title=t('history.title');}
     };
+    async function openSession(s) {
+      const workspace = currentWorkspaceId || new URLSearchParams(location.search).get('workspace');
+      if (workspace && s.workspaceId !== workspace) {
+        const target = window.open('about:blank', '_blank');
+        if (!target) { setStatus('error', t('workspace.popupBlocked')); return false; }
+        target.opener = null;
+        target.location.replace(workspacePage(s.workspaceId, s.id));
+      } else {
+        try {
+          const response = await chatFetch('/api/session', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({id:s.id})});
+          if (!response.ok) throw new Error((await response.json()).error || t('session.switchFailed'));
+        } catch (error) { setStatus('error', error.message); return false; }
+      }
+      historyDialog?.close(); closeNav();
+      return true;
+    }
     const sessEl = (s) => {
       const b = document.createElement("button");
       b.className = "sess";
@@ -75,22 +91,7 @@
       if (s.current) b.setAttribute("aria-current", "true");
       b.innerHTML = `<div class="t"><span class="session-kind" aria-label="${ui.attribute(t('session.single'))}">${ui.icons.bubble}</span><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
         <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }) + (s.running ? t('session.running') : ''))}</span></div>`;
-      const select = async () => {
-        const workspace = currentWorkspaceId || new URLSearchParams(location.search).get('workspace');
-        if (workspace && s.workspaceId !== workspace) {
-          const target = window.open('about:blank', '_blank');
-          if (!target) { setStatus('error', t('workspace.popupBlocked')); return false; }
-          target.opener = null;
-          target.location.replace(workspacePage(s.workspaceId, s.id));
-        } else {
-          try {
-            const response = await chatFetch('/api/session', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({id:s.id})});
-            if (!response.ok) throw new Error((await response.json()).error || t('session.switchFailed'));
-          } catch (error) { setStatus('error', error.message); return false; }
-        }
-        historyDialog?.close(); closeNav();
-        return true;
-      };
+      const select = () => openSession(s);
       b.onclick = select;
       const row = document.createElement('div'); row.className = 'session-row'; row.append(b);
       const action = document.createElement('button'); action.type = 'button'; action.className = 'session-archive-action ui-icon';
@@ -178,13 +179,10 @@
       return row;
     };
 
-    const search = $('#sessionSearch');
     function paintSessionList() {
       const sessions = lastDir?.sessions || [];
-      const query = search.value.trim().toLocaleLowerCase();
-      const matches = sessions.filter(s => !query || (s.title || t('session.untitled')).toLocaleLowerCase().includes(query));
       const groups = document.createDocumentFragment();
-      for (const [key, entries] of [['sidebar.starred', matches.filter(s => s.starred)], ['sidebar.recent', matches.filter(s => !s.starred)]]) {
+      for (const [key, entries] of [['sidebar.starred', sessions.filter(s => s.starred)], ['sidebar.recent', sessions.filter(s => !s.starred)]]) {
         if (!entries.length) continue;
         const group = ui.element('section', 'dir-group');
         const label = ui.element('h2', 'sidebar-section-title', t(key));
@@ -193,10 +191,9 @@
         group.append(label, list);
         groups.append(group);
       }
-      if (!matches.length) groups.append(ui.element('div', 'dir-empty', t(query ? 'sidebar.noMatches' : 'workspace.noChats')));
+      if (!sessions.length) groups.append(ui.element('div', 'dir-empty', t('workspace.noChats')));
       sessionList.replaceChildren(groups);
     }
-    search.addEventListener('input', paintSessionList);
 
     function refreshSessions() {
       
@@ -542,7 +539,7 @@
       apply();
     })();
 
-    return {refresh:refreshSessions, refreshHistory, row:sessEl, closeNav};
+    return {refresh:refreshSessions, refreshHistory, row:sessEl, closeNav, openSession};
   }
   window.PiWorkspaceUI = {create};
 })();

@@ -16,7 +16,7 @@ export function createGlobalRequestHandler({json,readJson,promptSettings,request
     }
     if (req.method === "GET" && url.pathname === "/api/settings") return settingsGet(req, res);
     if (req.method === "POST" && url.pathname === "/api/settings") return settingsPost(req, res);
-    if (req.method === 'GET' && url.pathname === '/api/sessions') return sessions(req,res);
+    if (req.method === 'GET' && url.pathname === '/api/sessions') return sessions(req,res,url);
     if (req.method === 'GET' && url.pathname === '/api/dirs') return dirs(req,res,url);
     if (req.method === 'POST' && url.pathname === '/api/dirs/add') return addDir(req,res);
     if (req.method === 'POST' && url.pathname === '/api/dirs/rename') return renameDir(req,res);

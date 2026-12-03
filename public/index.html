@@ -13,6 +13,7 @@
 <header>
   <button class="ghost" id="nav" data-i18n-title="nav.sessions" data-ui-icon="sidebar"></button>
   <div class="brand">PiWeb</div>
+  <div id="globalSearch" class="global-search"></div>
   <div class="header-actions">
     <button class="ghost" id="settings" data-i18n-title="nav.settings" data-ui-icon="settings"></button>
     <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-ui-icon="logout"></button>
@@ -24,10 +25,6 @@
     <div id="workspace-info" class="side-head"></div>
     <div class="sidebar-controls">
       <button type="button" id="newChat"><span data-ui-icon="plus"></span><span data-i18n="sidebar.newChat"></span></button>
-      <label class="sidebar-search">
-        <span data-ui-icon="search"></span>
-        <input id="sessionSearch" type="search" autocomplete="off" data-i18n-label="sidebar.search" data-i18n-placeholder="sidebar.search" />
-      </label>
     </div>
     <div id="sessions" data-i18n-label="sidebar.sessions"></div>
     <div class="sidebar-footer">
@@ -120,6 +117,7 @@
 <script src="/chat/voice-input.js"></script>
 <script src="/chat/session-tree.js"></script>
 <script src="/chat/chat-management.js"></script>
+<script src="/chat/global-search.js"></script>
 <script src="/chat/app.js"></script>
 </body>
 </html>

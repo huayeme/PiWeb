@@ -18,6 +18,8 @@ const scripts = new Map([
   ['/core/toast.js', new URL('core/toast.js', publicDir)],
   ['/core/ui-common.js', new URL('core/ui-common.js', publicDir)],
   ['/chat/workspace-ui.js', new URL('chat/workspace-ui.js', publicDir)],
+  ['/chat/global-search.js', new URL('chat/global-search.js', publicDir)],
+  ['/settings/settings-presentation.js', new URL('settings/settings-presentation.js', publicDir)],
 ]);
 const html = (await readFile(new URL('index.html', publicDir), 'utf8'))
   .replace(/<script src="([^"]+)"><\/script>/g, (tag, src) => scripts.has(src) ? tag : '')
@@ -294,4 +296,41 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
   await fits(page.locator('.toast'),230,710,'notice after pan');
   await menu.getByRole('option',{name:'Option 19',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Options',exact:true}).textContent(),'Option 19');
+});
+
+test('top-bar search groups results and supports keyboard and pointer on narrow screens', {timeout:20000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:800}});
+  await loadWorkspace(page, 'light');
+  await page.evaluate(() => {
+    PiGlobalSearch.mount({
+      request:async () => new Response(JSON.stringify({
+        titles:[{id:'one', title:'模型会话'}],
+        messages:[{id:'two', title:'昨日讨论', snippet:'模型测试'}],
+      })),
+      readSettings:async () => ({settings:[{key:'defaultModel'}]}),
+      openSession:session => { window.searchSelection = session.id; },
+      openSetting:setting => { window.searchSelection = setting.key; },
+    });
+  });
+  const input = page.getByRole('combobox', {name:'全局搜索'});
+  await page.keyboard.press('Control+k');
+  assert.equal(await input.evaluate(el => el === document.activeElement), true);
+  await input.fill('模型');
+  await page.getByRole('option', {name:'昨日讨论 模型测试'}).waitFor();
+  const panel = await page.getByRole('listbox', {name:'全局搜索'}).boundingBox();
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= 390);
+  await input.press('ArrowDown');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  assert.equal(await page.evaluate(() => window.searchSelection), 'two');
+  assert.equal(await input.getAttribute('aria-expanded'), 'false');
+  await input.fill('模型');
+  await page.getByRole('option', {name:/默认模型/}).click();
+  assert.equal(await page.evaluate(() => window.searchSelection), 'defaultModel');
+  await input.fill('模型');
+  await page.getByRole('option').first().waitFor();
+  await input.press('Escape');
+  assert.equal(await input.getAttribute('aria-expanded'), 'false');
 });

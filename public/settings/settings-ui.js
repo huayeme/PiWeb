@@ -546,7 +546,7 @@
       };
     }
 
-    function openSettings() {
+    function openSettings(target) {
       if (sheet) return;
 
       const {back, sheet:windowEl, body, foot, search}=ui.components.sheet({title:t('settings.title'),search:true,onClose:closeSettings,className:'settings-sheet'});
@@ -691,9 +691,11 @@
       resetList.hidden = true;
       resetRow.append(resetStatus, resetList);
       rowGroups.get('reset').append(resetRow);
-      applySearch();
+      if (target?.page) select(pageById.get(target.page));
+      else applySearch();
       // Do not bring up the keyboard merely by opening settings on a phone.
-      (compact.matches ? buttons.get(selected.id) : search).focus({preventScroll:true});
+      if (!target?.page) (compact.matches ? buttons.get(selected.id) : search).focus({preventScroll:true});
+      else detailTitle.focus({preventScroll:true});
 
       (async () => {
         let data;
@@ -711,6 +713,14 @@
           return;
         }
         fillSettings(data, {rowGroups, reset, resetStatus, resetList, foot, note, save, applySearch});
+        if (target?.key && selected.id === target.page && !search.value) {
+          const row = [...content.querySelectorAll('[data-key]')].find(node => node.dataset.key === target.key);
+          if (row) {
+            row.tabIndex = -1;
+            row.focus({preventScroll:true});
+            row.scrollIntoView({block:'center'});
+          }
+        }
       })();
     }
 
@@ -809,7 +819,7 @@
       };
     }
 
-    $("#settings").onclick = openSettings;
+    $("#settings").onclick = () => openSettings();
     const logout = $("#siteLogout");
     logout.onclick = () => logoutFromSite(logout);
     async function logoutFromSite(button) {

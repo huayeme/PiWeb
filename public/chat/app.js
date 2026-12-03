@@ -1879,10 +1879,13 @@ window.visualViewport?.addEventListener('scroll', placeMentions);
 const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setStatus,
   reload:loadState, reloadModels:loadModels,
 });
-PiSettingsUI.create({ui:PiUI, request:chatFetch, data:appData, accounts:accountsUI,
+const settingsUI = PiSettingsUI.create({ui:PiUI, request:chatFetch, data:appData, accounts:accountsUI,
   getModels:()=>models, status:setStatus,
   reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility,
 });
+
+PiGlobalSearch.mount({request:chatFetch, readSettings:() => appData.read('settings', {fresh:false}),
+  openSession:workspaceUI.openSession, openSetting:settingsUI.open});
 
 let stateRetryTimer = null, stateRetryDelay = 1500;
 function stateLoadFailed(error) {

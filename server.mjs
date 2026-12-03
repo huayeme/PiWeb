@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from 'node:module';
 import { createModuleHealth } from './core/module-health.mjs';
+import { findMessageSnippet, searchText } from './features/chat/session-search.mjs';
 import { sendText } from './core/http-response.mjs';
 import { pipeline } from 'node:stream/promises';
 import { outputFileChunks } from './core/output-files.mjs';
@@ -478,8 +479,8 @@ async function state(res, url) {
   }
 }
 
-async function sessionList(panel) {
-  const all = await sessionIndex.list();
+async function sessionList(panel, files) {
+  const all = files ?? await sessionIndex.list();
   const stars = await sessionStars.list();
   const archived = await sessionArchive.list();
   const sessionId = sessionRegistry.currentSessionId(panel);
@@ -582,8 +583,31 @@ async function archiveSession(req, res) {
   broadcast({kind:'archive', archiveSessionId:id, archived});
   json(res, {ok:true,archived});
 }
-async function sessions(req, res) {
-  json(res, { sessions: await sessionList(panelOf(req)) });
+async function sessions(req, res, url) {
+  const rawQuery = url.searchParams.get('q');
+  if (rawQuery === null) return json(res, {sessions:await sessionList(panelOf(req))});
+  const query = searchText(rawQuery.slice(0, 160));
+  res.setHeader('cache-control', 'no-store');
+  if (!query) return json(res, {titles:[], messages:[]});
+  const abort = new AbortController();
+  const onClose = () => abort.abort();
+  res.once('close', onClose);
+  try {
+    const files = await sessionIndex.list();
+    const paths = new Map(files.map(file => [file.id, file.path]));
+    const sessions = await sessionList(panelOf(req), files);
+    const titles = sessions.filter(session => searchText(session.title).includes(query)).slice(0, 6);
+    const messages = [];
+    for (const session of sessions) {
+      if (abort.signal.aborted || messages.length === 6) break;
+      if (!session.messageCount) continue;
+      const snippet = await findMessageSnippet(paths.get(session.id), query, abort.signal);
+      if (snippet) messages.push({...session, snippet});
+    }
+    if (!abort.signal.aborted) json(res, {titles, messages});
+  } catch (error) {
+    if (!abort.signal.aborted) throw error;
+  } finally { res.off('close', onClose); }
 }
 
 async function pickSession(req, res) {
