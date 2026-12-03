@@ -130,10 +130,13 @@ for (const [mode, viewport, isMobile, theme] of [
   });
 }
 
-test('short assistant bubbles fit their content on phones', {timeout:20000}, async t => {
+test('short assistant bubbles fit their content on phones', {timeout:20000}, t => checkBubbleWidth(t, 390, true));
+test('short assistant bubbles fit their content on desktops', {timeout:20000}, t => checkBubbleWidth(t, 1280, false));
+
+async function checkBubbleWidth(t, width, mobile) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:390,height:760}, isMobile:true, hasTouch:true, reducedMotion:'reduce'});
+  const page = await browser.newPage({viewport:{width,height:760}, isMobile:mobile, hasTouch:mobile, reducedMotion:'reduce'});
   await loadWorkspace(page, 'dark');
   const sizes = await page.locator('#stream').evaluate(stream => {
     stream.innerHTML = `<div class="msg assistant"><div class="col">
@@ -166,7 +169,7 @@ test('short assistant bubbles fit their content on phones', {timeout:20000}, asy
     'a long reply still uses the available width and wraps');
   assert.ok(Math.abs(sizes.bare.right - sizes.bare.lineRight) <= 1,
     'the bare style still uses the full line width');
-});
+}
 
 test('modal selects stay anchored through the desktop dialog animation', {timeout:20000}, async t => {
   const browser = await chromium.launch();
