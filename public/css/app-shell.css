@@ -113,18 +113,18 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 #sessions .session-row{position:relative;min-width:0}
 #sessions .sess{min-height:44px;padding:var(--space-3) calc(var(--control-height) + var(--space-4)) var(--space-3) var(--sidebar-inset);border-radius:var(--sidebar-radius)}
 #sessions .sess:hover{background:color-mix(in srgb,var(--fill) 75%,transparent)}
-#sessions .sess[aria-current="true"]{background:color-mix(in srgb,var(--blue) 7%,transparent)}
-#sessions .sess .t{font-weight:500;gap:var(--space-4)}
+#sessions .sess[aria-current="true"]{background:var(--fill)}
+#sessions .sess .t{font-weight:500}
 #sessions .sess[aria-current="true"] .t{font-weight:600}
-#sessions .sess .s{margin-block-start:var(--space-1);margin-inline-start:calc(var(--action-icon) + var(--space-4));font-size:var(--fs-caption);color:var(--dim)}
+#sessions .sess .s{margin-block-start:var(--space-1);font-size:var(--fs-caption);font-weight:400;color:var(--dim)}
 #sessions .sess .s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .session-more{position:absolute;inset-block-start:50%;inset-inline-end:var(--space-2);transform:translateY(-50%);width:var(--control-height);height:var(--control-height);color:var(--dim)}
 .session-more:hover,.session-row:has(.session-menu:popover-open) .session-more{background:var(--hover);color:var(--fg)}
 @media(hover:hover) and (min-width:821px){
   .session-row:not(:hover):not(:focus-within):not(:has([aria-current="true"],.session-menu:popover-open)) .session-more{opacity:0}
 }
-.session-menu{position:fixed;inset:var(--session-menu-top) var(--session-menu-right) var(--session-menu-bottom) auto;margin:0;width:min(11rem,calc(100vw - 16px));max-height:var(--session-menu-space);overflow:auto;padding:var(--space-2);border:1px solid var(--hair);border-radius:var(--radius-control);background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
-.session-menu button{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:var(--control-height);padding-inline:var(--space-3);border-radius:var(--radius-control);text-align:start}
+.session-menu{position:fixed;inset:var(--session-menu-top) var(--session-menu-right) var(--session-menu-bottom) auto;margin:0;width:min(11.25rem,calc(100vw - 1rem));max-height:var(--session-menu-space);overflow:auto;padding:var(--space-4);border:1px solid var(--hair);border-radius:var(--radius-menu);background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
+.session-menu button{display:flex;align-items:center;gap:var(--space-4);width:100%;min-height:var(--control-height);padding-inline:var(--space-4);border-radius:var(--radius-control);text-align:start}
 .session-menu button:hover:not(:disabled),.session-archive-action:hover:not(:disabled){background:var(--hover)}
 .session-menu button:disabled,.session-archive-action:disabled{opacity:.5;cursor:default}
 .session-menu button svg,.session-archive-action svg{width:var(--action-icon);height:var(--action-icon);flex:none}
@@ -137,8 +137,6 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 #sessions .dir-list{gap:var(--space-1);padding-left:0}
 .sess .t{display:flex;align-items:center}
 .session-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.session-kind{display:flex;align-items:center;flex:none;color:var(--dim)}
-.session-kind svg{display:block;width:var(--action-icon);height:var(--action-icon)}
 .workspace-directory-row{display:flex;align-items:center;gap:var(--space-4);width:100%;min-width:0}
 .workspace-directory-row .workspace-directory{flex:1;min-width:0}
 

@@ -89,7 +89,7 @@
       b.dataset.sessionId = s.id;
       b.title = s.title || t('session.untitled');
       if (s.current) b.setAttribute("aria-current", "true");
-      b.innerHTML = `<div class="t"><span class="session-kind" aria-label="${ui.attribute(t('session.single'))}">${ui.icons.bubble}</span><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
+      b.innerHTML = `<div class="t"><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
         <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }) + (s.running ? t('session.running') : ''))}</span></div>`;
       const select = () => openSession(s);
       b.onclick = select;
