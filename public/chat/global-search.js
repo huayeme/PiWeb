@@ -11,11 +11,7 @@
     const host = document.getElementById('globalSearch');
     const {element, icons, components} = PiUI;
     const label = t('search.label');
-    const {root, input, clearValue} = components.searchField({label, placeholder:t('search.placeholder')});
-    const glyph = element('span', 'global-search-icon');
-    glyph.innerHTML = icons.search;
-    glyph.setAttribute('aria-hidden', 'true');
-    root.prepend(glyph);
+    const {root, input, clearValue} = components.searchField({label, placeholder:t('search.placeholder'), icon:true});
     input.maxLength = 160;
     input.autocomplete = 'off';
     input.setAttribute('role', 'combobox');

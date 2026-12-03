@@ -131,21 +131,17 @@
  .sheet-body .set-item > .set-ctl{width:100%}
 }
 
-/* Adwaita-inspired navigation and grouped preference rows. */
+/* Settings layout and grouped preference rows. */
 .sheet:is(.settings-sheet,.settings-navigator){width:min(100%,58rem);height:min(88dvh,48rem)}
 :is(.settings-sheet,.settings-subpage,.settings-detail-sheet)>.sheet-head{justify-content:space-between;flex-wrap:nowrap;padding:var(--space-5) var(--space-8);border-bottom:1px solid var(--hair)}
-:is(.settings-sheet,.settings-detail-sheet)>.sheet-head::before{content:"";width:30px;flex:none}
-:is(.settings-sheet,.settings-subpage,.settings-detail-sheet)>.sheet-head .sheet-title{text-align:center;font-size:var(--fs-body);font-weight:700}
 :is(.settings-sheet,.settings-navigator) :is(.settings-back,.settings-detail-title){display:none}
 .settings-detail-title:focus{outline:none}
 .settings-layout{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);flex:1;min-height:0}
 .settings-sidebar{display:flex;flex-direction:column;min-height:0;background:var(--side);border-inline-end:1px solid var(--hair)}
 .settings-sidebar .sheet-search{padding:var(--space-6) var(--space-6) var(--space-4)}
-.settings-sidebar .sheet-search input{padding-inline-start:var(--space-6)}
 .settings-nav{min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-2) var(--space-4) var(--space-6)}
-.settings-nav-item{display:flex;align-items:center;gap:var(--space-6);width:100%;min-height:2.75rem;padding:var(--space-5) var(--space-6);border-radius:var(--radius-control);text-align:start;color:var(--fg);font-size:var(--fs-body);line-height:1.35}
-.settings-nav-item:hover{background:var(--hover)}
-.settings-nav-item[aria-current="page"]{background:color-mix(in srgb,var(--blue) 12%,transparent);font-weight:650}
+.settings-nav-item{display:flex;align-items:center;gap:var(--space-6);width:100%;min-height:2.75rem;padding:var(--space-5) var(--space-6);font-size:var(--fs-body);line-height:1.35}
+.settings-nav-item[aria-current="page"]{font-weight:600}
 .settings-nav-item:focus-visible,.settings-back:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .settings-nav-icon,.settings-nav-arrow{display:grid;place-items:center;flex:none}
 .settings-nav-icon svg,.settings-nav-arrow svg{width:var(--action-icon);height:var(--action-icon)}
@@ -197,10 +193,9 @@
  .settings-layout.settings-searching .settings-nav{display:none}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
- :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head::before{display:none}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching)) .settings-back,.settings-nav-arrow{display:grid}
  .settings-nav-item[aria-current="page"]{background:none;font-weight:400}
- .settings-nav-item[aria-current="page"]:hover{background:var(--hover)}
+ .settings-nav-item[aria-current="page"]:hover{background:var(--fill)}
  .settings-layout:not(.settings-searching) .settings-heading{display:none}
  .settings-layout:not(.settings-searching) .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0}
  .settings-inline-row .set-head{flex-wrap:wrap}

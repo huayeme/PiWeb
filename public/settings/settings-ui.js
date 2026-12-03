@@ -224,7 +224,7 @@
         name.textContent = title || "";
         const close = document.createElement("button");
         close.type = "button";
-        close.className = "x";
+        close.className = "x ui-icon";
         close.title = t('ui.close');
         close.setAttribute("aria-label", t('ui.close'));
         close.innerHTML = ui.icons.close;
@@ -640,7 +640,7 @@
         if (compact.matches) detailTitle.focus({preventScroll:true});
       }
       for (const page of pages) {
-        const button = ui.element('button', 'settings-nav-item');
+        const button = ui.element('button', 'settings-nav-item ui-nav-row');
         button.type = 'button';
         const icon = ui.element('span', 'settings-nav-icon');
         icon.innerHTML = ICON[page.icon];
@@ -693,8 +693,7 @@
       rowGroups.get('reset').append(resetRow);
       if (target?.page) select(pageById.get(target.page));
       else applySearch();
-      // Do not bring up the keyboard merely by opening settings on a phone.
-      if (!target?.page) (compact.matches ? buttons.get(selected.id) : search).focus({preventScroll:true});
+      if (!target?.page) buttons.get(selected.id).focus({preventScroll:true});
       else detailTitle.focus({preventScroll:true});
 
       (async () => {

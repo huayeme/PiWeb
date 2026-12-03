@@ -85,7 +85,7 @@
     }
     const sessEl = (s) => {
       const b = document.createElement("button");
-      b.className = "sess";
+      b.className = "sess ui-nav-row";
       b.dataset.sessionId = s.id;
       b.title = s.title || t('session.untitled');
       if (s.current) b.setAttribute("aria-current", "true");

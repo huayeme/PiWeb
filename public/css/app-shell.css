@@ -19,13 +19,7 @@ code,pre{font-family:var(--mono);font-size:var(--fs-control)}
 header{position:relative;z-index:30;flex:0 0 auto;display:flex;align-items:center;gap:var(--space-5);height:var(--app-header-height);padding:0 var(--space-8);border-bottom:1px solid var(--hair);background:var(--glass);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);-webkit-user-select:none;user-select:none;padding-left:max(calc(var(--space-8) - (var(--action-size) - var(--action-icon)) / 2),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
 header > .header-actions{flex:none;display:flex;align-items:center;gap:var(--space-3)}
 .global-search{flex:0 1 10rem;min-width:0;margin-inline-start:auto}
-.global-search>.ui-search-field{position:relative;align-items:center;color:var(--dim)}
-.global-search input[type="search"]{width:100%;height:2.125rem;padding-inline-start:calc(var(--space-10) + var(--action-icon));border:1px solid transparent;border-radius:var(--radius-pill);outline:0;background:var(--fill);color:var(--fg);font:var(--control-fs) var(--font);transition:background .16s var(--ease),box-shadow .16s var(--ease)}
-.global-search input:hover{background:var(--hover)}
-.global-search input:focus{background:var(--card);box-shadow:var(--ring)}
-.global-search input::placeholder{color:var(--dim)}
-.global-search-icon{position:absolute;inset-inline-start:var(--space-6);display:grid;place-items:center;pointer-events:none}
-.global-search-icon svg,.global-search-symbol svg{width:var(--action-icon);height:var(--action-icon)}
+.global-search-symbol svg{width:var(--action-icon);height:var(--action-icon)}
 .global-search-panel{position:absolute;inset-block-start:calc(100% + var(--space-3));inset-inline-end:var(--space-4);width:min(24rem,calc(100% - var(--space-8)));max-height:min(30rem,calc(100dvh - 4.5rem));overflow:auto;overscroll-behavior:contain;padding:var(--space-3);border:1px solid var(--hair);border-radius:var(--radius-card);background:var(--card);box-shadow:var(--shadow)}
 @media(min-width:561px){.global-search{position:relative}.global-search-panel{inset-inline-end:0;width:24rem}}
 .global-search-group+.global-search-group{border-block-start:1px solid var(--hair);margin-block-start:var(--space-2);padding-block-start:var(--space-2)}
@@ -72,9 +66,8 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-caption);font-weight:500;color:var(--dim)}
 .sidebar-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) var(--sidebar-gutter) var(--space-6);color:var(--dim)}
 #side [hidden]{display:none!important}
-.sess{min-width:0;width:100%;position:relative;display:block;border-radius:var(--radius-control);text-align:left;transition:background .16s var(--ease)}
-.sess:hover{background:var(--fill)}
-.sess[data-side="left"],.sess[aria-current="true"]{background:color-mix(in srgb,var(--blue) 12%,transparent)}
+.sess{min-width:0;width:100%;position:relative;display:block;transition:background .16s var(--ease)}
+.sess[data-side="left"]{background:var(--fill)}
 .sess[data-side="right"]{background:color-mix(in srgb,var(--pane-secondary) 16%,transparent)}
 .sess[data-side="right"] .t{font-weight:600}
 :where(#side) .sess .t{gap:var(--row-text-gap);font-size:var(--row-title-size);line-height:var(--row-line-height);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -115,8 +108,6 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 
 #sessions .session-row{position:relative;min-width:0}
 #sessions .sess{min-height:44px;padding:var(--space-3) calc(var(--control-height) + var(--space-4)) var(--space-3) var(--sidebar-inset);border-radius:var(--sidebar-radius)}
-#sessions .sess:hover{background:color-mix(in srgb,var(--fill) 75%,transparent)}
-#sessions .sess[aria-current="true"]{background:var(--fill)}
 #sessions .sess .t{font-weight:500}
 #sessions .sess[aria-current="true"] .t{font-weight:600}
 #sessions .sess .s{margin-block-start:var(--space-1);font-size:var(--fs-caption);font-weight:400;color:var(--dim)}

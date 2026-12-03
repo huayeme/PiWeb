@@ -262,14 +262,15 @@ const components = Object.freeze({
     if(value!==undefined)select.value=value;
     select.onchange=()=>onChange?.(select.value);return select;
   },
-  searchField({placeholder=t('ui.search'), label=placeholder, value='', onChange}={}) {
-    const root=element('div','ui-search-field'),input=element('input');
+  searchField({placeholder=t('ui.search'), label=placeholder, value='', onChange, icon=false}={}) {
+    const root=element('div',icon?'ui-search-field ui-search-with-icon':'ui-search-field'),input=element('input');
     input.type='search';input.placeholder=placeholder;input.value=value;input.setAttribute('aria-label',label);
     const clear=element('button','ui-icon ui-search-clear');clear.type='button';clear.hidden=!input.value;
     clear.title=t('ui.clearSearch');clear.setAttribute('aria-label',clear.title);clear.innerHTML=ICON.close;
     const clearValue=()=>{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));};
     input.addEventListener('input',()=>{clear.hidden=!input.value;onChange?.(input.value);});
     clear.onclick=()=>{input.focus();clearValue();};
+    if(icon){const glyph=element('span','ui-search-glyph');glyph.innerHTML=ICON.search;glyph.setAttribute('aria-hidden','true');root.append(glyph);}
     root.append(input,clear);return {root,input,clearValue};
   },
   search(options) {
@@ -403,12 +404,12 @@ const components = Object.freeze({
     const back=element('div','sheet-back'),sheet=element('div','sheet ui-scope');
     if(className)sheet.classList.add(...className.split(/\s+/).filter(Boolean));
     sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-label',title||'');
-    const head=element('div','sheet-head'),close=element('button','x');close.type='button';
+    const head=element('div','sheet-head'),close=element('button','x ui-icon');close.type='button';
     close.title=t('ui.close');close.setAttribute('aria-label',t('ui.close'));close.innerHTML=ICON.close;
     head.append(element('div','sheet-title',title),close);sheet.append(head);
     let searchInput=null;
     if(search){
-      const row=element('div','sheet-search'),field=components.searchField({placeholder:t('ui.searchSettings')});
+      const row=element('div','sheet-search'),field=components.searchField({placeholder:t('ui.searchSettings'),icon:true});
       searchInput=field.input;searchInput.spellcheck=false;
       row.append(field.root);sheet.append(row);
     }
@@ -454,7 +455,7 @@ const components = Object.freeze({
       if (focus && compact.matches) (showDetail ? detail : buttons.get(page)).focus({preventScroll:true});
     }
     for (const page of pages) {
-      const button = element('button', 'settings-nav-item');
+      const button = element('button', 'settings-nav-item ui-nav-row');
       button.type = 'button';
       const icon = element('span', 'settings-nav-icon');
       icon.innerHTML = ICON[page.icon];
@@ -484,7 +485,7 @@ const components = Object.freeze({
     const dialog=element('dialog',(sheet?'sheet ':'')+'ui-scope'+(className?' '+className:''));
     dialog.setAttribute('aria-label',label||title);
     const head=element('div','sheet-head'),heading=element('div','sheet-title',title);
-    const close=element('button','x');close.type='button';close.title=t('ui.close');close.setAttribute('aria-label',t('ui.close'));close.innerHTML=ICON.close;
+    const close=element('button','x ui-icon');close.type='button';close.title=t('ui.close');close.setAttribute('aria-label',t('ui.close'));close.innerHTML=ICON.close;
     head.append(heading,close);
     const body=element('div','sheet-body'),foot=element('div','sheet-foot');
     dialog.append(head,body);if(footer)dialog.append(foot);
