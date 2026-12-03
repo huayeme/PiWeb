@@ -111,6 +111,11 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.equal(await openSidebar.getAttribute('aria-expanded'), 'false');
     await activate(openSidebar);
     assert.equal(await openSidebar.getAttribute('aria-expanded'), 'true');
+    const menuStyle = locator => locator.evaluate(el => {
+      const s = getComputedStyle(el);
+      return [s.borderRadius, s.padding, s.backgroundColor, s.boxShadow];
+    });
+    assert.deepEqual(await menuStyle(menu.locator('.header-tools-menu')), await menuStyle(sidebar.locator('.session-menu')));
     assert.equal(await menuState(summary), false, 'closed menu starts unhighlighted');
     if (!isMobile) {
       await summary.hover();

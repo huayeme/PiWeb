@@ -74,7 +74,6 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .message-quote .atts{margin-top:var(--space-4)}
 .mention-row{display:flex;align-items:center;gap:var(--space-2)}
 .mention-row .item{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
-.mention-row [aria-selected="true"]{background:var(--fill)}
 .mention-browse{flex:none}
 
 /* Command and emoji menus */
@@ -83,12 +82,10 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 #emojiPicker .menu{right:auto;left:14px;width:min(308px,calc(100dvw - 16px));max-height:min(240px,40dvh);grid-template-columns:repeat(8,minmax(0,1fr));transform-origin:bottom left}
 .menu.cmd-menu{left:0;right:auto;top:auto;bottom:calc(100% + 6px);width:100%;min-width:0;max-height:min(320px,46vh);transform:none;transform-origin:bottom left}
 .menu.cmd-menu:not([hidden]){opacity:1;transform:none;pointer-events:auto}
-.menu.cmd-menu .item{padding:var(--space-4) var(--space-5);border-radius:var(--radius-control)}
 .menu.cmd-menu .item .cmd{font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);font-size:var(--fs-control);flex:0 0 auto}
 .menu.cmd-menu .item .hint{color:var(--faint);font-weight:400}
 .menu.cmd-menu .item .label{flex:1;text-align:right;font-size:var(--fs-control);color:var(--faint);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .menu.cmd-menu .item .src{flex:0 0 auto;font-size:var(--fs-micro);padding:var(--space-1) var(--space-3);border-radius:var(--radius-xs);color:var(--faint);background:var(--fill)}
-.menu.cmd-menu .item.sel{background:var(--fill)}
 .menu.cmd-menu .none{padding:var(--space-5);font-size:var(--fs-control);color:var(--faint)}
 
 .composer .bar:has(>.right){display:grid;grid-template-columns:auto minmax(0,1fr)}
