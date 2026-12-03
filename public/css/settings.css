@@ -26,8 +26,8 @@
 .set-sec:first-child{margin-top:0}
 .set-sec[hidden]{display:none}
 .set-sec-head{display:flex;align-items:baseline;gap:var(--space-4);padding:var(--space-6) 0 var(--space-8);flex-wrap:wrap;min-width:0}
-.set-sec-head .st{font-size:var(--fs-heading);font-weight:600;letter-spacing:-.022em;color:var(--fg)}
-.set-sec-head .sn{flex:1;font-size:var(--fs-caption);color:var(--dim);letter-spacing:0;min-width:0;overflow-wrap:anywhere}
+.set-sec-head .st{font-size:var(--fs-heading);font-weight:600;color:var(--fg)}
+.set-sec-head .sn{flex:1;font-size:var(--fs-caption);color:var(--dim);min-width:0;overflow-wrap:anywhere}
 .set-sec-head>.set-acts{margin-top:0;margin-left:auto}
 .set-sec-head .sel{min-width:0;max-width:100%}
 
@@ -97,7 +97,7 @@
 .acc-row .src{font-size:var(--fs-micro);color:var(--faint)}
 .dlg-step .k{font-size:var(--fs-caption);color:var(--dim)}
 .dlg-step .v{margin-top:var(--space-3);font-size:var(--fs-control);line-height:1.55;word-break:break-word}
-.dlg-step .v.mono{font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);font-size:var(--fs-heading);letter-spacing:.06em}
+.dlg-step .v.mono{font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);font-size:var(--fs-heading);letter-spacing:normal}
 .dlg-step a{color:var(--blue);text-decoration:none;word-break:break-all}
 .dlg-step a:hover{text-decoration:underline}
 .dlg-step .hint{margin-top:var(--space-4);font-size:var(--fs-caption);color:var(--dim)}

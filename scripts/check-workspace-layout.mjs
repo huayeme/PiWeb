@@ -93,6 +93,30 @@ test('regional feedback and notices stay readable in both themes on a narrow scr
   }
 });
 
+test('ordinary controls share the text font and code keeps its monospace font', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await loadWorkspace(page, 'light');
+  const fonts = await page.evaluate(() => {
+    const step = PiUI.components.stepper({label:'超时',value:null});
+    const chips = PiUI.components.chips({label:'工具',options:['read']});
+    const code = PiUI.element('code','', 'read()');
+    document.body.append(step,chips,code);
+    const input = step.querySelector('input');
+    const font = node => getComputedStyle(node).fontFamily;
+    const label = font(document.body);
+    return {
+      step:font(input) === label,
+      placeholder:getComputedStyle(input,'::placeholder').fontFamily === label,
+      digits:getComputedStyle(input).fontVariantNumeric,
+      chip:font(chips.querySelector('button')) === label,
+      code:font(code) !== label,
+    };
+  });
+  assert.deepEqual(fonts, {step:true, placeholder:true, digits:'tabular-nums', chip:true, code:true});
+});
+
 const menuState = summary => summary.evaluate(el => {
   const { color, backgroundColor } = getComputedStyle(el);
   const probe = document.createElement('span');

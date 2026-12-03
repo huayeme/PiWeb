@@ -2,7 +2,7 @@
 #treePreview[hidden]{display:none}
 #treePreview{position:relative;flex:0 0 var(--tree-width,32%);min-width:0;display:flex;flex-direction:column;box-sizing:border-box;padding-bottom:var(--space-7);background:var(--bg);border-left:1px solid var(--hair);color:var(--fg)}
 .tree-head{display:flex;align-items:center;justify-content:space-between;padding:var(--space-12) var(--space-10) var(--space-9);gap:var(--space-6)}
-.tree-head h2{font-size:var(--fs-heading);font-weight:600;margin:0;letter-spacing:-.02em}
+.tree-head h2{font-size:var(--fs-heading);font-weight:600;margin:0;letter-spacing:normal}
 .tree-close{flex-shrink:0}
 .tree-search{padding:0 var(--space-10) var(--space-12)}
 .tree-scroll{flex:1;min-height:80px;overflow:auto;padding:0 var(--space-9) var(--space-10)}
