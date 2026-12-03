@@ -166,6 +166,48 @@ test('short assistant bubbles fit their content on phones', {timeout:20000}, asy
     'the bare style still uses the full line width');
 });
 
+test('modal selects stay anchored through the desktop dialog animation', {timeout:20000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:800}, reducedMotion:'no-preference'});
+  await loadWorkspace(page, 'light');
+  const opening = await page.evaluate(async () => {
+    const ui = PiUI.components;
+    const view = ui.modal({title:'Editor',className:'settings-detail-sheet'});
+    view.body.append(ui.select({label:'Modal options',options:[{value:'1',text:'First'},{value:'2',text:'Second'}]}));
+    PiUI.enhanceSelects(view.body);
+    view.open();
+    const animation = view.dialog.getAnimations().find(a => a.animationName === 'sheetIn');
+    animation.pause(); animation.currentTime = 70;
+    await animation.ready;
+    const button = view.dialog.querySelector('.custom-sel');
+    animation.play();
+    button.click();
+    const anchor = button.getBoundingClientRect();
+    const option = view.dialog.querySelector('[role=listbox]').getBoundingClientRect();
+    return {dx:option.left-anchor.left, gap:option.top-anchor.bottom, right:option.right};
+  });
+  assert.ok(Math.abs(opening.dx) < 1 && Math.abs(opening.gap-6) < 1 && opening.right <= 1272, JSON.stringify(opening));
+  const dialog = page.getByRole('dialog', {name:'Editor'});
+  const button = dialog.getByRole('button', {name:'Modal options'});
+  await page.waitForFunction(() => {
+    const dialog = document.querySelector('dialog:modal');
+    const box = dialog.querySelector('.custom-sel').getBoundingClientRect();
+    const menu = dialog.querySelector('[role=listbox]').getBoundingClientRect();
+    return !dialog.getAnimations().length && Math.abs(menu.top-box.bottom-6) < 1;
+  });
+  await dialog.getByRole('option', {name:'First'}).press('Escape');
+  assert.equal(await dialog.getByRole('listbox').count(), 0);
+  assert.equal(await button.evaluate(node => node === document.activeElement), true);
+  await button.click();
+  await dialog.getByRole('option', {name:'Second'}).click();
+  assert.equal(await button.textContent(), 'Second');
+  await button.click();
+  await dialog.evaluate(node => node.close());
+  await page.locator('dialog .menu.dd').waitFor({state:'detached'});
+  assert.equal(await page.locator('dialog .custom-sel').getAttribute('aria-expanded'), 'false');
+});
+
 test('dialogs, notices, and selects stay within the mobile keyboard viewport', {timeout:20000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -211,6 +253,20 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
       const toast = await fits(dialog.locator('.toast'),230,710,'modal notice after pan');
       assert.ok(Math.abs(toast.x + toast.width / 2 - 195) < 1, 'notice is centered in the viewport, not the dialog');
       await page.evaluate(() => PiToast.clear());
+    }
+    if (className === 'settings-detail-sheet') {
+      await dialog.evaluate(node => {
+        node.style.transform = 'translateX(30px)';
+        const ui = PiUI.components;
+        node.querySelector('.sheet-body').prepend(ui.select({label:'Modal options', options:[{value:'1',text:'First'},{value:'2',text:'Second'}]}));
+        PiUI.enhanceSelects(node);
+      });
+      const button = dialog.getByRole('button',{name:'Modal options'});
+      await button.click();
+      const menu = await fits(dialog.getByRole('listbox'),230,710,'modal select after pan');
+      assert.ok(menu.x >= 7 && menu.x + menu.width <= 383, 'menu fits within viewport');
+      await dialog.getByRole('option',{name:'Second'}).click();
+      assert.equal(await button.textContent(),'Second');
     }
     await view(0,760,'resize');
     assert.equal((await fits(dialog,0,760,className)).height,760);

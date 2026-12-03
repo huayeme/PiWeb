@@ -125,9 +125,17 @@ function showNotice(text, options) {
 }
 let openSelect=null;
 const selectParts=new WeakMap();
-function closeSelect(){if(!openSelect)return;openSelect.menu.remove();openSelect.button.setAttribute('aria-expanded','false');openSelect=null;}
+function closeSelect(){
+  if(!openSelect)return;
+  const {button,menu,modal,onModalClose,frame}=openSelect;
+  openSelect=null;
+  if(frame)cancelAnimationFrame(frame);
+  modal?.removeEventListener('close',onModalClose);
+  menu.remove();
+  button.setAttribute('aria-expanded','false');
+}
 document.addEventListener('pointerdown',event=>{if(openSelect&&!openSelect.menu.contains(event.target)&&!openSelect.button.contains(event.target))closeSelect();},true);
-document.addEventListener('keydown',event=>{if(openSelect&&event.key==='Escape'){event.stopPropagation();const button=openSelect.button;closeSelect();button.focus();}},true);
+document.addEventListener('keydown',event=>{if(openSelect&&event.key==='Escape'){event.preventDefault();event.stopPropagation();const button=openSelect.button;closeSelect();button.focus();}},true);
 // Keyboard resize and pan can change the visible rectangle without resizing the layout viewport.
 function visibleViewport(){
   const view=window.visualViewport, root=document.documentElement;
@@ -186,10 +194,25 @@ function enhanceSelect(select){
       item.onclick=()=>{select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));closeSelect();button.focus();sync();};
       menu.append(item);
     }
-    (button.closest('dialog, .sheet-back')||document.body).append(menu);
+    const modal=button.closest('dialog:modal');
+    (modal||button.closest('dialog, .sheet-back')||document.body).append(menu);
+    if(modal&&typeof menu.showPopover==='function'){
+      // Keep focus within the dialog, but escape its transforms and overflow for positioning.
+      menu.setAttribute('popover','manual');
+      menu.showPopover();
+    }
     menu.onkeydown=event=>{const items=[...menu.querySelectorAll('.item:not(:disabled)')],index=items.indexOf(document.activeElement);if(event.key==='ArrowDown'){event.preventDefault();(items[index+1]||items[0])?.focus();}else if(event.key==='ArrowUp'){event.preventDefault();(items[index-1]||items.at(-1))?.focus();}};
-    openSelect={button,menu};
-    if(!placeSelect(openSelect,visibleViewport()))return;
+    const state={button,menu,modal,onModalClose:closeSelect,frame:null};
+    openSelect=state;
+    if(!placeSelect(state,visibleViewport()))return;
+    modal?.addEventListener('close',state.onModalClose,{once:true});
+    // The anchor moves until the modal's entrance animation ends.
+    const animating=()=>modal?.getAnimations().some(animation=>animation.playState==='running'||animation.pending);
+    const follow=()=>{
+      if(openSelect!==state || !placeSelect(state,visibleViewport()))return;
+      state.frame=animating()?requestAnimationFrame(follow):null;
+    };
+    if(animating())state.frame=requestAnimationFrame(follow);
     button.setAttribute('aria-expanded','true');
     requestAnimationFrame(()=>menu.classList.add('on'));
     (menu.querySelector('[aria-checked="true"]')||menu.firstElementChild)?.focus({preventScroll:true});
