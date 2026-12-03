@@ -97,7 +97,8 @@
           scope, revision:saved.revision, action:resetDraft ? 'reset' : 'save', content:text.value,
         })});
         render(result);
-        ui.showNotice(t('prompt.saved'));
+        state.textContent = t('prompt.saved');
+        ui.showNotice(state.textContent);
       } catch (error) { state.textContent = error.message; }
       finally { save.textContent = t('common.save'); lock(false); }
     };

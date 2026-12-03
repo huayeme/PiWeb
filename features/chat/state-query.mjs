@@ -54,7 +54,7 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
     const snapshot = {
       sessionId:agent.sessionId, management:savedManagement(agent), archived:isArchived,
       preview:!!entryId, leafId:manager.getLeafId(), viewLeafId:entryId ? entries.at(-1)?.id : manager.getLeafId(),
-      model:configuredModel(agent)?.id ?? null, thinkingLevel:agent.thinkingLevel ?? null,
+      model:configuredModel(agent)?.id ?? null, modelProvider:configuredModel(agent)?.provider ?? null, thinkingLevel:agent.thinkingLevel ?? null,
       workspaceId:workspaceIdFor(manager.getCwd()),
       tools:agent.getActiveToolNames(), streaming:record.streaming, sequence:record.sequence,
       toolResults, messages,

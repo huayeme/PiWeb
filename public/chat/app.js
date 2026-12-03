@@ -924,7 +924,8 @@ const closeNav = workspaceUI.closeNav;
 function refreshSessions(){return workspaceUI.refresh();}
 function refreshHistory(){return workspaceUI.refreshHistory();}
 
-let models = [], currentModel = null;
+let models = [], currentModel = null, currentProvider = null;
+const isCurrentModel = m => m.id === currentModel && (!currentProvider || m.provider === currentProvider);
 let modelSwitchTrace = null;
 let modelSelectionVersion = 0;
 
@@ -932,6 +933,7 @@ function applySelectedModel(model, sessionId) {
   if (sessionId !== currentSessionId || !model?.id) return;
   modelSelectionVersion++;
   currentModel = model.id;
+  currentProvider = model.provider ?? null;
   const index = models.findIndex(m => m.id === model.id && m.provider === model.provider);
   if (index < 0) models.push(model);
   else models[index] = {...models[index], ...model};
@@ -945,7 +947,7 @@ function applySelectedModel(model, sessionId) {
 
 const pretty = (m) => m.name || m.id;
 // No model yet (setup skipped, or no credential): name the state instead of showing a placeholder id.
-const modelLabel = () => (currentModel ? pretty(models.find((m) => m.id === currentModel) || { id: currentModel }) : t('model.none'));
+const modelLabel = () => (currentModel ? pretty(models.find(isCurrentModel) || { id: currentModel }) : t('model.none'));
 const shortCtx = (n) => (!n ? "" : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
 
 let modelQuery = "";
@@ -983,7 +985,7 @@ function renderModelList() {
     return;
   }
   const q = modelQuery.trim().toLowerCase();
-  const hit = !q ? models : models.filter((m) => `${m.provider || ""}/${m.id} ${pretty(m)}`.toLowerCase().includes(q));
+  const hit = !q ? models : models.filter((m) => `${m.providerName || m.provider || ""}/${m.id} ${pretty(m)}`.toLowerCase().includes(q));
   if (!hit.length) {
     const d = document.createElement("div");
     d.className = "none";
@@ -991,18 +993,22 @@ function renderModelList() {
     list.appendChild(d);
     return;
   }
-  const groups = {};
-  for (const m of hit) (groups[m.provider || t('model.otherProvider')] ||= []).push(m);
-  for (const [provider, items] of Object.entries(groups)) {
+  const groups = new Map();
+  for (const m of hit) {
+    const key = m.provider;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  for (const [provider, items] of groups) {
     const h = document.createElement("div");
     h.className = "group";
-    h.textContent = provider;
+    h.textContent = items[0].providerName || provider || t('model.otherProvider');
     list.appendChild(h);
     for (const m of items) {
       const b = document.createElement("button");
       b.className = "item";
       b.setAttribute("role", "option");
-      b.setAttribute("aria-checked", String(m.id === currentModel));
+      b.setAttribute("aria-checked", String(isCurrentModel(m)));
       b.innerHTML = `<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.8 9.2 18 20 6.4"/></svg>
         <span class="label">${esc(pretty(m))}</span>
         <span class="meta">${m.reasoning ? esc("think · ") : ""}${shortCtx(m.contextWindow)}</span>`;
@@ -1013,7 +1019,7 @@ function renderModelList() {
         modelSwitchTrace={started,model:m.id};
         console.info('[model-switch]',JSON.stringify({phase:'click',model:m.id}));
         try {
-          const response=await chatFetch("/api/model", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: m.id }) });
+          const response=await chatFetch("/api/model", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: m.id, provider: m.provider }) });
           console.info('[model-switch]',JSON.stringify({phase:'response',durationMs:Math.round(performance.now()-started),status:response.status,serverTiming:response.headers.get('server-timing')}));
           const result=await response.json();
           if(!response.ok) {
@@ -1023,7 +1029,7 @@ function renderModelList() {
           }
 
           if(sessionId===currentSessionId && selectionVersion===modelSelectionVersion) {
-            applySelectedModel(models.find(model=>model.id===result.model) || {...m,id:result.model},sessionId);
+            applySelectedModel(models.find(model=>model.id===result.model && model.provider===result.provider) || {...m,id:result.model},sessionId);
           }
         } catch(error) {
           console.info('[model-switch]',JSON.stringify({phase:'error',durationMs:Math.round(performance.now()-started),error:error.name}));
@@ -1094,10 +1100,10 @@ async function renderModels() {
     const d = await appData.read('models', {scope:dataScope()});
     if(sessionId && sessionId!==currentSessionId)return;
     console.info('[model-list]',JSON.stringify({phase:'response',durationMs:Math.round(performance.now()-started),models:d.models?.length||0}));
-    const selected = selectionVersion!==modelSelectionVersion ? models.find(m=>m.id===currentModel) : null;
+    const selected = selectionVersion!==modelSelectionVersion ? models.find(isCurrentModel) : null;
     models = d.models || [];
 
-    if(selectionVersion===modelSelectionVersion)currentModel = d.current || null;
+    if(selectionVersion===modelSelectionVersion) { currentModel = d.current || null; currentProvider = d.currentProvider || null; }
     else if(selected && !models.some(m=>m.id===selected.id && m.provider===selected.provider))models.push(selected);
     $("#modelName").textContent = modelLabel();
     renderModelMenu();
@@ -1200,6 +1206,7 @@ async function renderState(view) {
   window.chatSessionId = s.sessionId;
   modelSelectionVersion++;
   currentModel = s.model || null;
+  currentProvider = s.modelProvider || null;
   currentWorkspaceId = s.workspaceId;
   loadCommands();
   $("#modelName").textContent = modelLabel();

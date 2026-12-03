@@ -6,7 +6,7 @@
   let host = null, polite = null, assertive = null, current = null;
 
   function mount() {
-    if (host?.isConnected) return host;
+    if (host) return host;
     host = document.createElement('div');
     host.className = 'toast-host';
     polite = document.createElement('div');
@@ -21,12 +21,21 @@
     return host;
   }
 
-  // Modal layers render on top; notices must move into the topmost dialog to stay visible.
+  // A dialog's animation can make it the fixed-position containing block and clip the
+  // notice. Keep the notice in the modal for accessibility, but position it in the top layer.
+  const popoverOpen = node => typeof node?.hidePopover === 'function' && node.matches(':popover-open');
   function place() {
     const node = mount();
-    const target = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body;
-    if (node.parentNode !== target) target.append(node);
-    return node;
+    const modal = [...document.querySelectorAll('dialog:modal')].at(-1);
+    const target = modal ?? document.body;
+    if (node.parentNode !== target) {
+      if (popoverOpen(node)) node.hidePopover();
+      target.append(node);
+    }
+    if (modal && typeof node.showPopover === 'function') {
+      node.setAttribute('popover', 'manual');
+      if (!popoverOpen(node)) node.showPopover();
+    } else node.removeAttribute('popover');
   }
 
   const region = level => (level === 'error' ? assertive : polite);
@@ -36,7 +45,10 @@
     row.timer = null;
     row.element?.remove();
     row.element = null;
-    if (current === row) current = null;
+    if (current === row) {
+      current = null;
+      if (popoverOpen(host)) host.hidePopover();
+    }
   }
 
   function arm(row) {
@@ -74,6 +86,7 @@
     const ms = duration ?? defaultMs;
     if (current) {
       if (current.key === key && current.level === level) {
+        place();
         current.text = value;
         current.duration = ms;
         current.element.textContent = value;

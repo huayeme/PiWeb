@@ -17,6 +17,7 @@
     images: ['settings.section.images', 'chat'],
     context: ['settings.section.context', 'chat'],
     accounts: [null, 'model'],
+    customProviders: [null, 'model'],
     model: ['settings.section.modelSelection', 'model'],
     tuning: ['settings.section.thinking', 'model'],
     cache: ['settings.section.cache', 'model'],

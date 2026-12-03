@@ -446,6 +446,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     ]);
     assert.equal(promptSaved.ok(), true);
     assert.equal((await promptSaved.json()).content, 'Fixture system prompt');
+    const savedNote = '已保存，从下一次发送开始使用';
+    await prompt.locator('.sheet-foot [role=status]').filter({hasText:savedNote}).waitFor();
+    const toast = prompt.locator('.toast').getByText(savedNote);
+    await toast.waitFor();
+    const toastPosition = await toast.evaluate(node => {
+      const box = node.getBoundingClientRect(), {offsetLeft,width} = visualViewport;
+      return Math.abs(box.left + box.width / 2 - offsetLeft - width / 2);
+    });
+    assert.ok(toastPosition < 1, `prompt toast is ${toastPosition}px off center`);
     await prompt.getByRole('button', {name:'取消', exact:true}).click();
     await prompt.waitFor({state:'detached'});
     assert.equal(await add.isVisible(), false);
@@ -543,6 +552,57 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     } finally {
       await left.unroute(matcher);
     }
+  });
+
+  await t.test('custom providers can be added and extended on mobile without disclosing the key', async () => {
+    const viewport = left.viewportSize();
+    await left.setViewportSize({width:320, height:640});
+    try {
+      await left.locator('header > .header-actions').getByRole('button', {name:'设置', exact:true}).click();
+      const settings = left.getByRole('dialog', {name:'设置', exact:true});
+      await settings.getByRole('button', {name:'服务商与模型', exact:true}).click();
+      await settings.getByRole('button', {name:'添加服务商', exact:true}).click();
+      const dialog = left.locator('dialog[open]');
+      const save = dialog.getByRole('button', {name:'保存', exact:true});
+      await dialog.getByLabel('服务商名称').fill('测试模型服务商');
+      await dialog.getByLabel('模型 ID', {exact:true}).fill('fixture-model');
+      await save.click();
+      await dialog.getByText('请检查标记的字段。').waitFor();
+      assert.equal(await dialog.getByLabel('Base URL').getAttribute('aria-invalid'), 'true');
+      assert.equal(await dialog.getByLabel('服务商名称').inputValue(), '测试模型服务商');
+      await dialog.getByLabel('Base URL').fill('http://127.0.0.1:1/v1');
+      await dialog.getByLabel('API Key', {exact:true}).fill('custom-fixture-secret');
+      const body = dialog.locator('.sheet-body');
+      assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      await save.click();
+      await dialog.getByText('已保存', {exact:true}).waitFor();
+      assert.equal(await dialog.getByLabel('API Key', {exact:true}).inputValue(), '');
+      await dialog.locator('.sheet-head').getByRole('button', {name:'关闭', exact:true}).click();
+      const row = settings.getByRole('button', {name:/测试模型服务商.*1 个模型/});
+      await row.click();
+      await dialog.getByRole('button', {name:'添加模型', exact:true}).click();
+      await dialog.getByLabel('模型 ID', {exact:true}).last().fill('org/second-model');
+      await dialog.getByLabel('显示名称（选填）').last().fill('第二个模型');
+      await save.click();
+      await dialog.getByText('已保存', {exact:true}).waitFor();
+      await dialog.locator('.sheet-head').getByRole('button', {name:'关闭', exact:true}).click();
+      await settings.getByRole('button', {name:/测试模型服务商.*2 个模型/}).waitFor();
+      const response = await context.request.get(origin + '/api/custom-providers');
+      assert.equal((await response.text()).includes('custom-fixture-secret'), false);
+      await settings.locator(':scope > .sheet-head .x').click();
+      await left.locator('#model').click();
+      const menu = left.locator('#modelMenu');
+      await menu.getByText('测试模型服务商', {exact:true}).waitFor();
+      const chosen = menu.getByText('测试模型服务商', {exact:true}).locator('xpath=following-sibling::button[1]');
+      const [selection] = await Promise.all([
+        left.waitForResponse(response => new URL(response.url()).pathname === '/api/model' && response.request().method() === 'POST'),
+        chosen.click(),
+      ]);
+      assert.equal(selection.ok(), true);
+      const selected = await selection.json();
+      assert.equal(selected.model, 'fixture-model');
+      assert.match(selected.provider, /^piweb-custom-/);
+    } finally { await left.setViewportSize(viewport); }
   });
 
   await t.test('conversation settings separate member, model, and session controls on mobile', async () => {
@@ -742,7 +802,7 @@ for (const skip of [false, true]) {
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/setup.html');
     assert.match(await (await request('/setup.html')).text(), /site-install/);
-    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files', '/api/updates', '/api/updates/check']) {
+    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
       assert.equal((await fetch(backend + path)).status, 401);
     }
@@ -781,6 +841,7 @@ for (const skip of [false, true]) {
     const { settings } = await settingsResponse.json();
     assert.equal(settings.find(field => field.key === 'cacheWarming')?.default, 'idle');
     assert.equal(settings.some(field => field.key === 'enableInstallTelemetry'), false);
+    assert.equal((await request('/api/custom-providers', {data:{}, csrf:false})).status, 403);
     const updates = await request('/api/updates');
     assert.equal(updates.status, 200);
     assert.equal(updates.headers.get('cache-control'), 'no-store');

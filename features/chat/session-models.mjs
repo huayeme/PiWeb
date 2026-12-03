@@ -6,7 +6,7 @@ export const projectModel = m => ({id: m.id, name: m.name, provider: m.provider,
 // It stands for "nothing chosen yet", so it must never reach the interface as a model name.
 export const configuredModel = session => (session?.model?.id && session.model.id !== 'unknown' ? session.model : null);
 
-export function createSessionModels({sync, available}) {
+export function createSessionModels({sync, available, nameFor}) {
   return Object.freeze({
 
     async sync() {
@@ -20,8 +20,10 @@ export function createSessionModels({sync, available}) {
       finally {console.info('[model-list]',JSON.stringify({phase:'discovery',durationMs:Math.round(performance.now()-started)}));}
     },
 
-    project(session, models) {
-      return {current: configuredModel(session)?.id ?? null, models: models.map(projectModel)};
+    async project(session, models) {
+      const names = new Map(await Promise.all([...new Set(models.map(m => m.provider))].map(async id => [id, await nameFor?.(id)])));
+      const current = configuredModel(session);
+      return {current:current?.id ?? null, currentProvider:current?.provider ?? null, models:models.map(m => ({...projectModel(m), providerName:names.get(m.provider)}))};
     },
   });
 }

@@ -202,6 +202,16 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
     await view(230,480,'scroll');
     await fits(dialog.locator('.sheet-head'),230,710,`${className} heading`);
     await fits(dialog.getByRole('button',{name:'Save'}),230,710,`${className} save action`);
+    if (className.includes('prompt-editor')) {
+      // A transformed dialog must not become the toast's containing block.
+      await dialog.evaluate(node => {
+        node.style.transform = 'translateX(30px)';
+        PiToast.show('Saved in editor', {duration:0});
+      });
+      const toast = await fits(dialog.locator('.toast'),230,710,'modal notice after pan');
+      assert.ok(Math.abs(toast.x + toast.width / 2 - 195) < 1, 'notice is centered in the viewport, not the dialog');
+      await page.evaluate(() => PiToast.clear());
+    }
     await view(0,760,'resize');
     assert.equal((await fits(dialog,0,760,className)).height,760);
     assert.equal(await dialog.getByRole('textbox').inputValue(),'draft');

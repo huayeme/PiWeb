@@ -174,9 +174,9 @@
             const cur = v === undefined ? "" : String(v);
             const items = [];
             if (s.type === "provider") {
-              const ps = [...new Set(getModels().map((m) => m.provider).filter(Boolean))];
-              if (cur && !ps.includes(cur)) ps.unshift(cur);
-              for (const p of ps) items.push({ value: p, text: p });
+              const providers = new Map(getModels().filter(m => m.provider).map(m => [m.provider, m.providerName || m.provider]));
+              if (cur && !providers.has(cur)) items.push({value:cur, text:cur});
+              for (const [value, text] of providers) items.push({value, text});
             } else {
               const want = norm(draft.defaultProvider);
               let ms = getModels().filter((m) => m.id);
@@ -677,6 +677,7 @@
 
       rowGroups.get('display').append(...(window.PiAppearance?.settingsRows?.() ?? []));
       accounts.append(rowGroups.get('accounts'), {onListChange:applySearch});
+      PiCustomProviders.append(rowGroups.get('customProviders'), {ui, request:chatFetch, onListChange:applySearch, reloadModels:async () => { await loadModels(); if (sheet === back) rebuildAllSettings?.(); }});
       rowGroups.get('prompts').append(PiPromptSettings.systemRow({request:chatFetch}));
       appendSite(rowGroups.get('security'));
       appendUpdates(rowGroups.get('updates'));

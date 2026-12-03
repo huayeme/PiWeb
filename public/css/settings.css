@@ -162,6 +162,9 @@
 .settings-form-content .set-head>.set-ctl{flex:0 1 auto}
 .settings-form-content .set-head>.set-ctl>.sel{min-width:min(100%,10rem);max-width:16rem}
 .prompt-editor textarea{min-height:12rem}
+.custom-provider-form :is(.txt,.sel,.input-wrap){width:100%}
+.custom-provider-form .ui-form-grid > .set-item{padding:0;background:none}
+.custom-provider-form .ui-form-grid > .set-item::before{content:none}
 .dlg-provider{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);min-height:3.25rem;text-align:start;cursor:pointer}
 .dlg-provider-copy{display:grid;gap:var(--space-2);min-width:0}
 .dlg-provider-arrow{display:grid;place-items:center;flex:none;color:var(--dim)}

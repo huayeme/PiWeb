@@ -287,6 +287,8 @@ body > .modal-back,body > .sheet-back{left:var(--view-left,0px);top:var(--view-t
 
 /* Toast */
 .toast-host{--toast-top:calc(3.375rem + .75rem);position:fixed;left:var(--view-left,0px);width:var(--view-width,100%);top:calc(var(--view-top,0px) + var(--toast-top) + env(safe-area-inset-top));z-index:1000;display:flex;flex-direction:column;align-items:center;gap:.5rem;pointer-events:none}
+.toast-host[popover]{margin:0;padding:0;border:0;right:auto;bottom:auto;background:none;overflow:visible}
+.toast-host[popover]:not(:popover-open){display:none}
 body.chat-only .toast-host{--toast-top:.75rem}
 .toast-region{display:flex;flex-direction:column;width:max-content;max-width:min(26.25rem, calc(100% - 2rem));border:1px solid var(--line);border-radius:var(--radius-menu);background:var(--card);box-shadow:var(--toast-shadow);pointer-events:auto;overflow:hidden}
 .toast-region:empty{display:none}

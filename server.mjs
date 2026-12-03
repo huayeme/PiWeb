@@ -15,6 +15,7 @@ import { sendText } from './core/http-response.mjs';
 import { pipeline } from 'node:stream/promises';
 import { outputFileChunks } from './core/output-files.mjs';
 import { createSiteAccess, sendSiteJson } from './features/settings/site-access.mjs';
+import { createCustomProviders, isManagedProvider } from './features/settings/custom-providers.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(process.env.PIWEB_DATA_DIR || DIR);
@@ -120,6 +121,7 @@ const sessionStars = health.create("sessionArchive", () => createSessionArchive(
 const DIRS_FILE = path.join(CONFIG, "directories.json");
 const LOCAL_FILE = path.join(CONFIG, "PiWeb.json");
 const MODELS_PATH = process.env.PI_MODELS_PATH || path.join(AGENT_DIR, "models.json");
+const customProviders = createCustomProviders(MODELS_PATH);
 const SETTINGS_FILE = path.join(AGENT_DIR, "settings.json");
 
 try { fs.mkdirSync(DEFAULT_WORKSPACE, { recursive: true }); }
@@ -198,7 +200,7 @@ const serverEpoch = crypto.randomUUID();
 const send = payload => sessionRegistry.deliver(payload);
 const broadcast = payload => sessionRegistry.broadcast(payload);
 
-const sessionRegistry = health.create("sessionRegistry", () => createSessionRegistry({treeQuery:{home:os.homedir()}, commandsQuery:{builtinCommands:BUILTIN_SLASH_COMMANDS, fallbackCwd:defaultCwd}, modelsQuery:{sync:() => syncModels(), available:async() => (await runtime()).getAvailable()}, targetsQuery:{sessionEntryToContextMessages}, stateQuery:{sessionEntryToContextMessages,
+const sessionRegistry = health.create("sessionRegistry", () => createSessionRegistry({treeQuery:{home:os.homedir()}, commandsQuery:{builtinCommands:BUILTIN_SLASH_COMMANDS, fallbackCwd:defaultCwd}, modelsQuery:{sync:() => syncModels(), available:async() => (await runtime()).getAvailable(), nameFor:async id => isManagedProvider(id) ? (await runtime()).getProvider(id)?.name : undefined}, targetsQuery:{sessionEntryToContextMessages}, stateQuery:{sessionEntryToContextMessages,
   archived:isArchivedSession,
   workspaceIdFor},
   archived:isArchivedSession,
@@ -395,6 +397,7 @@ async function bootstrap() {
       });
       routeFailure.current = null;
 
+      if (url.pathname === '/api/custom-providers') return customProviderRequest(req, res);
       if (url.pathname === '/api/modules') return json(res, health.status());
       if (url.pathname === '/api/events') return eventStream(req, res, url);
       if (await callRoute('independentRoutes', req, res, url, () => independentRequest(req, res, url)) !== false) return;
@@ -617,11 +620,12 @@ async function models(res) {
 }
 
 async function pickModel(req, res) {
-  const { id } = await readJson(req);
+  const { id, provider } = await readJson(req);
   const result=await sessionRegistry.configureRequest({kind:'model',value:id,
-    match:(id,models)=>models.find(m=>m.id===id)});
+    match:(id,models)=>models.find(m=>m.id===id && (provider === undefined || m.provider === provider))});
   if(!result)return json(res,{error:t('error.modelUnavailable')},404);
-  json(res,{ok:true,model:result.model.slice(result.model.indexOf('/')+1)});
+  const split = result.model.indexOf('/');
+  json(res,{ok:true,model:result.model.slice(split+1),provider:result.model.slice(0,split)});
 }
 async function pickThinking(req, res) {
   const { level } = await readJson(req);
@@ -650,11 +654,43 @@ async function refreshModelState() {
   send({ kind: "model" });
 }
 
+let savingCustomProviders = false;
+async function customProviderRequest(req, res) {
+  const send = (status, data) => sendSiteJson(res, status, data);
+  try {
+    if (req.method === 'GET') return send(200, {providers:customProviders.list()});
+    if (req.method !== 'POST') return sendSiteJson(res, 405, {error:t('error.noEndpoint')}, {allow:'GET, POST'});
+    const body = await readJson(req, {limit:128 * 1024});
+    if (savingCustomProviders || sessionRegistry.hasBusySessions()) return send(409, {error:t('settings.error.busy')});
+    savingCustomProviders = true;
+    try {
+      const rt = await runtime();
+      if (sessionRegistry.hasBusySessions()) return send(409, {error:t('settings.error.busy')});
+      const saved = customProviders.save(body);
+      modelsStamp = modelsMtime();
+      let pending = false;
+      try { await rt.refresh({allowNetwork:false}); }
+      catch {
+        pending = true;
+        // Retry catalog loading through the normal model synchronization path.
+        modelsStamp = null;
+        modelRuntimeCache = null;
+      }
+      sessionRegistry.clearCommandCaches();
+      broadcast({kind:'model'});
+      return send(200, {...saved, pending});
+    } finally { savingCustomProviders = false; }
+  } catch (error) {
+    if (!error.status) console.error('[PiWeb custom providers]', error.code || error.name);
+    return send(error.status || 500, {error:error.status ? error.message : t('custom.failed'), field:error.field});
+  }
+}
+
 async function authProviders(res) {
   const rt = await runtime();
   let creds = [];
   try { creds = await rt.listCredentials({ signal: AbortSignal.timeout(15000) }); } catch {}
-  const providers = rt.getProviders().map((p) => {
+  const providers = rt.getProviders().filter(p => !isManagedProvider(p.id)).map((p) => {
     const status = rt.getProviderAuthStatus(p.id);
     const rec = creds.find((c) => c.providerId === p.id);
     return {

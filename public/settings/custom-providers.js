@@ -1,0 +1,220 @@
+(() => {
+  const endpoint = '/api/custom-providers';
+  const apiTypes = [
+    ['openai-completions', 'OpenAI Chat Completions'], ['openai-responses', 'OpenAI Responses'],
+    ['anthropic-messages', 'Anthropic Messages'], ['google-generative-ai', 'Google Gemini'],
+  ];
+  const apiLabel = value => apiTypes.find(([id]) => id === value)?.[1] ?? value;
+
+  function append(group, {ui, request, onListChange, reloadModels}) {
+    const c = ui.components;
+    const el = ui.element;
+    const newProvider = c.button(t('custom.addProvider'), {onClick:() => editor(null)});
+    const header = c.field(t('custom.title'), {inline:true, control:newProvider}).item;
+    header.dataset.text = [t('custom.title'), newProvider.textContent].join(' ');
+    const summary = el('p', 'set-desc', t('common.loading'));
+    summary.setAttribute('role', 'status');
+    header.append(summary);
+    group.append(header);
+
+    async function call(data) {
+      const response = await request(endpoint, data ? {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data),
+      } : undefined);
+      const value = await response.json();
+      if (!response.ok) throw Object.assign(new Error(value.error || t('custom.failed')), {field:value.field});
+      return value;
+    }
+
+    function renderList(providers) {
+      for (const row of [...group.children]) if (row !== header) row.remove();
+      summary.hidden = !!providers.length;
+      summary.textContent = providers.length ? '' : t('custom.empty');
+      for (const provider of providers) {
+        const row = el('button', 'set-item dlg-provider');
+        row.type = 'button';
+        row.dataset.providerId = provider.id;
+        const copy = el('span', 'dlg-provider-copy');
+        const detail = [apiLabel(provider.api), t('custom.count', {count:provider.models.length})].join(' · ');
+        copy.append(el('span', 'set-label', provider.name), el('span', 'set-note', detail));
+        const arrow = el('span', 'dlg-provider-arrow');
+        arrow.innerHTML = ui.icons.chevronRight;
+        arrow.setAttribute('aria-hidden', 'true');
+        row.append(copy, arrow);
+        row.dataset.text = [t('custom.title'), provider.name, detail, ...provider.models.flatMap(m => [m.id, m.name])].join(' ');
+        row.onclick = () => editor(provider);
+        group.append(row);
+      }
+      onListChange();
+    }
+    call().then(result => renderList(result.providers)).catch(error => { summary.textContent = error.message; });
+
+    function editor(provider) {
+      let current = provider, busy = false, closing = false, baseline, fields = new Map(), modelInputs = [];
+      const title = t(provider ? 'custom.editProvider' : 'custom.addProvider');
+      const view = c.modal({title, className:'settings-detail-sheet', footer:true, onClose:close, dismissOnBackdrop:true});
+      const form = el('form', 'settings-content settings-form-content custom-provider-form');
+      form.id = 'custom-provider-form';
+      form.noValidate = true;
+      const note = el('span', 'foot-note');
+      note.setAttribute('role', 'status');
+      const back = c.button(t('ui.close'), {onClick:close});
+      const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
+      save.setAttribute('form', form.id);
+      view.body.append(form);
+      view.foot.append(note, back, save);
+
+      function field(key, label, control, {hint = '', required = false, secret = false} = {}) {
+        control.id = `custom-provider-${key}`;
+        control.required = required;
+        const f = c.field(label, {control, description:hint});
+        const visibleLabel = el('label', 'set-label', label);
+        visibleLabel.htmlFor = control.id;
+        f.label.replaceWith(visibleLabel);
+        const error = el('p', 'set-err');
+        error.id = `${control.id}-error`;
+        error.hidden = true;
+        f.item.append(error);
+        const describedBy = [error.id];
+        if (hint) {
+          const description = f.item.querySelector('.set-desc');
+          description.id = `${control.id}-hint`;
+          describedBy.unshift(description.id);
+        }
+        control.setAttribute('aria-describedby', describedBy.join(' '));
+        fields.set(key, {error, control});
+        if (secret) c.passwordToggle(control);
+        return f.item;
+      }
+      function input(value, max) {
+        const node = c.input({value});
+        node.maxLength = max;
+        node.autocomplete = 'off';
+        node.spellcheck = false;
+        return node;
+      }
+      function section(label, ...items) {
+        const part = c.section(label);
+        part.append(c.group(...items));
+        form.append(part);
+        return part;
+      }
+      let name, api, baseUrl, apiKey, addModel;
+      function render() {
+        fields = new Map(); modelInputs = [];
+        form.replaceChildren();
+        name = input(current?.name ?? '', 100);
+        api = c.select({label:t('custom.api'), value:current?.api, options:apiTypes.map(([value,text]) => ({value,text}))});
+        baseUrl = input(current?.baseUrl ?? '', 2048);
+        baseUrl.type = 'url';
+        baseUrl.placeholder = 'https://example.com/v1';
+        apiKey = input('', 4096);
+        apiKey.autocomplete = 'new-password';
+        section(t('custom.connection'),
+          field('name', t('custom.name'), name, {required:true}),
+          field('api', t('custom.api'), api, {required:true}),
+          field('baseUrl', t('custom.baseUrl'), baseUrl, {required:true}),
+          field('apiKey', 'API Key', apiKey, {secret:true, hint:t(current?.hasKey ? 'custom.keepKey' : 'custom.optionalKey')}));
+        const models = section(t('custom.models'));
+        const rows = models.lastElementChild;
+        const modelNote = el('p', 'set-err'); modelNote.hidden = true;
+        const addRow = el('div', 'set-item');
+        addModel = c.button(t('custom.addModel'), {onClick:() => {
+          appendModel().focus(); changed();
+        }});
+        addRow.append(addModel, modelNote);
+        rows.append(addRow);
+        fields.set('models', {error:modelNote, control:addModel});
+        function appendModel(model) {
+          const index = modelInputs.length;
+          const row = el('div', 'set-item');
+          const id = input(model?.id ?? '', 256);
+          id.readOnly = Boolean(model);
+          const displayName = input(model?.name ?? '', 100);
+          const grid = c.formGrid(
+            field(`modelId-${index}`, t('custom.modelId'), id, {required:true}),
+            field(`modelName-${index}`, t('custom.modelName'), displayName));
+          row.append(grid);
+          rows.insertBefore(row, addRow);
+          modelInputs.push({id, name:displayName});
+          addModel.disabled = modelInputs.length >= 100;
+          return id;
+        }
+        for (const model of current?.models ?? [null]) appendModel(model);
+        baseline = JSON.stringify(draft());
+        changed();
+      }
+      function draft() {
+        return {id:current?.id, revision:current?.revision, name:name.value, api:api.value,
+          baseUrl:baseUrl.value, apiKey:apiKey.value, models:modelInputs.map(m => ({id:m.id.value, name:m.name.value}))};
+      }
+      const dirty = () => JSON.stringify(draft()) !== baseline;
+      function changed() { save.disabled = busy || !dirty(); }
+      function clearErrors() {
+        for (const {control,error} of fields.values()) {
+          error.hidden = true; error.textContent = ''; control.removeAttribute('aria-invalid');
+        }
+      }
+      function onEdit() { clearErrors(); note.textContent = ''; changed(); }
+      form.oninput = form.onchange = onEdit;
+      function lock(value) {
+        busy = value;
+        view.dialog.setAttribute('aria-busy', String(busy));
+        for (const control of form.elements) control.disabled = busy;
+        addModel.disabled = busy || modelInputs.length >= 100;
+        view.close.disabled = back.disabled = busy;
+        changed();
+      }
+      async function close() {
+        if (busy || closing) return;
+        closing = true;
+        try { if (!dirty() || await ui.confirmText(t('prompt.discardClose'))) view.dialog.close(); }
+        finally { closing = false; }
+      }
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (busy || !dirty()) return;
+        clearErrors();
+        const data = draft();
+        // Empty new rows are placeholders and are not written.
+        while (data.models.length > 1 && !data.models.at(-1).id && !data.models.at(-1).name) data.models.pop();
+        lock(true); note.textContent = t('prompt.saving');
+        let invalidControl;
+        try {
+          const result = await call(data);
+          current = result.providers.find(p => p.id === result.id);
+          view.heading.textContent = t('custom.editProvider');
+          view.dialog.setAttribute('aria-label', view.heading.textContent);
+          renderList(result.providers);
+          render();
+          note.textContent = t(result.pending ? 'custom.refreshPending' : 'custom.saved');
+          void reloadModels();
+        } catch (error) {
+          const field = fields.get(error.field);
+          if (field) {
+            field.control.setAttribute('aria-invalid', 'true');
+            field.error.hidden = false;
+            field.error.textContent = error.message;
+            invalidControl = field.control;
+          }
+          note.textContent = field ? t('custom.checkFields') : error.message;
+        } finally {
+          lock(false);
+          (invalidControl || view.heading).focus({preventScroll:!invalidControl});
+        }
+      };
+      view.heading.tabIndex = -1;
+      view.heading.setAttribute('autofocus', '');
+      const beforeUnload = event => { if (dirty()) event.preventDefault(); };
+      window.addEventListener('beforeunload', beforeUnload);
+      view.dialog.addEventListener('close', () => {
+        window.removeEventListener('beforeunload', beforeUnload);
+        view.dialog.remove();
+        const row = current && [...group.children].find(node => node.dataset.providerId === current.id);
+        (row && !row.hasAttribute('data-search-hidden') ? row : newProvider).focus({preventScroll:true});
+      }, {once:true});
+      render(); view.open();
+    }
+  }
+  window.PiCustomProviders = Object.freeze({append});
+})();
