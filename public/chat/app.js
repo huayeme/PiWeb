@@ -153,7 +153,8 @@ function attStrip(list, onRemove) {
     cell.appendChild(img);
     if (onRemove) {
       const x = document.createElement("button");
-      x.className = "rm";
+      x.type = "button";
+      x.className = "rm ui-icon";
       x.title = t('chat.remove');
       x.innerHTML = ICON.close;
       x.setAttribute("aria-label", t('chat.removeImage'));

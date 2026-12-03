@@ -25,9 +25,9 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .atts:not(:empty){padding:var(--space-1) 0 var(--space-2)}
 .att{position:relative;width:62px;height:62px;flex:0 0 auto;border-radius:var(--radius-control);overflow:hidden;border:1px solid var(--line);background:var(--fill)}
 .att img{width:100%;height:100%;object-fit:cover;display:block}
-.att .rm{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:var(--radius-circle);display:grid;place-items:center;font-size:var(--fs-control);line-height:1;background:var(--scrim-control);color:var(--on-accent);backdrop-filter:blur(4px)}
-.att .rm:hover{background:var(--scrim-control-hover)}
-.att .rm svg{width:12px;height:12px;display:block}
+.att .rm{position:absolute;inset-block-start:var(--space-1);inset-inline-end:var(--space-1);width:1.125rem;height:1.125rem;border-radius:var(--radius-circle);background:var(--scrim-control);color:var(--on-accent);backdrop-filter:blur(4px)}
+.att .rm:hover,.att .rm:active{background:var(--scrim-control-hover);color:var(--on-accent)}
+.att .rm svg{width:.875rem;height:.875rem}
 .msg.user .atts{margin-bottom:var(--space-3);justify-content:flex-end}
 .msg.user .att{width:132px;height:132px;border-color:var(--line)}
 
