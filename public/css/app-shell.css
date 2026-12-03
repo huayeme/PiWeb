@@ -60,7 +60,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 #workspace-info{flex:1;min-width:0}
 #sideToggle{flex:none;color:var(--dim)}
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
-.sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-2) var(--sidebar-gutter) var(--space-6)}
+.sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-2) var(--sidebar-gutter) var(--space-10)}
 .sidebar-controls button,.sidebar-footer button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
 .sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card)}
 .sidebar-controls button:hover,.sidebar-footer button:hover{background:var(--fill)}
@@ -69,7 +69,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 @media(pointer:coarse){.sidebar-controls button,.sidebar-footer button{min-height:max(2.75rem,44px)}}
 #sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sidebar-gutter) var(--space-6)}
 #sessions .dir-group + .dir-group{margin-top:var(--space-8)}
-.sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-3);font-size:var(--fs-caption);font-weight:500;color:var(--dim)}
+.sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-caption);font-weight:500;color:var(--dim)}
 .sidebar-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) var(--sidebar-gutter) var(--space-6);color:var(--dim)}
 #side [hidden]{display:none!important}
 .sess{min-width:0;width:100%;position:relative;display:block;border-radius:var(--radius-control);text-align:left;transition:background .16s var(--ease)}
@@ -141,7 +141,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .workspace-identity .dir-path{grid-column:1;grid-row:2;font-size:var(--fs-caption);font-weight:400;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-identity .workspace-menu{grid-column:2;grid-row:1}
 .workspace-identity .workspace-menu summary svg{width:var(--action-icon);height:var(--action-icon);display:block}
-#sessions .dir-list{gap:var(--space-1);padding-left:0}
+#sessions .dir-list{gap:var(--space-3);padding-left:0}
 .sess .t{display:flex;align-items:center}
 .session-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-directory-row{display:flex;align-items:center;gap:var(--space-4);width:100%;min-width:0}
