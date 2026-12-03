@@ -501,6 +501,6 @@ const components = Object.freeze({
     return {dialog,head,heading,body,foot,close,open(){if(!dialog.isConnected)document.body.append(dialog);if(!dialog.open)dialog.showModal();}};
   }
 });
-window.PiUI = {createSelectManager,components,enhanceSelects,syncSelects,icons:ICON,escape:esc,attribute,shortPath,aiStatus,viewImage,showNotice,confirm:askConfirm,confirmText,prompt:askPrompt,element,passwordToggle:components.passwordToggle};
+window.PiUI = {createSelectManager,components,enhanceSelect,enhanceSelects,syncSelects,icons:ICON,escape:esc,attribute,shortPath,aiStatus,viewImage,showNotice,confirm:askConfirm,confirmText,prompt:askPrompt,element,passwordToggle:components.passwordToggle};
 
 })();

@@ -156,7 +156,7 @@
 .settings-page>.set-sec{margin-block-start:var(--space-12)}
 .settings-password-form .set-head>.set-ctl{flex:0 1 62%}
 .settings-form-content>.set-sec:first-child{margin-block-start:0}
-.settings-subpage>.sheet-search{background:var(--bg);padding:var(--space-6) var(--space-8) 0}
+.settings-subpage>.sheet-search{background:var(--bg);padding:var(--space-6) var(--space-8) var(--space-2)}
 .settings-subpage>.sheet-search>.ui-search-field{width:min(100%,34rem);margin-inline:auto}
 .settings-detail-sheet .sheet-body,.settings-subpage .sheet-body{overflow-wrap:anywhere}
 .settings-form-content .set-head>.set-ctl{flex:0 1 auto}

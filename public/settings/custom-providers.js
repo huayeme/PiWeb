@@ -68,8 +68,10 @@
         control.id = `custom-provider-${key}`;
         control.required = required;
         const f = c.field(label, {control, description:hint});
+        const target = control === api ? ui.enhanceSelect(control) : control;
+        if (target !== control) target.id = `${control.id}-trigger`;
         const visibleLabel = el('label', 'set-label', label);
-        visibleLabel.htmlFor = control.id;
+        visibleLabel.htmlFor = target.id;
         f.label.replaceWith(visibleLabel);
         const error = el('p', 'set-err');
         error.id = `${control.id}-error`;
@@ -81,8 +83,8 @@
           description.id = `${control.id}-hint`;
           describedBy.unshift(description.id);
         }
-        control.setAttribute('aria-describedby', describedBy.join(' '));
-        fields.set(key, {error, control});
+        target.setAttribute('aria-describedby', describedBy.join(' '));
+        fields.set(key, {error, control:target});
         if (secret) c.passwordToggle(control);
         return f.item;
       }
