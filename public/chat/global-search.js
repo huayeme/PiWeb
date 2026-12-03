@@ -12,6 +12,16 @@
     const {element, icons, components} = PiUI;
     const label = t('search.label');
     const {root, input, clearValue} = components.searchField({label, placeholder:t('search.placeholder')});
+    const trigger = element('button', 'ghost global-search-trigger');
+    trigger.type = 'button';
+    trigger.title = label;
+    trigger.setAttribute('aria-label', label);
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-controls', 'globalSearchFlyout');
+    trigger.innerHTML = icons.search;
+    const flyout = element('div', 'global-search-flyout');
+    flyout.id = 'globalSearchFlyout';
+    flyout.hidden = true;
     const glyph = element('span', 'global-search-icon');
     glyph.innerHTML = icons.search;
     glyph.setAttribute('aria-hidden', 'true');
@@ -31,7 +41,8 @@
     status.setAttribute('role', 'status');
     panel.append(list, status);
     panel.hidden = true;
-    host.append(root, panel);
+    flyout.append(root, panel);
+    host.append(trigger, flyout);
 
     let timer, controller, version = 0, selected = -1, options = [];
     function cancel() {
@@ -45,6 +56,19 @@
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
     }
+    function expand() {
+      flyout.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      input.focus({preventScroll:true});
+    }
+    function collapse(restoreFocus = false) {
+      close();
+      flyout.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) trigger.focus({preventScroll:true});
+    }
+    trigger.onclick = () => flyout.hidden ? expand() : collapse(true);
+
     function activate(index) {
       selected = index;
       options.forEach((option, i) => option.setAttribute('aria-selected', String(i === index)));
@@ -78,8 +102,8 @@
         option.setAttribute('aria-selected', 'false');
         option.onpointerdown = event => event.preventDefault();
         option.onclick = () => {
-          input.focus({preventScroll:true});
           clearValue();
+          collapse(true);
           open();
         };
         options.push(option);
@@ -146,11 +170,13 @@
     input.addEventListener('input', event => { if (!event.isComposing) update(); });
     input.addEventListener('compositionend', update);
     input.addEventListener('focus', () => { if (panel.hidden && input.value.trim()) update(); });
+    host.addEventListener('keydown', event => {
+      if (event.isComposing || flyout.hidden) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapse(true); }
+    });
     input.addEventListener('keydown', event => {
       if (event.isComposing || panel.hidden) return;
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-      else if (event.key === 'Tab') close();
-      else if (options.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      if (options.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
         event.preventDefault();
         activate(selected < 0 ? (event.key === 'ArrowDown' ? 0 : options.length - 1)
           : (selected + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
@@ -159,13 +185,13 @@
         (options[selected] || options[0]).click();
       }
     });
-    document.addEventListener('pointerdown', event => { if (!panel.hidden && !host.contains(event.target)) close(); });
-    document.addEventListener('focusin', event => { if (!panel.hidden && !host.contains(event.target)) close(); });
+    document.addEventListener('pointerdown', event => { if (!flyout.hidden && !host.contains(event.target)) collapse(); });
+    document.addEventListener('focusin', event => { if (!flyout.hidden && !host.contains(event.target)) collapse(); });
     document.addEventListener('keydown', event => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'k' ||
           document.body.classList.contains('sheet-open') || document.querySelector('dialog:modal') || !host.getClientRects().length) return;
       event.preventDefault();
-      input.focus();
+      expand();
       input.select();
     });
   }
