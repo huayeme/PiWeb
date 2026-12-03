@@ -39,10 +39,10 @@
 .set-sec>.set-item{border-radius:0}
 .set-sec>.set-item:nth-child(1 of .set-item:not([hidden]):not([data-search-hidden])){border-top-left-radius:var(--radius-card);border-top-right-radius:var(--radius-card)}
 .set-sec>.set-item:nth-last-child(1 of .set-item:not([hidden]):not([data-search-hidden])){border-bottom-left-radius:var(--radius-card);border-bottom-right-radius:var(--radius-card)}
-:is(.set-sec,.set-group)>.set-item:not([hidden]):not([data-search-hidden])~.set-item:not([hidden]):not([data-search-hidden])::before{content:"";position:absolute;left:16px;right:16px;top:0;height:1px;background:var(--hair)}
+:is(.set-sec,.set-group)>.set-item:not([hidden]):not([data-search-hidden])~.set-item:not([hidden]):not([data-search-hidden])::before{content:"";position:absolute;inset-inline:var(--preference-row-inline,var(--space-8));inset-block-start:0;height:1px;background:var(--hair)}
 .set-item{position:relative;padding:var(--space-8);background:var(--card)}
 .set-item[hidden],.set-item[data-search-hidden]{display:none}
-.set-item + .set-item::before{content:"";position:absolute;left:16px;right:0;top:0;height:1px;background:var(--hair)}
+.set-item + .set-item::before{content:"";position:absolute;inset-inline:var(--preference-row-inline,var(--space-8)) var(--preference-row-inline,0px);inset-block-start:0;height:1px;background:var(--hair)}
 .set-sec-head + .set-item{border-radius:var(--radius-card) var(--radius-card) 0 0}
 .set-item:last-child{border-radius:0 0 var(--radius-card) var(--radius-card)}
 .set-sec-head + .set-item:last-child{border-radius:var(--radius-card)}
@@ -165,7 +165,6 @@
 .ui-preferences .set-sec-head .st{font-size:var(--fs-control);font-weight:600;letter-spacing:normal}
 .ui-preferences .set-group{border:1px solid var(--hair)}
 .ui-preferences .set-group>.set-item{padding:var(--preference-row-block) var(--preference-row-inline);background:none}
-.ui-preferences .set-group>.set-item::before{inset-inline:var(--preference-row-inline)}
 .ui-preferences .set-head{min-height:var(--control-height);gap:var(--space-5)}
 .ui-preferences .set-label{overflow-wrap:anywhere}
 .settings-content .dlg-provider:hover{background:var(--hover)}
