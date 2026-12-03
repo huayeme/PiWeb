@@ -238,7 +238,7 @@
       'session.untitled': "新对话",
       'session.single': "单聊",
       'session.messageCount': "{n} 条",
-      'session.running': " · 运行中",
+      'session.running': "运行中",
       'session.archive': "归档",
       'session.unarchive': "取消归档",
       'session.archiveFailed': "归档失败",

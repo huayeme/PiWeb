@@ -90,10 +90,17 @@
       b.title = s.title || t('session.untitled');
       if (s.current) b.setAttribute("aria-current", "true");
       b.innerHTML = `<div class="t"><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
-        <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }) + (s.running ? t('session.running') : ''))}</span></div>`;
+        <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }))}</span></div>`;
       const select = () => openSession(s);
       b.onclick = select;
       const row = document.createElement('div'); row.className = 'session-row'; row.append(b);
+      if (s.running) {
+        const indicator = ui.element('span', 'session-busy');
+        indicator.setAttribute('role', 'img');
+        indicator.ariaLabel = t('session.running');
+        row.append(indicator);
+        return row;
+      }
       const action = document.createElement('button'); action.type = 'button'; action.className = 'session-archive-action ui-icon';
       action.title = action.ariaLabel = s.archived ? t('session.unarchive') : t('session.archive');
       action.innerHTML = s.archived ? ui.icons.restore : ui.icons.archive;

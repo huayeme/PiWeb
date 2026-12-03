@@ -118,7 +118,11 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 #sessions .sess[aria-current="true"] .t{font-weight:600}
 #sessions .sess .s{margin-block-start:var(--space-1);font-size:var(--fs-caption);font-weight:400;color:var(--dim)}
 #sessions .sess .s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.session-more{position:absolute;inset-block-start:50%;inset-inline-end:var(--space-2);transform:translateY(-50%);width:var(--control-height);height:var(--control-height);color:var(--dim)}
+.session-more,.session-busy{position:absolute;inset-block-start:50%;inset-inline-end:var(--space-2);transform:translateY(-50%);width:var(--control-height);height:var(--control-height);color:var(--dim)}
+.session-busy{display:grid;place-items:center;pointer-events:none}
+.session-busy::after{content:"";width:.6875rem;height:.6875rem;border:1px solid var(--line);border-top-color:currentColor;border-right-color:currentColor;border-radius:var(--radius-circle);animation:session-spin .8s linear infinite}
+@keyframes session-spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.session-busy::after{animation:none}}
 .session-more:hover,.session-row:has(.session-menu:popover-open) .session-more{background:var(--hover);color:var(--fg)}
 @media(hover:hover) and (min-width:821px){
   .session-row:not(:hover):not(:focus-within):not(:has([aria-current="true"],.session-menu:popover-open)) .session-more{opacity:0}
