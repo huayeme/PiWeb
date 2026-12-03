@@ -300,7 +300,7 @@
       returnFocus = null;
     }
 
-    function elementLoading(){const node=document.createElement('div');node.className='set-loading';node.textContent=t('common.loading');return node;}
+    function elementLoading(){const node=document.createElement('div');node.className='ui-loading';node.setAttribute('role','status');node.textContent=t('common.loading');return node;}
 
     function appendUpdates(group) {
       const title = t('settings.section.softwareVersion');
@@ -583,7 +583,7 @@
       foot.hidden = true;
 
       const loading = elementLoading();
-      const none = ui.element('div', 'set-none', t('settings.noMatch'));
+      const none = ui.element('div', 'ui-empty', t('settings.noMatch'));
       const sections = [];
       const rowGroups = new Map();
       for (const [id, [titleKey, pageId]] of Object.entries(groups)) {
@@ -705,7 +705,8 @@
         if (data.error) {
           resetStatus.textContent = t('settings.resetUnavailable');
           note.textContent = data.error;
-          note.classList.add('err');
+          note.classList.add('ui-error');
+          note.setAttribute('role','alert');
           foot.hidden = false;
           cancel.hidden = save.hidden = true;
           applySearch();

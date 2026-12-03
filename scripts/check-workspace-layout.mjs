@@ -62,6 +62,37 @@ async function loadWorkspace(page, theme) {
   }, { cwd, workspaceId, archivedTitles, theme });
 }
 
+test('regional feedback and notices stay readable in both themes on a narrow screen', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:560},reducedMotion:'reduce'});
+  await loadWorkspace(page, 'light');
+  for (const theme of ['light', 'dark']) {
+    const result = await page.evaluate(theme => {
+      document.documentElement.dataset.theme = theme;
+      const chat = document.getElementById('chat');
+      const loading = chat.querySelector('.ui-loading');
+      const empty = PiUI.element('div','ui-empty','暂无内容');
+      const error = PiUI.element('div','ui-error','读取失败。'.repeat(30));
+      chat.append(empty,error);
+      PiUI.showNotice('读取失败',{level:'error'});
+      const toast = document.querySelector('.toast');
+      const css = el => getComputedStyle(el);
+      const fits = el => {const {left,right,width} = el.getBoundingClientRect(); return width > 0 && left >= 0 && right <= innerWidth;};
+      const state = {
+        allFit:[loading,empty,error,toast].every(fits),
+        sharedMuted:css(loading).color === css(empty).color,
+        sharedError:css(error).color === css(toast).color && css(error).color !== css(empty).color,
+        color:css(error).color,
+      };
+      empty.remove(); error.remove(); toast.click();
+      return state;
+    }, theme);
+    assert.ok(result.allFit && result.sharedMuted && result.sharedError, theme);
+    assert.equal(result.color, theme === 'dark' ? 'rgb(255, 69, 58)' : 'rgb(215, 0, 21)');
+  }
+});
+
 const menuState = summary => summary.evaluate(el => {
   const { color, backgroundColor } = getComputedStyle(el);
   const probe = document.createElement('span');

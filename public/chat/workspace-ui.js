@@ -453,7 +453,9 @@
       input.addEventListener('input', clearPrepared);
       dialog.addEventListener('close',() => {dialog.remove();trigger?.focus({preventScroll:true});},{once:true});
       view.open();view.heading.tabIndex=-1;view.heading.focus();
-      list.append(ui.element('div','ui-empty',t('history.reading')));
+      const loading = ui.element('div','ui-loading',t('history.reading'));
+      loading.setAttribute('role','status');
+      list.append(loading);
       void appData.read('dirs').then(data => {
         if(!dialog.open)return;
         const known=new Map(data.dirs.map(entry => [entry.dir,entry]));
@@ -462,8 +464,11 @@
         render();
       }).catch(error => {
         if(!dialog.open)return;
-        list.replaceChildren(ui.element('div','ui-empty',t('history.readFailed')));
-        list.append(c.button(t('common.retry'),{onClick:() => {dialog.close();openDirDialog();}}));showError(error.message);
+        const failure = ui.element('div','ui-error');
+        const message = ui.element('p','',`${t('history.readFailed')} ${error.message}`);
+        message.setAttribute('role','alert');
+        failure.append(message,c.button(t('common.retry'),{onClick:() => {dialog.close();openDirDialog();}}));
+        list.replaceChildren(failure);
       });
     };
 

@@ -39,8 +39,6 @@
 .ui-message:empty{display:none}
 .ui-message[data-error="true"]{color:var(--red)}
 .ui-empty-icon svg{display:block;width:32px;height:32px}
-.ui-empty h3{margin:0;font-size:var(--fs-body);font-weight:600;color:var(--fg)}
-.ui-empty p{margin:0;font-size:var(--fs-control);line-height:1.6}
 .ui-detail-line{display:grid;grid-template-columns:80px minmax(0,1fr);gap:var(--space-8);padding:var(--space-6) 0;font-size:var(--fs-control);line-height:1.6}
 .ui-detail-line+.ui-detail-line{border-top:1px solid var(--line)}
 .ui-detail-line>span:first-child{color:var(--dim)}

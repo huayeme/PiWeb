@@ -830,7 +830,8 @@ function systemError(html) {
   setAIStatus('error');
   const b = ensureTurn();
   const el = document.createElement("div");
-  el.className = "err-box";
+  el.className = "ui-error";
+  el.setAttribute("role", "alert");
   el.textContent = html;
   b.body.appendChild(el);
   b.el.hidden = false;
@@ -1233,8 +1234,9 @@ async function renderState(view) {
   setStreaming(s.streaming);
   if (!s.messages.length && !stream.querySelector(".msg")) {
     const e = document.createElement("div");
-    e.className = "empty";
-    e.innerHTML = `<div class="hello">${ICON.pi}</div>
+    e.className = "empty ui-empty";
+    e.innerHTML = `<div class="hello" aria-hidden="true">${ICON.pi}</div>
+      <h3>${esc(t('sidebar.newChat'))}</h3>
       <p>${esc(t('empty.hint'))}</p>`;
     stream.appendChild(e);
   }
@@ -1891,11 +1893,13 @@ PiGlobalSearch.mount({request:chatFetch, readSettings:() => appData.read('settin
 let stateRetryTimer = null, stateRetryDelay = 1500;
 function stateLoadFailed(error) {
   const terminal = error.status >= 400 && error.status < 500;
-  setStatus('error', t('error.chatLoad', { message: error.message }));
-  if (!stream.querySelector('.msg')) {
+  const message = t('error.chatLoad', { message: error.message });
+  if (stream.querySelector('.msg')) setStatus('error', message);
+  else {
+    $('.chat-loading-hint').hidden = true;
     stream.replaceChildren();
-    const box = document.createElement('div'); box.className = 'empty';
-    const text = document.createElement('p'); text.textContent = t('error.chatLoad', { message: error.message });
+    const box = document.createElement('div'); box.className = 'empty ui-error';
+    const text = document.createElement('p'); text.setAttribute('role','alert'); text.textContent = message;
     const retry = PiUI.components.button(t('common.retry'), {onClick:() => location.reload()});
     box.append(text, retry); stream.append(box);
   }

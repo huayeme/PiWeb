@@ -42,13 +42,13 @@
 
     async function renderAccounts(list) {
       list.innerHTML = "";
-      list.appendChild(accEl("div", "acc-empty", t('acc.reading')));
+      list.appendChild(accEl("div", "acc-empty ui-loading", t('acc.reading')));
       let d;
       try { d = await getAccounts(); }
-      catch (e) { list.innerHTML = ""; list.appendChild(accEl("div", "acc-empty", t('acc.loadFailed') + e.message)); return; }
+      catch (e) { list.innerHTML = ""; list.appendChild(accEl("div", "acc-empty ui-error", t('acc.loadFailed') + e.message)); return; }
       list.innerHTML = "";
       const mine = d.providers.filter((p) => p.status.configured);
-      if (!mine.length) { list.appendChild(accEl("div", "acc-empty", t('acc.none'))); return; }
+      if (!mine.length) { list.appendChild(accEl("div", "acc-empty ui-empty", t('acc.none'))); return; }
       for (const p of mine) {
         const row = accEl("div", "acc-row");
         row.append(accEl("span", "an", p.name));
@@ -93,13 +93,13 @@
       bar.append(root);
       const page = pageHost.push({ title: t('acc.add'), search: bar, instant: true });
       const body = page.body;
-      body.appendChild(accEl("div", "acc-empty", t('acc.reading')));
+      body.appendChild(accEl("div", "acc-empty ui-loading", t('acc.reading')));
       let d;
       try { d = await getAccounts(); }
       catch (e) {
         if (page.removed) return;
         body.innerHTML = "";
-        body.appendChild(accEl("div", "acc-empty", t('acc.providersFailed') + e.message));
+        body.appendChild(accEl("div", "acc-empty ui-error", t('acc.providersFailed') + e.message));
         return;
       }
       if (page.removed) return;

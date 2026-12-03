@@ -4,6 +4,12 @@
  */
 [hidden]{display:none!important}
 
+/* Regional feedback */
+.ui-empty,.ui-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-12);min-width:0;text-align:center;color:var(--dim);font-size:var(--fs-control);overflow-wrap:anywhere}
+.ui-empty h3{margin:0;font-size:var(--fs-body);font-weight:600;color:var(--fg)}
+.ui-empty p,.ui-error p{margin:0}
+.ui-error{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-4);min-width:0;padding:var(--space-6);border-radius:var(--radius-control);background:var(--fill);color:var(--red);font-size:var(--fs-control);white-space:pre-wrap;overflow-wrap:anywhere}
+
 /* Buttons and icons */
 .ui-button{
   display:inline-flex;align-items:center;justify-content:center;gap:var(--space-3);flex-shrink:0;
@@ -304,9 +310,9 @@ body > .modal-back,body > .sheet-back{left:var(--view-left,0px);top:var(--view-t
 .toast-host[popover]{margin:0;padding:0;border:0;right:auto;bottom:auto;background:none;overflow:visible}
 .toast-host[popover]:not(:popover-open){display:none}
 body.chat-only .toast-host{--toast-top:.75rem}
-.toast-region{display:flex;flex-direction:column;width:max-content;max-width:min(26.25rem, calc(100% - 2rem));border:1px solid var(--line);border-radius:var(--radius-menu);background:var(--card);box-shadow:var(--toast-shadow);pointer-events:auto;overflow:hidden}
+.toast-region{display:flex;flex-direction:column;width:max-content;max-width:min(26.25rem, calc(100% - 2rem));border:1px solid var(--line);border-radius:var(--radius-menu);background:var(--card);box-shadow:var(--shadow);pointer-events:auto;overflow:hidden}
 .toast-region:empty{display:none}
-.toast{display:flex;align-items:center;gap:.5625rem;padding:.6875rem 1rem;color:var(--fg);font-size:var(--fs-body);line-height:1.5;cursor:pointer;overflow-wrap:anywhere;opacity:0;transition:opacity 140ms ease}
+.toast{display:flex;align-items:center;padding:var(--space-6) var(--space-8);color:var(--fg);font-size:var(--fs-body);line-height:1.5;cursor:pointer;overflow-wrap:anywhere;opacity:0;transition:opacity 140ms ease}
 .toast.on{opacity:1}
 .toast[data-level="error"]{color:var(--red)}
 .toast[data-level="warning"]{color:var(--amber)}

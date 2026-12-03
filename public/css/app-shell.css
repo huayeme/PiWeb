@@ -14,7 +14,6 @@ button:focus-visible{outline:none;box-shadow:var(--ring)}
 code,pre{font-family:var(--mono);font-size:var(--fs-control)}
 .wrap{width:100%;max-width:56rem;margin:0 auto;padding:0 3%}
 ::selection{background:color-mix(in srgb,var(--blue) 24%,transparent)}
-.ui-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-12);text-align:center;color:var(--dim);min-width:0}
 
 header{position:relative;z-index:30;flex:0 0 auto;display:flex;align-items:center;gap:var(--space-5);height:var(--app-header-height);padding:0 var(--space-8);border-bottom:1px solid var(--hair);background:var(--glass);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);-webkit-user-select:none;user-select:none;padding-left:max(calc(var(--space-8) - (var(--action-size) - var(--action-icon)) / 2),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
 header > .header-actions{flex:none;display:flex;align-items:center;gap:var(--space-3)}
@@ -214,11 +213,8 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 #chat details pre code{color:var(--dim)}
 #chat details.thinking summary{color:var(--dim)}
 #chat details.thinking .think-body{padding:var(--space-5) var(--space-7);font-size:var(--fs-control);color:var(--dim);white-space:pre-wrap}
-.err-box{padding:var(--space-6) var(--space-7);border-radius:var(--radius-control);font-size:var(--fs-control);border:1px solid color-mix(in srgb,var(--red) 40%,transparent);background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--red);white-space:pre-wrap}
-.empty{padding:52px 0 0;color:var(--dim);animation:pop .5s var(--ease) both}
-.empty .hello{width:52px;height:52px;border-radius:var(--radius-card);margin-bottom:var(--space-10);display:grid;place-items:center;color:var(--on-accent);font:600 var(--fs-title)/1 var(--font);background:linear-gradient(180deg,var(--blue-hi),var(--blue));box-shadow:var(--shadow-logo)}
-.empty p{margin:0;font-size:var(--fs-body)}
-.empty .hello svg{width:28px;height:28px;display:block}
+.empty .hello{display:grid;place-items:center;width:3rem;height:3rem;border-radius:var(--radius-card);background:var(--fill);color:var(--dim)}
+.empty .hello svg{width:var(--action-size);height:var(--action-size);display:block}
 .history-more{display:block;width:fit-content;max-width:calc(100% - 24px);margin:var(--space-6) auto}
 .history-more:disabled{cursor:wait}
 .history-more[hidden]{display:none}
@@ -237,8 +233,7 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
   .chat-with-tree #treePreview{position:absolute;inset:0 0 0 auto;z-index:20;width:80%;max-width:none;border-left:1px solid var(--hair);box-shadow:var(--shadow)}
   .chat-with-tree .tree-width-handle{display:none}
 }
-.chat-loading-hint{display:none;color:var(--dim);padding:40px var(--space-10);text-align:center}
-.chat-loading .chat-loading-hint{display:block}
+body:not(.chat-loading) .chat-loading-hint{display:none}
 .chat-loading #send{opacity:.45;cursor:wait}
 html[data-show-thinking="false"] #chat details.thinking{display:none}
 

@@ -16,8 +16,6 @@
 @container sheetlayout (max-width:480px){.ui-form-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.ui-content{padding-inline:var(--space-8)}}
 
-.set-loading,.set-none{padding:34px 0;text-align:center;color:var(--faint);font-size:var(--fs-control)}
-.set-none[hidden]{display:none}
 .set-ctl .sel{min-width:190px}
 :is(.sheet,.ui-scope) .set-sec{margin:var(--space-12) 0 0}
 :is(.sheet,.ui-scope) .set-sec:first-child{margin-top:0}
@@ -104,7 +102,6 @@
 .acc-row + .acc-row::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--hair)}
 .acc-row .an{flex:1;font-size:var(--fs-control);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acc-row .src{font-size:var(--fs-micro);color:var(--faint)}
-.acc-empty{padding:var(--space-7) 0;font-size:var(--fs-control);color:var(--faint)}
 .dlg-step .k{font-size:var(--fs-caption);color:var(--dim)}
 .dlg-step .v{margin-top:var(--space-3);font-size:var(--fs-control);line-height:1.55;word-break:break-word}
 .dlg-step .v.mono{font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);font-size:var(--fs-heading);letter-spacing:.06em}
