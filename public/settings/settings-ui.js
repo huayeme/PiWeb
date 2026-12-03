@@ -640,6 +640,11 @@
         if (compact.matches) detailTitle.focus({preventScroll:true});
       }
       for (const page of pages) {
+        if (page.startsGroup) {
+          const divider = ui.element('div', 'settings-nav-divider');
+          divider.setAttribute('aria-hidden', 'true');
+          nav.append(divider);
+        }
         const button = ui.element('button', 'settings-nav-item ui-nav-row');
         button.type = 'button';
         const icon = ui.element('span', 'settings-nav-icon');

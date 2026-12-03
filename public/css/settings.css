@@ -175,7 +175,40 @@
 .settings-inline-row .set-ctl{flex:0 1 auto}
 .settings-inline-row .set-ctl>.sel{max-width:15rem}
 .settings-sheet>.sheet-foot[hidden]{display:none}
+
+/* Main settings: one surface, flat preference sections, and grouped navigation. */
+.sheet.settings-sheet{border-radius:var(--radius-card);box-shadow:var(--shadow)}
+.settings-sheet>.sheet-head{padding:var(--space-3) var(--space-8)}
+.settings-sheet .sheet-title,.settings-sheet .settings-heading{font-size:var(--fs-body);line-height:1.4;letter-spacing:normal}
+.settings-sheet .settings-heading{font-weight:600}
+.settings-sheet .settings-sidebar,.settings-sheet .settings-layout>.sheet-body{background:var(--card)}
+.settings-sheet .settings-layout>.sheet-body{padding:var(--space-8);scrollbar-gutter:stable}
+.settings-sheet .settings-sidebar .sheet-search{padding:var(--space-8) var(--space-8) var(--space-6)}
+.settings-sheet .settings-nav{padding:0 var(--space-8) var(--space-8)}
+.settings-sheet .settings-nav-item{gap:var(--space-4);padding:var(--space-3) var(--space-4);font-weight:400}
+.settings-sheet .settings-nav-item[aria-current="page"]{font-weight:500}
+.settings-nav-divider{height:1px;margin:var(--space-6) var(--space-6);background:var(--hair)}
+.settings-sheet .settings-content{width:100%;--preference-row-block:var(--space-5);--preference-row-inline:0px}
+.settings-sheet .settings-content>.set-sec{margin-block-start:calc(var(--space-12) + var(--space-8))}
+.settings-sheet .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:var(--space-8)}
+.settings-sheet .settings-content>.set-sec>.set-sec-head .st{font-size:var(--fs-body)}
+.settings-sheet .settings-content>.set-sec>.set-group{border:0;border-radius:0;background:transparent}
+.settings-sheet .settings-content>.set-sec>.set-group>.set-item{border-radius:0}
+@media(min-width:761px){
+ .sheet-back:has(>.settings-sheet){padding:var(--space-6)}
+ .sheet.settings-sheet{width:min(100%,64rem);height:min(100%,50rem)}
+ .settings-sheet .settings-layout{grid-template-columns:minmax(0,13.25rem) minmax(0,1fr)}
+ .settings-sheet .settings-layout>.sheet-body{scrollbar-width:thin}
+}
+@media(min-width:761px) and (pointer:fine){
+ .settings-sheet .settings-nav-item{min-height:2rem}
+ .settings-sheet .settings-sidebar .sheet-search input{height:1.75rem}
+ .settings-sheet .settings-sidebar .ui-search-glyph svg,.settings-sheet .settings-nav-icon svg{width:1rem;height:1rem}
+ .settings-sheet .settings-sidebar .ui-search-clear{width:1.75rem;height:1.75rem}
+}
 @media(max-width:760px){
+ .sheet.settings-sheet{border-radius:0}
+ .settings-sheet .settings-content{--preference-row-block:var(--space-6)}
  .sheet:is(.settings-sheet,.settings-navigator){width:100%;height:100%}
  .settings-layout{display:flex;flex-direction:column}
  .settings-sidebar{flex:1;border:0}

@@ -3,11 +3,11 @@
   const pages = [
     {id:'appearance', title:'appearance.title', icon:'systemTheme'},
     {id:'chat', title:'settings.page.chat', icon:'bubble'},
-    {id:'model', title:'settings.providersAndModels', icon:'grid'},
+    {id:'model', startsGroup:true, title:'settings.providersAndModels', icon:'grid'},
     {id:'prompts', title:'prompt.section', icon:'file'},
     {id:'tools', title:'settings.page.tools', icon:'terminal'},
     {id:'network', title:'settings.page.network', icon:'connection'},
-    {id:'security', title:'site.security', icon:'shieldCheck'},
+    {id:'security', startsGroup:true, title:'site.security', icon:'shieldCheck'},
     {id:'updates', title:'update.title', icon:'package'},
     {id:'reset', title:'settings.resetDefault', icon:'retry'},
   ];

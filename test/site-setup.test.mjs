@@ -386,6 +386,16 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await enter.isVisible(), false);
     assert.equal(await left.locator('header > .header-actions').getByRole('button', {name:/主题/}).count(), 0);
     const dark = settings.getByRole('radiogroup', {name:'主题', exact:true}).getByRole('radio', {name:'深色', exact:true});
+    await dark.waitFor();
+    assert.equal(await nav.locator('.settings-nav-divider').count(), 2);
+    const appearance = await dark.evaluate(button => {
+      const style = node => getComputedStyle(node);
+      const shell = button.closest('.settings-sheet');
+      const sidebar = shell.querySelector('.settings-sidebar');
+      const body = shell.querySelector('.settings-layout > .sheet-body');
+      return [style(sidebar).backgroundColor === style(body).backgroundColor, style(button.closest('.set-group')).borderTopWidth];
+    });
+    assert.deepEqual(appearance, [true, '0px']);
     const [themeSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/appearance' && response.request().method() === 'POST'),
       dark.click(),
