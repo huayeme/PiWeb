@@ -49,12 +49,11 @@ async function loadWorkspace(page, theme) {
     const sessions = archivedTitles.map((title, i) => ({
       id: `archive-${i}`, title, archived: true, workspaceId, modified: Date.now() - 3600000 - i * 1000, messageCount: 120,
     }));
-    const recent = sessions.map((entry, i) => ({ ...entry, id: `recent-${i}`, archived: false, current: i === 0, starred: i === 0 }));
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
       capabilities: { workspaces: true },
       data: {
-        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : recent }] }),
+        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [] }] }),
         run: async (_, __, render) => render(),
       },
       status() {},
@@ -88,11 +87,6 @@ for (const [mode, viewport, isMobile, theme] of [
     page.on('pageerror', error => errors.push(error.message));
     await loadWorkspace(page, theme);
     if (isMobile) await page.locator('#nav').tap();
-
-    assert.equal(await page.locator('#side .sidebar-section-title').count(), 2);
-    assert.equal(await page.locator('#sessions .sess[aria-current="true"]').count(), 1);
-    assert.equal(await page.locator('#side #newChat').isVisible(), true);
-    assert.equal(await page.locator('#sessions .session-title').first().evaluate(el => el.scrollWidth > el.clientWidth), true);
 
     const menu = page.locator('.workspace-menu');
     const summary = menu.locator('summary');

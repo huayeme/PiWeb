@@ -86,11 +86,10 @@
     const sessEl = (s) => {
       const b = document.createElement("button");
       b.className = "sess";
-      b.type = "button";
       b.dataset.sessionId = s.id;
       b.title = s.title || t('session.untitled');
       if (s.current) b.setAttribute("aria-current", "true");
-      b.innerHTML = `<div class="t"><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
+      b.innerHTML = `<div class="t"><span class="session-kind" aria-label="${ui.attribute(t('session.single'))}">${ui.icons.bubble}</span><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
         <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }) + (s.running ? t('session.running') : ''))}</span></div>`;
       const select = () => openSession(s);
       b.onclick = select;
@@ -256,7 +255,7 @@
       for (const d of shown) {
         const head = document.createElement('div');
         head.className = 'workspace-identity';
-        head.innerHTML = `<span class="workspace-mark" aria-hidden="true">${ui.icons.folder}</span><span class="name">${esc(d.label)}</span><span class="dir-path" title="${esc(d.dir)}">${esc(shortPath(d.dir))}</span>`;
+        head.innerHTML = `<span class="name">${esc(d.label)}</span><span class="dir-path" title="${esc(d.dir)}">${esc(shortPath(d.dir))}</span>`;
         const menu = document.createElement('details');
         menu.className = 'workspace-menu header-tools';
         const summary = document.createElement('summary');
