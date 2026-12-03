@@ -62,7 +62,8 @@ button.ghost svg{width:var(--action-icon);height:var(--action-icon);display:bloc
 }
 .txt{height:var(--control-height);padding:0 var(--space-6);background:var(--fill);border-color:transparent}
 .ta{background:var(--fill);border-color:transparent;resize:vertical;min-height:62px}
-.txt.mono,.ta.mono{font-family:var(--mono);font-size:var(--fs-control)}
+.txt.mono,.ta.mono{font-family:var(--mono)}
+.txt::placeholder,.ta::placeholder{font-family:var(--font)}
 .txt:focus,.ta:focus{border-color:var(--blue);box-shadow:var(--ring)}
 .ta.bad{border-color:var(--red);box-shadow:0 0 0 4px color-mix(in srgb, var(--red) 15%, transparent)}
 .txt[aria-invalid="true"],.ta[aria-invalid="true"]{border-color:var(--red);box-shadow:var(--ring-danger)}

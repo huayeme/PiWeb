@@ -102,7 +102,9 @@ test('ordinary controls share the text font and code keeps its monospace font', 
     const step = PiUI.components.stepper({label:'超时',value:null});
     const chips = PiUI.components.chips({label:'工具',options:['read']});
     const code = PiUI.element('code','', 'read()');
-    document.body.append(step,chips,code);
+    const patterns = PiUI.element('textarea','ta mono');
+    patterns.placeholder = '留空显示全部';
+    document.body.append(step,chips,code,patterns);
     const input = step.querySelector('input');
     const font = node => getComputedStyle(node).fontFamily;
     const label = font(document.body);
@@ -112,9 +114,12 @@ test('ordinary controls share the text font and code keeps its monospace font', 
       digits:getComputedStyle(input).fontVariantNumeric,
       chip:font(chips.querySelector('button')) === label,
       code:font(code) !== label,
+      patterns:font(patterns) === font(code),
+      chineseHint:getComputedStyle(patterns,'::placeholder').fontFamily === label,
+      sharedCjk:getComputedStyle(document.documentElement).getPropertyValue('--font-cjk').split(',').every(name => [label,font(code)].every(stack => stack.includes(name.trim().replaceAll('"','')))),
     };
   });
-  assert.deepEqual(fonts, {step:true, placeholder:true, digits:'tabular-nums', chip:true, code:true});
+  assert.deepEqual(fonts, {step:true, placeholder:true, digits:'tabular-nums', chip:true, code:true, patterns:true, chineseHint:true, sharedCjk:true});
 });
 
 const menuState = summary => summary.evaluate(el => {
