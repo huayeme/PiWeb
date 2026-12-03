@@ -255,11 +255,11 @@
       for (const d of shown) {
         const head = document.createElement('div');
         head.className = 'workspace-identity';
-        head.innerHTML = `<span class="workspace-symbol" aria-hidden="true">${ui.icons.folder}</span><span class="name">${esc(d.label)}</span><span class="dir-path" title="${esc(d.dir)}">${esc(shortPath(d.dir))}</span>`;
+        head.innerHTML = `<span class="name">${esc(d.label)}</span><span class="dir-path" title="${esc(d.dir)}">${esc(shortPath(d.dir))}</span>`;
         const menu = document.createElement('details');
         menu.className = 'workspace-menu header-tools';
         const summary = document.createElement('summary');
-        summary.innerHTML = ui.icons.more; summary.title = summary.ariaLabel = t('workspace.actions');
+        summary.innerHTML = ui.icons.moreCircle; summary.title = summary.ariaLabel = t('workspace.actions');
         const actions = document.createElement('div'); actions.className = 'header-tools-menu';
         const rename = document.createElement('button'); rename.type = 'button'; rename.className = 'ghost'; rename.title = rename.ariaLabel = t('workspace.rename'); rename.innerHTML = ui.icons.rename;
         rename.onclick = async () => {

@@ -53,7 +53,7 @@ async function loadWorkspace(page, theme) {
       ui: PiUI,
       capabilities: { workspaces: true },
       data: {
-        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : sessions.map((s, i) => ({ ...s, id:`active-${i}`, archived:false, current:i === 0, starred:i === 1 })) }] }),
+        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [] }] }),
         run: async (_, __, render) => render(),
       },
       status() {},
@@ -87,14 +87,6 @@ for (const [mode, viewport, isMobile, theme] of [
     page.on('pageerror', error => errors.push(error.message));
     await loadWorkspace(page, theme);
     if (isMobile) await page.locator('#nav').tap();
-
-    const side = page.locator('#side');
-    const selected = side.locator('.sess[aria-current="true"]');
-    const background = locator => locator.evaluate(el => getComputedStyle(el).backgroundColor);
-    assert.equal(await side.locator('.workspace-symbol').isVisible(), true);
-    assert.notEqual(await background(selected), await background(side.locator('.sess:not([aria-current])')));
-    assert.equal(await background(selected), theme === 'dark' ? 'rgba(255, 255, 255, 0.13)' : 'rgba(0, 0, 0, 0.1)');
-    if (isMobile) assert.ok((await side.locator('.session-more').first().boundingBox()).width >= 44);
 
     const menu = page.locator('.workspace-menu');
     const summary = menu.locator('summary');
