@@ -2,7 +2,7 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{
-  --app-header-height:46px;
+  --app-header-height:50px;
   position:fixed;inset:var(--app-top,0px) 0 auto;margin:0;display:flex;flex-direction:column;height:var(--app-height,100dvh);overflow:hidden;
   font:var(--fs-body)/1.6 var(--font);color:var(--fg);background:var(--bg);
   letter-spacing:-.006em;overscroll-behavior:none;
@@ -301,7 +301,6 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
   .wrap{padding:0 3%}
 }
 @media (max-width:560px){
-  body{--app-header-height:44px}
   header{padding:0 var(--space-5);gap:var(--space-3)}
   header>.header-actions{gap:var(--space-1)}
   .wrap{padding:0 var(--space-6)}
