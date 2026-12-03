@@ -393,9 +393,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const shell = button.closest('.settings-sheet');
       const sidebar = shell.querySelector('.settings-sidebar');
       const body = shell.querySelector('.settings-layout > .sheet-body');
-      return [style(sidebar).backgroundColor === style(body).backgroundColor, style(button.closest('.set-group')).borderTopWidth];
+      return [style(sidebar).backgroundColor === style(body).backgroundColor, style(button.closest('.set-group')).borderTopWidth,
+        getComputedStyle(body, '::-webkit-scrollbar-button').display];
     });
-    assert.deepEqual(appearance, [true, '0px']);
+    assert.deepEqual(appearance, [true, '0px', 'none']);
     const [themeSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/appearance' && response.request().method() === 'POST'),
       dark.click(),
