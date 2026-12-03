@@ -64,6 +64,8 @@ html[data-theme="light"],:root{
   --hover:rgba(120,120,128,.13); --glass:rgba(251,251,253,.72); --code:#f6f6f8;
 
   --side:rgba(252,252,253,.72);
+  --sidebar-surface:#ebebeb; --sidebar-hover:rgba(0,0,0,.055);
+  --sidebar-selected:rgba(0,0,0,.10); --sidebar-pressed:rgba(0,0,0,.15);
   --sheen:radial-gradient(1400px 700px at 50% -30%, rgba(0,122,255,.05), transparent 70%);
   --red:#d70015; --amber:#b25000; --green:#007d3c;
   --blue:#0071e3; --blue-hi:#0077ed; --blue-press:#0063c8;
@@ -79,6 +81,8 @@ html[data-theme="dark"]{
   --hover:rgba(120,120,128,.28); --glass:rgba(24,24,26,.76); --code:#131315;
 
   --side:rgba(22,22,24,.6);
+  --sidebar-surface:#303030; --sidebar-hover:rgba(255,255,255,.07);
+  --sidebar-selected:rgba(255,255,255,.13); --sidebar-pressed:rgba(255,255,255,.18);
   --sheen:radial-gradient(1400px 700px at 50% -30%, rgba(10,132,255,.08), transparent 70%);
   --bubble-bg:#0a84ff; --bubble-fg:#fff; --red:#ff453a; --amber:#ff9f0a; --green:#30d158;
   --blue:#0a84ff; --blue-hi:#409cff; --blue-press:#0a7ae0;
@@ -95,6 +99,8 @@ html[data-theme="dark"]{
     --hover:rgba(120,120,128,.28); --glass:rgba(24,24,26,.76); --code:#131315;
 
     --side:rgba(22,22,24,.6);
+    --sidebar-surface:#303030; --sidebar-hover:rgba(255,255,255,.07);
+    --sidebar-selected:rgba(255,255,255,.13); --sidebar-pressed:rgba(255,255,255,.18);
     --sheen:radial-gradient(1400px 700px at 50% -30%, rgba(10,132,255,.08), transparent 70%);
     --bubble-bg:#0a84ff; --bubble-fg:#fff; --red:#ff453a; --amber:#ff9f0a; --green:#30d158;
     --blue:#0a84ff; --blue-hi:#409cff; --blue-press:#0a7ae0;
