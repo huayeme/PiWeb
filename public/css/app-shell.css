@@ -55,7 +55,7 @@ main{position:relative;flex:1;display:flex;min-height:0}
 }
 /* Width 0 clips the contents; the panel keeps opacity so the rail handle inside it stays visible. */
 body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transparent;pointer-events:none}
-.side-head{flex:none;min-height:56px;display:flex;align-items:center;gap:var(--space-2);padding:var(--space-8) var(--sidebar-gutter) var(--space-4) calc(var(--sidebar-gutter) + var(--sidebar-inset));color:var(--fg)}
+.side-head{flex:none;min-height:56px;display:flex;align-items:flex-start;gap:var(--space-2);padding:calc((var(--app-header-height) - var(--action-size))/2) var(--sidebar-gutter) var(--space-4) calc(var(--sidebar-gutter) + var(--sidebar-inset));color:var(--fg)}
 #workspace-info{flex:1;min-width:0}
 #sideToggle{flex:none;color:var(--dim)}
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
@@ -138,7 +138,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .workspace-identity{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;gap:var(--row-text-gap);align-items:center}
 .workspace-identity .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-identity .dir-path{grid-column:1;grid-row:2;font-size:var(--fs-caption);font-weight:400;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.workspace-identity .workspace-menu{grid-column:2;grid-row:1 / span 2}
+.workspace-identity .workspace-menu{grid-column:2;grid-row:1}
 .workspace-identity .workspace-menu summary svg{width:var(--action-icon);height:var(--action-icon);display:block}
 #sessions .dir-list{gap:var(--space-1);padding-left:0}
 .sess .t{display:flex;align-items:center}

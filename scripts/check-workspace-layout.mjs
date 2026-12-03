@@ -100,7 +100,11 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.equal(sideBox.y, headerBox.y, 'sidebar starts at the top of the header');
     if (!isMobile) assert.equal(sideBox.x + sideBox.width, headerBox.x, 'desktop header starts after sidebar');
     const menuBox = await summary.boundingBox();
-    assert.ok((await sideToggle.boundingBox()).x >= menuBox.x + menuBox.width, 'sidebar toggle sits to the right of workspace actions');
+    const toggleBox = await sideToggle.boundingBox();
+    assert.ok(toggleBox.x >= menuBox.x + menuBox.width, 'sidebar toggle sits to the right of workspace actions');
+    const centerY = box => box.y + box.height / 2;
+    assert.equal(centerY(menuBox), centerY(headerBox), 'workspace actions align to the header centerline');
+    assert.equal(centerY(toggleBox), centerY(headerBox), 'sidebar toggle aligns to the header centerline');
     await activate(sideToggle);
     assert.equal(await openSidebar.getAttribute('aria-expanded'), 'false');
     await activate(openSidebar);
