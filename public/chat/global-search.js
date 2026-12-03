@@ -8,17 +8,23 @@
   };
 
   function mount({request, readSettings, openSession, openSetting}) {
-    const host = document.getElementById('globalSearch');
+    const trigger = document.getElementById('globalSearch');
     const {element, icons, components} = PiUI;
     const label = t('search.label');
     const {root, input, clearValue} = components.searchField({label, placeholder:t('search.placeholder'), icon:true});
     input.maxLength = 160;
     input.autocomplete = 'off';
+    input.autofocus = true;
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-expanded', 'false');
     input.setAttribute('aria-controls', 'globalSearchResults');
-    const panel = element('div', 'global-search-panel');
+    const view = components.modal({title:label, sheet:false, className:'ui-dialog ui-floating global-search-dialog', onClose:dismiss, dismissOnBackdrop:true});
+    const {dialog, body:panel} = view;
+    const field = element('div', 'sheet-search');
+    field.append(root);
+    panel.before(field);
+    panel.classList.add('global-search-panel');
     const list = element('div', 'global-search-list');
     list.id = 'globalSearchResults';
     list.setAttribute('role', 'listbox');
@@ -27,7 +33,7 @@
     status.setAttribute('role', 'status');
     panel.append(list, status);
     panel.hidden = true;
-    host.append(root, panel);
+    trigger.onclick = show;
 
     let timer, controller, version = 0, selected = -1, options = [];
     function cancel() {
@@ -35,11 +41,23 @@
       clearTimeout(timer);
       controller?.abort();
     }
-    function close() {
-      cancel();
+    function clearResults() {
       panel.hidden = true;
+      list.replaceChildren();
+      list.removeAttribute('aria-busy');
+      options = [];
+      activate(-1);
       input.setAttribute('aria-expanded', 'false');
-      input.removeAttribute('aria-activedescendant');
+    }
+    function dismiss() {
+      dialog.close();
+      clearValue();
+      trigger.focus({preventScroll:true});
+    }
+    function show() {
+      view.open();
+      input.focus({preventScroll:true});
+      input.select();
     }
     function activate(index) {
       selected = index;
@@ -74,8 +92,7 @@
         option.setAttribute('aria-selected', 'false');
         option.onpointerdown = event => event.preventDefault();
         option.onclick = () => {
-          input.focus({preventScroll:true});
-          clearValue();
+          dismiss();
           open();
         };
         options.push(option);
@@ -106,7 +123,7 @@
 
     function update() {
       cancel();
-      if (!input.value.trim()) { close(); return; }
+      if (!dialog.open || !input.value.trim()) { clearResults(); return; }
       const query = normalize(input.value), generation = version;
       list.replaceChildren();
       options = [];
@@ -141,12 +158,13 @@
 
     input.addEventListener('input', event => { if (!event.isComposing) update(); });
     input.addEventListener('compositionend', update);
-    input.addEventListener('focus', () => { if (panel.hidden && input.value.trim()) update(); });
     input.addEventListener('keydown', event => {
-      if (event.isComposing || panel.hidden) return;
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-      else if (event.key === 'Tab') close();
-      else if (options.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      if (event.isComposing) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+      } else if (options.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
         event.preventDefault();
         activate(selected < 0 ? (event.key === 'ArrowDown' ? 0 : options.length - 1)
           : (selected + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
@@ -155,14 +173,11 @@
         (options[selected] || options[0]).click();
       }
     });
-    document.addEventListener('pointerdown', event => { if (!panel.hidden && !host.contains(event.target)) close(); });
-    document.addEventListener('focusin', event => { if (!panel.hidden && !host.contains(event.target)) close(); });
     document.addEventListener('keydown', event => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'k' ||
-          document.body.classList.contains('sheet-open') || document.querySelector('dialog:modal') || !host.getClientRects().length) return;
+          document.body.classList.contains('sheet-open') || (!dialog.open && document.querySelector('dialog:modal')) || !trigger.getClientRects().length) return;
       event.preventDefault();
-      input.focus();
-      input.select();
+      show();
     });
   }
   window.PiGlobalSearch = {mount};

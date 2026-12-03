@@ -386,10 +386,11 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
   assert.equal(await page.getByRole('button',{name:'Options',exact:true}).textContent(),'Option 19');
 });
 
-test('top-bar search groups results and supports keyboard and pointer on narrow screens', {timeout:20000}, async t => {
+test('global search opens a dialog from the header icon or shortcut', {timeout:20000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:390,height:800}});
+  page.setDefaultTimeout(5000);
   await loadWorkspace(page, 'light');
   await page.evaluate(() => {
     PiGlobalSearch.mount({
@@ -402,8 +403,12 @@ test('top-bar search groups results and supports keyboard and pointer on narrow 
       openSetting:setting => { window.searchSelection = setting.key; },
     });
   });
-  const input = page.getByRole('combobox', {name:'全局搜索'});
-  await page.keyboard.press('Control+k');
+  const trigger = page.locator('header').getByRole('button', {name:'全局搜索'});
+  const dialog = page.getByRole('dialog', {name:'全局搜索'});
+  const input = dialog.getByRole('combobox', {name:'全局搜索'});
+  assert.equal(await page.locator('header input').count(), 0);
+  assert.equal(await dialog.isVisible(), false);
+  await trigger.click();
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   await input.fill('模型');
   await page.getByRole('option', {name:'昨日讨论 模型测试'}).waitFor();
@@ -413,21 +418,21 @@ test('top-bar search groups results and supports keyboard and pointer on narrow 
   await input.press('ArrowDown');
   await input.press('Enter');
   assert.equal(await page.evaluate(() => window.searchSelection), 'two');
-  assert.equal(await input.getAttribute('aria-expanded'), 'false');
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press('Control+k');
   await input.fill('模型');
-  await page.getByRole('option', {name:/默认模型/}).click();
+  await dialog.getByRole('option', {name:/默认模型/}).click();
   assert.equal(await page.evaluate(() => window.searchSelection), 'defaultModel');
-  await input.fill('模型');
-  await page.getByRole('option').first().waitFor();
-  await input.press('Escape');
-  assert.equal(await input.getAttribute('aria-expanded'), 'false');
+  await dialog.waitFor({state:'hidden'});
 
   await page.setViewportSize({width:1280,height:900});
+  await page.keyboard.press('Control+k');
   await input.fill('模型');
-  await page.getByRole('option').first().waitFor();
-  const field = await input.boundingBox();
-  const actions = await page.locator('.header-actions').boundingBox();
-  const popover = await page.locator('.global-search-panel').boundingBox();
-  assert.ok(field.x > 640 && field.width <= 160 && actions.x - (field.x + field.width) <= 16);
-  assert.ok(Math.abs(field.x + field.width - popover.x - popover.width) < 1);
+  await dialog.getByRole('option').first().waitFor();
+  const box = await dialog.boundingBox();
+  assert.ok(Math.abs(box.x + box.width / 2 - 640) < 1);
+  await input.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
 });

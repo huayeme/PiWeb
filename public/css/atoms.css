@@ -161,7 +161,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .foot-note.err{color:var(--red)}
 
 /* Menus and anchored detail panels */
-:is(.menu,.session-menu,.header-tools-menu,.global-search-panel){
+:is(.menu,.session-menu,.header-tools-menu){
   padding:var(--space-4);border:1px solid var(--hair);border-radius:var(--radius-menu);
   background:var(--card);color:var(--fg);box-shadow:var(--shadow);
 }
