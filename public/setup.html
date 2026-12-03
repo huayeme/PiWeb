@@ -27,25 +27,25 @@
       <form id="site-install" class="panel" method="post" autocomplete="on" hidden>
         <div class="field">
           <label for="install-code" data-i18n="site.code"></label>
-          <input id="install-code" autocomplete="off" spellcheck="false" required aria-describedby="install-code-hint">
+          <input class="txt" id="install-code" autocomplete="off" spellcheck="false" required aria-describedby="install-code-hint">
           <p id="install-code-hint" class="field-note" data-i18n="site.codeHint"></p>
         </div>
         <div class="field" data-password-field>
           <label for="install-password" data-i18n="site.newPassword"></label>
-          <input id="install-password" type="password" autocomplete="new-password" placeholder=" " required>
+          <input class="txt" id="install-password" type="password" autocomplete="new-password" placeholder=" " required>
         </div>
         <div class="field" data-password-field>
           <label for="install-confirm" data-i18n="site.confirmPassword"></label>
-          <input id="install-confirm" type="password" autocomplete="new-password" placeholder=" " required>
+          <input class="txt" id="install-confirm" type="password" autocomplete="new-password" placeholder=" " required>
         </div>
-        <button class="primary" type="submit" data-i18n="site.continue"></button>
+        <button class="ui-button ui-primary" type="submit" data-i18n="site.continue"></button>
       </form>
       <form id="site-login" class="panel" method="post" autocomplete="on" hidden>
         <div class="field" data-password-field>
           <label for="login-password" data-i18n="site.password"></label>
-          <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder=" " required>
+          <input class="txt" id="login-password" name="password" type="password" autocomplete="current-password" placeholder=" " required>
         </div>
-        <button class="primary" type="submit" data-i18n="site.login"></button>
+        <button class="ui-button ui-primary" type="submit" data-i18n="site.login"></button>
       </form>
       <form id="site-model" class="panel" method="post" hidden>
         <div class="field">
@@ -58,14 +58,14 @@
         </div>
         <div class="field" data-password-field>
           <label for="model-key" data-i18n="site.apiKey"></label>
-          <input id="model-key" type="password" autocomplete="off" placeholder=" " required>
+          <input class="txt" id="model-key" type="password" autocomplete="off" placeholder=" " required>
         </div>
         <div class="onboard-step-actions">
           <button id="site-model-skip" class="ui-button" type="button" data-i18n="site.skip"></button>
-          <button id="site-model-save" class="primary" type="submit" data-i18n="site.continue"></button>
+          <button id="site-model-save" class="ui-button ui-primary" type="submit" data-i18n="site.continue"></button>
         </div>
       </form>
-      <button id="site-retry" class="primary" type="button" data-i18n="site.retry" hidden></button>
+      <button id="site-retry" class="ui-button ui-primary" type="button" data-i18n="site.retry" hidden></button>
       <p id="site-status" class="message" role="status" aria-live="polite"></p>
     </div>
   </main>

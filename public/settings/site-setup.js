@@ -40,7 +40,7 @@
     $('site-hint').textContent = hint ? t(hint) : '';
     $('site-hint').hidden = !hint;
     // Errors belong above the step's own actions, not in a row of their own.
-    const anchor = forms[next]?.querySelector('.onboard-step-actions') || forms[next]?.querySelector('.primary');
+    const anchor = forms[next]?.querySelector('.onboard-step-actions') || forms[next]?.querySelector('.ui-primary');
     if (anchor) anchor.before(status);
     else retry.after(status);
     for (const [key, form] of Object.entries(forms)) form.hidden = key !== next;

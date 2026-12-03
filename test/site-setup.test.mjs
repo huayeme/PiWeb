@@ -179,7 +179,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   assert.equal(new URL(left.url()).pathname, '/setup.html');
   assert.equal(new URL(left.url()).searchParams.get('workspace'), aId);
   await left.locator('#login-password').fill(password);
-  await left.locator('#site-login .primary').click();
+  await left.locator('#site-login .ui-primary').click();
   const leftId = await ready(left, a, aId);
   // Old authenticated bookmarks convert in place without losing the selected chat.
   await left.goto(origin + workspaceRequest('/?session=' + leftId, a));
@@ -627,7 +627,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await ai.getAttribute('aria-pressed'), 'true');
     await human.click();
     assert.equal(await human.getAttribute('aria-pressed'), 'true');
-    await dialog.getByRole('checkbox', {name:'显示头像', exact:true}).waitFor();
+    await dialog.getByRole('switch', {name:'显示头像', exact:true}).waitFor();
     const body = dialog.locator('.settings-layout > .sheet-body');
     assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
     assert.equal(await prompt.isVisible(), false);

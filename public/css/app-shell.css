@@ -238,9 +238,6 @@ body:not(.chat-loading) .chat-loading-hint{display:none}
 html[data-show-thinking="false"] #chat details.thinking{display:none}
 
 /* Workspace dialogs */
-.history-dialog{padding:0;border:0;border-radius:var(--radius-bubble);width:min(92vw,40rem);max-width:var(--view-width,100%);max-height:calc(var(--view-height,100dvh) * .94);color:var(--fg);background:var(--bg);box-shadow:var(--shadow);overflow:hidden}
-.history-dialog[open]{display:flex;flex-direction:column}
-.history-dialog::backdrop{background:var(--scrim-medium);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 /* History scrolls with the sheet body; the restore button occupies its own column. */
 .history-list{display:grid;gap:var(--space-2);font-size:var(--fs-control);color:var(--dim)}
 .history-list .session-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding-inline-end:var(--space-2);color:var(--fg);background:var(--card);border-radius:var(--radius-control)}
@@ -248,7 +245,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .history-list .sess .t{gap:var(--space-3);font-weight:500}
 .history-list .sess .s{margin-inline-start:calc(var(--action-icon) + var(--space-3));font-size:var(--fs-caption);color:var(--dim)}
 .history-list .session-archive-action{width:calc(var(--control-height) + var(--space-4));height:calc(var(--control-height) + var(--space-4))}
-.workspace-details{width:min(92vw,30rem)}
+.ui-dialog.workspace-details{width:min(92vw,30rem)}
 .workspace-directory{font:var(--fs-control)/1.6 var(--mono);color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .workspace-picker-search{margin-bottom:var(--space-6)}
 .workspace-picker-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4)}
@@ -293,7 +290,6 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
   #chat{padding:var(--space-9) 0 var(--space-12)}
   .msg{margin-bottom:var(--space-10)}
   .msg.assistant + .msg.assistant{margin-bottom:var(--space-7)}
-  .history-dialog{width:96vw;border-radius:var(--radius-card);max-height:calc(var(--view-height,100dvh) * .94 - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 }
 @media (max-width: 560px){header{gap:var(--space-2)}header button.ghost{width:var(--action-size)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

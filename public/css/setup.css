@@ -27,29 +27,11 @@ body.onboarding{padding:4rem var(--space-12);--radius-control:.875rem;--control-
 .onboard-step-actions{display:flex;align-items:center;gap:var(--space-4)}
 .onboard-step-actions>*{flex:1 1 0;min-width:0;height:var(--control-height);min-height:var(--control-height);margin:0}
 
-/* Signet ships its own control metrics; onboarding keeps the shared atoms instead. */
-.onboarding input{
-  height:var(--control-height);padding:0 var(--space-6);border:1px solid transparent;border-radius:var(--radius-control);
-  background:var(--fill);color:var(--fg);font:var(--input-fs)/1.5 var(--font);
-  transition:border-color .18s var(--ease),box-shadow .18s var(--ease);
-}
-.onboarding .input-wrap input{padding-right:calc(var(--action-size) + var(--space-4))}
-.onboarding input:hover{border-color:transparent}
-.onboarding input:focus{border-color:var(--blue);box-shadow:var(--ring)}
-.onboarding input[aria-invalid="true"],.onboarding input[aria-invalid="true"]:hover{border-color:var(--red)}
-.onboarding input[aria-invalid="true"]:focus{border-color:var(--red);box-shadow:var(--ring-danger)}
-
-.onboarding .primary{
-  position:relative;width:100%;min-height:var(--control-height);height:var(--control-height);padding:0 var(--space-6);border:0;border-radius:var(--radius-control);
-  background:var(--blue);color:var(--on-accent);font:600 var(--control-fs)/var(--fs-title) var(--font);
-  transition:background .18s var(--ease),opacity .18s var(--ease);
-}
-.onboarding .primary:hover:not(:disabled){background:var(--blue-hi)}
-.onboarding .primary:active:not(:disabled){transform:none}
-.onboarding .primary:focus-visible{outline:none;box-shadow:var(--ring)}
-.onboarding .primary:disabled{opacity:.5}
+/* Keep the vendor hover border from overriding the shared text field. */
+.onboarding .txt:hover:not(:focus):not([aria-invalid="true"]){border-color:transparent}
+.onboarding .ui-primary{position:relative;width:100%;height:var(--control-height)}
 /* Busy: the label steps aside for an in-place spinner, so the button keeps its size. */
-.onboarding .primary[aria-busy='true']{opacity:1;color:transparent}
-.onboarding .primary[aria-busy='true']::after{content:'';position:absolute;inset:0;margin:auto;width:15px;height:15px;border:2px solid color-mix(in srgb,var(--on-accent) 35%,transparent);border-top-color:var(--on-accent);border-radius:var(--radius-circle);animation:onboarding-spin .75s linear infinite}
+.onboarding .ui-primary[aria-busy='true']{opacity:1;color:transparent}
+.onboarding .ui-primary[aria-busy='true']::after{content:'';position:absolute;inset:0;margin:auto;width:15px;height:15px;border:2px solid color-mix(in srgb,var(--on-accent) 35%,transparent);border-top-color:var(--on-accent);border-radius:var(--radius-circle);animation:onboarding-spin .75s linear infinite}
 @keyframes onboarding-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.onboarding .primary[aria-busy='true']::after{animation-duration:1.8s}}
+@media (prefers-reduced-motion:reduce){.onboarding .ui-primary[aria-busy='true']::after{animation-duration:1.8s}}

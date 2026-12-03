@@ -5,8 +5,6 @@
 .tree-head h2{font-size:var(--fs-heading);font-weight:600;margin:0;letter-spacing:-.02em}
 .tree-close{flex-shrink:0}
 .tree-search{padding:0 var(--space-10) var(--space-12)}
-.tree-search input{box-sizing:border-box;width:100%;min-width:0;height:var(--control-height);border:0;background:var(--fill);border-radius:var(--radius-control);padding:0 var(--space-6);font:inherit;font-size:var(--input-fs);color:var(--fg);outline:none}
-.tree-search input:focus-visible{box-shadow:var(--ring)}
 .tree-scroll{flex:1;min-height:80px;overflow:auto;padding:0 var(--space-9) var(--space-10)}
 .tree-origin{font-size:var(--fs-micro);color:var(--faint);padding:0 var(--space-2) var(--space-9);display:flex;justify-content:space-between;align-items:center}
 .tree-origin>span{font-size:var(--fs-micro);color:var(--dim)}

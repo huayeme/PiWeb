@@ -41,8 +41,9 @@
  const toolsControl=makeControl('select','sel','member-tools',t('manage.tools'));
  for(const value of PiChatRules.tools){const option=PiUI.element('option','',toolLabels[value]);option.value=value;toolsControl.append(option);}
  profile.append(c.field(t('manage.name'),{inline:true,control:nameControl}).item);
- const visibility=PiUI.element('label','set-item chat-management-compact');
- visibility.innerHTML=`<span class="set-label">${esc(t('manage.showAvatar'))}</span><input type="checkbox" id="member-show-avatar">`;
+ const visibilityControl=c.toggle({label:t('manage.showAvatar')});
+ visibilityControl.id='member-show-avatar';
+ const visibility=c.field(t('manage.showAvatar'),{inline:true,control:visibilityControl}).item;
  profile.append(visibility);
  for(const [label,control] of [[t('manage.model'),modelControl],[t('manage.thinking'),thinkingControl],[t('manage.tools'),toolsControl]])agent.append(c.field(label,{inline:true,control}).item);
  agent.append(c.field(t('manage.prompt'),{control:promptControl}).item);
