@@ -255,23 +255,23 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .history-list .session-archive-action{width:calc(var(--control-height) + var(--space-4));height:calc(var(--control-height) + var(--space-4))}
 .workspace-details{width:min(92vw,30rem)}
 .workspace-directory{font:var(--fs-control)/1.6 var(--mono);color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-.workspace-picker .set-sec{margin:0}
 .workspace-picker-search{margin-bottom:var(--space-6)}
-.workspace-picker-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-6)}
-.workspace-picker-row+.workspace-picker-row{border-top:1px solid var(--hair)}
+.workspace-picker-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4)}
+.ui-preferences .set-group>.workspace-picker-row{padding-block:var(--space-2)}
 .workspace-picker-open{justify-content:flex-start;gap:var(--space-6);min-width:0;padding:var(--space-4) var(--space-3);text-align:start;background:transparent}
 .workspace-picker-open .ui-icon{width:var(--action-icon);height:var(--action-icon);pointer-events:none}
 .workspace-picker-text{display:flex;min-width:0;flex-direction:column;gap:var(--space-1)}
 .workspace-picker-name{font-size:var(--fs-body);font-weight:500;overflow-wrap:anywhere}
 .workspace-picker-path{font:var(--fs-caption)/1.5 var(--mono);color:var(--dim);overflow-wrap:anywhere}
 .workspace-picker-open[aria-current="true"] .workspace-picker-name{font-weight:600}
-.workspace-picker-current{color:var(--blue);pointer-events:none}
+.workspace-picker-current{color:var(--dim);pointer-events:none}
 .workspace-picker .set-sec>.ui-button{margin-top:var(--space-6)}
-.workspace-picker-form{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4);padding:var(--space-6) var(--space-8)}
+.workspace-picker-form{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4);padding:var(--preference-row-block) var(--preference-row-inline)}
 .workspace-picker-form>.txt{flex:1 1 12rem;min-width:0}
 .workspace-picker-form>.ui-button{max-width:100%;white-space:normal}
 @media(max-width:760px),(max-height:480px){
  dialog.workspace-picker{width:100%;height:var(--view-height,100dvh);max-width:var(--view-width,100%);max-height:var(--view-height,100dvh);margin:0;border:0;border-radius:0}
+ .workspace-picker>.sheet-body,.workspace-details>.sheet-body{padding:var(--space-8)}
 }
 
 @media (min-width:1280px){.wrap{max-width:60rem}}

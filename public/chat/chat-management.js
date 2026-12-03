@@ -11,7 +11,7 @@
  const c=PiUI.components;
  const view=c.modal({title:t('manage.title'),footer:true,onClose:close,dismissOnBackdrop:true,className:'settings-detail-sheet'});
  const panel=view.dialog;panel.id='member-panel';view.close.id='close-panel';document.body.append(panel);
- const form=PiUI.element('form','settings-content settings-form-content');form.id='member-editor';
+ const form=PiUI.element('form','ui-preferences settings-content settings-form-content');form.id='member-editor';
  const section=(title,group)=>{const block=c.section(t(title));block.append(group);return block;};
  const page=(...sections)=>{const content=PiUI.element('div','settings-page');content.append(...sections);form.append(content);return content;};
  const action=(label,id)=>{const button=c.button(t(label));button.id=id;return button;};

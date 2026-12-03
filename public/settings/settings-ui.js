@@ -472,7 +472,7 @@
 
       password.onclick = () => {
         const page = pageHost.push({ title: t('site.changePassword') });
-        const form = ui.element('form', 'settings-content settings-form-content');
+        const form = ui.element('form', 'ui-preferences settings-content settings-form-content');
         form.id = 'site-password-form';
         form.method = 'post';
         const currentGroup = ui.components.group();
@@ -569,7 +569,7 @@
       sidebar.append(windowEl.querySelector('.sheet-search'), nav);
       layout.append(sidebar, body);
       head.after(layout);
-      const content = ui.element('div', 'settings-content');
+      const content = ui.element('div', 'ui-preferences settings-content');
       const heading = ui.element('h2', 'settings-heading');
       content.append(heading);
       body.append(content);

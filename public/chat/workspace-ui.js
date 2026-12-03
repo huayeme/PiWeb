@@ -285,7 +285,7 @@
           const view = ui.components.modal({title:t('workspace.details'),label:t('workspace.details'),className:'history-dialog workspace-details ui-dialog ui-floating', sheet:false});
           const dialog = view.dialog;
           const c = ui.components;
-          const section = document.createElement('div');
+          const section = ui.element('div','ui-preferences');
           const name = ui.element('span', '', d.label);
           const directory = ui.element('div', 'workspace-directory'); directory.setAttribute('aria-label', t('workspace.fullPath'));
           const copy = ui.element('button','ui-icon workspace-copy'); copy.type='button'; copy.title=copy.ariaLabel=t('workspace.copyPath'); copy.innerHTML=ui.icons.copy;
@@ -353,7 +353,7 @@
       form.append(input,open);
       manual.append(c.group(form));
       form.addEventListener('submit',event => {event.preventDefault();void openWorkspace(input.value,open);});
-      view.body.classList.add('ui-stack');
+      view.body.classList.add('ui-preferences');
       view.body.append(history,manual);
       const setBusy = value => {
         busy=value; dialog.setAttribute('aria-busy',String(value));
@@ -411,9 +411,9 @@
         const visible=query || expanded ? matches : matches.slice(0,limit);
         list.replaceChildren();
         for(const entry of visible){
-          const row=ui.element('div','workspace-picker-row');
+          const row=ui.element('div','workspace-picker-row set-item');
           const select=c.button('',{disabled:busy,onClick:event => openWorkspace(entry.dir,event.currentTarget)});
-          select.classList.add('workspace-picker-open');
+          select.classList.add('workspace-picker-open','ui-nav-row');
           const icon=ui.element('span','ui-icon');icon.innerHTML=ui.icons.folder;
           const text=ui.element('span','workspace-picker-text');
           text.append(ui.element('span','workspace-picker-name',entry.label),ui.element('span','workspace-picker-path',shortPath(entry.dir)));
