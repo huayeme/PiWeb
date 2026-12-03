@@ -53,7 +53,7 @@ async function loadWorkspace(page, theme) {
       ui: PiUI,
       capabilities: { workspaces: true },
       data: {
-        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [] }] }),
+        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true}] }] }),
         run: async (_, __, render) => render(),
       },
       status() {},
@@ -105,6 +105,8 @@ for (const [mode, viewport, isMobile, theme] of [
     const centerY = box => box.y + box.height / 2;
     assert.equal(centerY(menuBox), centerY(headerBox), 'workspace actions align to the header centerline');
     assert.equal(centerY(toggleBox), centerY(headerBox), 'sidebar toggle aligns to the header centerline');
+    const sessionActionBox = await sidebar.locator('.session-more').boundingBox();
+    assert.equal(toggleBox.x + toggleBox.width / 2, sessionActionBox.x + sessionActionBox.width / 2, 'sidebar toggle and session actions align in the same column');
     await activate(sideToggle);
     assert.equal(await openSidebar.getAttribute('aria-expanded'), 'false');
     await activate(openSidebar);
