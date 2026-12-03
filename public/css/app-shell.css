@@ -17,14 +17,17 @@ code,pre{font-family:var(--mono);font-size:var(--fs-control)}
 
 header{position:relative;z-index:30;flex:0 0 auto;display:flex;align-items:center;gap:var(--space-5);height:54px;padding:0 var(--space-8);border-bottom:1px solid var(--hair);background:var(--glass);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);-webkit-user-select:none;user-select:none;padding-left:max(calc(var(--space-8) - (var(--action-size) - var(--action-icon)) / 2),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
 header .brand{font-size:var(--fs-body);font-weight:600;letter-spacing:.01em}
-header > .header-actions{margin-left:auto;display:flex;align-items:center;gap:var(--space-5)}
-.global-search{flex:1 1 26rem;min-width:0;max-width:26rem;margin-inline:auto}
+header > .header-actions{flex:none;display:flex;align-items:center;gap:var(--space-3)}
+.global-search{flex:0 1 19rem;min-width:0;margin-inline-start:auto}
 .global-search>.ui-search-field{position:relative;align-items:center;color:var(--dim)}
-.global-search input[type="search"]{width:100%;height:var(--control-height);padding-inline-start:calc(var(--space-8) + var(--action-icon));border:1px solid transparent;border-radius:var(--radius-control);outline:0;background:var(--fill);color:var(--fg);font:inherit}
-.global-search input:focus{box-shadow:var(--ring)}
-.global-search-icon{position:absolute;inset-inline-start:var(--space-4);display:grid;place-items:center;pointer-events:none}
+.global-search input[type="search"]{width:100%;height:2.125rem;padding-inline-start:calc(var(--space-10) + var(--action-icon));border:1px solid transparent;border-radius:var(--radius-pill);outline:0;background:var(--fill);color:var(--fg);font:var(--control-fs) var(--font);transition:background .16s var(--ease),box-shadow .16s var(--ease)}
+.global-search input:hover{background:var(--hover)}
+.global-search input:focus{background:var(--card);box-shadow:var(--ring)}
+.global-search input::placeholder{color:var(--dim)}
+.global-search-icon{position:absolute;inset-inline-start:var(--space-6);display:grid;place-items:center;pointer-events:none}
 .global-search-icon svg,.global-search-symbol svg{width:var(--action-icon);height:var(--action-icon)}
-.global-search-panel{position:absolute;inset-block-start:calc(100% + var(--space-2));inset-inline-start:50%;transform:translateX(-50%);width:min(31rem,calc(100% - var(--space-8)));max-height:min(30rem,calc(100dvh - 4.5rem));overflow:auto;overscroll-behavior:contain;padding:var(--space-2);border:1px solid var(--hair);border-radius:var(--radius-card);background:var(--card);box-shadow:var(--shadow)}
+.global-search-panel{position:absolute;inset-block-start:calc(100% + var(--space-3));inset-inline-end:var(--space-4);width:min(24rem,calc(100% - var(--space-8)));max-height:min(30rem,calc(100dvh - 4.5rem));overflow:auto;overscroll-behavior:contain;padding:var(--space-3);border:1px solid var(--hair);border-radius:var(--radius-card);background:var(--card);box-shadow:var(--shadow)}
+@media(min-width:561px){.global-search{position:relative}.global-search-panel{inset-inline-end:0;width:24rem}}
 .global-search-group+.global-search-group{border-block-start:1px solid var(--hair);margin-block-start:var(--space-2);padding-block-start:var(--space-2)}
 .global-search-heading,.global-search-status{padding:var(--space-3) var(--space-5);color:var(--dim);font-size:var(--fs-caption)}
 .global-search-heading{font-weight:600}
@@ -36,7 +39,6 @@ header > .header-actions{margin-left:auto;display:flex;align-items:center;gap:va
 .global-search-copy>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .global-search-copy>strong{font-weight:600}
 .global-search-copy>span{color:var(--dim);font-size:var(--fs-caption)}
-@media(max-width:540px){header .brand{display:none}header{gap:var(--space-3)}header>.header-actions{gap:var(--space-1)}}
 main{position:relative;flex:1;display:flex;min-height:0}
 
 /* Sidebar and session list */
@@ -287,6 +289,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 @media (max-width:560px){
   header{height:52px;padding:0 var(--space-5);gap:var(--space-3)}
   header .brand{display:none}
+  header>.header-actions{gap:var(--space-1)}
   .wrap{padding:0 var(--space-6)}
   #chat{padding:var(--space-9) 0 var(--space-12)}
   .msg{margin-bottom:var(--space-10)}

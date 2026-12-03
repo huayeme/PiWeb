@@ -333,4 +333,13 @@ test('top-bar search groups results and supports keyboard and pointer on narrow 
   await page.getByRole('option').first().waitFor();
   await input.press('Escape');
   assert.equal(await input.getAttribute('aria-expanded'), 'false');
+
+  await page.setViewportSize({width:1280,height:900});
+  await input.fill('模型');
+  await page.getByRole('option').first().waitFor();
+  const field = await input.boundingBox();
+  const actions = await page.locator('.header-actions').boundingBox();
+  const popover = await page.locator('.global-search-panel').boundingBox();
+  assert.ok(field.x > 640 && actions.x - (field.x + field.width) <= 16);
+  assert.ok(Math.abs(field.x + field.width - popover.x - popover.width) < 1);
 });
