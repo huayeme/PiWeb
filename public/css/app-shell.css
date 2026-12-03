@@ -159,7 +159,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .msg .who.avatar-ready > :not(img.avatar-picture){display:none}
 .msg.assistant .who.avatar-ready::before{display:none}
 .msg .body{min-width:0;flex:0 1 auto;word-wrap:break-word;overflow-wrap:anywhere}
-.msg.assistant .body{--content-gap:var(--space-6);display:flex;flex-direction:column;gap:var(--content-gap);min-width:0;max-width:100%;padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-bubble-soft);font-size:var(--fs);line-height:var(--lh)}
+.msg.assistant .body{--content-gap:var(--space-6);display:flex;flex-direction:column;gap:var(--content-gap);min-width:0;max-width:100%;padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--card);border:1px solid var(--hair);font-size:var(--fs);line-height:var(--lh)}
 .msg.assistant .body > *{margin-block:0}
 .msg.assistant .part{display:flow-root}
 .msg.assistant .part:empty{display:none}
@@ -168,10 +168,10 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .msg.assistant .body > .tree-message-anchor{display:none}
 .msg p{margin:0 0 var(--space-6)}
 .msg p:last-child{margin-bottom:0}
-.msg.user .body{padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--user-bubble);color:var(--user-fg);box-shadow:var(--shadow-bubble);font-size:var(--fs);line-height:var(--lh);white-space:pre-wrap}
+.msg.user .body{padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--user-bubble);color:var(--user-fg);font-size:var(--fs);line-height:var(--lh);white-space:pre-wrap}
 .msg.user .who{background:var(--fill);color:var(--dim)}
 .msg.user .who svg{width:56%;height:56%;display:block;overflow:visible}
-.msg.assistant .who{margin-top:calc(1px + var(--pad) + var(--text-line)/2 - var(--avatar)/2);background:linear-gradient(180deg,var(--blue-hi),var(--blue));box-shadow:var(--shadow-accent);color:var(--on-accent)}
+.msg.assistant .who{margin-top:calc(1px + var(--pad) + var(--text-line)/2 - var(--avatar)/2);background:var(--blue);color:var(--on-accent)}
 .msg.assistant .who > svg{width:56%;height:56%;display:block}
 html[data-style="bare"] .msg{margin-bottom:28px}
 html[data-style="bare"] .msg.user + .msg.assistant,
@@ -201,10 +201,10 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .meta .fork:disabled{opacity:.35;cursor:default}
 .msg .body ::selection{background:var(--selection)}
 .msg[hidden]{display:none}
-#chat details{margin:0;border:1px solid var(--line);border-radius:var(--radius-control);background:color-mix(in srgb,var(--card) 55%,transparent);overflow:hidden}
+#chat details{margin:0;border:1px solid var(--hair);border-radius:var(--radius-control);background:var(--fill);overflow:hidden}
 #chat details summary{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-5) var(--space-6);cursor:pointer;list-style:none;font-size:var(--fs-control);transition:background .16s var(--ease)}
 #chat details summary::-webkit-details-marker{display:none}
-#chat details summary:hover{background:var(--fill)}
+#chat details summary:hover{background:var(--hover)}
 #chat details[open] summary{border-bottom:1px solid var(--hair)}
 #chat details summary .badge{flex:0 0 auto;padding:var(--space-1) var(--space-4);border-radius:var(--radius-pill);font-size:var(--fs-caption);font-weight:600;background:var(--fill);color:var(--dim)}
 #chat details summary .brief{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:var(--fs-caption);color:var(--dim)}
@@ -212,7 +212,7 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 #chat details pre{margin:0;padding:var(--space-6) var(--space-7);border-radius:0;border:0;background:none;border-top:1px solid var(--hair);max-height:340px}
 #chat details pre:first-of-type{border-top:0}
 #chat details pre code{color:var(--dim)}
-#chat details.thinking summary{color:var(--faint);font-size:var(--fs-control)}
+#chat details.thinking summary{color:var(--dim)}
 #chat details.thinking .think-body{padding:var(--space-5) var(--space-7);font-size:var(--fs-control);color:var(--dim);white-space:pre-wrap}
 .err-box{padding:var(--space-6) var(--space-7);border-radius:var(--radius-control);font-size:var(--fs-control);border:1px solid color-mix(in srgb,var(--red) 40%,transparent);background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--red);white-space:pre-wrap}
 .empty{padding:52px 0 0;color:var(--dim);animation:pop .5s var(--ease) both}
