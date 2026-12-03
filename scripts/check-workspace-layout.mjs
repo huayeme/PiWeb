@@ -340,6 +340,6 @@ test('top-bar search groups results and supports keyboard and pointer on narrow 
   const field = await input.boundingBox();
   const actions = await page.locator('.header-actions').boundingBox();
   const popover = await page.locator('.global-search-panel').boundingBox();
-  assert.ok(field.x > 640 && actions.x - (field.x + field.width) <= 16);
+  assert.ok(field.x > 640 && field.width <= 160 && actions.x - (field.x + field.width) <= 16);
   assert.ok(Math.abs(field.x + field.width - popover.x - popover.width) < 1);
 });

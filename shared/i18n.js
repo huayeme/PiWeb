@@ -75,7 +75,7 @@
       'sidebar.batchArchive': '批量归档',
       'sidebar.newChat': '新对话',
       'search.label': '全局搜索',
-      'search.placeholder': '搜索会话、消息和设置…',
+      'search.placeholder': '搜索…',
       'search.titles': '会话标题',
       'search.messages': '消息正文',
       'search.loading': '正在搜索…',
