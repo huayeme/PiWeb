@@ -58,12 +58,12 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .side-head{flex:none;min-height:56px;display:flex;align-items:center;padding:var(--space-8) var(--sidebar-gutter) var(--space-4) calc(var(--sidebar-gutter) + var(--sidebar-inset));color:var(--fg)}
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-2) var(--sidebar-gutter) var(--space-6)}
-.sidebar-controls #newChat,.sidebar-footer button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border-radius:var(--sidebar-radius);text-align:start}
-.sidebar-controls #newChat{justify-content:center;text-align:center;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-card)}
-.sidebar-controls #newChat:hover{background:var(--fill)}
-.sidebar-controls #newChat:active{background:var(--hover)}
-.sidebar-footer button:hover{background:var(--fill);color:var(--fg)}
-.sidebar-controls svg,.sidebar-footer svg{display:block;width:var(--action-icon);height:var(--action-icon)}
+.sidebar-controls button,.sidebar-footer button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
+.sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card)}
+.sidebar-controls button:hover,.sidebar-footer button:hover{background:var(--fill)}
+.sidebar-controls button:active,.sidebar-footer button:active{background:var(--hover)}
+.sidebar-controls svg,.sidebar-footer svg{display:block;width:var(--action-icon);height:var(--action-icon);flex:none}
+@media(pointer:coarse){.sidebar-controls button,.sidebar-footer button{min-height:max(2.75rem,44px)}}
 #sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sidebar-gutter) var(--space-6)}
 #sessions .dir-group + .dir-group{margin-top:var(--space-8)}
 .sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-3);font-size:var(--fs-caption);font-weight:500;color:var(--dim)}
