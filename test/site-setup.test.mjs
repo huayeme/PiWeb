@@ -548,12 +548,16 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   await t.test('conversation settings separate member, model, and session controls on mobile', async () => {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
-    const trigger = left.getByRole('button', {name:'成员与会话设置', exact:true});
+    const sidebar = left.locator('#side');
+    const current = sidebar.locator('.session-row:has(.sess[aria-current="true"])');
+    const trigger = current.getByRole('button', {name:/^会话操作：/});
     const dialog = left.getByRole('dialog', {name:'成员与会话设置', exact:true});
     const nav = dialog.getByRole('navigation', {name:'设置分类'});
     const category = name => nav.getByRole('button', {name, exact:true});
     const goBack = dialog.getByRole('button', {name:'返回', exact:true});
+    await left.locator('#nav').click();
     await trigger.click();
+    await current.getByRole('button', {name:'会话设置', exact:true}).click();
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['成员', '模型与权限', '会话操作']);
     const ai = dialog.locator('[data-member-id="ai"]');
     const human = dialog.locator('[data-member-id="user"]');
