@@ -263,21 +263,18 @@ const components = Object.freeze({
     if(value!==undefined)select.value=value;
     select.onchange=()=>onChange?.(select.value);return select;
   },
-  searchField({placeholder=t('ui.search'), label=placeholder, value='', onChange, icon=false}={}) {
-    const root=element('div',icon?'ui-search-field ui-search-with-icon':'ui-search-field'),input=element('input');
+  // The one search box: glyph, clear button, and styling all live here, so every
+  // caller renders the same control no matter its container.
+  searchField({placeholder=t('ui.search'), label=placeholder, value='', onChange}={}) {
+    const root=element('div','ui-search-field'),input=element('input');
     input.type='search';input.placeholder=placeholder;input.value=value;input.setAttribute('aria-label',label);
+    const glyph=element('span','ui-search-glyph');glyph.innerHTML=ICON.search;glyph.setAttribute('aria-hidden','true');
     const clear=element('button','ui-icon ui-search-clear');clear.type='button';clear.hidden=!input.value;
     clear.title=t('ui.clearSearch');clear.setAttribute('aria-label',clear.title);clear.innerHTML=ICON.close;
     const clearValue=()=>{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));};
     input.addEventListener('input',()=>{clear.hidden=!input.value;onChange?.(input.value);});
     clear.onclick=()=>{input.focus();clearValue();};
-    if(icon){const glyph=element('span','ui-search-glyph');glyph.innerHTML=ICON.search;glyph.setAttribute('aria-hidden','true');root.append(glyph);}
-    root.append(input,clear);return {root,input,clearValue};
-  },
-  search(options) {
-    const root=element('div','ui-toolbar-kit-search'),icon=element('span');icon.innerHTML=ICON.search;icon.setAttribute('aria-hidden','true');
-    const field=components.searchField(options);
-    root.append(icon,field.root);return {root,input:field.input};
+    root.append(glyph,input,clear);return {root,input,clearValue};
   },
   button(label, {kind='secondary', onClick, disabled=false, type='button', title=''}={}) {
     const button=element('button', 'ui-button'+(kind==='primary'?' ui-primary primary':kind==='danger'?' ui-danger danger':''), label);
@@ -410,7 +407,7 @@ const components = Object.freeze({
     head.append(element('div','sheet-title',title),close);sheet.append(head);
     let searchInput=null;
     if(search){
-      const row=element('div','sheet-search'),field=components.searchField({placeholder:t('ui.searchSettings'),icon:true});
+      const row=element('div','sheet-search'),field=components.searchField({placeholder:t('ui.searchSettings')});
       searchInput=field.input;searchInput.spellcheck=false;
       row.append(field.root);sheet.append(row);
     }

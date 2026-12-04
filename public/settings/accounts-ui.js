@@ -87,7 +87,7 @@
     async function openAccounts() {
       if (!pageHost) return;
       const bar = accEl("div", "sheet-search");
-      const {root, input:q} = ui.components.searchField({placeholder:t('acc.searchProviders'),icon:true});
+      const {root, input:q} = ui.components.searchField({placeholder:t('acc.searchProviders')});
       q.className = 'txt';
       q.spellcheck = false;
       bar.append(root);
