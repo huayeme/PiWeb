@@ -388,6 +388,28 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
+  await t.test('project prompt uses the settings layout on a phone', async () => {
+    const viewport = left.viewportSize();
+    await left.setViewportSize({width:320, height:640});
+    try {
+      await left.locator('body:not(.nav) #nav').click();
+      const workspace = left.locator('.workspace-menu');
+      await workspace.locator('summary').click();
+      await workspace.getByRole('button', {name:'项目提示词', exact:true}).click();
+      const prompt = left.getByRole('dialog', {name:'项目提示词', exact:true});
+      const editor = prompt.getByRole('textbox', {name:'项目提示词', exact:true});
+      await editor.waitFor();
+      assert.equal(await prompt.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      assert.equal(await prompt.getByRole('navigation').isVisible(), false);
+      await prompt.getByRole('button', {name:'返回', exact:true}).click();
+      await prompt.getByRole('button', {name:'加载来源', exact:true}).click();
+      await prompt.getByText('工作区', {exact:true}).waitFor();
+      assert.equal(await editor.isVisible(), false);
+      await prompt.getByRole('button', {name:'关闭', exact:true}).click();
+      await prompt.waitFor({state:'detached'});
+    } finally { await left.setViewportSize(viewport); }
+  });
+
   await t.test('settings navigation groups related controls and searches across categories', async () => {
     const trigger = left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true});
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
@@ -486,6 +508,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const prompt = left.getByRole('dialog', {name:'系统提示词', exact:true});
     const editor = prompt.getByRole('textbox', {name:'系统提示词', exact:true});
     await editor.waitFor();
+    const appearanceOf = panel => panel.evaluate(el => {
+      const style = node => getComputedStyle(node);
+      return [style(el).borderRadius, style(el.querySelector('.settings-layout')).gridTemplateColumns,
+        style(el.querySelector('.sheet-body')).backgroundColor, style(el.querySelector('.sheet-body')).padding];
+    });
+    assert.deepEqual(await appearanceOf(prompt), await appearanceOf(settings));
     const promptNav = prompt.getByRole('navigation', {name:'设置分类'});
     await promptNav.getByRole('button', {name:'加载来源', exact:true}).click();
     await prompt.locator('.settings-content').getByText('工作区', {exact:true}).waitFor();

@@ -6,7 +6,7 @@
     const ui = PiUI, c = ui.components, system = scope === 'system';
     const title = system ? t('prompt.system') : t('prompt.project');
     const previousFocus = document.activeElement;
-    const view = c.modal({title, footer:true, onClose:close, className:'settings-detail-sheet prompt-editor'});
+    const view = c.modal({title, footer:true, onClose:close, className:'settings-sheet prompt-editor'});
     const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
@@ -15,9 +15,14 @@
     const state = ui.element('span', 'foot-note', t('prompt.reading')); state.setAttribute('role', 'status');
     const sourceGroup = c.group();
     const sourceRow = (label, value) => c.field(label, {inline:true, control:ui.element('span', 'set-note', value)}).item;
-    const textRow = ui.element('div', 'set-item');
-    textRow.append(text);
-    const contentGroup = c.group(textRow);
+    const editorPane = ui.element('section', 'set-sec prompt-edit-pane');
+    const sourcesPane = ui.element('section', 'set-sec');
+    const editorLoading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
+    editorLoading.setAttribute('aria-hidden', 'true');
+    editorLoading.innerHTML = '<span class="ui-skeleton-bar"></span>'.repeat(4);
+    const sourceLoading = ui.element('div', 'ui-skeleton');
+    sourceLoading.setAttribute('aria-hidden', 'true');
+    sourceLoading.innerHTML = '<div class="settings-skeleton-row"><div><span class="ui-skeleton-bar"></span></div><span class="ui-skeleton-bar settings-skeleton-control"></span></div>'.repeat(3);
     const dirty = () => saved && (resetDraft || text.value !== baseline);
     async function close() {
       if (busy || closing) return;
@@ -27,7 +32,7 @@
         dialog.close();
       } finally { closing = false; }
     }
-    const form = ui.element('form', 'settings-content settings-form-content');
+    const form = ui.element('form', 'ui-preferences settings-content');
     form.id = 'prompt-settings-form';
     const refresh = c.button(t('prompt.reload'), {onClick:async () => {
       if (dirty() && !await ui.confirmText(t('prompt.reloadConfirm'))) return;
@@ -41,15 +46,17 @@
     const cancel = c.button(t('common.cancel'), {onClick:close});
     const save = c.button(t('common.save'), {kind:'primary', disabled:true}); save.type = 'submit';
     save.setAttribute('form', form.id);
-    const actions = ui.element('div', 'set-item');
-    actions.append(c.toolbar(refresh, reset));
-    contentGroup.append(actions);
-    form.append(contentGroup, sourceGroup);
+    const editorHead = ui.element('div', 'prompt-editor-head');
+    editorHead.append(ui.element('h2', 'settings-heading', t('prompt.content')), c.toolbar(refresh, reset));
+    text.hidden = true;
+    editorPane.append(editorHead, editorLoading, text);
+    sourcesPane.append(sourceLoading, sourceGroup);
+    form.append(editorPane, sourcesPane);
     view.body.append(form);
     view.foot.append(state, cancel, save);
     const navigator = c.settingsNavigator({...view, pages:[
-      {title:'prompt.editor', icon:'rename', content:contentGroup},
-      {title:'prompt.currentSource', icon:'file', content:sourceGroup},
+      {title:'prompt.editor', icon:'rename', content:editorPane},
+      {title:'prompt.currentSource', icon:'file', content:sourcesPane},
     ]});
     function changed() { save.disabled = busy || !dirty(); }
     text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
@@ -84,7 +91,11 @@
       lock(true); state.textContent = t('prompt.reading');
       try { render(await call()); }
       catch (error) { state.textContent = error.message; }
-      finally { lock(false); }
+      finally {
+        editorLoading.hidden = sourceLoading.hidden = true;
+        text.hidden = false;
+        lock(false);
+      }
     }
     form.onsubmit = async event => {
       event.preventDefault(); if (busy || !saved || !dirty()) return;
