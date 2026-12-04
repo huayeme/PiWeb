@@ -564,6 +564,8 @@
       'ui.searchSettings': "搜索设置…",
       'ui.search': "搜索",
       'ui.clearSearch': "清除搜索",
+      'ui.more': "更多",
+      'chat.messageTime': "消息时间",
       'activity.executing': "处理",
       'activity.thinking': "思考",
       'activity.output': "输出",

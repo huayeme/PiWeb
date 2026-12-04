@@ -226,7 +226,16 @@ function addMeta(el, getText) {
   };
   const stats = document.createElement("span");
   stats.className = "stats";
-  meta.append(btn, stats);
+  stats.hidden = true;
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "copy meta-more";
+  more.title = more.ariaLabel = t('ui.more');
+  more.setAttribute("aria-haspopup", "dialog");
+  more.setAttribute("aria-expanded", "false");
+  more.innerHTML = ICON.more;
+  more.onclick = (e) => { e.stopPropagation(); toggleMetaTime(more, stats); };
+  meta.append(btn, stats, more);
   (el.querySelector(".col") || el).appendChild(meta);
   return { meta, stats };
 }
@@ -363,9 +372,39 @@ function closePop() {
   pop = null;
   popFor = null;
 }
+let metaTimePop = null, metaTimeFor = null;
+function closeMetaTime() {
+  if (!metaTimePop) return;
+  floatingPanels.delete(metaTimePop);
+  metaTimePop.remove();
+  metaTimeFor?.setAttribute("aria-expanded", "false");
+  metaTimePop = null; metaTimeFor = null;
+}
+function toggleMetaTime(anchor, stats) {
+  if (metaTimeFor === anchor) return closeMetaTime();
+  closeMetaTime();
+  closePop();
+  const panel = document.createElement("div");
+  panel.className = "pop meta-time";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", t('chat.messageTime'));
+  stats.hidden = false;
+  panel.append(stats);
+  document.body.appendChild(panel);
+  anchor.setAttribute("aria-expanded", "true");
+  placePanel(panel, anchor, { above: true, exactWidth: true });
+  requestAnimationFrame(() => panel.classList.add("in"));
+  metaTimePop = panel; metaTimeFor = anchor;
+}
+document.addEventListener("pointerdown", (e) => {
+  if (metaTimePop && !metaTimePop.contains(e.target) && !metaTimeFor?.contains(e.target)) closeMetaTime();
+}, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMetaTime(); });
+
 function showPop(anchor, title, rows) {
   if (popFor === anchor) return closePop();
   closePop();
+  closeMetaTime();
   pop = document.createElement("div");
   pop.className = "pop";
   pop.innerHTML = `<div class="pop-t">${esc(title)}</div>`
@@ -1216,6 +1255,7 @@ async function renderState(view) {
   renderModelMenu();
   restoringScroll = true;
   stick = !savedPosition || !!savedPosition.bottom;
+  closeMetaTime();
   stream.innerHTML = "";
   streaming = false;
   turn = null;
@@ -1897,6 +1937,7 @@ function stateLoadFailed(error) {
   const message = t('error.chatLoad', { message: error.message });
   if (stream.querySelector('.msg')) setStatus('error', message);
   else {
+    closeMetaTime();
     stream.replaceChildren();
     const box = document.createElement('div'); box.className = 'empty ui-error';
     const text = document.createElement('p'); text.setAttribute('role','alert'); text.textContent = message;

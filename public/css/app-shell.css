@@ -259,6 +259,8 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .session-readonly .fork,.session-readonly .tree-continue{display:none!important}
 .session-readonly .quote-message{display:none}
 .reply-timer{font:inherit;color:inherit;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pop.meta-time{padding:var(--space-4) var(--space-5)}
+.meta-time .stats{white-space:nowrap;color:var(--dim);font-variant-numeric:tabular-nums}
 #chat-pane.chat-with-tree{position:relative;flex-direction:row}
 .chat-body{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 .chat-with-tree #treePreview{flex-basis:var(--tree-width,32%);max-width:40%}
