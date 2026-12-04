@@ -233,7 +233,7 @@ function addMeta(el, getText) {
   more.title = more.ariaLabel = t('ui.more');
   more.setAttribute("aria-haspopup", "dialog");
   more.setAttribute("aria-expanded", "false");
-  more.innerHTML = ICON.more;
+  more.innerHTML = ICON.moreVertical;
   more.onclick = (e) => { e.stopPropagation(); toggleMetaTime(more, stats); };
   meta.append(btn, stats, more);
   (el.querySelector(".col") || el).appendChild(meta);
