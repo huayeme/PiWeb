@@ -302,7 +302,6 @@
       'prompt.project': "项目提示词",
       'prompt.reading': "正在读取…",
       'prompt.currentSource': "加载来源",
-      'prompt.editor': "编辑",
       'prompt.content': "提示词内容",
       'prompt.discardClose': "提示词尚未保存，放弃修改并关闭？",
       'prompt.reload': "重新读取",
