@@ -60,7 +60,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .app-booting :is(#nav,#sideToggle,#globalSearch)::after{content:"";position:absolute;inset:0;margin:auto;width:var(--action-icon);height:var(--action-icon);border-radius:var(--radius-circle);background:var(--hover);visibility:visible;pointer-events:none;animation:ui-skeleton-pulse 1.6s var(--ease) infinite}
 #sideToggle{flex:none;color:var(--dim)}
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
-.sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-2) var(--sidebar-gutter) var(--space-10)}
+.sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-4) var(--sidebar-gutter) var(--space-10)}
 .sidebar-controls button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
 .sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card)}
 .sidebar-controls button:hover{background:var(--fill)}
