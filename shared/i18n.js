@@ -178,7 +178,7 @@
       'error.backendUnavailable': "后端服务不可用，请确认 PiWeb 后端已启动",
       'model.otherProvider': "其他",
       'model.switchFailed': "模型切换失败",
-      'empty.hint': "发送消息以开始对话。",
+      'empty.hint': "从你的想象，到世界现象。",
       'history.loadOlder': "加载更早的消息",
       'history.loadingOlder': "正在加载更早的消息…",
       'history.loadFailedRetry': "加载失败，点击重试",
