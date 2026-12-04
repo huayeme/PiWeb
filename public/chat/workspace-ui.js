@@ -399,8 +399,7 @@
       let hidden;
       try { const saved = JSON.parse(localStorage.getItem(storageKey) || '[]'); hidden = new Set(Array.isArray(saved) ? saved : []); }
       catch { hidden = new Set(); }
-      const list = c.group();
-      list.classList.add('workspace-picker-list');
+      const list = ui.element('div','workspace-picker-list');
       const history = c.section(t('workspace.history'));
       const more = c.button(t('workspace.expandAll'), {onClick:() => { expanded = !expanded; render(); more.focus(); }});
       const search = c.search({label:t('workspace.searchLabel'),placeholder:t('workspace.searchPlaceholder'),onChange:() => render()});
@@ -477,7 +476,7 @@
         const visible=query || expanded ? matches : matches.slice(0,limit);
         list.replaceChildren();
         for(const entry of visible){
-          const row=ui.element('div','workspace-picker-row set-item');
+          const row=ui.element('div','workspace-picker-row');
           const select=c.button('',{disabled:busy,onClick:event => openWorkspace(entry.dir,event.currentTarget)});
           select.classList.add('workspace-picker-open','ui-nav-row');
           const icon=ui.element('span','ui-icon');icon.innerHTML=ui.icons.folder;

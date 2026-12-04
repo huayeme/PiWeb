@@ -251,6 +251,18 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const stateMark = picker.locator('.workspace-picker-current');
     assert.equal(await stateMark.locator('svg[aria-hidden="true"]').count(), 1);
     assert.equal(await stateMark.textContent(), '');
+    const styles = await current.evaluate(button => {
+      const row = button.closest('.workspace-picker-row');
+      const list = row.parentElement;
+      return {button:getComputedStyle(button).backgroundColor, row:getComputedStyle(row).backgroundColor,
+        divider:getComputedStyle(list.lastElementChild, '::before').content, border:getComputedStyle(list).borderTopWidth,
+        containsMark:row.contains(row.querySelector('.workspace-picker-current'))};
+    });
+    assert.equal(styles.button, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(styles.row, 'rgba(0, 0, 0, 0)');
+    assert.equal(styles.containsMark, true);
+    assert.equal(styles.divider, 'none');
+    assert.equal(styles.border, '0px');
     assert.equal(await picker.locator('.sheet-foot').count(), 0);
     assert.equal(await picker.getByText('输入完整目录路径，在新标签页打开。', {exact:true}).count(), 0);
     const form = picker.getByRole('form', {name:'打开其他工作区'});
