@@ -388,7 +388,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
-  await t.test('project prompt stays on one page on a phone', async () => {
+  await t.test('project prompt uses the settings layout on a phone', async () => {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     try {
@@ -400,13 +400,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const editor = prompt.getByRole('textbox', {name:'项目提示词', exact:true});
       await editor.waitFor();
       assert.equal(await prompt.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
-      assert.equal(await prompt.getByRole('navigation').count(), 0);
-      const sources = prompt.locator('.prompt-sources');
-      const workspaceLabel = sources.getByText('工作区', {exact:true});
-      assert.equal(await workspaceLabel.isVisible(), false);
-      await sources.locator('summary').click();
-      await workspaceLabel.waitFor();
-      assert.equal(await editor.isVisible(), true);
+      assert.equal(await prompt.getByRole('navigation').isVisible(), false);
+      await prompt.getByRole('button', {name:'返回', exact:true}).click();
+      await prompt.getByRole('button', {name:'加载来源', exact:true}).click();
+      await prompt.getByText('工作区', {exact:true}).waitFor();
+      assert.equal(await editor.isVisible(), false);
       await prompt.getByRole('button', {name:'关闭', exact:true}).click();
       await prompt.waitFor({state:'detached'});
     } finally { await left.setViewportSize(viewport); }
@@ -512,17 +510,17 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await editor.waitFor();
     const appearanceOf = panel => panel.evaluate(el => {
       const style = node => getComputedStyle(node);
-      return [style(el).borderRadius, style(el.querySelector('.sheet-body')).backgroundColor,
-        style(el.querySelector('.sheet-body')).padding];
+      return [style(el).borderRadius, style(el.querySelector('.settings-layout')).gridTemplateColumns,
+        style(el.querySelector('.sheet-body')).backgroundColor, style(el.querySelector('.sheet-body')).padding];
     });
     assert.deepEqual(await appearanceOf(prompt), await appearanceOf(settings));
+    const promptNav = prompt.getByRole('navigation', {name:'设置分类'});
+    await promptNav.getByRole('button', {name:'加载来源', exact:true}).click();
+    await prompt.locator('.settings-content').getByText('工作区', {exact:true}).waitFor();
+    assert.equal(await editor.isVisible(), false);
+    await promptNav.getByRole('button', {name:'编辑', exact:true}).click();
     await prompt.getByRole('button', {name:'重新读取', exact:true}).click();
     await editor.fill('Fixture system prompt');
-    const sources = prompt.locator('.prompt-sources');
-    await sources.locator('summary').click();
-    await sources.getByText('工作区', {exact:true}).waitFor();
-    await sources.locator('summary').click();
-    assert.equal(await editor.inputValue(), 'Fixture system prompt');
     const [promptSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/prompt-settings' && response.request().method() === 'POST'),
       prompt.getByRole('button', {name:'保存', exact:true}).click(),

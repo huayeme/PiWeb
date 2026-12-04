@@ -164,13 +164,6 @@
 .prompt-editor-skeleton{display:grid;align-content:start;gap:var(--space-4);padding:var(--space-6);border:1px solid var(--line);border-radius:var(--radius-control)}
 .prompt-editor-skeleton .ui-skeleton-bar:nth-child(even){width:78%}
 .prompt-editor-skeleton .ui-skeleton-bar:last-child{width:54%}
-.prompt-sources{margin-block-start:var(--space-12);padding-block-start:var(--space-4);border-block-start:1px solid var(--hair)}
-.prompt-sources>summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);min-height:var(--control-height);padding:var(--space-3) var(--space-4);font-weight:500;list-style:none;cursor:pointer}
-.prompt-sources>summary::-webkit-details-marker{display:none}
-.prompt-sources-arrow{display:grid;place-items:center;color:var(--dim)}
-.prompt-sources-arrow svg{width:var(--action-icon);height:var(--action-icon)}
-.prompt-sources[open] .prompt-sources-arrow{transform:rotate(90deg)}
-@media(pointer:coarse){.prompt-sources>summary{min-height:max(2.75rem,44px)}}
 .custom-provider-form :is(.txt,.sel,.input-wrap){width:100%}
 .custom-provider-form .ui-form-grid > .set-item{padding:0;background:none}
 .custom-provider-form .ui-form-grid > .set-item::before{content:none}
@@ -202,10 +195,11 @@
 .settings-sheet>.sheet-head{padding:var(--space-3) var(--space-8)}
 .settings-sheet .sheet-title,.settings-sheet .settings-heading{font-size:var(--fs-body);line-height:1.4;letter-spacing:normal}
 .settings-sheet .settings-heading{font-weight:600}
-.settings-sheet .settings-sidebar,.settings-sheet .settings-layout>.sheet-body,.prompt-editor>.sheet-body{background:var(--card)}
-:is(.settings-sheet .settings-layout,.prompt-editor)>.sheet-body{padding:var(--space-8);scrollbar-gutter:stable}
+.settings-sheet .settings-sidebar,.settings-sheet .settings-layout>.sheet-body{background:var(--card)}
+.settings-sheet .settings-layout>.sheet-body{padding:var(--space-8);scrollbar-gutter:stable}
 .settings-sheet .settings-sidebar .sheet-search{padding:var(--space-8) var(--space-8) var(--space-6)}
 .settings-sheet .settings-nav{padding:0 var(--space-8) var(--space-8)}
+.settings-sheet .settings-sidebar>.settings-nav:first-child{padding-block-start:var(--space-8)}
 .settings-sheet .settings-nav-item{gap:var(--space-4);padding:var(--space-3) var(--space-4);font-weight:400}
 .settings-sheet .settings-nav-item[aria-current="page"]{font-weight:500}
 .settings-nav-divider{height:1px;margin:var(--space-6) var(--space-6);background:var(--hair)}
@@ -214,20 +208,20 @@
 .settings-sheet .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0}
 .settings-sheet .settings-searching .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:var(--space-8)}
 .settings-sheet .settings-content>.set-sec>.set-sec-head .st{font-size:var(--fs-body)}
-.settings-sheet .settings-content>.set-sec>.set-group,.prompt-sources>.set-group{border:0;border-radius:0;background:transparent}
-.settings-sheet .settings-content>.set-sec>.set-group>.set-item,.prompt-sources>.set-group>.set-item{border-radius:0}
+.settings-sheet .settings-content>.set-sec>.set-group{border:0;border-radius:0;background:transparent}
+.settings-sheet .settings-content>.set-sec>.set-group>.set-item{border-radius:0}
 @media(min-width:761px){
  .sheet-back:has(>.settings-sheet){padding:var(--space-6)}
  .sheet.settings-sheet{width:min(100%,64rem);height:min(100%,50rem)}
  dialog.sheet.settings-sheet{max-width:calc(var(--view-width,100%) - 2 * var(--space-6));height:min(calc(var(--view-height,100dvh) - 2 * var(--space-6)),50rem)}
  .settings-sheet .settings-layout{grid-template-columns:minmax(0,13.25rem) minmax(0,1fr)}
- :is(.settings-sheet .settings-layout,.prompt-editor)>.sheet-body{scrollbar-width:thin}
+ .settings-sheet .settings-layout>.sheet-body{scrollbar-width:thin}
  @supports selector(::-webkit-scrollbar){
-  :is(.settings-sheet .settings-layout,.prompt-editor)>.sheet-body{scrollbar-width:auto}
-  :is(.settings-sheet .settings-layout,.prompt-editor)>.sheet-body::-webkit-scrollbar{display:block;width:var(--space-4)}
-  :is(.settings-sheet .settings-layout,.prompt-editor)>.sheet-body::-webkit-scrollbar-button{display:none;width:0;height:0}
-  :is(.settings-sheet .settings-layout,.prompt-editor)>.sheet-body::-webkit-scrollbar-track{margin-block:var(--space-4);background:transparent}
-  :is(.settings-sheet .settings-layout,.prompt-editor)>.sheet-body::-webkit-scrollbar-thumb{border:1px solid transparent;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--dim) 62%,transparent);background-clip:padding-box}
+  .settings-sheet .settings-layout>.sheet-body{scrollbar-width:auto}
+  .settings-sheet .settings-layout>.sheet-body::-webkit-scrollbar{display:block;width:var(--space-4)}
+  .settings-sheet .settings-layout>.sheet-body::-webkit-scrollbar-button{display:none;width:0;height:0}
+  .settings-sheet .settings-layout>.sheet-body::-webkit-scrollbar-track{margin-block:var(--space-4);background:transparent}
+  .settings-sheet .settings-layout>.sheet-body::-webkit-scrollbar-thumb{border:1px solid transparent;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--dim) 62%,transparent);background-clip:padding-box}
  }
 }
 @media(min-width:761px) and (pointer:fine){

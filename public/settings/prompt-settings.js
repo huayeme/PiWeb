@@ -16,11 +16,7 @@
     const sourceGroup = c.group();
     const sourceRow = (label, value) => c.field(label, {inline:true, control:ui.element('span', 'set-note', value)}).item;
     const editorPane = ui.element('section', 'set-sec prompt-edit-pane');
-    const sourcesPane = ui.element('details', 'prompt-sources');
-    const sourcesSummary = ui.element('summary', 'ui-nav-row');
-    const sourcesArrow = ui.element('span', 'prompt-sources-arrow');
-    sourcesArrow.innerHTML = ui.icons.chevronRight;
-    sourcesSummary.append(ui.element('span', '', t('prompt.currentSource')), sourcesArrow);
+    const sourcesPane = ui.element('section', 'set-sec');
     const editorLoading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
     editorLoading.setAttribute('aria-hidden', 'true');
     editorLoading.innerHTML = '<span class="ui-skeleton-bar"></span>'.repeat(4);
@@ -54,10 +50,14 @@
     editorHead.append(ui.element('h2', 'settings-heading', t('prompt.content')), c.toolbar(refresh, reset));
     text.hidden = true;
     editorPane.append(editorHead, editorLoading, text);
-    sourcesPane.append(sourcesSummary, sourceLoading, sourceGroup);
+    sourcesPane.append(sourceLoading, sourceGroup);
     form.append(editorPane, sourcesPane);
     view.body.append(form);
     view.foot.append(state, cancel, save);
+    const navigator = c.settingsNavigator({...view, pages:[
+      {title:'prompt.editor', icon:'rename', content:editorPane},
+      {title:'prompt.currentSource', icon:'file', content:sourcesPane},
+    ]});
     function changed() { save.disabled = busy || !dirty(); }
     text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
     function lock(value) {
@@ -122,6 +122,7 @@
     const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     view.open();
+    navigator.reset({showDetail:true});
     await load();
   }
   function systemRow({request}) {
