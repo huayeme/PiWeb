@@ -63,6 +63,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-4) var(--sidebar-gutter) var(--space-4)}
 .sidebar-controls button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
 .sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card)}
+.sidebar-controls #newChat [data-ui-icon]{color:var(--blue)}
 .sidebar-controls button:hover{background:var(--fill)}
 .sidebar-controls button:active{background:var(--hover)}
 .sidebar-controls svg{display:block;width:var(--action-icon);height:var(--action-icon);flex:none}
