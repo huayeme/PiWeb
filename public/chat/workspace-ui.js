@@ -25,7 +25,15 @@
     document.addEventListener('click', e => {document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{if(!menu.contains(e.target))menu.open=false;});});
     document.addEventListener('keydown', e => {if(e.key==='Escape')document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{menu.open=false;menu.querySelector('summary').focus();});});
     const closeSessionMenus = () => sessionList.querySelectorAll('.session-menu:popover-open').forEach(menu => menu.hidePopover());
-    window.addEventListener('resize', closeSessionMenus);
+    function repositionMenus() {
+      closeSessionMenus();
+      for (const entry of document.querySelectorAll('.workspace-menu[open]')) {
+        positionActionMenu(entry.querySelector('summary'), entry.querySelector('.header-tools-menu'));
+      }
+    }
+    window.addEventListener('resize', repositionMenus);
+    window.visualViewport?.addEventListener('resize', repositionMenus);
+    window.visualViewport?.addEventListener('scroll', repositionMenus);
     sessionList.addEventListener('scroll', closeSessionMenus, {passive:true});
     let historyDialog = null;
     let historyVersion = 0;
@@ -173,17 +181,31 @@
       return row;
     };
 
+    function positionActionMenu(trigger, menu) {
+      const anchor = trigger.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
+      const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight;
+      const gap = 6, margin = 8;
+      const below = top + height - anchor.bottom - gap - margin;
+      const above = anchor.top - top - gap - margin;
+      const openBelow = below >= 196 || below >= above;
+      const coords = {
+        left: anchor.left,
+        'view-left': left + margin,
+        'view-right': left + width - margin,
+        'view-width': Math.max(0, width - margin * 2),
+        top: openBelow ? anchor.bottom + gap : null,
+        bottom: openBelow ? null : innerHeight - anchor.top + gap,
+        space: Math.max(0, openBelow ? below : above),
+      };
+      for (const [name, value] of Object.entries(coords)) menu.style.setProperty(`--action-menu-${name}`, value === null ? 'auto' : `${value}px`);
+    }
+
     function anchorMenu(trigger, menu) {
       trigger.popoverTargetElement = menu;
       menu.addEventListener('beforetoggle', event => {
-        if (event.newState !== 'open') return;
-        const anchor = trigger.getBoundingClientRect();
-        const below = innerHeight - anchor.bottom;
-        const openBelow = below >= 196 || below >= anchor.top;
-        menu.style.setProperty('--session-menu-left', `${anchor.left}px`);
-        menu.style.setProperty('--session-menu-top', openBelow ? `${anchor.bottom + 4}px` : 'auto');
-        menu.style.setProperty('--session-menu-bottom', openBelow ? 'auto' : `${innerHeight - anchor.top + 4}px`);
-        menu.style.setProperty('--session-menu-space', `${Math.max(0, (openBelow ? below : anchor.top) - 12)}px`);
+        if (event.newState === 'open') positionActionMenu(trigger, menu);
       });
     }
 
@@ -354,7 +376,13 @@
         prompt.onclick = () => {menu.open = false; void PiPromptSettings.open({request:chatFetch, scope:'project'});};
         actions.append(rename,details,prompt,switchWorkspace); menu.append(summary,actions);
         menu.onclick = e => e.stopPropagation();
-        menu.addEventListener('toggle', () => {if(menu.open) document.querySelectorAll('.workspace-menu[open]').forEach(other=>{if(other!==menu)other.open=false;});});
+        summary.addEventListener('click', () => {if (!menu.open) positionActionMenu(summary, actions);});
+        menu.addEventListener('toggle', () => {
+          if (!menu.open) return;
+          positionActionMenu(summary, actions);
+          closeSessionMenus();
+          document.querySelectorAll('.workspace-menu[open]').forEach(other => {if (other !== menu) other.open = false;});
+        });
         head.append(menu);
         $("#workspace-info").append(head);
       }

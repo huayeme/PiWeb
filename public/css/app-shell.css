@@ -118,7 +118,6 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .dir-empty{padding:var(--space-3) var(--space-6) var(--space-2);font-size:var(--fs-caption);color:var(--faint)}
 .workspace-menu{position:relative}
 .workspace-menu[open]{z-index:60}
-.workspace-menu .header-tools-menu{z-index:40;top:28px}
 .workspace-menu summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .workspace-menu summary::before{content:"";position:absolute;inset-block:calc((var(--row-title-size) * var(--row-line-height) - var(--row-hit-height))/2);inset-inline:0}
 .workspace-menu summary svg{width:12px;height:12px;pointer-events:none}
@@ -128,7 +127,6 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .header-tools[open] > summary{background:var(--fill);color:var(--fg)}
 @media(hover:hover){.header-tools > summary:hover{background:var(--fill);color:var(--fg)}}
 .header-tools:not([open]) > summary:active{background:var(--hover);color:var(--fg)}
-.header-tools-menu{position:absolute;right:0;top:40px;min-width:170px}
 .header-tools-menu button.ghost{display:flex;width:100%;height:auto;gap:var(--space-4);justify-content:flex-start}
 .header-tools-menu button.ghost svg{flex:none}
 .header-tools-menu button::after{content:attr(title);overflow-wrap:anywhere}
@@ -161,7 +159,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 @media(hover:hover) and (min-width:821px){
   .session-row:not(:hover):not(:focus-within):not(:has([aria-current="true"],.session-menu:popover-open)) .session-more{opacity:0}
 }
-.session-menu{--session-menu-width:min(11.25rem,calc(100vw - 1rem));position:fixed;inset:var(--session-menu-top) auto var(--session-menu-bottom) clamp(.5rem,var(--session-menu-left),calc(100vw - var(--session-menu-width) - .5rem));margin:0;width:var(--session-menu-width);max-height:var(--session-menu-space);overflow:auto}
+:is(.session-menu,.header-tools-menu){--action-menu-width:min(11.25rem,var(--action-menu-view-width,calc(100vw - 1rem)));position:fixed;inset:var(--action-menu-top,auto) auto var(--action-menu-bottom,auto) clamp(var(--action-menu-view-left,.5rem),var(--action-menu-left,.5rem),calc(var(--action-menu-view-right,100vw - .5rem) - var(--action-menu-width)));margin:0;width:var(--action-menu-width);max-height:var(--action-menu-space,100dvh);overflow:auto}
 .session-menu button{display:flex;align-items:center;gap:var(--space-4);width:100%}
 .session-archive-action:hover:not(:disabled){background:var(--fill)}
 .session-menu button:disabled,.session-archive-action:disabled{opacity:.5;cursor:default}

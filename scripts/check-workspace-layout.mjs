@@ -207,13 +207,25 @@ for (const [mode, viewport, isMobile, theme] of [
       const s = getComputedStyle(el);
       return [s.borderRadius, s.padding, s.backgroundColor, s.boxShadow];
     });
+    const assertMenuAnchor = async (trigger, panel) => {
+      await panel.waitFor();
+      const [a, p] = await Promise.all([trigger.boundingBox(), panel.boundingBox()]);
+      const expectedX = Math.max(8, Math.min(a.x, viewport.width - p.width - 8));
+      assert.ok(Math.abs(p.x - expectedX) < 1, 'menu opens rightward from the trigger unless clamped by the viewport');
+      assert.ok(Math.abs(p.y - a.y - a.height - 6) < 1, 'menu clears the trigger with a shared gap');
+    };
     assert.deepEqual(await menuStyle(menu.locator('.header-tools-menu')), await menuStyle(sidebar.locator('.session-row .session-menu')));
+    const sessionTrigger = sidebar.locator('.session-more');
+    await activate(sessionTrigger);
+    await assertMenuAnchor(sessionTrigger, sidebar.locator('.session-row .session-menu:popover-open'));
+    await page.keyboard.press('Escape');
     assert.equal(await menuState(summary), false, 'closed menu starts unhighlighted');
     if (!isMobile) {
       await summary.hover();
       assert.equal(await menuState(summary), true, 'menu has a visible hover state');
     }
     await activate(summary);
+    await assertMenuAnchor(summary, menu.locator('.header-tools-menu'));
     if (!isMobile) await page.mouse.move(viewport.width - 1, viewport.height - 1);
     assert.equal(await menu.evaluate(el => el.open), true);
     assert.equal(await menuState(summary), true, 'open menu stays highlighted without hover');
@@ -242,8 +254,10 @@ for (const [mode, viewport, isMobile, theme] of [
     await details.waitFor({ state: 'detached' });
 
     const recent = sidebar.locator('.sidebar-section-header');
-    await activate(recent.getByRole('button', {name:'最近会话操作'}));
+    const recentTrigger = recent.getByRole('button', {name:'最近会话操作'});
+    await activate(recentTrigger);
     const recentMenu = recent.locator('.session-menu:popover-open');
+    await assertMenuAnchor(recentTrigger, recentMenu);
     await recentMenu.getByRole('button', {name:'批量归档'}).waitFor();
     await activate(recentMenu.getByRole('button', {name:'历史管理'}));
     const account = sidebar.locator('.sidebar-account');
