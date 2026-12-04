@@ -35,6 +35,11 @@
 .ui-icon svg,button.ghost svg,.tool svg{display:block;width:var(--action-icon);height:var(--action-icon)}
 .ui-icon:hover,.ui-icon:active,button.ghost:hover,button.ghost:active,.tool:hover,.tool:active{background:var(--fill);color:var(--fg)}
 .ui-icon:disabled,button.ghost:disabled,.tool:disabled{opacity:.5;cursor:default}
+.ui-avatar{display:grid;place-items:center;flex:none;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);color:var(--dim);font-weight:600;font-size:var(--fs-body)}
+.ui-avatar-image,.ui-avatar-fallback{grid-area:1/1;width:100%;height:100%}
+.ui-avatar-image{display:block;object-fit:cover}
+.ui-avatar-fallback{display:grid;place-items:center}
+.ui-avatar-fallback svg{width:56%;height:56%;display:block}
 .ui-card{background:var(--card);border-radius:var(--radius-card)}
 .ui-nav-row{border-radius:var(--radius-control);text-align:start;color:var(--fg)}
 .ui-nav-row:hover,.ui-nav-row[aria-current]:not([aria-current="false"]){background:var(--fill)}

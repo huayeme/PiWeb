@@ -63,6 +63,19 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt
 const attribute = value => esc(value).replace(/"/g, '&quot;');
 const shortPath = (p) => String(p || "").replace(/^\/home\/[^/]+/, "~");
 
+// One lifecycle for native dialogs: append, show modally, and on close remove it and
+// return focus to the trigger. Modal, decision and the image viewer all use it.
+function showDialog(dialog, focus) {
+  const previous = document.activeElement;
+  document.body.append(dialog);
+  dialog.showModal();
+  (focus || dialog).focus?.({ preventScroll: true });
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (previous && previous.isConnected) previous.focus?.({ preventScroll: true });
+  }, { once: true });
+}
+
 function decision({title, tip='', okText=t('ui.ok'), danger=false, value, notice=false}) {
   return new Promise(resolve=>{
     const dialog=document.createElement('dialog');dialog.className='modal-back'+(danger?' danger-confirm':'');
@@ -78,14 +91,14 @@ function decision({title, tip='', okText=t('ui.ok'), danger=false, value, notice
     let input;
     if(value!==undefined){input=document.createElement('input');input.className='txt';input.value=String(value);input.setAttribute('aria-label',title);dialog.querySelector('.modal-content').append(input);}
     let settled=false;
-    const finish=result=>{if(settled)return;settled=true;dialog.close();dialog.remove();resolve(result);};
+    const finish=result=>{if(settled)return;settled=true;dialog.close();resolve(result);};
     dialog.querySelector('form').onsubmit=event=>{event.preventDefault();finish(input?input.value:true);};
     cancelButton.onclick=()=>finish(input?null:false);
     dialog.addEventListener('cancel',event=>{event.preventDefault();finish(input?null:false);});
     dialog.addEventListener('close',()=>finish(input?null:false));
     dialog.onclick=event=>{if(event.target===dialog)finish(input?null:false);};
-    document.body.append(dialog);dialog.showModal();
-    (input||(danger?cancelButton:okButton)).focus();input?.select();
+    showDialog(dialog, input||(danger?cancelButton:okButton));
+    input?.select();
   });
 }
 function askConfirm(title,tip,okText,options={}){return decision({title,tip,okText,...options});}
@@ -115,9 +128,8 @@ function viewImage(source) {
   close.className = 'ghost'; close.setAttribute('aria-label', t('ui.closeImage')); close.innerHTML = ICON.close;
   close.onclick = () => dialog.close();
   dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
-  dialog.addEventListener('close', () => dialog.remove(), {once:true});
   dialog.tabIndex = -1;
-  dialog.append(image, close); document.body.append(dialog); dialog.showModal(); dialog.focus({preventScroll:true});
+  dialog.append(image, close); showDialog(dialog, dialog);
 }
 
 document.addEventListener('click', event => {
@@ -270,6 +282,33 @@ const components = Object.freeze({
     for(const item of options){const option=element('option','',item.text);option.value=item.value;select.append(option);}
     if(value!==undefined)select.value=value;
     select.onchange=()=>onChange?.(select.value);return select;
+  },
+  // One avatar: an optional image over a fallback of initials or a glyph. The caller
+  // supplies the skin through className; the image/fallback lifecycle lives here.
+  avatar({name='', src='', glyph=null, className=''}={}) {
+    const root=element('span','ui-avatar'+(className?' '+className:''));
+    root.setAttribute('aria-hidden','true');
+    const image=element('img','ui-avatar-image');image.alt='';
+    const fallback=element('span','ui-avatar-fallback');
+    root.append(image,fallback);
+    const initial=()=>[...String(name||'')][0]||'';
+    image.onload=()=>{image.hidden=false;fallback.hidden=true;root.classList.add('avatar-ready');};
+    image.onerror=()=>{image.hidden=true;fallback.hidden=false;root.classList.remove('avatar-ready');};
+    function set(next={}){
+      if('name' in next)name=next.name;
+      if('glyph' in next)glyph=next.glyph;
+      if(glyph!=null)fallback.innerHTML=glyph;else fallback.textContent=initial();
+      image.alt=name;
+      if(next.src){
+        if(image.getAttribute('src')!==next.src)image.src=next.src;
+        image.hidden=true;fallback.hidden=false;root.classList.remove('avatar-ready');
+        if(image.complete&&image.naturalWidth>0){image.hidden=false;fallback.hidden=true;root.classList.add('avatar-ready');}
+      }else{
+        image.removeAttribute('src');image.hidden=true;fallback.hidden=false;root.classList.remove('avatar-ready');
+      }
+    }
+    set({src});
+    return {root,set};
   },
   // The one search box: glyph, clear button, and styling all live here, so every
   // caller renders the same control no matter its container.
