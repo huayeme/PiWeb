@@ -710,7 +710,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await left.goto(`${origin}/?${link}`);
     assert.equal(await ready(left, a, aId), leftId);
     const header = left.locator('header > .header-actions');
-    const logout = header.getByRole('button', {name:'退出站点', exact:true});
+    const logout = left.locator('.sidebar-account').getByRole('button', {name:'退出站点', exact:true});
+    assert.equal(await header.getByRole('button', {name:'退出站点', exact:true}).count(), 0);
     assert.equal(await logout.locator('svg[aria-hidden="true"]').count(), 1);
     await header.getByRole('button', {name:'设置', exact:true}).click();
     const settings = left.getByRole('dialog', {name:'设置', exact:true});

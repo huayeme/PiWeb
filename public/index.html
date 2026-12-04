@@ -15,7 +15,6 @@
   <div class="header-actions">
     <button type="button" class="ghost" id="globalSearch" data-i18n-title="search.label" data-i18n-label="search.label" data-ui-icon="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"></button>
     <button class="ghost" id="settings" data-i18n-title="nav.settings" data-ui-icon="settings"></button>
-    <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-ui-icon="logout"></button>
   </div>
 </header>
 
@@ -30,8 +29,11 @@
     </div>
     <div id="sessions" data-i18n-label="sidebar.sessions"></div>
     <div class="sidebar-footer">
-      <button type="button" id="historyManage"><span data-ui-icon="history"></span><span data-i18n="sidebar.historyManage"></span></button>
-      <button type="button" id="batchArchive" data-i18n-title="sidebar.batchArchive" data-ui-icon="archive"></button>
+      <div class="sidebar-account">
+        <span class="sidebar-account-avatar" aria-hidden="true"><span id="sidebarAccountInitial" data-i18n="sidebar.accountInitial"></span><img id="sidebarAccountAvatar" alt="" hidden></span>
+        <span id="sidebarAccountName" data-i18n="chat.userName"></span>
+        <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-i18n-label="site.logout" data-ui-icon="logout"></button>
+      </div>
     </div>
 
   </aside>

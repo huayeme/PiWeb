@@ -8,7 +8,19 @@
   else {if(!image){image=document.createElement('img');image.dataset.memberAvatar='true';image.alt=member.name;image.className='avatar-picture';image.onload=()=>who.classList.add('avatar-ready');image.onerror=()=>who.classList.remove('avatar-ready');who.prepend(image);}if(image.getAttribute('src')!==member.avatar)image.src=member.avatar;}
   const body=who.parentElement?.querySelector('.body');if(body){let label=body.querySelector(':scope > .speaker-name[data-human-member]');if(member.name&&member.name!==t('chat.userName')){if(!label){label=document.createElement('div');label.className='speaker-name';label.dataset.humanMember='true';body.prepend(label);}if(label.textContent!==member.name)label.textContent=member.name;}else label?.remove();}
  }
- function set(value){member=value||{name:t('chat.userName'),avatar:''};document.querySelectorAll('.msg.user .who').forEach(paint);}
+ const accountName=document.getElementById('sidebarAccountName');
+ const accountInitial=document.getElementById('sidebarAccountInitial');
+ const accountAvatar=document.getElementById('sidebarAccountAvatar');
+ function paintAccount(){
+  const name=member.name||t('chat.userName');
+  accountName.textContent=accountName.title=name;
+  accountInitial.textContent=[...name][0];
+  if(!member.avatar){accountAvatar.hidden=true;accountAvatar.removeAttribute('src');}
+  else if(accountAvatar.getAttribute('src')!==member.avatar){accountAvatar.hidden=true;accountAvatar.src=member.avatar;}
+ }
+ accountAvatar.onload=()=>{accountAvatar.hidden=false;};
+ accountAvatar.onerror=()=>{accountAvatar.hidden=true;};
+ function set(value){member=value||{name:t('chat.userName'),avatar:''};paintAccount();document.querySelectorAll('.msg.user .who').forEach(paint);}
  new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node.nodeType!==1)continue;if(node.matches('.msg.user .who'))paint(node);node.querySelectorAll('.msg.user .who').forEach(paint);}}).observe(document.body,{childList:true,subtree:true});
  window.PiUserMember={set};
 })();

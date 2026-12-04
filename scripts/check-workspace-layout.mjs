@@ -17,6 +17,7 @@ const scripts = new Map([
   ['/i18n.js', new URL('../shared/i18n.js', import.meta.url)],
   ['/core/toast.js', new URL('core/toast.js', publicDir)],
   ['/core/ui-common.js', new URL('core/ui-common.js', publicDir)],
+  ['/core/member-identity.js', new URL('core/member-identity.js', publicDir)],
   ['/chat/workspace-ui.js', new URL('chat/workspace-ui.js', publicDir)],
   ['/chat/global-search.js', new URL('chat/global-search.js', publicDir)],
   ['/settings/settings-presentation.js', new URL('settings/settings-presentation.js', publicDir)],
@@ -175,7 +176,7 @@ for (const [mode, viewport, isMobile, theme] of [
       const s = getComputedStyle(el);
       return [s.borderRadius, s.padding, s.backgroundColor, s.boxShadow];
     });
-    assert.deepEqual(await menuStyle(menu.locator('.header-tools-menu')), await menuStyle(sidebar.locator('.session-menu')));
+    assert.deepEqual(await menuStyle(menu.locator('.header-tools-menu')), await menuStyle(sidebar.locator('.session-row .session-menu')));
     assert.equal(await menuState(summary), false, 'closed menu starts unhighlighted');
     if (!isMobile) {
       await summary.hover();
@@ -209,7 +210,18 @@ for (const [mode, viewport, isMobile, theme] of [
     await activate(details.locator('.x'));
     await details.waitFor({ state: 'detached' });
 
-    await activate(page.locator('#historyManage'));
+    const recent = sidebar.locator('.sidebar-section-header');
+    await activate(recent.getByRole('button', {name:'最近会话操作'}));
+    const recentMenu = recent.locator('.session-menu:popover-open');
+    await recentMenu.getByRole('button', {name:'批量归档'}).waitFor();
+    await activate(recentMenu.getByRole('button', {name:'历史管理'}));
+    const account = sidebar.locator('.sidebar-account');
+    await page.evaluate(() => {
+      PiUserMember.set({name:'测试用户', avatar:`data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>')}`, hidden:true});
+    });
+    await account.locator('img').waitFor();
+    assert.equal(await account.locator('#sidebarAccountName').textContent(), '测试用户');
+    assert.equal(await account.locator('#siteLogout').count(), 1);
     const rows = page.locator('dialog.history-dialog[open] .session-row');
     await rows.last().waitFor();
     assert.equal(await rows.count(), archivedTitles.length);

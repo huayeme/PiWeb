@@ -86,6 +86,8 @@
       'sidebar.sessionActions': '会话操作：{title}',
       'sidebar.sessionSettings': '会话设置',
       'sidebar.historyManage': '历史管理',
+      'sidebar.recentActions': '最近会话操作',
+      'sidebar.accountInitial': '用',
       'sidebar.collapse': '折叠会话列表',
       'chat.pane': 'AI 聊天',
       'chat.loading': '正在加载聊天…',

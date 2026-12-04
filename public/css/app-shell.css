@@ -54,16 +54,30 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 #sideToggle{flex:none;color:var(--dim)}
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-2) var(--sidebar-gutter) var(--space-10)}
-.sidebar-controls button,.sidebar-footer button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
+.sidebar-controls button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
 .sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card)}
-.sidebar-controls button:hover,.sidebar-footer button:hover{background:var(--fill)}
-.sidebar-controls button:active,.sidebar-footer button:active{background:var(--hover)}
-.sidebar-controls svg,.sidebar-footer svg{display:block;width:var(--action-icon);height:var(--action-icon);flex:none}
-@media(pointer:coarse){.sidebar-controls button,.sidebar-footer button{min-height:max(2.75rem,44px)}}
+.sidebar-controls button:hover{background:var(--fill)}
+.sidebar-controls button:active{background:var(--hover)}
+.sidebar-controls svg{display:block;width:var(--action-icon);height:var(--action-icon);flex:none}
+@media(pointer:coarse){.sidebar-controls button{min-height:max(2.75rem,44px)}}
 #sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sidebar-gutter) var(--space-6)}
 #sessions .dir-group + .dir-group{margin-top:var(--space-8)}
 .sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-caption);font-weight:500;color:var(--dim)}
-.sidebar-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) var(--sidebar-gutter) var(--space-6);color:var(--dim)}
+.sidebar-section-header{display:flex;align-items:center;justify-content:space-between;padding-inline-end:var(--sidebar-action-inset);margin-block-end:var(--space-1)}
+.sidebar-section-header .sidebar-section-title{padding-block:0}
+.sidebar-recent-more{width:var(--control-height);height:var(--action-size)}
+.sidebar-recent-more:has(+ .session-menu:popover-open){background:var(--fill);color:var(--fg)}
+.sidebar-footer{flex:none;padding:var(--space-3) var(--sidebar-gutter) var(--space-6)}
+.sidebar-account{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-3) var(--sidebar-inset);border-radius:var(--radius-card);background:var(--card);border:1px solid var(--line)}
+.sidebar-account-avatar{position:relative;display:grid;place-items:center;flex:none;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);color:var(--dim);font-weight:600}
+.sidebar-account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#sidebarAccountName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.sidebar-account #siteLogout{flex:none;color:var(--dim)}
+@media(pointer:coarse){
+  .sidebar-section-header{min-height:max(2.75rem,44px)}
+  .sidebar-recent-more,.sidebar-account #siteLogout{position:relative}
+  .sidebar-recent-more::after,.sidebar-account #siteLogout::after{content:"";position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:max(2.75rem,44px);height:max(2.75rem,44px)}
+}
 #side [hidden]{display:none!important}
 .sess{min-width:0;width:100%;position:relative;display:block;transition:background .16s var(--ease)}
 .sess[data-side="left"]{background:var(--fill)}

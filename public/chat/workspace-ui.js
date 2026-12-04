@@ -1,7 +1,5 @@
 
 (() => {
-  const historyTrigger=document.getElementById('historyManage');
-  historyTrigger.title=historyTrigger.ariaLabel=PiI18n.t('sidebar.historyManage');
   function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, status:setStatus, error:systemError}) {
     const $ = selector => document.querySelector(selector);
     const {escape:esc,shortPath} = ui;
@@ -48,8 +46,7 @@
         renderHistory(dialog, data);
       } catch(error) { if (version === historyVersion && dialog.open) setStatus('error',error.message); }
     }
-    $('#historyManage').onclick = async () => {
-      const button = $('#historyManage');
+    async function openHistory(button) {
       if (historyDialog?.open || button.disabled) return;
       button.disabled = true; button.setAttribute('aria-busy','true');
       button.title = t('history.reading');
@@ -65,8 +62,8 @@
         dialog.addEventListener('close', () => { historyVersion++; if (historyDialog === dialog) historyDialog = null; dialog.remove(); });
         view.open();
       } catch(error) {setStatus('error',error.message);}
-      finally {button.disabled=false;button.removeAttribute('aria-busy');button.title=t('history.title');}
-    };
+      finally {button.disabled=false;button.removeAttribute('aria-busy');button.title=t('sidebar.historyManage');}
+    }
     async function openSession(s) {
       const workspace = currentWorkspaceId || new URLSearchParams(location.search).get('workspace');
       if (workspace && s.workspaceId !== workspace) {
@@ -157,7 +154,6 @@
       trigger.type = 'button';
       trigger.title = trigger.ariaLabel = t('sidebar.sessionActions', {title:s.title || t('session.untitled')});
       trigger.innerHTML = ui.icons.more;
-      trigger.popoverTargetElement = menu;
       const settings = ui.element('button', 'session-settings-action');
       settings.type = 'button'; settings.title = settings.ariaLabel = t('sidebar.sessionSettings');
       settings.innerHTML = ui.icons.settings;
@@ -172,6 +168,13 @@
         item.addEventListener('click', () => menu.hidePopover(), {capture:true});
         menu.append(item);
       }
+      anchorMenu(trigger, menu);
+      row.append(trigger, menu);
+      return row;
+    };
+
+    function anchorMenu(trigger, menu) {
+      trigger.popoverTargetElement = menu;
       menu.addEventListener('beforetoggle', event => {
         if (event.newState !== 'open') return;
         const anchor = trigger.getBoundingClientRect();
@@ -182,23 +185,46 @@
         menu.style.setProperty('--session-menu-bottom', openBelow ? 'auto' : `${innerHeight - anchor.top + 4}px`);
         menu.style.setProperty('--session-menu-space', `${Math.max(0, (openBelow ? below : anchor.top) - 12)}px`);
       });
-      row.append(trigger, menu);
-      return row;
-    };
+    }
+
+    const recentHeader = ui.element('div', 'sidebar-section-header');
+    const recentTitle = ui.element('h2', 'sidebar-section-title', t('sidebar.recent'));
+    const recentTrigger = ui.element('button', 'ui-icon sidebar-recent-more');
+    recentTrigger.id = 'recentActions';
+    recentTrigger.type = 'button';
+    recentTrigger.title = recentTrigger.ariaLabel = t('sidebar.recentActions');
+    recentTrigger.innerHTML = ui.icons.more;
+    const recentMenu = ui.element('div', 'session-menu');
+    recentMenu.setAttribute('popover', 'auto');
+    anchorMenu(recentTrigger, recentMenu);
+    for (const [id, key, icon, run] of [
+      ['historyManage', 'sidebar.historyManage', 'history', openHistory],
+      ['batchArchive', 'sidebar.batchArchive', 'archive', batchArchive],
+    ]) {
+      const button = ui.element('button');
+      button.id = id;
+      button.type = 'button';
+      button.innerHTML = ui.icons[icon];
+      button.append(ui.element('span', '', t(key)));
+      button.onclick = () => {recentMenu.hidePopover(); void run(button);};
+      recentMenu.append(button);
+    }
+    recentHeader.append(recentTitle, recentTrigger, recentMenu);
 
     function paintSessionList() {
       const sessions = lastDir?.sessions || [];
       const groups = document.createDocumentFragment();
       for (const [key, entries] of [['sidebar.starred', sessions.filter(s => s.starred)], ['sidebar.recent', sessions.filter(s => !s.starred)]]) {
-        if (!entries.length) continue;
+        if (key === 'sidebar.starred' && !entries.length) continue;
         const group = ui.element('section', 'dir-group');
-        const label = ui.element('h2', 'sidebar-section-title', t(key));
-        const list = ui.element('div', 'dir-list');
-        list.append(...entries.map(sessEl));
-        group.append(label, list);
+        group.append(key === 'sidebar.recent' ? recentHeader : ui.element('h2', 'sidebar-section-title', t(key)));
+        if (entries.length) {
+          const list = ui.element('div', 'dir-list');
+          list.append(...entries.map(sessEl));
+          group.append(list);
+        } else if (!sessions.length) group.append(ui.element('div', 'dir-empty', t('workspace.noChats')));
         groups.append(group);
       }
-      if (!sessions.length) groups.append(ui.element('div', 'dir-empty', t('workspace.noChats')));
       sessionList.replaceChildren(groups);
     }
 
@@ -219,8 +245,7 @@
       } catch (error) { setStatus('error', error.message); }
       finally { button.disabled = false; }
     };
-    $('#batchArchive').onclick = async event => {
-      const button = event.currentTarget;
+    async function batchArchive(button) {
       if (button.disabled) return;
       const d = lastDir;
       if (!d) return;
@@ -248,7 +273,7 @@
         button.disabled = false;
         await Promise.all([refreshSessions(), refreshHistory()]);
       }
-    };
+    }
     async function renderSessions() {
       if (!capabilities.workspaces) return;
       let data;
