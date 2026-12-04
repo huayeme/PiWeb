@@ -53,6 +53,11 @@ main{position:relative;flex:1;display:flex;min-height:0}
 body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transparent;pointer-events:none}
 .side-head{flex:none;min-height:56px;display:flex;align-items:flex-start;gap:var(--sidebar-icon-gap);padding-block:calc((var(--app-header-height) - var(--action-size))/2) var(--space-4);padding-inline:calc(var(--sidebar-gutter) + var(--sidebar-inset)) calc(var(--sidebar-gutter) + var(--sidebar-icon-inset));color:var(--fg)}
 #workspace-info{flex:1;min-width:0}
+.workspace-loading{display:grid;grid-template-columns:minmax(0,1fr) var(--action-size);grid-template-rows:var(--action-size) 1.4em;gap:var(--row-text-gap);align-items:center}
+.workspace-loading-name{width:min(65%,9rem);height:var(--space-6)}
+.workspace-loading-path{grid-row:2;width:min(90%,13rem)}
+.workspace-loading-action{grid-column:2;grid-row:1;justify-self:center;width:var(--action-icon);height:var(--action-icon)}
+#side:not(:has(.sidebar-loading)) .workspace-loading{visibility:hidden}
 #sideToggle{flex:none;color:var(--dim)}
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-2) var(--sidebar-gutter) var(--space-10)}
@@ -265,7 +270,6 @@ body:not(.chat-loading) .chat-loading-hint{display:none}
 .chat-skeleton-lines{display:grid;gap:var(--space-4);padding-block:var(--space-3)}
 .chat-skeleton-lines .ui-skeleton-bar:nth-child(2){width:86%}
 .chat-skeleton-lines .ui-skeleton-bar:last-child{width:57%}
-.chat-loading #total{visibility:hidden}
 .chat-loading #send{opacity:.45;cursor:wait}
 html[data-show-thinking="false"] #chat details.thinking{display:none}
 

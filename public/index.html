@@ -20,7 +20,13 @@
 <main>
   <aside id="side">
     <div class="side-head">
-      <div id="workspace-info"></div>
+      <div id="workspace-info">
+        <div class="ui-skeleton workspace-loading" aria-hidden="true">
+          <span class="ui-skeleton-bar workspace-loading-name"></span>
+          <span class="ui-skeleton-bar workspace-loading-path"></span>
+          <span class="ui-skeleton-bar workspace-loading-action"></span>
+        </div>
+      </div>
       <button type="button" class="ghost" id="sideToggle" data-i18n-title="sidebar.collapse" data-ui-icon="sidebar" aria-controls="side"></button>
     </div>
     <div class="sidebar-controls">
@@ -67,7 +73,13 @@
     <footer>
       <div class="wrap">
 
-        <div id="statusbar"><span id="status" role="status" data-i18n="chat.idle"></span><span id="total">In 0 / Out 0 / Cost $0.00</span></div>
+        <div id="statusbar">
+          <div class="ui-skeleton composer-status-skeleton" aria-hidden="true">
+            <span class="ui-skeleton-bar composer-status-label"></span>
+            <span class="ui-skeleton-bar composer-status-action"></span>
+            <span class="ui-skeleton-bar composer-status-total"></span>
+          </div>
+          <span id="status" role="status" data-i18n="chat.idle"></span><span id="total">In 0 / Out 0 / Cost $0.00</span></div>
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
         <div class="composer">
           <div id="messageQuote" class="composer-quote" hidden></div>

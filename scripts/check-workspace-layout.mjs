@@ -30,7 +30,7 @@ const cwd = '/fixture/' + 'long-directory/'.repeat(8) + 'PiWeb';
 const workspaceId = 'c5d95800-8f53-4acf-8512-778280227ee5';
 const archivedTitles = ['很长的归档会话标题'.repeat(20), '第二条归档会话'];
 
-async function loadWorkspace(page, theme) {
+async function loadWorkspace(page, theme, beforeData) {
   // Use the real shell, styles, and workspace UI, with only the data layer stubbed.
   await page.route(`${origin}/**`, async route => {
     const url = new URL(route.request().url());
@@ -44,6 +44,7 @@ async function loadWorkspace(page, theme) {
     return route.fulfill({ status: 404 });
   });
   await page.goto(origin);
+  await beforeData?.();
   await page.evaluate(async ({ cwd, workspaceId, archivedTitles, theme }) => {
     PiI18n.setLocale('zh-CN');
     document.documentElement.dataset.theme = theme;
@@ -96,6 +97,23 @@ test('regional feedback and notices stay readable in both themes on a narrow scr
   await page.emulateMedia({reducedMotion:'no-preference'});
   const skeleton = page.locator('.chat-skeleton');
   assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'ui-skeleton-pulse');
+});
+
+test('workspace header and composer status have first-frame placeholders', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await loadWorkspace(page, 'light', async () => {
+    await page.locator('.workspace-loading').waitFor();
+    await page.locator('.composer-status-skeleton').waitFor();
+    assert.equal(await page.locator('#sideToggle').isVisible(), true);
+    assert.equal(await page.locator('#status').isVisible(), false);
+    assert.equal(await page.locator('#total').isVisible(), false);
+  });
+  await page.locator('.workspace-loading').waitFor({state:'detached'});
+  await page.evaluate(() => document.body.classList.remove('chat-loading'));
+  await page.locator('.composer-status-skeleton').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#status').isVisible(), true);
 });
 
 test('ordinary controls share the text font and code keeps its monospace font', {timeout:15000}, async t => {
