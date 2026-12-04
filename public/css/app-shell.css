@@ -17,10 +17,7 @@ code,pre{font-family:var(--mono);font-size:var(--fs-control)}
 
 header{position:relative;z-index:30;flex:0 0 auto;display:flex;align-items:center;gap:var(--space-5);height:var(--app-header-height);padding:0 var(--space-8);border-bottom:1px solid var(--hair);background:var(--glass);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);-webkit-user-select:none;user-select:none;padding-left:max(calc(var(--space-8) - (var(--action-size) - var(--action-icon)) / 2),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
 header > .header-actions{flex:none;display:flex;align-items:center;gap:var(--space-3);margin-inline-start:auto}
-.ui-dialog.global-search-dialog{width:min(36rem,calc(100vw - 2rem));background:var(--card)}
-.global-search-dialog>.sheet-head{padding:var(--space-5) var(--space-8)}
-.global-search-dialog>.sheet-search{padding:0 var(--space-8) var(--space-6)}
-.global-search-dialog>.global-search-panel{padding:0 var(--space-6) var(--space-6);background:var(--card)}
+.global-search-dialog>.global-search-panel{padding-block-start:0}
 .global-search-symbol svg{width:var(--action-icon);height:var(--action-icon)}
 .global-search-group+.global-search-group{border-block-start:1px solid var(--hair);margin-block-start:var(--space-2);padding-block-start:var(--space-2)}
 .global-search-heading,.global-search-status{padding:var(--space-3) var(--space-5);color:var(--dim);font-size:var(--fs-caption)}
@@ -289,9 +286,6 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 
 /* Workspace dialogs */
 /* Archived sessions use the same spaced, rounded rows as the sidebar. */
-.history-dialog>.sheet-head{padding:var(--space-3) var(--space-8)}
-.history-dialog .sheet-title{font-size:var(--fs-body);line-height:1.4}
-.history-dialog>.sheet-body{background:var(--card);padding:var(--space-8)}
 .history-list{display:grid;font-size:var(--fs-control);color:var(--dim)}
 .history-list>.session-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4);padding-inline-end:var(--space-2);border-radius:var(--radius-control)}
 .history-list>.session-row:is(:hover,:has(>.sess[aria-current="true"])){background:var(--fill)}
@@ -301,7 +295,6 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .history-list .sess .t{font-weight:500}
 .history-list .sess .s{font-size:var(--fs-caption);color:var(--dim)}
 .history-list .session-archive-action,.history-list .session-busy{position:static;transform:none;width:calc(var(--control-height) + var(--space-4));height:calc(var(--control-height) + var(--space-4))}
-.ui-dialog.workspace-details{width:min(92vw,30rem)}
 .workspace-directory{font:var(--fs-control)/1.6 var(--mono);color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .workspace-picker-search{margin-bottom:var(--space-6)}
 .workspace-picker-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4)}
@@ -317,10 +310,6 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-picker-form{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4);padding:var(--preference-row-block) var(--preference-row-inline)}
 .workspace-picker-form>.txt{flex:1 1 12rem;min-width:0}
 .workspace-picker-form>.ui-button{max-width:100%;white-space:normal}
-@media(max-width:760px),(max-height:480px){
- dialog.workspace-picker{width:100%;height:var(--view-height,100dvh);max-width:var(--view-width,100%);max-height:var(--view-height,100dvh);margin:0;border:0;border-radius:0}
- .workspace-picker>.sheet-body,.workspace-details>.sheet-body{padding:var(--space-8)}
-}
 
 @media (min-width:1280px){.wrap{max-width:60rem}}
 @media (min-width:821px){

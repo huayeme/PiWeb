@@ -342,7 +342,7 @@
         const details = document.createElement('button'); details.type = 'button'; details.className = 'ghost'; details.title = details.ariaLabel = t('workspace.details'); details.innerHTML = ui.icons.copy;
         const showDetails = () => {
           menu.open = false;
-          const view = ui.components.modal({title:t('workspace.details'),label:t('workspace.details'),className:'workspace-details ui-dialog ui-floating', sheet:false});
+          const view = ui.components.modal({title:t('workspace.details'),label:t('workspace.details'),className:'workspace-details ui-dialog', sheet:false});
           const dialog = view.dialog;
           const c = ui.components;
           const section = ui.element('div','ui-preferences');

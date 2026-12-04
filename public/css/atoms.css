@@ -225,11 +225,11 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 :where(.sheet-body,.modal-content,.ui-toolbar-scroll,.menu,.menu .list,.pop,.history-list,.tree-scroll,#sessions,#member-list,#member-editor,.composer-quote > .atts,.message-quote > div)::-webkit-scrollbar{display:none}
 
 body.sheet-open{overflow:hidden}
-.sheet-back{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:var(--space-12);background:var(--scrim);animation:fade .18s var(--ease)}
-.sheet{
-  position:relative;display:flex;flex-direction:column;min-width:0;width:min(100%,42rem);height:86dvh;max-height:100%;
-  border-radius:var(--radius-card);overflow:hidden;background:var(--card);border:1px solid var(--line);
-  box-shadow:var(--shadow-modal);animation:sheetIn .36s var(--ease);
+.sheet-back{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:var(--space-6);background:var(--scrim);animation:fade .18s var(--ease)}
+:is(.sheet,.ui-dialog){
+  position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;width:min(100%,64rem);height:min(100%,50rem);max-height:100%;
+  padding:0;border-radius:var(--radius-card);overflow:hidden;background:var(--card);color:var(--fg);border:1px solid var(--line);
+  box-shadow:var(--shadow);animation:sheetIn .36s var(--ease);
   container-type:inline-size;container-name:sheetlayout;
 }
 @keyframes sheetIn{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
@@ -242,51 +242,37 @@ body.sheet-open{overflow:hidden}
 .sheet-page .sheet-head .back svg{width:16px;height:16px}
 @media (prefers-reduced-motion:reduce){.sheet-page{transition:none}}
 .sheet-head,.sheet-search,.sheet-foot{flex-shrink:0;min-width:0}
-.sheet-head{display:flex;align-items:center;gap:var(--space-5);padding:var(--space-10) var(--space-12) var(--space-6);-webkit-user-select:none;user-select:none}
-.sheet-title{flex:1;min-width:0;font-size:var(--fs-heading);font-weight:600;overflow-wrap:anywhere}
-.sheet-search{padding:0 var(--space-12) var(--space-8)}
-.sheet-body{flex:1;min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);padding:var(--space-12)}
-.sheet-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);padding:var(--space-6) var(--space-12);background:var(--card);border-top:1px solid var(--hair)}
+.sheet-head{display:flex;align-items:center;gap:var(--space-5);padding:var(--space-3) var(--space-8);border-bottom:1px solid var(--hair);-webkit-user-select:none;user-select:none}
+.sheet-title{flex:1;min-width:0;font-size:var(--fs-body);font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.sheet-search{padding:var(--space-6) var(--space-8)}
+.sheet-body{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-wrap:anywhere;overscroll-behavior:contain;background:var(--card);padding:var(--space-8)}
+.sheet-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);padding:var(--space-6) var(--space-8);background:var(--card);border-top:1px solid var(--hair)}
 .sheet-foot .foot-note{flex:1 1 160px;overflow-wrap:anywhere}
 @container sheetlayout (max-width:480px){
- .sheet-head{flex-wrap:wrap}
- .sheet-head .sheet-title{flex:1 1 120px}
  .sheet-foot{justify-content:flex-end}
  .sheet-foot>button{flex:0 1 auto}
  .sheet-foot .foot-note:empty{flex:1 1 0;min-width:0}
  .sheet-foot .foot-note:not(:empty){flex-basis:100%}
 }
 @media(max-width:760px){
- .sheet{width:100%;height:100%;max-height:100%;border-radius:0;border:0;animation:sheetUp .3s var(--ease)}
+ :is(.sheet,.ui-dialog){width:100%;height:100%;border-radius:0;border:0;box-shadow:none;animation:sheetUp .3s var(--ease)}
  @keyframes sheetUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
  .sheet-back{padding:0}
- .sheet-head{padding:var(--space-8) var(--space-8) var(--space-6)}
- .sheet-search{padding:0 var(--space-8) var(--space-8)}
- .sheet-body{padding:var(--space-8)}
- .sheet-foot{padding:var(--space-6) var(--space-8);padding-bottom:max(var(--space-6),env(safe-area-inset-bottom))}
+ .sheet-foot{padding-bottom:max(var(--space-6),env(safe-area-inset-bottom))}
 }
 /* Top-layer dialogs are positioned independently of the chat shell. */
 dialog:is(.sheet,.ui-dialog){
   position:fixed;inset:var(--view-top,0px) calc(100% - var(--view-left,0px) - var(--view-width,100%))
     calc(100% - var(--view-top,0px) - var(--view-height,100dvh)) var(--view-left,0px);
+  margin:auto;max-width:calc(var(--view-width,100%) - 2 * var(--space-6));
+  height:min(calc(var(--view-height,100dvh) - 2 * var(--space-6)),50rem);
 }
-dialog.sheet{padding:0;color:var(--fg);max-width:calc(var(--view-width,100%) - 48px);height:calc(var(--view-height,100dvh) * .86)}
-dialog.sheet:not([open]){display:none}
-dialog.sheet::backdrop{background:var(--scrim)}
-@media(max-width:760px){dialog.sheet{width:100%;height:var(--view-height,100dvh);max-width:var(--view-width,100%);max-height:var(--view-height,100dvh);margin:0}}
-
-.ui-dialog{width:min(42rem,94vw);max-width:calc(var(--view-width,100%) - 32px);max-height:calc(var(--view-height,100dvh) * .86);padding:0;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--bg);color:var(--fg);box-shadow:var(--shadow-modal);overflow:hidden;container-type:inline-size;container-name:sheetlayout;min-width:0;min-height:0}
-.ui-dialog[open]{display:flex;flex-direction:column}
-.ui-dialog:not([open]){display:none}
-.ui-dialog::backdrop{background:var(--scrim)}
-.ui-dialog:focus{outline:none}
-.ui-dialog>.sheet-head{background:var(--card)}
-.ui-dialog .sheet-head{flex-shrink:0}
-.ui-dialog>.sheet-body{flex:1 1 auto}
-.ui-dialog .sheet-body{overflow-wrap:anywhere}
-@media(max-width:760px){.ui-dialog{max-width:var(--view-width,100%);width:100%;max-height:var(--view-height,100dvh);border-radius:0;border:0}}
-.ui-dialog.ui-floating{width:min(42rem,94vw);max-width:calc(var(--view-width,100%) - 32px);max-height:calc(var(--view-height,100dvh) * .86);border:1px solid var(--line);border-radius:var(--radius-card)}
-.sheet.ui-floating,dialog.sheet.ui-floating{width:min(42rem,94vw);height:auto;max-width:calc(var(--view-width,100%) - 32px);max-height:calc(var(--view-height,100dvh) * .86);margin:auto;border:1px solid var(--line);border-radius:var(--radius-card)}
+dialog:is(.sheet,.ui-dialog):not([open]){display:none}
+dialog:is(.sheet,.ui-dialog)::backdrop{background:var(--scrim)}
+dialog:is(.sheet,.ui-dialog):focus{outline:none}
+@media(max-width:760px){
+ dialog:is(.sheet,.ui-dialog){margin:0;height:var(--view-height,100dvh);max-width:var(--view-width,100%);max-height:var(--view-height,100dvh)}
+}
 
 dialog.modal-back{margin:0;max-width:none;max-height:none;border:0;outline:none;background:transparent;color:var(--fg)}
 dialog.modal-back:not([open]){display:none}

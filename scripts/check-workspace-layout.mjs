@@ -269,6 +269,7 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.equal(await account.locator('#siteLogout').count(), 1);
     const rows = page.locator('dialog.history-dialog[open] .session-row');
     await rows.last().waitFor();
+    if (!isMobile) await page.mouse.move(viewport.width - 1, viewport.height - 1);
     assert.equal(await rows.count(), archivedTitles.length);
     assert.deepEqual(await rows.locator('.session-title').allTextContents(), archivedTitles);
     for (const row of await rows.all()) {
@@ -392,6 +393,49 @@ test('modal selects stay anchored through the desktop dialog animation', {timeou
   await dialog.evaluate(node => node.close());
   await page.locator('dialog .menu.dd').waitFor({state:'detached'});
   assert.equal(await page.locator('dialog .custom-sel').getAttribute('aria-expanded'), 'false');
+});
+
+test('content dialogs share the settings frame while confirmations stay compact', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  await loadWorkspace(page, 'light');
+  for (const height of [900,480]) {
+    await page.setViewportSize({width:1280,height});
+    const frames = await page.evaluate(() => {
+      const ui = PiUI.components;
+      const inspect = panel => {
+        const rect = panel.getBoundingClientRect();
+        const style = getComputedStyle(panel);
+        const head = getComputedStyle(panel.querySelector('.sheet-head'));
+        return {x:rect.x,y:rect.y,width:rect.width,height:rect.height, radius:style.borderRadius,
+          surface:style.backgroundColor, shadow:style.boxShadow, headPadding:head.padding};
+      };
+      const settings = ui.sheet({title:'Settings',className:'settings-sheet'});
+      document.body.append(settings.back);
+      const reference = inspect(settings.sheet);
+      settings.back.remove();
+      const panels = [
+        ['global-search-dialog ui-dialog',false], ['history-dialog ui-dialog',false], ['workspace-details ui-dialog',false],
+        ['workspace-picker ui-dialog',true], ['settings-detail-sheet',true], ['prompt-editor settings-sheet',true],
+      ].map(([className,sheet]) => {
+        const modal = ui.modal({title:'Content',className,sheet});
+        modal.open();
+        const frame = inspect(modal.dialog);
+        modal.dialog.close();
+        modal.dialog.remove();
+        return frame;
+      });
+      return {reference,panels};
+    });
+    for (const panel of frames.panels) assert.deepEqual(panel, frames.reference);
+    assert.equal(frames.reference.width, 1024);
+    assert.equal(frames.reference.height, Math.min(height - 24, 800));
+  }
+  await page.evaluate(() => { void PiUI.confirm('Confirm', '', 'OK'); });
+  const confirm = page.locator('dialog.modal-back[open] .modal');
+  const box = await confirm.boundingBox();
+  assert.ok(box.width < 512 && box.height < 240);
 });
 
 test('dialogs, notices, and selects stay within the mobile keyboard viewport', {timeout:20000}, async t => {

@@ -19,7 +19,7 @@
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-expanded', 'false');
     input.setAttribute('aria-controls', 'globalSearchResults');
-    const view = components.modal({title:label, sheet:false, className:'ui-dialog ui-floating global-search-dialog', onClose:dismiss, dismissOnBackdrop:true});
+    const view = components.modal({title:label, sheet:false, className:'ui-dialog global-search-dialog', onClose:dismiss, dismissOnBackdrop:true});
     const {dialog, body:panel} = view;
     const field = element('div', 'sheet-search');
     field.append(root);
