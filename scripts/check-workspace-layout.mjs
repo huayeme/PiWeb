@@ -247,6 +247,7 @@ for (const [mode, viewport, isMobile, theme] of [
     const path = details.locator('.workspace-directory');
     const copy = details.locator('.workspace-copy');
     assert.equal(await path.textContent(), cwd, 'workspace details still show the path');
+    assert.equal(await details.locator('.set-group').evaluate(el => getComputedStyle(el).borderTopWidth), '0px');
     const [pathBox, copyBox] = await Promise.all([path.boundingBox(), copy.boundingBox()]);
     assert.equal(copyBox.x - (pathBox.x + pathBox.width), 8,
       'the path and copy button have an 8px gap at the default font size');
@@ -402,6 +403,7 @@ test('content dialogs share the settings frame while confirmations stay compact'
   await loadWorkspace(page, 'light');
   for (const height of [900,480]) {
     await page.setViewportSize({width:1280,height});
+    await page.waitForFunction(height => document.documentElement.style.getPropertyValue('--view-height') === `${height}px`, height);
     const frames = await page.evaluate(() => {
       const ui = PiUI.components;
       const inspect = panel => {

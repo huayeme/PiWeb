@@ -345,7 +345,7 @@
           const view = ui.components.modal({title:t('workspace.details'),label:t('workspace.details'),className:'workspace-details ui-dialog', sheet:false});
           const dialog = view.dialog;
           const c = ui.components;
-          const section = ui.element('div','ui-preferences');
+          const section = ui.element('div','ui-preferences ui-preferences-flat');
           const name = ui.element('span', '', d.label);
           const directory = ui.element('div', 'workspace-directory'); directory.setAttribute('aria-label', t('workspace.fullPath'));
           const copy = ui.element('button','ui-icon workspace-copy'); copy.type='button'; copy.title=copy.ariaLabel=t('workspace.copyPath'); copy.innerHTML=ui.icons.copy;

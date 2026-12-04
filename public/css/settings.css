@@ -178,6 +178,8 @@
 .ui-preferences .set-sec-head .st{font-size:var(--fs-control);font-weight:600;letter-spacing:normal}
 .ui-preferences .set-group{border:1px solid var(--hair)}
 .ui-preferences .set-group>.set-item{padding:var(--preference-row-block) var(--preference-row-inline);background:none}
+.ui-preferences-flat{--preference-row-inline:0px}
+.ui-preferences-flat .set-group{border:0;border-radius:0;background:transparent}
 .ui-preferences .set-head{min-height:var(--control-height);gap:var(--space-5)}
 .ui-preferences .set-label{overflow-wrap:anywhere}
 .settings-content .dlg-provider:hover{background:var(--hover)}

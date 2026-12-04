@@ -206,6 +206,28 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await left.locator('#input').isVisible(), true);
     assert.equal(await left.locator('#sessions').isVisible(), true);
   });
+  await t.test('a directory mention highlights the full row including its browse action', async () => {
+    const matcher = /\/api\/workspace-files(?:\?|$)/;
+    const entries = [{name:'目录',relative:'folder',path:`${a}/folder`,directory:true}];
+    const composer = input(left);
+    await left.route(matcher, route => route.fulfill({json:{entries}}));
+    try {
+      await composer.fill('@');
+      const selected = left.locator('#mentionMenu .mention-row:has([aria-selected="true"])');
+      await selected.waitFor();
+      const styles = await selected.evaluate(row => ({
+        row:getComputedStyle(row).backgroundColor,
+        option:getComputedStyle(row.querySelector('.item')).backgroundColor,
+        hasBrowse:!!row.querySelector('.mention-browse'),
+      }));
+      assert.equal(styles.hasBrowse, true);
+      assert.notEqual(styles.row, 'rgba(0, 0, 0, 0)');
+      assert.equal(styles.option, 'rgba(0, 0, 0, 0)');
+    } finally {
+      await composer.fill('');
+      await left.unroute(matcher);
+    }
+  });
   await t.test('phone header and composer follow the keyboard viewport', async () => {
     const viewport = left.viewportSize();
     const composer = input(left);
@@ -715,6 +737,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await trigger.click();
     await current.getByRole('button', {name:'会话设置', exact:true}).click();
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['成员', '模型与权限', '会话操作']);
+    assert.ok(await dialog.locator('.set-group').evaluateAll(groups =>
+      groups.length > 0 && groups.every(group => getComputedStyle(group).borderTopWidth === '0px')));
     const ai = dialog.locator('[data-member-id="ai"]');
     const human = dialog.locator('[data-member-id="user"]');
     const prompt = dialog.getByRole('textbox', {name:'角色提示词', exact:true});

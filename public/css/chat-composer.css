@@ -87,8 +87,11 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .message-quote{margin:0 0 var(--space-5)}
 .message-quote div{max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .message-quote .atts{margin-top:var(--space-4)}
-.mention-row{display:flex;align-items:center;gap:var(--space-2)}
+.mention-row{display:flex;align-items:center;gap:var(--space-2);padding-inline-end:var(--space-2);border-radius:var(--radius-control)}
+.mention-row:is(:hover,:has(>.item[aria-selected="true"])){background:var(--fill)}
+.mention-row:has(>.item:active){background:var(--hover)}
 .mention-row .item{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.mention-row>.item:is(:hover,:active,[aria-selected="true"]){background:transparent}
 .mention-browse{flex:none}
 
 /* Command and emoji menus */
