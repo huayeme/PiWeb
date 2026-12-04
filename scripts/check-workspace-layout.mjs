@@ -247,6 +247,17 @@ for (const [mode, viewport, isMobile, theme] of [
       assert.ok(title.x > info.x && title.x + title.width < info.x + info.width,
         'history text is inset from both edges of its hover surface');
     }
+    if (!isMobile) {
+      const row = rows.first();
+      const info = row.locator('.sess');
+      await info.hover();
+      const highlight = await row.evaluate(el => getComputedStyle(el).backgroundColor);
+      assert.notEqual(highlight, 'rgba(0, 0, 0, 0)', 'hover highlights the entire history row');
+      assert.equal(await info.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+      await row.locator('.session-archive-action').hover();
+      assert.equal(await row.evaluate(el => getComputedStyle(el).backgroundColor), highlight,
+        'the highlight continues through the restore column');
+    }
     assert.equal(await rows.first().evaluate(el => getComputedStyle(el, '::before').content), 'none');
     assert.deepEqual(await rows.last().evaluate(el => {
       const {height, insetInlineStart, insetInlineEnd} = getComputedStyle(el, '::before');
