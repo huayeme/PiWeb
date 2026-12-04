@@ -211,8 +211,6 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .menu .item .meta{font-size:var(--fs-caption);color:var(--faint);font-variant-numeric:tabular-nums}
 .menu:has(.model-search){overflow:hidden;display:flex;flex-direction:column}
 .menu .model-search{flex:none;margin:var(--space-1) var(--space-1) var(--space-3)}
-.model-search>input{width:100%;height:var(--control-height);padding:0 var(--space-5);border-radius:var(--radius-control);font-size:var(--fs-control);border:1px solid var(--line);background:var(--fill);color:var(--fg);outline:none}
-.model-search>input:focus{border-color:var(--blue)}
 .menu .list{flex:1 1 auto;min-height:0;overflow:auto}
 .menu .list .none,.menu .none{padding:var(--space-5);font-size:var(--fs-control);color:var(--faint)}
 .menu.emoji-menu{display:grid;grid-template-columns:repeat(8,1fr);gap:var(--space-1);width:308px;min-width:0;max-height:240px;padding:var(--space-4)}

@@ -220,9 +220,7 @@
 }
 @media(min-width:761px) and (pointer:fine){
  .settings-sheet .settings-nav-item{min-height:2rem}
- .settings-sheet .settings-sidebar .sheet-search input{height:1.75rem}
- .settings-sheet .settings-sidebar .ui-search-glyph svg,.settings-sheet .settings-nav-icon svg{width:1rem;height:1rem}
- .settings-sheet .settings-sidebar .ui-search-clear{width:1.75rem;height:1.75rem}
+ .settings-sheet .settings-sidebar .settings-nav-icon svg{width:1rem;height:1rem}
 }
 @media(max-width:760px){
  .settings-sheet .settings-content{--preference-row-block:var(--space-6)}

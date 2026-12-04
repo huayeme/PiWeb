@@ -402,8 +402,8 @@
       const list = ui.element('div','workspace-picker-list');
       const history = c.section(t('workspace.history'));
       const more = c.button(t('workspace.expandAll'), {onClick:() => { expanded = !expanded; render(); more.focus(); }});
-      const search = c.search({label:t('workspace.searchLabel'),placeholder:t('workspace.searchPlaceholder'),onChange:() => render()});
-      search.root.classList.add('ui-toolbar-kit', 'workspace-picker-search');
+      const search = c.searchField({label:t('workspace.searchLabel'),placeholder:t('workspace.searchPlaceholder'),icon:true,onChange:() => render()});
+      search.root.classList.add('workspace-picker-search');
       history.append(search.root,list,more);
 
       const input = c.input({label:t('workspace.pathLabel'),placeholder:'/home/…'});
