@@ -43,7 +43,7 @@ main{position:relative;flex:1;display:flex;min-height:0}
   --row-title-size:var(--fs-body);--row-line-height:1.4;
   --row-hit-height:36px;--row-text-gap:var(--space-1);
   position:relative;flex:0 0 var(--sidebar-width,clamp(18rem,22vw,22.5rem));width:var(--sidebar-width,clamp(18rem,22vw,22.5rem));display:flex;flex-direction:column;min-height:0;
-  border-right:1px solid color-mix(in srgb,var(--hair) 65%,transparent);background:var(--side);padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box;
+  border-right:1px solid color-mix(in srgb,var(--hair) 65%,transparent);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--side);padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box;
   font-size:var(--fs-control);line-height:1.4;
   transition:width .34s var(--ease),flex-basis .34s var(--ease),opacity .24s var(--ease),border-color .34s var(--ease);
 }
