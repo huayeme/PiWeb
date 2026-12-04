@@ -18,9 +18,6 @@ const scripts = new Map([
   ['/core/toast.js', new URL('core/toast.js', publicDir)],
   ['/core/ui-common.js', new URL('core/ui-common.js', publicDir)],
   ['/core/member-identity.js', new URL('core/member-identity.js', publicDir)],
-  ['/settings/prompt-rules.js', new URL('settings/prompt-rules.js', publicDir)],
-  ['/settings/prompt-settings.js', new URL('settings/prompt-settings.js', publicDir)],
-  ['/chat/chat-rules.js', new URL('chat/chat-rules.js', publicDir)],
   ['/chat/workspace-ui.js', new URL('chat/workspace-ui.js', publicDir)],
   ['/chat/global-search.js', new URL('chat/global-search.js', publicDir)],
   ['/settings/settings-presentation.js', new URL('settings/settings-presentation.js', publicDir)],
@@ -57,7 +54,6 @@ async function loadWorkspace(page, theme, beforeData) {
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
       capabilities: { workspaces: true },
-      request: async () => ({ok:true, json:async () => ({dir:cwd,content:'',sources:[],readParentAgents:true})}),
       data: {
         read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true}] }] }),
         run: async (_, __, render) => render(),
@@ -151,12 +147,23 @@ test('ordinary controls share the text font and code keeps its monospace font', 
   assert.deepEqual(fonts, {step:true, placeholder:true, digits:'tabular-nums', chip:true, code:true, patterns:true, chineseHint:true, sharedCjk:true});
 });
 
+const menuState = summary => summary.evaluate(el => {
+  const { color, backgroundColor } = getComputedStyle(el);
+  const probe = document.createElement('span');
+  probe.style.color = 'var(--fg)';
+  probe.style.backgroundColor = 'var(--fill)';
+  el.append(probe);
+  const expected = getComputedStyle(probe);
+  const matches = color === expected.color && backgroundColor === expected.backgroundColor;
+  probe.remove();
+  return matches;
+});
 
 for (const [mode, viewport, isMobile, theme] of [
   ['phone', { width: 320, height: 560 }, true, 'dark'],
   ['desktop', { width: 1280, height: 900 }, false, 'light'],
 ]) {
-  test(`workspace settings and session menus on ${mode}`, { timeout: 20000 }, async t => {
+  test(`workspace menu and dialogs on ${mode}`, { timeout: 20000 }, async t => {
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport, isMobile, hasTouch: isMobile, reducedMotion: 'reduce' });
@@ -166,7 +173,8 @@ for (const [mode, viewport, isMobile, theme] of [
     await loadWorkspace(page, theme);
     if (isMobile) await page.locator('#nav').tap();
 
-    const workspaceSettings = page.locator('.workspace-settings-trigger');
+    const menu = page.locator('.workspace-menu');
+    const summary = menu.locator('summary');
     const activate = locator => isMobile ? locator.tap() : locator.click();
     const sidebar = page.locator('#side');
     const header = page.locator('body > header');
@@ -176,7 +184,7 @@ for (const [mode, viewport, isMobile, theme] of [
     const headerBox = await header.boundingBox();
     assert.equal(sideBox.y, headerBox.y, 'sidebar starts at the top of the header');
     if (!isMobile) assert.equal(sideBox.x + sideBox.width, headerBox.x, 'desktop header starts after sidebar');
-    const menuBox = await workspaceSettings.boundingBox();
+    const menuBox = await summary.boundingBox();
     const toggleBox = await sideToggle.boundingBox();
     assert.ok(toggleBox.x >= menuBox.x + menuBox.width, 'sidebar toggle sits to the right of workspace actions');
     const centerY = box => box.y + box.height / 2;
@@ -195,6 +203,10 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.equal(await openSidebar.getAttribute('aria-expanded'), 'false');
     await activate(openSidebar);
     assert.equal(await openSidebar.getAttribute('aria-expanded'), 'true');
+    const menuStyle = locator => locator.evaluate(el => {
+      const s = getComputedStyle(el);
+      return [s.borderRadius, s.padding, s.backgroundColor, s.boxShadow];
+    });
     const assertMenuAnchor = async (trigger, panel) => {
       await panel.waitFor();
       const [a, p] = await Promise.all([trigger.boundingBox(), panel.boundingBox()]);
@@ -202,14 +214,36 @@ for (const [mode, viewport, isMobile, theme] of [
       assert.ok(Math.abs(p.x - expectedX) < 1, 'menu opens rightward from the trigger unless clamped by the viewport');
       assert.ok(Math.abs(p.y - a.y - a.height - 6) < 1, 'menu clears the trigger with a shared gap');
     };
+    assert.deepEqual(await menuStyle(menu.locator('.header-tools-menu')), await menuStyle(sidebar.locator('.session-row .session-menu')));
     const sessionTrigger = sidebar.locator('.session-more');
     await activate(sessionTrigger);
     await assertMenuAnchor(sessionTrigger, sidebar.locator('.session-row .session-menu:popover-open'));
     await page.keyboard.press('Escape');
-    await activate(workspaceSettings);
-    const details = page.getByRole('dialog', {name:'工作区设置', exact:true});
-    await details.getByRole('textbox', {name:'项目提示词', exact:true}).waitFor();
-    for (const label of ['工作区名称', '工作区路径']) await details.getByRole('textbox', {name:label, exact:true}).waitFor();
+    assert.equal(await menuState(summary), false, 'closed menu starts unhighlighted');
+    if (!isMobile) {
+      await summary.hover();
+      assert.equal(await menuState(summary), true, 'menu has a visible hover state');
+    }
+    await activate(summary);
+    await assertMenuAnchor(summary, menu.locator('.header-tools-menu'));
+    if (!isMobile) await page.mouse.move(viewport.width - 1, viewport.height - 1);
+    assert.equal(await menu.evaluate(el => el.open), true);
+    assert.equal(await menuState(summary), true, 'open menu stays highlighted without hover');
+    if (isMobile) {
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await cdp.send('DOM.enable');
+        await cdp.send('CSS.enable');
+        const {root} = await cdp.send('DOM.getDocument');
+        const {nodeId} = await cdp.send('DOM.querySelector', {nodeId:root.nodeId, selector:'.workspace-menu > summary'});
+        await cdp.send('CSS.forcePseudoState', {nodeId, forcedPseudoClasses:['active']});
+        assert.equal(await menuState(summary), true, 'open highlight wins over a lingering touch press');
+        await cdp.send('CSS.forcePseudoState', {nodeId, forcedPseudoClasses:[]});
+      } finally { await cdp.detach(); }
+    }
+
+    await activate(menu.getByRole('button', { name: '工作区详情' }));
+    const details = page.locator('dialog.workspace-details[open]');
     const path = details.locator('.workspace-directory');
     const copy = details.locator('.workspace-copy');
     assert.equal(await path.textContent(), cwd, 'workspace details still show the path');
