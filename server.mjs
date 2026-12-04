@@ -851,7 +851,7 @@ async function runCommand(req, res) {
       if (!rest) return reply({ open: "model" });
       const result=await commands.applySetting('model',rest);
       if(!result)return reply({open:'model',query:rest});
-      return reply({text:`Model: ${result.model.slice(result.model.indexOf('/')+1)}`});
+      return reply({text:t('cmd.currentModel', {model:result.model.slice(result.model.indexOf('/')+1)})});
     }
 
     if (name === "thinking") {
@@ -1019,7 +1019,7 @@ const globalRequest = health.create("globalRoutes", () => createGlobalRequestHan
 
 function startFallback() {
   const server = http.createServer((_req, res) => {
-    sendSiteJson(res, 503, { error: 'PiWeb could not start.', code: 'STARTUP_FAILED' });
+    sendSiteJson(res, 503, { error: t('error.serviceUnavailable'), code: 'STARTUP_FAILED' });
   });
   server.on('error', (e) => console.error("[PiWeb] fallback server failed:", e.message));
   server.listen(PORT, HOST, () => console.log(`[PiWeb] fallback mode http://${HOST}:${PORT}`));

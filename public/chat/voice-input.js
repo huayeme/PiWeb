@@ -49,8 +49,10 @@
         if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error(t('voice.needSecureContext'));
         let status = await (await chatFetch('/api/voice', { signal: AbortSignal.timeout(rules.statusTimeoutMs) })).json();
         if (!status.ready) {
-          const size = status.bytes ? t('voice.approxSize', { mb: Math.round(status.bytes / 1000000) }) : '';
-          if (!status.preparing && !(await PiUI.confirm(t('voice.prepareTitle'), t('voice.prepareBody', { size }), t('voice.prepareOk')))) return;
+          const description = status.bytes
+            ? t('voice.prepareBody', { size: t('voice.approxSize', { mb: Math.round(status.bytes / 1000000) }) })
+            : t('voice.prepareBodyWithoutSize');
+          if (!status.preparing && !(await PiUI.confirm(t('voice.prepareTitle'), description, t('voice.prepareOk')))) return;
           if (!status.preparing) await chatFetch('/api/voice', { method: 'POST', signal: AbortSignal.timeout(rules.statusTimeoutMs) });
           do {
             progress(status.progress || t('voice.preparing'));

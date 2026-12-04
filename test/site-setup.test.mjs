@@ -295,7 +295,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await open.click();
     const fallback = picker.getByRole('button', {name:'在新标签页打开', exact:true});
     await fallback.waitFor();
-    await notice.getByText(/自动打开被拦截/).waitFor();
+    await notice.getByText('浏览器阻止了自动打开。请选择「在新标签页打开」。', {exact:true}).waitFor();
     const [tab] = await Promise.all([context.waitForEvent('page'), fallback.click()]);
     await tab.waitForURL(url => url.searchParams.has('workspace'));
     assert.deepEqual(attempts, [tab.url(), tab.url()]);
@@ -306,7 +306,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const historyRow = historyPicker.locator('.workspace-picker-open').filter({has:left.getByText(b.split('/').at(-1), {exact:true})});
     await left.evaluate(() => { window.blockWorkspacePopup = true; });
     await historyRow.click();
-    await notice.getByText('自动打开被拦截，请再点击一次该工作区。', {exact:true}).waitFor();
+    await notice.getByText('浏览器阻止了自动打开。请重新选择该工作区。', {exact:true}).waitFor();
     assert.ok(await historyPicker.getByRole('form').getByRole('button', {name:'打开', exact:true}).isVisible());
     const [historyTab] = await Promise.all([context.waitForEvent('page'), historyRow.click()]);
     await historyTab.waitForURL(url => url.searchParams.has('workspace'));
@@ -356,7 +356,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await t.test('an empty branch panel stays empty after returning to the app', async () => {
       const branchResponse = () => page.waitForResponse(res => new URL(res.url()).pathname === '/api/tree' && res.ok());
       const [initial] = await Promise.all([branchResponse(), page.locator('#treePreviewToggle').tap()]);
-      const empty = page.locator('#treePreview').getByText('开始聊天后，这里会显示会话分支', {exact:true});
+      const empty = page.locator('#treePreview').getByText('发送消息后将显示会话分支', {exact:true});
       await empty.waitFor();
       const [resumed] = await Promise.all([branchResponse(), page.evaluate(() => {
         Object.defineProperty(document, 'hidden', {configurable:true, value:true});
@@ -440,7 +440,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const password = settings.getByRole('button', {name:'更改站点密码', exact:true});
     const check = settings.getByRole('button', {name:'检查更新', exact:true});
     const defaults = settings.getByText('默认服务商', {exact:true});
-    const enter = settings.getByRole('switch', {name:'手机和平板用 Enter 换行', exact:true});
+    const enter = settings.getByRole('switch', {name:'在手机和平板上按 Enter 换行', exact:true});
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '对话', '服务商与模型', '提示词', '工具与扩展', '网络与重试', '站点安全', '软件更新', '恢复默认']);
     assert.equal(await category('外观').getAttribute('aria-current'), 'page');
     assert.equal(await content.getByRole('heading').count(), 0);
@@ -470,7 +470,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await left.locator('html').getAttribute('data-theme'), 'dark');
     const thinking = settings.getByRole('switch', {name:'显示思考过程', exact:true});
     await thinking.waitFor();
-    assert.equal(await content.getByText('不影响思考档位和费用。', {exact:true}).count(), 0);
+    assert.equal(await content.getByText('不影响思考级别和费用。', {exact:true}).count(), 0);
     const fields = await content.locator('[data-key]').evaluateAll(rows => rows.map(row => row.dataset.key).sort());
     assert.deepEqual(fields, SETTINGS.map(field => field.key).sort());
     const original = await thinking.getAttribute('aria-checked');
@@ -486,7 +486,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await defaults.waitFor();
     assert.equal(await category('服务商与模型').getAttribute('aria-current'), 'page');
     assert.equal(await content.getByRole('heading').count(), 0);
-    assert.equal(await content.getByText('较高档位会增加响应时间和费用。', {exact:true}).count(), 0);
+    assert.equal(await content.getByText('较高的思考级别会增加响应时间和费用。', {exact:true}).count(), 0);
     await add.click();
     const providers = settings.getByRole('dialog', {name:'添加账户', exact:true});
     const provider = providers.locator('.dlg-provider').first();
@@ -527,7 +527,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     ]);
     assert.equal(promptSaved.ok(), true);
     assert.equal((await promptSaved.json()).content, 'Fixture system prompt');
-    const savedNote = '已保存，从下一次发送开始使用';
+    const savedNote = '提示词已保存，将从下一条消息起生效';
     await prompt.locator('.sheet-foot [role=status]').filter({hasText:savedNote}).waitFor();
     const toast = prompt.locator('.toast').getByText(savedNote);
     await toast.waitFor();
@@ -566,7 +566,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await content.locator('.set-sec-head:visible').getByText('软件更新', {exact:true}).waitFor();
     assert.equal(await password.isVisible(), false);
     await search.fill('没有这个设置');
-    await settings.getByText('没有匹配的设置项').waitFor();
+    await settings.getByText('未找到匹配的设置项').waitFor();
     await search.press('Escape');
     await password.waitFor();
     assert.equal(await category('站点安全').getAttribute('aria-current'), 'page');
@@ -618,7 +618,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     try {
       await reset.click();
       await confirmation.getByRole('button', {name:'恢复默认', exact:true}).click();
-      await settings.getByText('已恢复为默认值，点击保存后生效。', {exact:true}).waitFor();
+      await settings.getByText('默认值已填入，保存后生效。', {exact:true}).waitFor();
       assert.deepEqual(pending, []);
       assert.equal(await reset.isDisabled(), true);
       await settings.getByRole('button', {name:/^保存 \d+ 项$/}).click();
@@ -651,15 +651,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       await dialog.getByLabel('模型 ID', {exact:true}).fill('fixture-model');
       await save.click();
       await dialog.getByText('请检查标记的字段。').waitFor();
-      assert.equal(await dialog.getByLabel('Base URL').getAttribute('aria-invalid'), 'true');
+      assert.equal(await dialog.getByLabel('基础 URL').getAttribute('aria-invalid'), 'true');
       assert.equal(await dialog.getByLabel('服务商名称').inputValue(), '测试模型服务商');
-      await dialog.getByLabel('Base URL').fill('http://127.0.0.1:1/v1');
-      await dialog.getByLabel('API Key', {exact:true}).fill('custom-fixture-secret');
+      await dialog.getByLabel('基础 URL').fill('http://127.0.0.1:1/v1');
+      await dialog.getByLabel('API 密钥', {exact:true}).fill('custom-fixture-secret');
       const body = dialog.locator('.sheet-body');
       assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true);
       await save.click();
       await dialog.getByText('已保存', {exact:true}).waitFor();
-      assert.equal(await dialog.getByLabel('API Key', {exact:true}).inputValue(), '');
+      assert.equal(await dialog.getByLabel('API 密钥', {exact:true}).inputValue(), '');
       await dialog.locator('.sheet-head').getByRole('button', {name:'关闭', exact:true}).click();
       const row = settings.getByRole('button', {name:/测试模型服务商.*1 个模型/});
       await row.click();
@@ -764,7 +764,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       job.step = 'restarting';
       await pollStatus('正在重启服务，页面可能短暂离线。', 'retry');
       job.phase = 'failed';
-      await pollStatus('更新未完成。你可以重新检查更新，或查看服务日志。', 'alert');
+      await pollStatus('更新未完成。请重新检查更新或查看服务日志。', 'alert');
       assert.equal(await panel.getAttribute('data-tone'), 'error');
       assert.equal(await settings.getByRole('button', {name:'检查更新', exact:true}).isEnabled(), true);
     } finally {

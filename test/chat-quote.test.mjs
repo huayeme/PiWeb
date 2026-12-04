@@ -36,7 +36,7 @@ test('quoting the live reply waits for completion even after text arrives', () =
   live.click();
   live.setText('最终回复');
   live.click();
-  const notice = {kind:'notice', text:'当前回复还没完成，请稍后再引用。'};
+  const notice = {kind:'notice', text:'当前回复尚未完成，请在生成结束后引用。'};
   assert.deepEqual(notices, [notice, notice]);
   assert.deepEqual(quotes, []);
   assert.equal(focusCount(), 0);
@@ -53,7 +53,7 @@ test('a reply that has finished without content keeps the empty-content notice',
   browser.turn = empty;
   browser.streaming = false;
   empty.click();
-  assert.deepEqual(notices, [{kind:'notice', text:'这条消息没有可引用的内容'}]);
+  assert.deepEqual(notices, [{kind:'notice', text:'此消息无可引用的内容'}]);
 });
 
 test('a new reply does not block quoting a finished or previewed reply', () => {

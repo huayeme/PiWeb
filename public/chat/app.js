@@ -284,7 +284,8 @@ function renderReplyTimer(b) {
   if (b.timer.parentNode !== b.stats) b.stats.append(b.timer);
   const seconds = Math.max(0, ((live ? Date.now() : ended) - b.replyStartedAt) / 1000);
   const elapsed = Math.round(seconds), minutes = Math.floor(elapsed / 60);
-  const text = ` · ${minutes ? t('chat.minutes', { n: minutes }) : ''}${t('chat.seconds', { n: elapsed % 60 })}`;
+  const secondsLabel = t('chat.seconds', { n: elapsed % 60 });
+  const text = ` · ${minutes ? `${t('chat.minutes', { n: minutes })} ` : ''}${secondsLabel}`;
   if (b.timer.textContent !== text) b.timer.textContent = text;
 }
 setInterval(() => { if (streaming && turn) renderReplyTimer(turn); }, 100);
@@ -401,7 +402,7 @@ function bumpTotal(u) {
 function renderTotal() {
   // Always an entry to the usage detail, even at zero: the numbers are the point, not a reason to hide.
   totalEl.hidden = false;
-  totalEl.textContent = `In ${fmtTokens(total.input)} / Out ${fmtTokens(total.output)} / Cost $${total.cost.toFixed(2)}`;
+  totalEl.textContent = t('usage.summary', { input:fmtTokens(total.input), output:fmtTokens(total.output), cost:`$${total.cost.toFixed(2)}` });
   totalEl.onclick = (e) => { e.stopPropagation(); showPop(totalEl, t('usage.title'), usageRows(total, true)); };
 }
 

@@ -74,7 +74,7 @@ test('regional feedback and notices stay readable in both themes on a narrow scr
     const result = await page.evaluate(theme => {
       document.documentElement.dataset.theme = theme;
       const chat = document.getElementById('chat');
-      const loading = PiUI.element('div','ui-loading','载入中…');
+      const loading = PiUI.element('div','ui-loading','正在加载…');
       const empty = PiUI.element('div','ui-empty','暂无内容');
       const error = PiUI.element('div','ui-error','读取失败。'.repeat(30));
       chat.append(loading,empty,error);

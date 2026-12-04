@@ -25,7 +25,7 @@ export async function saveUploadBody(req, dest, { limit = UPLOAD_LIMIT, beforeCo
         let offset = 0;
         while (offset < chunk.length) {
           const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset);
-          if (!bytesWritten) throw new Error('Could not write upload');
+          if (!bytesWritten) throw new Error(t('file.uploadWriteFailed'));
           offset += bytesWritten;
         }
       }

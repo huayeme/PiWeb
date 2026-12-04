@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
+import { t } from '../../core/i18n.mjs';
 
 export function sendSiteJson(res, status, value, headers = {}) {
   res.writeHead(status, {
@@ -50,8 +51,8 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
       }
       return sendSiteJson(res, 200, { complete, providers });
     }
-    if (req.method !== 'POST') return sendSiteJson(res, 405, { error: 'Method not allowed.' }, { allow: 'GET, POST' });
-    if (complete || busy) return sendSiteJson(res, 409, { error: 'Setup is complete or already in progress.' });
+    if (req.method !== 'POST') return sendSiteJson(res, 405, { error: t('site.methodNotAllowed') }, { allow: 'GET, POST' });
+    if (complete || busy) return sendSiteJson(res, 409, { error: t('site.setupUnavailable') });
     busy = true;
     try {
       const body = await readJson(req, { limit: 8192 });
@@ -61,7 +62,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
         const rt = await runtime();
         const selected = typeof provider === 'string' && typeof model === 'string' && rt.getModel(provider, model);
         if (!selected || !rt.getProvider(provider)?.auth?.apiKey?.login || !/^[\x21-\x7e]{1,4096}$/.test(apiKey) || apiKey.startsWith('!')) {
-          return sendSiteJson(res, 400, { error: 'Choose a provider and model, and enter a valid API key.' });
+          return sendSiteJson(res, 400, { error: t('site.modelInvalid') });
         }
         const signal = AbortSignal.timeout(20000);
         try {
@@ -70,7 +71,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
           });
           if (signal.aborted || !['stop', 'length'].includes(result.stopReason)) throw new Error('Probe failed');
         } catch {
-          return sendSiteJson(res, 422, { error: 'Model connection failed. Check the API key and model, or configure it later in Settings.' });
+          return sendSiteJson(res, 422, { error: t('site.modelFailed') });
         }
         if (!signet.getUser(req)) return unauthorized(res);
         let prompted = false;
@@ -84,7 +85,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
             },
           });
         } catch {
-          return sendSiteJson(res, 422, { error: 'Could not save this provider. Try again or configure it later in Settings.' });
+          return sendSiteJson(res, 422, { error: t('site.modelFailed') });
         }
         saveDefault({ defaultProvider: provider, defaultModel: model });
         await refreshModels();
@@ -95,7 +96,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
   }
 
   function unauthorized(res) {
-    return sendSiteJson(res, 401, { error: 'Sign in to PiWeb.' }, { 'x-pi-site-entry': 'login' });
+    return sendSiteJson(res, 401, { error: t('site.signInRequired') }, { 'x-pi-site-entry': 'login' });
   }
 
   return {
@@ -110,7 +111,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
     async handle(req, res, pathname) {
       const site = req.headers['sec-fetch-site'];
       if (site && site !== 'same-origin' && site !== 'none') {
-        sendSiteJson(res, 403, { error: 'PiWeb only supports same-origin requests.' });
+        sendSiteJson(res, 403, { error: t('site.sameOrigin') });
         return true;
       }
       if (await signet.handle(req, res)) {
@@ -123,12 +124,12 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
       }
       if (!signet.getUser(req)) { unauthorized(res); return true; }
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !validCsrf(req)) {
-        sendSiteJson(res, 403, { error: 'Invalid CSRF token. Refresh the page.' });
+        sendSiteJson(res, 403, { error: t('site.csrfInvalid') });
         return true;
       }
       if (pathname === '/api/site/setup') { await setup(req, res); return true; }
       if (!complete) {
-        sendSiteJson(res, 428, { error: 'Complete PiWeb setup first.' }, { 'x-pi-site-entry': 'setup' });
+        sendSiteJson(res, 428, { error: t('site.setupRequired') }, { 'x-pi-site-entry': 'setup' });
         return true;
       }
       if (pathname === '/api/site/access') {

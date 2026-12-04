@@ -2,7 +2,7 @@
 (() => {
   function create({ui, request:chatFetch, status:setStatus, reload:loadState, reloadModels:loadModels}) {
     
-    const ACC_KIND = { oauth: t('acc.kind.oauth'), api_key: 'API Key' };
+    const ACC_KIND = { oauth: t('acc.kind.oauth'), api_key: t('site.apiKey') };
     const ACC_SOURCE = { env: t('acc.source.env'), stored: t('acc.source.stored'), config: t('acc.source.config') };
     let pageHost = null, accountList, onAccountListChange;
 
