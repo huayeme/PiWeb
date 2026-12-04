@@ -236,12 +236,20 @@ for (const [mode, viewport, isMobile, theme] of [
     for (const row of await rows.all()) {
       assert.doesNotMatch(await row.textContent(), /long-directory/);
       assert.equal(await row.locator('.session-workspace').count(), 0, 'history does not render a path field');
-      const [card, info, restore] = await Promise.all([
+      const [line, info, restore] = await Promise.all([
         row.boundingBox(), row.locator('.sess').boundingBox(), row.locator('.session-archive-action').boundingBox(),
       ]);
-      assert.ok(info.x + info.width <= restore.x && restore.x + restore.width <= card.x + card.width,
-        'restore button occupies a separate column within the card');
+      assert.ok(info.x + info.width <= restore.x && restore.x + restore.width <= line.x + line.width,
+        'restore button occupies a separate column within the row');
+      assert.equal(await row.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+      const [title, metadata] = await Promise.all([row.locator('.t').boundingBox(), row.locator('.s').boundingBox()]);
+      assert.equal(title.x, metadata.x, 'title and metadata share a leading edge');
     }
+    assert.equal(await rows.first().evaluate(el => getComputedStyle(el, '::before').content), 'none');
+    assert.deepEqual(await rows.last().evaluate(el => {
+      const {height, insetInlineStart, insetInlineEnd} = getComputedStyle(el, '::before');
+      return [height, insetInlineStart, insetInlineEnd];
+    }), ['1px', '0px', '0px'], 'the second row uses the flat preference divider');
     assert.deepEqual(errors, []);
   });
 }
