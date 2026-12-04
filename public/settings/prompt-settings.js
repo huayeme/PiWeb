@@ -6,22 +6,18 @@
     const ui = PiUI, c = ui.components, system = scope === 'system';
     const title = system ? t('prompt.system') : t('prompt.project');
     const previousFocus = document.activeElement;
-    const view = c.modal({title, footer:true, onClose:close, sheet:false, className:'ui-dialog settings-detail-sheet prompt-editor'});
+    const view = c.modal({title, footer:true, onClose:close, className:'settings-detail-sheet prompt-editor'});
     const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
     const text = c.input({label:title, multiline:true}); text.rows = rows; text.maxLength = maxLength;
     text.spellcheck = false; text.disabled = true;
-    const description = ui.element('p', 'set-note', t(system ? 'prompt.systemHelp' : 'prompt.projectHelp'));
-    description.id = 'prompt-editor-help';
-    text.setAttribute('aria-describedby', description.id);
-    const path = ui.element('code', 'prompt-file-path');
-    const target = ui.element('div', 'prompt-file-target');
-    target.append(ui.element('span', 'prompt-file-label', t('prompt.targetFile')), path);
-    const state = ui.element('p', 'set-note prompt-status', t('prompt.reading'));
-    state.setAttribute('role', 'status');
+    const state = ui.element('span', 'foot-note', t('prompt.reading')); state.setAttribute('role', 'status');
     const sourceGroup = c.group();
     const sourceRow = (label, value) => c.field(label, {inline:true, control:ui.element('span', 'set-note', value)}).item;
+    const textRow = ui.element('div', 'set-item');
+    textRow.append(text);
+    const contentGroup = c.group(textRow);
     const dirty = () => saved && (resetDraft || text.value !== baseline);
     async function close() {
       if (busy || closing) return;
@@ -31,7 +27,7 @@
         dialog.close();
       } finally { closing = false; }
     }
-    const form = ui.element('form', 'prompt-form ui-stack');
+    const form = ui.element('form', 'settings-content settings-form-content');
     form.id = 'prompt-settings-form';
     const refresh = c.button(t('prompt.reload'), {onClick:async () => {
       if (dirty() && !await ui.confirmText(t('prompt.reloadConfirm'))) return;
@@ -45,19 +41,18 @@
     const cancel = c.button(t('common.cancel'), {onClick:close});
     const save = c.button(t('common.save'), {kind:'primary', disabled:true}); save.type = 'submit';
     save.setAttribute('form', form.id);
-    const fileRow = ui.element('div', 'prompt-file-row');
-    fileRow.append(target, c.toolbar(refresh, reset));
-    const sources = ui.element('details', 'prompt-sources');
-    sources.hidden = true;
-    const summary = ui.element('summary', 'ui-nav-row', t('prompt.currentSource'));
-    sources.append(summary, sourceGroup);
-    const editor = ui.element('div', 'prompt-input-group');
-    editor.append(text, state);
-    form.append(description, fileRow, editor, sources);
+    const actions = ui.element('div', 'set-item');
+    actions.append(c.toolbar(refresh, reset));
+    contentGroup.append(actions);
+    form.append(contentGroup, sourceGroup);
     view.body.append(form);
-    view.foot.append(cancel, save);
+    view.foot.append(state, cancel, save);
+    const navigator = c.settingsNavigator({...view, pages:[
+      {title:'prompt.editor', icon:'rename', content:contentGroup},
+      {title:'prompt.currentSource', icon:'file', content:sourceGroup},
+    ]});
     function changed() { save.disabled = busy || !dirty(); }
-    text.oninput = () => { resetDraft = false; changed(); state.textContent = dirty() ? t('prompt.unsaved') : ''; };
+    text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
     function lock(value) {
       busy = value; dialog.setAttribute('aria-busy', String(value));
       for (const button of [view.close, cancel, refresh, reset]) button.disabled = value;
@@ -67,9 +62,6 @@
     }
     function render(data) {
       saved = data; resetDraft = false; text.value = data.content; baseline = text.value;
-      path.textContent = data.targetPath;
-      text.placeholder = !system && !data.exists ? t('prompt.projectPlaceholder') : '';
-      sources.hidden = false;
       sourceGroup.replaceChildren(
         sourceRow(t('prompt.workspace'), data.dir),
         sourceRow(t('settings.readParentAgents.label'), t(data.readParentAgents ? 'common.on' : 'common.off')),
@@ -78,7 +70,7 @@
         const label = source.kind === 'system' ? t('prompt.system') : t('prompt.project');
         sourceGroup.append(sourceRow(label, source.path || t('prompt.piDefault')));
       }
-      state.textContent = data.exists ? '' : t(system ? 'prompt.usingDefault' : 'prompt.projectMissing');
+      state.textContent = system && !data.exists ? t('prompt.usingDefault') : '';
       if (data.content.length > maxLength) state.textContent = t('prompt.tooLongNow', { max: maxLength });
     }
     async function call(options) {
@@ -119,6 +111,7 @@
     const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     view.open();
+    navigator.reset({showDetail:true});
     await load();
   }
   function systemRow({request}) {

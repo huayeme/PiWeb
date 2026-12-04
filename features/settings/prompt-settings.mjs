@@ -37,7 +37,7 @@ export function createPromptSettings({context, allowedDirs, currentDir, readPare
   }
   const publicSnapshot = value => {
     const {file, mode, ...data} = value;
-    return {...data, targetPath:file};
+    return data;
   };
   function read(scope, dir) { return publicSnapshot(snapshot(scope, dir)); }
   function save(input) {
