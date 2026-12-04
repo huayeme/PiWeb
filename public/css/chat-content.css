@@ -21,9 +21,9 @@
 :is(.msg,.ui-result) .code-block:active .code-actions,
 :is(.msg,.ui-result) .code-block:has(.code-copy[data-copied]) .code-actions{opacity:1}
 @media (hover:hover){:is(.msg,.ui-result) .code-block:hover .code-actions{opacity:1}}
-:is(.msg,.ui-result,.workspace-details) .code-copy{display:grid;place-items:center;width:var(--action-size);height:var(--action-size);padding:0;border-radius:var(--radius-control);background:var(--code);color:var(--dim)}
-:is(.msg,.ui-result,.workspace-details) .code-copy svg{display:block;width:var(--action-icon);height:var(--action-icon)}
-:is(.msg,.ui-result,.workspace-details) .code-copy:hover{background:var(--fill);color:var(--fg)}
+:is(.msg,.ui-result) .code-copy{display:grid;place-items:center;width:var(--action-size);height:var(--action-size);padding:0;border-radius:var(--radius-control);background:var(--code);color:var(--dim)}
+:is(.msg,.ui-result) .code-copy svg{display:block;width:var(--action-icon);height:var(--action-icon)}
+:is(.msg,.ui-result) .code-copy:hover{background:var(--fill);color:var(--fg)}
 :is(.msg,.ui-result) .code-block pre{margin:0;border:0;border-radius:0}
 :is(.msg,.ui-result) .code-block.single-line .code-actions{top:50%;transform:translateY(-50%)}
 :is(.msg,.ui-result) .code-block.single-line pre{min-height:var(--action-size);padding-inline-end:calc(var(--action-size) + var(--space-8) + var(--space-3))}

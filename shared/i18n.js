@@ -259,7 +259,7 @@
       'session.batchConfirm': "保留顶部 {keep} 个会话及所有收藏会话，归档其余 {total} 个会话？",
       'session.archivedCount': "已归档 {n} 个会话",
       'session.archivedStopped': "已归档 {n} 个，批量归档已停止：{message}",
-      'workspace.actions': "工作区操作",
+      'workspace.settings': "工作区设置",
       'workspace.rename': "重命名",
       'workspace.name': "工作区名称",
       'workspace.renameFailed': "重命名失败",

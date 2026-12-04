@@ -141,8 +141,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   await left.clock.install();
   const input = page => page.locator('#input');
   const openWorkspacePicker = async page => {
-    await page.locator('.workspace-menu summary').click();
-    await page.getByRole('button', {name:'切换工作区', exact:true}).click();
+    await page.getByRole('button', {name:'工作区设置', exact:true}).click();
     return page.locator('dialog.workspace-picker[open]');
   };
   const openWorkspace = async (page, dir) => {
@@ -388,25 +387,37 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
-  await t.test('project prompt uses the settings layout on a phone', async () => {
+  await t.test('workspace settings keeps all four operations on one page on a phone', async () => {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     try {
       await left.locator('body:not(.nav) #nav').click();
-      const workspace = left.locator('.workspace-menu');
-      await workspace.locator('summary').click();
-      await workspace.getByRole('button', {name:'项目提示词', exact:true}).click();
-      const prompt = left.getByRole('dialog', {name:'项目提示词', exact:true});
-      const editor = prompt.getByRole('textbox', {name:'项目提示词', exact:true});
+      const workspace = await openWorkspacePicker(left);
+      const editor = workspace.getByRole('textbox', {name:'项目提示词', exact:true});
       await editor.waitFor();
-      assert.equal(await prompt.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
-      assert.equal(await prompt.getByRole('navigation').isVisible(), false);
-      await prompt.getByRole('button', {name:'返回', exact:true}).click();
-      await prompt.getByRole('button', {name:'加载来源', exact:true}).click();
-      await prompt.getByText('工作区', {exact:true}).waitFor();
-      assert.equal(await editor.isVisible(), false);
-      await prompt.getByRole('button', {name:'关闭', exact:true}).click();
-      await prompt.waitFor({state:'detached'});
+      assert.equal(await workspace.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      const renameForm = workspace.getByRole('form', {name:'重命名', exact:true});
+      const name = renameForm.getByRole('textbox', {name:'工作区名称'});
+      const previous = await name.inputValue();
+      const save = renameForm.getByRole('button', {name:'保存', exact:true});
+      await name.fill('测试工作区名称');
+      await save.click();
+      await workspace.getByText('测试工作区名称', {exact:true}).first().waitFor();
+      await name.fill(previous);
+      await save.click();
+      await workspace.locator('.workspace-directory').getByText(a, {exact:true}).waitFor();
+      await workspace.getByRole('textbox', {name:'工作区路径', exact:true}).waitFor();
+      await workspace.getByText('加载来源', {exact:true}).click();
+      await workspace.getByText('工作区', {exact:true}).waitFor();
+      assert.equal(await editor.isVisible(), true);
+      await editor.fill('未保存的项目提示词');
+      await workspace.getByRole('button', {name:'关闭', exact:true}).click();
+      const discard = left.getByRole('dialog', {name:'放弃修改', exact:true});
+      await discard.getByRole('button', {name:'取消', exact:true}).click();
+      assert.equal(await editor.inputValue(), '未保存的项目提示词');
+      await workspace.getByRole('button', {name:'关闭', exact:true}).click();
+      await discard.getByRole('button', {name:'确定', exact:true}).click();
+      await workspace.waitFor({state:'detached'});
     } finally { await left.setViewportSize(viewport); }
   });
 
