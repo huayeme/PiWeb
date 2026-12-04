@@ -244,6 +244,8 @@ for (const [mode, viewport, isMobile, theme] of [
       assert.equal(await row.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
       const [title, metadata] = await Promise.all([row.locator('.t').boundingBox(), row.locator('.s').boundingBox()]);
       assert.equal(title.x, metadata.x, 'title and metadata share a leading edge');
+      assert.ok(title.x > info.x && title.x + title.width < info.x + info.width,
+        'history text is inset from both edges of its hover surface');
     }
     assert.equal(await rows.first().evaluate(el => getComputedStyle(el, '::before').content), 'none');
     assert.deepEqual(await rows.last().evaluate(el => {
