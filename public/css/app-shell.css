@@ -226,7 +226,7 @@ html[data-style="bare"] .msg.assistant .body{flex-grow:1;background:none;border:
 .msg.user .meta .stats{flex:0 1 auto;text-align:left}
 html[data-style="bare"] .msg.user .meta{margin-right:0;justify-content:flex-start}
 html[data-style="bare"] .msg.assistant .meta{margin-left:0}
-.meta .stats{-webkit-user-select:text;user-select:text;flex:1 1 auto;min-width:0;line-height:1.5;overflow-wrap:normal;font-variant-numeric:tabular-nums}
+.meta .stats{-webkit-user-select:text;user-select:text;flex:1 1 auto;min-width:0;line-height:1.5;overflow-wrap:normal;white-space:nowrap;font-variant-numeric:tabular-nums}
 .meta .copy{flex:0 0 auto;width:var(--action-size);height:var(--action-size);margin-left:0;padding:0;display:grid;place-items:center;touch-action:manipulation;border-radius:var(--radius-control);color:var(--faint);transition:background .18s var(--ease),color .18s var(--ease),transform .12s var(--ease)}
 .meta .copy svg{width:var(--action-icon);height:var(--action-icon);display:block}
 .meta .copy:hover{background:var(--fill);color:var(--fg)}
