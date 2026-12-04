@@ -296,9 +296,11 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .history-list .sess .s{font-size:var(--fs-caption);color:var(--dim)}
 .history-list .session-archive-action,.history-list .session-busy{position:static;transform:none;width:calc(var(--control-height) + var(--space-4));height:calc(var(--control-height) + var(--space-4))}
 .workspace-directory{font:var(--fs-control)/1.6 var(--mono);color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-.workspace-picker-search{margin-bottom:var(--space-6)}
+.workspace-picker{--workspace-picker-control-height:3.625rem}
+.workspace-picker-search{--toolbar-height:var(--workspace-picker-control-height);margin-bottom:var(--space-6)}
+.workspace-picker-search,.workspace-picker-open{gap:var(--space-6);padding-inline:var(--space-5)}
 .workspace-picker-list{display:grid}
-.workspace-picker-open{justify-content:flex-start;gap:var(--space-6);min-width:0;padding:var(--space-4) var(--space-5);text-align:start;background:transparent}
+.workspace-picker-open{justify-content:flex-start;min-width:0;min-height:var(--workspace-picker-control-height);padding-block:var(--space-4);text-align:start;background:transparent}
 .workspace-picker-open .ui-icon{width:var(--action-icon);height:var(--action-icon);pointer-events:none}
 .workspace-picker-text{display:flex;min-width:0;flex-direction:column;gap:var(--space-1)}
 .workspace-picker-name{font-size:var(--fs-body);font-weight:500;overflow-wrap:anywhere}
@@ -307,6 +309,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-picker-current{color:var(--dim);pointer-events:none}
 .workspace-picker .set-sec>.ui-button{margin-top:var(--space-6)}
 .workspace-picker-form{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4);padding:var(--preference-row-block) var(--preference-row-inline)}
+.workspace-picker-form>:is(.txt,.ui-button){min-height:var(--workspace-picker-control-height)}
 .workspace-picker-form>.txt{flex:1 1 12rem;min-width:0}
 .workspace-picker-form>.ui-button{max-width:100%;white-space:normal}
 

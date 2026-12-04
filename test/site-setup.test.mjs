@@ -290,10 +290,23 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const form = picker.getByRole('form', {name:'打开其他工作区'});
     assert.ok(await form.getByRole('textbox', {name:'工作区路径'}).isVisible());
     assert.ok(await form.getByRole('button', {name:'打开', exact:true}).isVisible());
+    const assertAlignedControls = async () => {
+      const {heights, wrapped} = await picker.evaluate(dialog => {
+        const selectors = ['.workspace-picker-search', '.workspace-picker-form .txt', '.workspace-picker-form button', '.workspace-picker-row:has([aria-current="true"])'];
+        const nodes = selectors.map(selector => dialog.querySelector(selector));
+        const path = nodes.at(-1).querySelector('.workspace-picker-path');
+        return {heights:nodes.map(node => node.getBoundingClientRect().height), wrapped:path.offsetHeight > parseFloat(getComputedStyle(path).lineHeight)};
+      });
+      const [searchHeight, inputHeight, buttonHeight, rowHeight] = heights;
+      assert.ok(searchHeight > 0 && searchHeight === inputHeight && searchHeight === buttonHeight, `workspace control heights: ${heights}`);
+      assert.ok(wrapped ? rowHeight > searchHeight : rowHeight === searchHeight, `workspace row height: ${rowHeight}`);
+    };
+    await assertAlignedControls();
     const viewport = left.viewportSize();
     await left.setViewportSize({width:360, height:740});
     assert.ok(await picker.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth));
     assert.ok(await form.getByRole('button', {name:'打开', exact:true}).isVisible());
+    await assertAlignedControls();
     await left.setViewportSize(viewport);
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
