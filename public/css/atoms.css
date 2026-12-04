@@ -7,6 +7,11 @@
 
 /* Regional feedback */
 .ui-empty,.ui-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-12);min-width:0;text-align:center;color:var(--dim);font-size:var(--fs-control);overflow-wrap:anywhere}
+.ui-skeleton{animation:ui-skeleton-pulse 1.6s var(--ease) infinite}
+.ui-skeleton-bar{display:block;min-width:0;height:var(--space-5);border-radius:var(--radius-pill);background:var(--hover)}
+.ui-skeleton-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@keyframes ui-skeleton-pulse{0%,100%{opacity:.6}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.ui-skeleton{animation:none}}
 .ui-empty h3{margin:0;font-size:var(--fs-body);font-weight:600;color:var(--fg)}
 .ui-empty p,.ui-error p{margin:0}
 .ui-error{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-4);min-width:0;padding:var(--space-6);border-radius:var(--radius-control);background:var(--fill);color:var(--red);font-size:var(--fs-control);white-space:pre-wrap;overflow-wrap:anywhere}

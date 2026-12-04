@@ -24,13 +24,23 @@
       <button type="button" class="ghost" id="sideToggle" data-i18n-title="sidebar.collapse" data-ui-icon="sidebar" aria-controls="side"></button>
     </div>
     <div class="sidebar-controls">
-      <button type="button" id="newChat"><span data-ui-icon="plus"></span><span data-i18n="sidebar.newChat"></span></button>
+      <button type="button" id="newChat"><span data-ui-icon="plus"></span><span data-i18n="sidebar.newChat">新对话</span></button>
     </div>
-    <div id="sessions" data-i18n-label="sidebar.sessions"></div>
+    <div id="sessions" data-i18n-label="sidebar.sessions">
+      <div class="sidebar-loading">
+        <span class="ui-skeleton-status" role="status" data-i18n="sidebar.loading">正在加载会话列表…</span>
+        <div class="ui-skeleton" aria-hidden="true">
+          <span class="ui-skeleton-bar sidebar-loading-heading"></span>
+          <div class="sidebar-loading-row"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
+          <div class="sidebar-loading-row"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
+          <div class="sidebar-loading-row"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
+        </div>
+      </div>
+    </div>
     <div class="sidebar-footer">
       <div class="sidebar-account">
-        <span class="sidebar-account-avatar" aria-hidden="true"><span id="sidebarAccountInitial" data-i18n="sidebar.accountInitial"></span><img id="sidebarAccountAvatar" alt="" hidden></span>
-        <span id="sidebarAccountName" data-i18n="chat.userName"></span>
+        <span class="sidebar-account-avatar" aria-hidden="true"><span id="sidebarAccountInitial" data-i18n="sidebar.accountInitial">用</span><img id="sidebarAccountAvatar" alt="" hidden></span>
+        <span id="sidebarAccountName" data-i18n="chat.userName">用户</span>
         <div class="sidebar-account-actions">
           <button type="button" class="ghost" id="settings" data-i18n-title="nav.settings" data-i18n-label="nav.settings" data-ui-icon="settings"></button>
           <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-i18n-label="site.logout" data-ui-icon="logout"></button>
@@ -41,7 +51,19 @@
   </aside>
   <div id="backdrop"></div>
   <section id="chat-pane" data-i18n-label="chat.pane">
-    <div id="chat"><div class="chat-loading-hint ui-loading" role="status" data-i18n="chat.loading"></div><div class="wrap" id="stream"></div></div>
+    <div id="chat">
+      <div class="wrap chat-loading-hint">
+        <span class="ui-skeleton-status" role="status" data-i18n="chat.loading">正在加载聊天…</span>
+        <div class="ui-skeleton chat-skeleton" aria-hidden="true">
+          <div class="chat-skeleton-user"><span class="ui-skeleton-bar"></span></div>
+          <div class="chat-skeleton-reply">
+            <span class="ui-skeleton-bar chat-skeleton-avatar"></span>
+            <div class="chat-skeleton-lines"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="wrap" id="stream"></div>
+    </div>
     <footer>
       <div class="wrap">
 
@@ -79,7 +101,7 @@
                 </button>
                 <div class="menu" id="modelMenu" role="listbox" data-i18n-label="chat.modelPicker"></div>
               </div>
-              <button id="send" disabled data-i18n="chat.send"></button>
+              <button id="send" disabled data-i18n="chat.send">发送</button>
             </div>
           </div>
         </div>

@@ -72,26 +72,30 @@ test('regional feedback and notices stay readable in both themes on a narrow scr
     const result = await page.evaluate(theme => {
       document.documentElement.dataset.theme = theme;
       const chat = document.getElementById('chat');
-      const loading = chat.querySelector('.ui-loading');
+      const loading = PiUI.element('div','ui-loading','载入中…');
       const empty = PiUI.element('div','ui-empty','暂无内容');
       const error = PiUI.element('div','ui-error','读取失败。'.repeat(30));
-      chat.append(empty,error);
+      chat.append(loading,empty,error);
       PiUI.showNotice('读取失败',{level:'error'});
       const toast = document.querySelector('.toast');
       const css = el => getComputedStyle(el);
       const fits = el => {const {left,right,width} = el.getBoundingClientRect(); return width > 0 && left >= 0 && right <= innerWidth;};
       const state = {
-        allFit:[loading,empty,error,toast].every(fits),
+        allFit:[loading,empty,error,toast,chat.querySelector('.chat-skeleton')].every(fits),
+        skeletonStill:css(chat.querySelector('.chat-skeleton')).animationName === 'none',
         sharedMuted:css(loading).color === css(empty).color,
         sharedError:css(error).color === css(toast).color && css(error).color !== css(empty).color,
         color:css(error).color,
       };
-      empty.remove(); error.remove(); toast.click();
+      loading.remove(); empty.remove(); error.remove(); toast.click();
       return state;
     }, theme);
-    assert.ok(result.allFit && result.sharedMuted && result.sharedError, theme);
+    assert.ok(result.allFit && result.sharedMuted && result.sharedError && result.skeletonStill, theme);
     assert.equal(result.color, theme === 'dark' ? 'rgb(255, 69, 58)' : 'rgb(215, 0, 21)');
   }
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const skeleton = page.locator('.chat-skeleton');
+  assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'ui-skeleton-pulse');
 });
 
 test('ordinary controls share the text font and code keeps its monospace font', {timeout:15000}, async t => {

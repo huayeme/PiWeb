@@ -277,7 +277,20 @@
     async function renderSessions() {
       if (!capabilities.workspaces) return;
       let data;
-      try { data = await appData.read('dirs'); } catch { return; }
+      try { data = await appData.read('dirs'); } catch (error) {
+        if (error.name === 'AbortError' || lastDir) return;
+        const message = ui.element('p', '', t('sidebar.loadFailed'));
+        message.setAttribute('role', 'alert');
+        const retry = ui.components.button(t('common.retry'), {onClick:async () => {
+          retry.disabled = true;
+          await refreshSessions();
+          if (retry.isConnected) retry.disabled = false;
+        }});
+        const box = ui.element('div', 'ui-error');
+        box.append(message, retry);
+        sessionList.replaceChildren(box);
+        return;
+      }
       const shown = data.dirs.filter(d => d.current);
       currentWorkspaceId = data.current;
       $("#workspace-info").replaceChildren();

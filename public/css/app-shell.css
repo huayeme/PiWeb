@@ -64,6 +64,11 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 @media(pointer:coarse){.sidebar-controls button{min-height:max(2.75rem,44px)}}
 #sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sidebar-gutter) var(--space-6)}
 #sessions .dir-group + .dir-group{margin-top:var(--space-8)}
+.sidebar-loading-heading{width:2rem;height:var(--space-3);margin:var(--space-2) var(--sidebar-inset) var(--space-4)}
+.sidebar-loading-row{display:grid;gap:var(--space-3);align-content:center;min-height:3.25rem;padding-inline:var(--sidebar-inset)}
+.sidebar-loading-row .ui-skeleton-bar:first-child{width:65%}
+.sidebar-loading-row:nth-child(3) .ui-skeleton-bar:first-child{width:52%}
+.sidebar-loading-row .ui-skeleton-bar:last-child{width:33%;height:var(--space-3)}
 .sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-caption);font-weight:500;color:var(--dim)}
 .sidebar-section-header{display:flex;align-items:center;justify-content:space-between;padding-inline-end:var(--sidebar-action-inset);margin-block-end:var(--space-1)}
 .sidebar-section-header .sidebar-section-title{padding-block:0}
@@ -252,6 +257,15 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
   .chat-with-tree .tree-width-handle{display:none}
 }
 body:not(.chat-loading) .chat-loading-hint{display:none}
+.chat-skeleton{display:grid;gap:var(--space-12)}
+.chat-skeleton-user{justify-self:end;width:min(45%,14rem);padding:var(--space-5);border-radius:var(--radius-bubble);background:var(--fill)}
+.chat-skeleton-user .ui-skeleton-bar{width:85%}
+.chat-skeleton-reply{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:var(--space-5)}
+.chat-skeleton-avatar{width:var(--avatar);height:var(--avatar);border-radius:var(--radius-circle)}
+.chat-skeleton-lines{display:grid;gap:var(--space-4);padding-block:var(--space-3)}
+.chat-skeleton-lines .ui-skeleton-bar:nth-child(2){width:86%}
+.chat-skeleton-lines .ui-skeleton-bar:last-child{width:57%}
+.chat-loading #total{visibility:hidden}
 .chat-loading #send{opacity:.45;cursor:wait}
 html[data-show-thinking="false"] #chat details.thinking{display:none}
 

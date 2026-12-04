@@ -368,8 +368,24 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
 
   await t.test('settings navigation groups related controls and searches across categories', async () => {
     const trigger = left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true});
-    await trigger.click();
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
+    const settingsUrl = /\/api\/settings(?:\?|$)/;
+    let releaseSettings;
+    const holdSettings = new Promise(resolve => { releaseSettings = resolve; });
+    const delaySettings = async route => { await holdSettings; await route.continue(); };
+    await left.route(settingsUrl, delaySettings);
+    try {
+      await trigger.click();
+      const skeleton = settings.locator('.settings-loading .ui-skeleton');
+      await skeleton.waitFor();
+      assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'none', 'reduced motion keeps the skeleton static');
+      assert.equal(await skeleton.locator('.settings-skeleton-row').count(), 4);
+      assert.equal(await settings.getByRole('navigation', {name:'设置分类'}).isVisible(), true);
+    } finally {
+      releaseSettings();
+      await settings.locator('.settings-loading').waitFor({state:'detached'});
+      await left.unroute(settingsUrl, delaySettings);
+    }
     const nav = settings.getByRole('navigation', {name:'设置分类'});
     const category = name => nav.getByRole('button', {name, exact:true});
     const content = settings.locator('.settings-content');

@@ -128,6 +128,15 @@
 :is(.settings-sheet,.settings-navigator) :is(.settings-back,.settings-detail-title){display:none}
 .settings-detail-title:focus{outline:none}
 .settings-layout{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);flex:1;min-height:0}
+.settings-skeleton-heading{width:7rem;height:var(--space-6);margin-block-end:var(--space-8)}
+.settings-skeleton-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-8);min-height:4.25rem;padding-block:var(--space-4)}
+.settings-skeleton-row+.settings-skeleton-row{border-block-start:1px solid var(--hair)}
+.settings-skeleton-row>div{display:grid;gap:var(--space-3)}
+.settings-skeleton-row>div .ui-skeleton-bar:first-child{width:min(55%,9rem)}
+.settings-skeleton-row>div .ui-skeleton-bar:last-child{width:78%}
+.settings-skeleton-row:nth-child(odd)>div .ui-skeleton-bar:last-child{width:59%}
+.settings-skeleton-row:nth-child(4)>div .ui-skeleton-bar:first-child{width:min(60%,11rem)}
+.settings-skeleton-control{width:var(--control-height);height:var(--space-10)}
 .settings-sidebar{display:flex;flex-direction:column;min-height:0;background:var(--side);border-inline-end:1px solid var(--hair)}
 .settings-sidebar .sheet-search{padding:var(--space-6) var(--space-6) var(--space-4)}
 .settings-nav{min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-2) var(--space-4) var(--space-6)}

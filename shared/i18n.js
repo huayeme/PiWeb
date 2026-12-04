@@ -83,6 +83,8 @@
       'search.unavailable': '部分搜索结果暂不可用',
       'sidebar.starred': '收藏',
       'sidebar.recent': '最近',
+      'sidebar.loading': '正在加载会话列表…',
+      'sidebar.loadFailed': '会话列表加载失败',
       'sidebar.sessionActions': '会话操作：{title}',
       'sidebar.sessionSettings': '会话设置',
       'sidebar.historyManage': '历史管理',

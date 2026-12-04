@@ -301,7 +301,17 @@
       returnFocus = null;
     }
 
-    function elementLoading(){const node=document.createElement('div');node.className='ui-loading';node.setAttribute('role','status');node.textContent=t('common.loading');return node;}
+    function settingsLoading() {
+      const node = ui.element('div', 'settings-loading');
+      const status = ui.element('span', 'ui-skeleton-status', t('common.loading'));
+      status.setAttribute('role', 'status');
+      const shape = ui.element('div', 'ui-skeleton');
+      shape.setAttribute('aria-hidden', 'true');
+      shape.innerHTML = '<span class="ui-skeleton-bar settings-skeleton-heading"></span>' +
+        '<div class="settings-skeleton-row"><div><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div><span class="ui-skeleton-bar settings-skeleton-control"></span></div>'.repeat(4);
+      node.append(status, shape);
+      return node;
+    }
 
     function appendUpdates(group) {
       const title = t('settings.section.softwareVersion');
@@ -584,7 +594,7 @@
       foot.append(note,cancel,save);
       foot.hidden = true;
 
-      const loading = elementLoading();
+      const loading = settingsLoading();
       const none = ui.element('div', 'ui-empty', t('settings.noMatch'));
       const sections = [];
       const rowGroups = new Map();
@@ -606,6 +616,7 @@
         layout.classList.toggle('settings-searching', !!q);
         searchHeading.hidden = !q;
         detailTitle.textContent = t(selected.title);
+        const pending = loading.isConnected;
         let visible = 0;
         for (const {section, page, groupTitle, head} of sections) {
           const category = t(page.title);
@@ -621,11 +632,10 @@
             row.toggleAttribute('data-search-hidden', !hit);
             if (hit && !row.hidden) shown = true;
           }
-          section.hidden = !shown || (!q && page !== selected);
+          section.hidden = pending || !shown || (!q && page !== selected);
           if (!section.hidden) visible++;
         }
-        loading.hidden = !q && visible > 0;
-        none.hidden = !q || visible > 0 || loading.isConnected;
+        none.hidden = pending || !q || visible > 0;
       };
       function select(page) {
         selected = page;
