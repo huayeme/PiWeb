@@ -6,6 +6,15 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
   border:1px solid var(--line);border-radius:var(--radius-composer);background:var(--card);
   transition:box-shadow .22s var(--ease);
 }
+.composer-input-skeleton{display:none;position:absolute;inset:var(--space-5) var(--space-5) var(--space-4) var(--space-7);flex-direction:column;justify-content:space-between;pointer-events:none}
+.app-booting .composer-input-skeleton{display:flex}
+.app-booting .composer>:not(.composer-input-skeleton){visibility:hidden}
+.app-booting .archive-readonly{display:none}
+.composer-input-skeleton>.ui-skeleton-bar{width:min(40%,8rem);margin-block-start:var(--space-2)}
+.composer-input-skeleton>div{display:flex;align-items:center;gap:var(--space-4)}
+.composer-input-skeleton>div .ui-skeleton-bar{width:var(--action-icon);height:var(--action-icon)}
+.composer-input-skeleton>div .ui-skeleton-bar:nth-last-child(2){margin-inline-start:auto;width:min(25%,6rem)}
+.composer-input-skeleton>div .ui-skeleton-bar:last-child{width:var(--action-size);height:var(--action-size)}
 .composer:focus-within{box-shadow:var(--ring)}
 .composer.drop{border-color:var(--blue);border-style:dashed}
 #input{width:100%;min-height:24px;max-height:var(--input-max-height,200px);padding:var(--space-2) var(--space-2) 0 0;border:0;outline:0;resize:none;background:none;color:var(--fg);font:max(var(--fs),var(--input-fs))/1.55 var(--font)}
@@ -33,8 +42,8 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 
 #statusbar{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);min-height:20px;padding:0 var(--space-3) var(--space-4)}
 .composer-status-skeleton{display:none;position:absolute;inset:0 var(--space-3) var(--space-4);align-items:center;gap:var(--space-4);pointer-events:none}
-.chat-loading:has(.chat-loading-hint:not([hidden])) .composer-status-skeleton{display:flex}
-.chat-loading #statusbar>:not(.composer-status-skeleton){visibility:hidden}
+.app-booting .composer-status-skeleton{display:flex}
+:is(.app-booting,.chat-loading) #statusbar>:not(.composer-status-skeleton){visibility:hidden}
 .composer-status-label{width:3rem}
 .composer-status-action{width:var(--action-icon);height:var(--action-icon);margin-inline-start:auto}
 .composer-status-total{width:min(34%,8rem);height:var(--space-5)}

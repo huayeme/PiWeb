@@ -1264,7 +1264,7 @@ async function renderState(view) {
     for (const image of stream.querySelectorAll('img')) if (!image.complete) image.addEventListener('load', () => { if (version === historySync.version && (restoringScroll || stick)) restore(); }, {once:true});
   } else restoringScroll = false;
   traceChat('render-end',{version,durationMs:performance.now()-traceStarted,rows:stream.querySelectorAll('.msg').length});
-  refreshSessions();
+  if (!document.body.classList.contains('app-booting')) refreshSessions();
   return s;
 }
 
@@ -1896,7 +1896,6 @@ function stateLoadFailed(error) {
   const message = t('error.chatLoad', { message: error.message });
   if (stream.querySelector('.msg')) setStatus('error', message);
   else {
-    $('.chat-loading-hint').hidden = true;
     stream.replaceChildren();
     const box = document.createElement('div'); box.className = 'empty ui-error';
     const text = document.createElement('p'); text.setAttribute('role','alert'); text.textContent = message;
@@ -1938,7 +1937,7 @@ function waitForChatVisible() {
   const events = connectEvents();
   await events.ready;
   await panelBridge.ready;
-  void loadModels();
+  const modelsReady = loadModels();
   if (chatPaintHidden()) {
     await waitForChatVisible();
   }
@@ -1946,6 +1945,8 @@ function waitForChatVisible() {
   initialSnapshotStarted = true;
 
   try { await loadState(); } catch (error) { stateLoadFailed(error); }
+  try { await Promise.allSettled([modelsReady, refreshSessions()]); }
+  finally { document.body.classList.remove('app-booting'); }
 })();
 
 refreshViewport();

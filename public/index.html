@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/css/app.css" />
 <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
 </head>
-<body class="chat-loading">
+<body class="chat-loading app-booting">
 <header>
   <button class="ghost" id="nav" aria-controls="side" data-i18n-title="nav.sessions" data-ui-icon="sidebar"></button>
   <div class="header-actions">
@@ -20,7 +20,8 @@
 <main>
   <aside id="side">
     <div class="side-head">
-      <div id="workspace-info">
+      <div class="workspace-slot">
+        <div id="workspace-info"></div>
         <div class="ui-skeleton workspace-loading" aria-hidden="true">
           <span class="ui-skeleton-bar workspace-loading-name"></span>
           <span class="ui-skeleton-bar workspace-loading-path"></span>
@@ -30,10 +31,11 @@
       <button type="button" class="ghost" id="sideToggle" data-i18n-title="sidebar.collapse" data-ui-icon="sidebar" aria-controls="side"></button>
     </div>
     <div class="sidebar-controls">
+      <div class="ui-skeleton new-chat-skeleton" aria-hidden="true"><span class="ui-skeleton-bar"></span></div>
       <button type="button" id="newChat"><span data-ui-icon="plus"></span><span data-i18n="sidebar.newChat">新对话</span></button>
     </div>
-    <div id="sessions" data-i18n-label="sidebar.sessions">
-      <div class="sidebar-loading">
+    <div id="sessions" data-i18n-label="sidebar.sessions"></div>
+    <div class="sidebar-loading">
         <span class="ui-skeleton-status" role="status" data-i18n="sidebar.loading">正在加载会话列表…</span>
         <div class="ui-skeleton" aria-hidden="true">
           <span class="ui-skeleton-bar sidebar-loading-heading"></span>
@@ -41,10 +43,12 @@
           <div class="sidebar-loading-row"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
           <div class="sidebar-loading-row"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
         </div>
-      </div>
     </div>
     <div class="sidebar-footer">
       <div class="sidebar-account">
+        <div class="ui-skeleton account-skeleton" aria-hidden="true">
+          <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
+        </div>
         <span class="sidebar-account-avatar" aria-hidden="true"><span id="sidebarAccountInitial" data-i18n="sidebar.accountInitial">用</span><img id="sidebarAccountAvatar" alt="" hidden></span>
         <span id="sidebarAccountName" data-i18n="chat.userName">用户</span>
         <div class="sidebar-account-actions">
@@ -57,8 +61,7 @@
   </aside>
   <div id="backdrop"></div>
   <section id="chat-pane" data-i18n-label="chat.pane">
-    <div id="chat">
-      <div class="wrap chat-loading-hint">
+    <div class="wrap chat-loading-hint">
         <span class="ui-skeleton-status" role="status" data-i18n="chat.loading">正在加载聊天…</span>
         <div class="ui-skeleton chat-skeleton" aria-hidden="true">
           <div class="chat-skeleton-user"><span class="ui-skeleton-bar"></span></div>
@@ -67,9 +70,8 @@
             <div class="chat-skeleton-lines"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
           </div>
         </div>
-      </div>
-      <div class="wrap" id="stream"></div>
     </div>
+    <div id="chat"><div class="wrap" id="stream"></div></div>
     <footer>
       <div class="wrap">
 
@@ -82,6 +84,10 @@
           <span id="status" role="status" data-i18n="chat.idle"></span><span id="total">In 0 / Out 0 / Cost $0.00</span></div>
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
         <div class="composer">
+          <div class="ui-skeleton composer-input-skeleton" aria-hidden="true">
+            <span class="ui-skeleton-bar"></span>
+            <div><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
+          </div>
           <div id="messageQuote" class="composer-quote" hidden></div>
           <div class="atts" id="atts" hidden></div>
           <div class="menu cmd-menu" id="mentionMenu" hidden role="listbox" data-i18n-label="chat.mentionLabel"></div>

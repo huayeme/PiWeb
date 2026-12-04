@@ -184,6 +184,28 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   // Old authenticated bookmarks convert in place without losing the selected chat.
   await left.goto(origin + workspaceRequest('/?session=' + leftId, a));
   assert.equal(await ready(left, a, aId), leftId);
+  await t.test('refresh reveals the shell together after the sidebar finishes', async () => {
+    const dirsUrl = /\/api\/dirs(?:\?|$)/;
+    let releaseDirs;
+    const holdDirs = new Promise(resolve => { releaseDirs = resolve; });
+    const delayDirs = async route => { await holdDirs; await route.continue(); };
+    await left.route(dirsUrl, delayDirs);
+    try {
+      await left.reload({waitUntil:'domcontentloaded'});
+      await left.locator('body.app-booting:not(.chat-loading) .chat-skeleton').waitFor();
+      assert.equal(await left.locator('.sidebar-loading').isVisible(), true);
+      assert.equal(await left.locator('.composer-input-skeleton').isVisible(), true);
+      assert.equal(await left.locator('#input').isVisible(), false);
+      assert.equal(await left.locator('#stream').isVisible(), false);
+    } finally {
+      releaseDirs();
+      await left.locator('body:not(.app-booting)').waitFor();
+      await left.unroute(dirsUrl, delayDirs);
+    }
+    assert.equal(await ready(left, a, aId), leftId);
+    assert.equal(await left.locator('#input').isVisible(), true);
+    assert.equal(await left.locator('#sessions').isVisible(), true);
+  });
   await t.test('phone header and composer follow the keyboard viewport', async () => {
     const viewport = left.viewportSize();
     const composer = input(left);

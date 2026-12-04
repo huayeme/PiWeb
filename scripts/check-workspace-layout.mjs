@@ -61,6 +61,7 @@ async function loadWorkspace(page, theme, beforeData) {
       status() {},
     });
     await workspace.refresh();
+    document.body.classList.remove('app-booting', 'chat-loading');
   }, { cwd, workspaceId, archivedTitles, theme });
 }
 
@@ -82,8 +83,7 @@ test('regional feedback and notices stay readable in both themes on a narrow scr
       const css = el => getComputedStyle(el);
       const fits = el => {const {left,right,width} = el.getBoundingClientRect(); return width > 0 && left >= 0 && right <= innerWidth;};
       const state = {
-        allFit:[loading,empty,error,toast,chat.querySelector('.chat-skeleton')].every(fits),
-        skeletonStill:css(chat.querySelector('.chat-skeleton')).animationName === 'none',
+        allFit:[loading,empty,error,toast].every(fits),
         sharedMuted:css(loading).color === css(empty).color,
         sharedError:css(error).color === css(toast).color && css(error).color !== css(empty).color,
         color:css(error).color,
@@ -91,29 +91,31 @@ test('regional feedback and notices stay readable in both themes on a narrow scr
       loading.remove(); empty.remove(); error.remove(); toast.click();
       return state;
     }, theme);
-    assert.ok(result.allFit && result.sharedMuted && result.sharedError && result.skeletonStill, theme);
+    assert.ok(result.allFit && result.sharedMuted && result.sharedError, theme);
     assert.equal(result.color, theme === 'dark' ? 'rgb(255, 69, 58)' : 'rgb(215, 0, 21)');
   }
-  await page.emulateMedia({reducedMotion:'no-preference'});
-  const skeleton = page.locator('.chat-skeleton');
-  assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'ui-skeleton-pulse');
 });
 
-test('workspace header and composer status have first-frame placeholders', {timeout:15000}, async t => {
+test('the first frame uses skeletons across the shell until it is ready', {timeout:15000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   await loadWorkspace(page, 'light', async () => {
-    await page.locator('.workspace-loading').waitFor();
-    await page.locator('.composer-status-skeleton').waitFor();
-    assert.equal(await page.locator('#sideToggle').isVisible(), true);
-    assert.equal(await page.locator('#status').isVisible(), false);
-    assert.equal(await page.locator('#total').isVisible(), false);
+    for (const selector of ['.workspace-loading', '.sidebar-loading', '.account-skeleton', '.new-chat-skeleton', '.chat-skeleton', '.composer-status-skeleton', '.composer-input-skeleton']) {
+      await page.locator(selector).waitFor();
+    }
+    for (const selector of ['#sideToggle', '#globalSearch', '#newChat', '#settings', '#status', '#total', '#input']) {
+      assert.equal(await page.locator(selector).isVisible(), false, selector);
+    }
+    const skeleton = page.locator('.chat-skeleton');
+    assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'ui-skeleton-pulse');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'none');
   });
-  await page.locator('.workspace-loading').waitFor({state:'detached'});
-  await page.evaluate(() => document.body.classList.remove('chat-loading'));
+  await page.locator('.workspace-loading').waitFor({state:'hidden'});
   await page.locator('.composer-status-skeleton').waitFor({state:'hidden'});
   assert.equal(await page.locator('#status').isVisible(), true);
+  assert.equal(await page.locator('#input').isVisible(), true);
 });
 
 test('ordinary controls share the text font and code keeps its monospace font', {timeout:15000}, async t => {

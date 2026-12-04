@@ -52,12 +52,15 @@ main{position:relative;flex:1;display:flex;min-height:0}
 /* Width 0 clips the contents; the panel keeps opacity so the rail handle inside it stays visible. */
 body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transparent;pointer-events:none}
 .side-head{flex:none;min-height:56px;display:flex;align-items:flex-start;gap:var(--sidebar-icon-gap);padding-block:calc((var(--app-header-height) - var(--action-size))/2) var(--space-4);padding-inline:calc(var(--sidebar-gutter) + var(--sidebar-inset)) calc(var(--sidebar-gutter) + var(--sidebar-icon-inset));color:var(--fg)}
-#workspace-info{flex:1;min-width:0}
-.workspace-loading{display:grid;grid-template-columns:minmax(0,1fr) var(--action-size);grid-template-rows:var(--action-size) 1.4em;gap:var(--row-text-gap);align-items:center}
+.workspace-slot{flex:1;min-width:0}
+.workspace-loading{display:none;grid-template-columns:minmax(0,1fr) var(--action-size);grid-template-rows:var(--action-size) 1.4em;gap:var(--row-text-gap);align-items:center}
+.app-booting .workspace-loading{display:grid}
+.app-booting :is(#workspace-info,#sessions),.app-booting .sidebar-controls #newChat{display:none}
 .workspace-loading-name{width:min(65%,9rem);height:var(--space-6)}
 .workspace-loading-path{grid-row:2;width:min(90%,13rem)}
 .workspace-loading-action{grid-column:2;grid-row:1;justify-self:center;width:var(--action-icon);height:var(--action-icon)}
-#side:not(:has(.sidebar-loading)) .workspace-loading{visibility:hidden}
+.app-booting :is(#nav,#sideToggle,#globalSearch){position:relative;visibility:hidden}
+.app-booting :is(#nav,#sideToggle,#globalSearch)::after{content:"";position:absolute;inset:0;margin:auto;width:var(--action-icon);height:var(--action-icon);border-radius:var(--radius-circle);background:var(--hover);visibility:visible;pointer-events:none;animation:ui-skeleton-pulse 1.6s var(--ease) infinite}
 #sideToggle{flex:none;color:var(--dim)}
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-2) var(--sidebar-gutter) var(--space-10)}
@@ -67,7 +70,12 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sidebar-controls button:active{background:var(--hover)}
 .sidebar-controls svg{display:block;width:var(--action-icon);height:var(--action-icon);flex:none}
 @media(pointer:coarse){.sidebar-controls button{min-height:max(2.75rem,44px)}}
-#sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sidebar-gutter) var(--space-6)}
+#sessions,.sidebar-loading{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sidebar-gutter) var(--space-6)}
+.sidebar-loading,.new-chat-skeleton,.account-skeleton{display:none}
+.app-booting .sidebar-loading{display:block}
+.app-booting .new-chat-skeleton{display:grid;place-items:center;min-height:var(--control-height);border:1px solid var(--line);border-radius:var(--radius-card);background:var(--card)}
+.new-chat-skeleton .ui-skeleton-bar{width:3.5rem}
+@media(pointer:coarse){.app-booting .new-chat-skeleton{min-height:max(2.75rem,44px)}}
 #sessions .dir-group + .dir-group{margin-top:var(--space-8)}
 .sidebar-loading-heading{width:2rem;height:var(--space-3);margin:var(--space-2) var(--sidebar-inset) var(--space-4)}
 .sidebar-loading-row{display:grid;gap:var(--space-3);align-content:center;min-height:3.25rem;padding-inline:var(--sidebar-inset)}
@@ -80,8 +88,13 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sidebar-recent-more{width:var(--control-height);height:var(--action-size)}
 .sidebar-recent-more:has(+ .session-menu:popover-open){background:var(--fill);color:var(--fg)}
 .sidebar-footer{flex:none;padding:var(--space-3) var(--sidebar-gutter) var(--space-6)}
-.sidebar-account{display:flex;align-items:center;gap:var(--space-4);padding-block:var(--space-3);padding-inline:var(--sidebar-inset) calc(var(--sidebar-icon-inset) - 1px);border-radius:var(--radius-card);background:var(--card);border:1px solid var(--line)}
+.sidebar-account{position:relative;display:flex;align-items:center;gap:var(--space-4);padding-block:var(--space-3);padding-inline:var(--sidebar-inset) calc(var(--sidebar-icon-inset) - 1px);border-radius:var(--radius-card);background:var(--card);border:1px solid var(--line)}
 .sidebar-account-actions{display:flex;align-items:center;flex:none;gap:var(--sidebar-icon-gap)}
+.app-booting .sidebar-account>:not(.account-skeleton){visibility:hidden}
+.app-booting .account-skeleton{display:flex;position:absolute;inset:0 calc(var(--sidebar-icon-inset) - 1px) 0 var(--sidebar-inset);align-items:center;gap:var(--sidebar-icon-gap);pointer-events:none}
+.account-skeleton .ui-skeleton-bar{width:var(--action-size);height:var(--action-size);flex:none}
+.account-skeleton .ui-skeleton-bar:nth-child(2){width:min(28%,5rem);height:var(--space-5);margin-inline:var(--space-3) auto}
+.account-skeleton .ui-skeleton-bar:nth-child(n+3){width:var(--action-icon);height:var(--action-icon);margin-inline:calc((var(--action-size) - var(--action-icon))/2)}
 .sidebar-account-avatar{position:relative;display:grid;place-items:center;flex:none;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);color:var(--dim);font-weight:600}
 .sidebar-account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #sidebarAccountName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
@@ -166,7 +179,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .workspace-directory-row .workspace-directory{flex:1;min-width:0}
 
 /* Chat canvas */
-#chat-pane{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;padding-bottom:env(safe-area-inset-bottom);container-type:inline-size;container-name:chatpanel}
+#chat-pane{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;padding-bottom:env(safe-area-inset-bottom);container-type:inline-size;container-name:chatpanel}
 #chat{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-behavior:auto;padding:var(--space-12) 0 30px;-webkit-mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%)}
 #chat::-webkit-scrollbar{display:none}
 .msg{display:flex;flex-direction:column;margin-bottom:var(--space-12);animation:pop .34s var(--ease) both}
@@ -252,7 +265,7 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .session-readonly .quote-message{display:none}
 .reply-timer{font:inherit;color:inherit;font-variant-numeric:tabular-nums;white-space:nowrap}
 #chat-pane.chat-with-tree{position:relative;flex-direction:row}
-.chat-body{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.chat-body{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 .chat-with-tree #treePreview{flex-basis:var(--tree-width,32%);max-width:40%}
 .chat-with-tree .tree-backdrop{display:none}
 @container chatpanel (max-width:560px){
@@ -261,7 +274,10 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
   .chat-with-tree #treePreview{position:absolute;inset:0 0 0 auto;z-index:20;width:80%;max-width:none;border-left:1px solid var(--hair);box-shadow:var(--shadow)}
   .chat-with-tree .tree-width-handle{display:none}
 }
-body:not(.chat-loading) .chat-loading-hint{display:none}
+.chat-loading-hint{display:none;position:absolute;inset:var(--space-12) 0 auto;width:100%;pointer-events:none}
+.app-booting .chat-loading-hint{display:block}
+.app-booting :is(#stream,.history-more){visibility:hidden}
+@media(max-width:560px){.chat-loading-hint{inset-block-start:var(--space-9)}}
 .chat-skeleton{display:grid;gap:var(--space-12)}
 .chat-skeleton-user{justify-self:end;width:min(45%,14rem);padding:var(--space-5);border-radius:var(--radius-bubble);background:var(--fill)}
 .chat-skeleton-user .ui-skeleton-bar{width:85%}
