@@ -1237,7 +1237,6 @@ async function renderState(view) {
     const e = document.createElement("div");
     e.className = "empty ui-empty";
     e.innerHTML = `<div class="hello" aria-hidden="true">${ICON.pi}</div>
-      <h3>${esc(t('sidebar.newChat'))}</h3>
       <p>${esc(t('empty.hint'))}</p>`;
     stream.appendChild(e);
   }
