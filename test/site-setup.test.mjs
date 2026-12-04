@@ -101,6 +101,8 @@ async function checkWorkspaceRoutes(request, a, b) {
   const prompt = workspaceRequest('/api/prompt-settings?scope=project', bId);
   assert.equal((await request(prompt, aScope)).status, 409);
   const firstPrompt = await (await request(prompt, bScope)).json();
+  assert.equal(firstPrompt.targetPath, join(b, 'AGENTS.md'));
+  assert.equal(firstPrompt.exists, false);
   const savedPrompt = await request(prompt, {...bScope, data:{scope:'project', revision:firstPrompt.revision, action:'save', content:'Fixture rules'}});
   assert.equal(savedPrompt.status, 200, await savedPrompt.text());
   assert.equal(await readFile(join(b, 'AGENTS.md'), 'utf8'), 'Fixture rules');
@@ -388,6 +390,26 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
+  await t.test('project prompt stays on one page and protects the draft on reread', async () => {
+    await left.locator('.workspace-menu summary').click();
+    await left.locator('.workspace-menu').getByRole('button', {name:'项目提示词', exact:true}).click();
+    const prompt = left.getByRole('dialog', {name:'项目提示词', exact:true});
+    const editor = prompt.getByRole('textbox', {name:'项目提示词', exact:true});
+    const read = prompt.getByRole('button', {name:'重新读取', exact:true});
+    await prompt.locator('.prompt-file-path').filter({hasText:join(a, 'AGENTS.md')}).waitFor();
+    assert.equal(await editor.inputValue(), 'Fixture rules');
+    await editor.fill('尚未保存的项目约定');
+    await read.click();
+    const confirm = left.getByRole('dialog').filter({hasText:'重新读取会放弃当前未保存的提示词，继续吗？'});
+    await confirm.getByRole('button', {name:'取消', exact:true}).click();
+    assert.equal(await editor.inputValue(), '尚未保存的项目约定');
+    await read.click();
+    await confirm.getByRole('button', {name:'确定', exact:true}).click();
+    await left.waitForFunction(() => document.querySelector('.prompt-editor textarea')?.value === 'Fixture rules');
+    await prompt.getByRole('button', {name:'取消', exact:true}).click();
+    await prompt.waitFor({state:'detached'});
+  });
+
   await t.test('settings navigation groups related controls and searches across categories', async () => {
     const trigger = left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true});
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
@@ -486,12 +508,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const prompt = left.getByRole('dialog', {name:'系统提示词', exact:true});
     const editor = prompt.getByRole('textbox', {name:'系统提示词', exact:true});
     await editor.waitFor();
-    const promptNav = prompt.getByRole('navigation', {name:'设置分类'});
-    await promptNav.getByRole('button', {name:'加载来源', exact:true}).click();
-    await prompt.locator('.settings-content').getByText('工作区', {exact:true}).waitFor();
-    assert.equal(await editor.isVisible(), false);
-    await promptNav.getByRole('button', {name:'编辑', exact:true}).click();
-    await prompt.getByRole('button', {name:'重新读取', exact:true}).click();
+    await prompt.locator('.prompt-file-path').filter({hasText:/SYSTEM\.md$/}).waitFor();
+    assert.equal(await prompt.getByRole('button', {name:'保存', exact:true}).isDisabled(), true);
+    assert.deepEqual(await prompt.locator('.sheet-foot').getByRole('button').allTextContents(), ['取消', '保存']);
+    const sources = prompt.locator('.prompt-sources');
+    assert.equal(await sources.evaluate(el => el.open), false);
+    await sources.getByText('加载来源', {exact:true}).click();
+    await sources.getByText('工作区', {exact:true}).waitFor();
+    assert.equal(await editor.isVisible(), true);
+    await prompt.locator('.prompt-file-row').getByRole('button', {name:'重新读取', exact:true}).click();
     await editor.fill('Fixture system prompt');
     const [promptSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/prompt-settings' && response.request().method() === 'POST'),
@@ -500,7 +525,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(promptSaved.ok(), true);
     assert.equal((await promptSaved.json()).content, 'Fixture system prompt');
     const savedNote = '已保存，从下一次发送开始使用';
-    await prompt.locator('.sheet-foot [role=status]').filter({hasText:savedNote}).waitFor();
+    await prompt.locator('.prompt-status').filter({hasText:savedNote}).waitFor();
     const toast = prompt.locator('.toast').getByText(savedNote);
     await toast.waitFor();
     const toastPosition = await toast.evaluate(node => {

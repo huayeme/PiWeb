@@ -157,7 +157,19 @@
 .settings-detail-sheet .sheet-body,.settings-subpage .sheet-body{overflow-wrap:anywhere}
 .settings-form-content .set-head>.set-ctl{flex:0 1 auto}
 .settings-form-content .set-head>.set-ctl>.sel{min-width:min(100%,10rem);max-width:16rem}
+.prompt-editor>.sheet-body{padding:var(--space-8);background:var(--card)}
+.prompt-editor>.sheet-foot{justify-content:flex-end;padding:var(--space-5) var(--space-8)}
+.prompt-form p{margin:0}
+.prompt-file-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4) var(--space-8)}
+.prompt-file-target{display:grid;flex:1 1 14rem;min-width:0;gap:var(--space-2)}
+.prompt-file-label{font-size:var(--fs-control);font-weight:500}
+.prompt-file-path{font-size:var(--fs-control);color:var(--dim);overflow-wrap:anywhere;user-select:text}
+.prompt-input-group{display:grid;gap:var(--space-3)}
 .prompt-editor textarea{min-height:12rem}
+.prompt-status:empty{display:none}
+.prompt-sources{border-top:1px solid var(--hair)}
+.prompt-sources>summary{cursor:pointer;padding:var(--space-4);font-size:var(--fs-control)}
+.prompt-sources .set-item{padding:var(--space-4)}
 .custom-provider-form :is(.txt,.sel,.input-wrap){width:100%}
 .custom-provider-form .ui-form-grid > .set-item{padding:0;background:none}
 .custom-provider-form .ui-form-grid > .set-item::before{content:none}
