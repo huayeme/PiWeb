@@ -95,27 +95,23 @@
           <textarea id="input" rows="1" data-i18n-placeholder="chat.placeholder"></textarea>
           <div class="bar">
             <div class="tools">
-              <button class="tool" id="pickImage" data-i18n-title="chat.attachImage">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.6" width="17.6" height="14.8" rx="3.4"/><circle cx="9" cy="10" r="1.7"/><path d="m4.4 17.6 4.3-4a2.2 2.2 0 0 1 3 0l5 4.6"/></svg>
+              <button class="tool" id="pickImage" data-i18n-title="chat.attachImage" data-ui-icon="image">
               </button>
-              <button class="tool" id="pickFile" data-i18n-title="chat.attachFile">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5 12.6 19a4.7 4.7 0 0 1-6.6-6.6l7.6-7.6a3.1 3.1 0 0 1 4.4 4.4l-7.6 7.6a1.55 1.55 0 0 1-2.2-2.2l6.8-6.8"/></svg>
+              <button class="tool" id="pickFile" data-i18n-title="chat.attachFile" data-ui-icon="paperclip">
               </button>
               <div class="picker" id="emojiPicker">
-                <button class="tool" id="emoji" data-i18n-title="chat.emoji">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.4h.01M14.8 9.4h.01" stroke-width="2.1"/></svg>
+                <button class="tool" id="emoji" data-i18n-title="chat.emoji" data-ui-icon="emoji">
                 </button>
                 <div class="menu emoji-menu" id="emojiMenu"></div>
               </div>
-              <button class="tool" id="voice" data-i18n-title="chat.voice">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9.2" y="2.8" width="5.6" height="10.4" rx="2.8"/><path d="M5.6 11.4a6.4 6.4 0 0 0 12.8 0M12 17.8V21"/></svg>
+              <button class="tool" id="voice" data-i18n-title="chat.voice" data-ui-icon="mic">
               </button>
             </div>
             <div class="right">
               <div class="picker" id="picker">
                 <button id="model" aria-haspopup="listbox" aria-expanded="false">
                   <span class="name" id="modelName">…</span>
-                  <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  <span class="caret" data-ui-icon="caret"></span>
                 </button>
                 <div class="menu" id="modelMenu" role="listbox" data-i18n-label="chat.modelPicker"></div>
               </div>

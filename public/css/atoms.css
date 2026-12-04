@@ -29,22 +29,16 @@
 .ui-button.ui-primary:hover{background:var(--blue-hi)}
 .ui-button.ui-danger{color:var(--red)}
 .ui-button:disabled,.ui-button[aria-disabled="true"]{opacity:.5;cursor:default}
-.ui-button:focus-visible,.ui-icon:focus-visible{outline:none;box-shadow:var(--ring)}
-.ui-icon{display:inline-grid;place-items:center;flex-shrink:0;width:var(--action-size);height:var(--action-size);padding:0;border:0;background:none;border-radius:var(--radius-control);color:var(--dim);text-decoration:none}
-.ui-icon svg{display:block;width:var(--action-icon);height:var(--action-icon)}
-.ui-icon:hover{background:var(--fill);color:var(--fg)}
-.ui-icon:disabled{opacity:.5;cursor:default}
+.ui-button:focus-visible,.ui-icon:focus-visible,button.ghost:focus-visible,.tool:focus-visible{outline:none;box-shadow:var(--ring)}
+/* One icon button: ui-icon, the legacy .ghost alias and the composer .tool all share it. */
+.ui-icon,button.ghost,.tool{display:inline-grid;place-items:center;flex-shrink:0;width:var(--action-size);height:var(--action-size);padding:0;border:0;background:none;border-radius:var(--radius-control);color:var(--dim);text-decoration:none;transition:background .16s var(--ease),color .16s var(--ease)}
+.ui-icon svg,button.ghost svg,.tool svg{display:block;width:var(--action-icon);height:var(--action-icon)}
+.ui-icon:hover,.ui-icon:active,button.ghost:hover,button.ghost:active,.tool:hover,.tool:active{background:var(--fill);color:var(--fg)}
+.ui-icon:disabled,button.ghost:disabled,.tool:disabled{opacity:.5;cursor:default}
 .ui-card{background:var(--card);border-radius:var(--radius-card)}
 .ui-nav-row{border-radius:var(--radius-control);text-align:start;color:var(--fg)}
 .ui-nav-row:hover,.ui-nav-row[aria-current]:not([aria-current="false"]){background:var(--fill)}
 .ui-nav-row:active,.ui-nav-row[aria-current]:not([aria-current="false"]):hover{background:var(--hover)}
-
-button.ghost{
-  display:grid;place-items:center;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-control);
-  color:var(--dim);transition:background .18s var(--ease),color .18s var(--ease);
-}
-button.ghost:hover,button.ghost:active{background:var(--fill);color:var(--fg)}
-button.ghost svg{width:var(--action-icon);height:var(--action-icon);display:block}
 
 /* Inputs and selection controls */
 .ui-search-field{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-width:0}

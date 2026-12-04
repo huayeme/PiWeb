@@ -137,7 +137,7 @@ window.addEventListener('workbenchresize', () => { scrollIntentUntil = 0; if (ch
 const scroll = () => { if (!restoringScroll && stick && !chatPaintHidden()) chat.scrollTop = chat.scrollHeight; };
 const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = null; scroll(); }); };
 
-const USER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8.4" r="3.9"/><path d="M4.9 20.2a7.4 7.4 0 0 1 14.2 0"/></svg>';
+const USER_ICON = PiUI.icons.user;
 
 function attStrip(list, onRemove) {
   const box = document.createElement("div");
@@ -200,7 +200,7 @@ document.addEventListener('click', async event => {
 });
 
 const COPY_ICON = PiUI.icons.copy;
-const DONE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.8l4.4 4.4L19 7"/></svg>`;
+const DONE_ICON = PiUI.icons.done;
 
 function addMeta(el, getText) {
   const meta = document.createElement("div");
@@ -1051,7 +1051,7 @@ function renderModelList() {
       b.className = "item";
       b.setAttribute("role", "option");
       b.setAttribute("aria-checked", String(isCurrentModel(m)));
-      b.innerHTML = `<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.8 9.2 18 20 6.4"/></svg>
+      b.innerHTML = `${ICON.tick}
         <span class="label">${esc(pretty(m))}</span>
         <span class="meta">${m.reasoning ? esc("think · ") : ""}${shortCtx(m.contextWindow)}</span>`;
       b.onclick = async () => {
