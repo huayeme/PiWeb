@@ -296,7 +296,8 @@
       sheet = null;
       rebuildAllSettings = null;
       document.body.classList.remove("sheet-open");
-      returnFocus?.focus({preventScroll:true});
+      const focus = returnFocus?.id === 'settings' && !returnFocus.checkVisibility({visibilityProperty:true}) ? $('#nav') : returnFocus;
+      focus?.focus({preventScroll:true});
       returnFocus = null;
     }
 

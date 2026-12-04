@@ -367,7 +367,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   });
 
   await t.test('settings navigation groups related controls and searches across categories', async () => {
-    const trigger = left.locator('header > .header-actions').getByRole('button', {name:'设置', exact:true});
+    const trigger = left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true});
     await trigger.click();
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
     const nav = settings.getByRole('navigation', {name:'设置分类'});
@@ -526,7 +526,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await scroll.evaluate(body => body.scrollWidth <= body.clientWidth), true);
     await save.click();
     await settings.waitFor({state:'detached'});
-    assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
+    assert.equal(await left.locator('#nav').evaluate(button => button === document.activeElement), true);
     const persisted = await (await context.request.get(origin + '/api/settings')).json();
     assert.equal(persisted.flat.showThinking, original !== 'true');
     await left.setViewportSize(viewport);
@@ -574,7 +574,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     try {
-      await left.locator('header > .header-actions').getByRole('button', {name:'设置', exact:true}).click();
+      await left.locator('body:not(.nav) #nav').click();
+      await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
       const settings = left.getByRole('dialog', {name:'设置', exact:true});
       await settings.getByRole('button', {name:'服务商与模型', exact:true}).click();
       await settings.getByRole('button', {name:'添加服务商', exact:true}).click();
@@ -606,6 +607,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const response = await context.request.get(origin + '/api/custom-providers');
       assert.equal((await response.text()).includes('custom-fixture-secret'), false);
       await settings.locator(':scope > .sheet-head .x').click();
+      await left.locator('#sideToggle').click();
       await left.locator('#model').click();
       const menu = left.locator('#modelMenu');
       await menu.getByText('测试模型服务商', {exact:true}).waitFor();
@@ -669,7 +671,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await left.route(matcher, route => offline ? route.fulfill({status:503, json:{}}) : route.fulfill({json:{version:'0.1.4', canInstall:true, job}}));
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
     try {
-      await left.locator('header > .header-actions').getByRole('button', {name:'设置', exact:true}).click();
+      await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
       await settings.getByRole('navigation', {name:'设置分类'}).getByRole('button', {name:'软件更新', exact:true}).click();
       const panel = settings.locator('.update-status');
       const label = panel.locator('.update-status-text');
@@ -713,7 +715,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const logout = left.locator('.sidebar-account').getByRole('button', {name:'退出站点', exact:true});
     assert.equal(await header.getByRole('button', {name:'退出站点', exact:true}).count(), 0);
     assert.equal(await logout.locator('svg[aria-hidden="true"]').count(), 1);
-    await header.getByRole('button', {name:'设置', exact:true}).click();
+    await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
     await settings.getByRole('navigation', {name:'设置分类'}).getByRole('button', {name:'站点安全', exact:true}).click();
     await settings.getByRole('button', {name:'更改站点密码', exact:true}).waitFor();
@@ -727,7 +729,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await confirm.locator('.modal-content').count(), 0);
     await confirm.getByRole('button', {name:'取消', exact:true}).click();
     assert.equal((await context.request.get(origin + '/api/site/access')).status(), 204);
-    await header.getByRole('button', {name:'设置', exact:true}).click();
+    await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
     await settings.getByRole('navigation', {name:'设置分类'}).getByRole('button', {name:'站点安全', exact:true}).click();
     await logoutInSettings.click();
     await confirm.getByRole('button', {name:'退出站点', exact:true}).click();

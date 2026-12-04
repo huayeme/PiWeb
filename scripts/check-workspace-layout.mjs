@@ -166,8 +166,15 @@ for (const [mode, viewport, isMobile, theme] of [
     const centerY = box => box.y + box.height / 2;
     assert.equal(centerY(menuBox), centerY(headerBox), 'workspace actions align to the header centerline');
     assert.equal(centerY(toggleBox), centerY(headerBox), 'sidebar toggle aligns to the header centerline');
-    const sessionActionBox = await sidebar.locator('.session-more').boundingBox();
-    assert.equal(toggleBox.x + toggleBox.width / 2, sessionActionBox.x + sessionActionBox.width / 2, 'sidebar toggle and session actions align in the same column');
+    const [sessionActionBox, recentActionBox, settingsBox, logoutBox, avatarBox] = await Promise.all(
+      ['.session-more', '#recentActions', '.sidebar-account #settings', '#siteLogout', '.sidebar-account-avatar'].map(selector => sidebar.locator(selector).boundingBox()),
+    );
+    const centerX = box => box.x + box.width / 2;
+    for (const box of [sessionActionBox, recentActionBox, logoutBox]) assert.equal(centerX(box), centerX(toggleBox), 'right-column actions align');
+    assert.equal(centerX(settingsBox), centerX(menuBox), 'settings aligns with workspace actions');
+    assert.ok(centerX(settingsBox) < centerX(logoutBox), 'settings is to the left of logout');
+    assert.equal(centerY(settingsBox), centerY(logoutBox), 'account actions share a centerline');
+    assert.equal(centerY(avatarBox), centerY(logoutBox), 'avatar and account actions share a centerline');
     await activate(sideToggle);
     assert.equal(await openSidebar.getAttribute('aria-expanded'), 'false');
     await activate(openSidebar);
