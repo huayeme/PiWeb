@@ -258,11 +258,17 @@ for (const [mode, viewport, isMobile, theme] of [
       assert.equal(await row.evaluate(el => getComputedStyle(el).backgroundColor), highlight,
         'the highlight continues through the restore column');
     }
-    assert.equal(await rows.first().evaluate(el => getComputedStyle(el, '::before').content), 'none');
-    assert.deepEqual(await rows.last().evaluate(el => {
-      const {height, insetInlineStart, insetInlineEnd} = getComputedStyle(el, '::before');
-      return [height, insetInlineStart, insetInlineEnd];
-    }), ['1px', '0px', '0px'], 'the second row uses the flat preference divider');
+    const sidebarStyle = await sidebar.locator('.sess').evaluate(el => ({
+      radius: getComputedStyle(el).borderRadius,
+      gap: getComputedStyle(el.closest('.dir-list')).rowGap,
+    }));
+    for (const row of await rows.all()) {
+      assert.deepEqual(await row.evaluate(el => ({
+        radius: getComputedStyle(el).borderRadius,
+        gap: getComputedStyle(el.parentElement).rowGap,
+      })), sidebarStyle, 'history uses the sidebar radius and row spacing');
+      assert.equal(await row.evaluate(el => getComputedStyle(el, '::before').content), 'none');
+    }
     assert.deepEqual(errors, []);
   });
 }

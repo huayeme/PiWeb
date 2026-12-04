@@ -149,7 +149,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .workspace-identity .dir-path{grid-column:1;grid-row:2;font-size:var(--fs-caption);font-weight:400;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-identity .workspace-menu{grid-column:2;grid-row:1}
 .workspace-identity .workspace-menu summary svg{width:var(--action-icon);height:var(--action-icon);display:block}
-#sessions .dir-list{gap:var(--space-3);padding-left:0}
+#sessions .dir-list,.history-list{gap:var(--space-3);padding-inline-start:0}
 .sess .t{display:flex;align-items:center}
 .session-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-directory-row{display:flex;align-items:center;gap:var(--space-4);width:100%;min-width:0}
@@ -256,15 +256,15 @@ body:not(.chat-loading) .chat-loading-hint{display:none}
 html[data-show-thinking="false"] #chat details.thinking{display:none}
 
 /* Workspace dialogs */
-/* Archived sessions share the flat preference dividers on one surface. */
+/* Archived sessions use the same spaced, rounded rows as the sidebar. */
 .history-dialog>.sheet-head{padding:var(--space-3) var(--space-8)}
 .history-dialog .sheet-title{font-size:var(--fs-body);line-height:1.4}
 .history-dialog>.sheet-body{background:var(--card);padding:var(--space-8)}
-.history-list{--preference-row-inline:0px;background:transparent;font-size:var(--fs-control);color:var(--dim)}
-.history-list>.session-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4);padding:0;background:transparent;border-radius:0}
+.history-list{display:grid;font-size:var(--fs-control);color:var(--dim)}
+.history-list>.session-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4);padding-inline-end:var(--space-2);border-radius:var(--radius-control)}
 .history-list>.session-row:is(:hover,:has(>.sess[aria-current="true"])){background:var(--fill)}
 .history-list>.session-row:has(>.sess:active){background:var(--hover)}
-.history-list .sess{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-1);padding:var(--space-5) var(--space-5);font-size:var(--fs-body);line-height:1.4}
+.history-list .sess{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-1);min-height:44px;padding:var(--space-3) var(--space-5);font-size:var(--fs-body);line-height:1.4}
 .history-list>.session-row>.sess:is(:hover,:active,[aria-current]){background:transparent}
 .history-list .sess .t{font-weight:500}
 .history-list .sess .s{font-size:var(--fs-caption);color:var(--dim)}

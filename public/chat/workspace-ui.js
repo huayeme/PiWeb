@@ -33,11 +33,7 @@
       const list = dialog.querySelector('.history-list');
       const rows = document.createDocumentFragment();
       const sessions = data.dirs.flatMap(d => d.sessions || []).sort((a,b) => b.modified - a.modified);
-      for (const session of sessions) {
-        const row = sessEl(session);
-        row.classList.add('set-item');
-        rows.append(row);
-      }
+      for (const session of sessions) rows.append(sessEl(session));
       if (!sessions.length) rows.append(document.createTextNode(t('history.noneArchived')));
       list.replaceChildren(rows);
     }
@@ -60,7 +56,7 @@
         const view = ui.components.modal({title:t('history.title'),label:t('history.title'),className:'history-dialog ui-dialog', sheet:false});
         const dialog = view.dialog;
         view.body.classList.add('ui-stack');
-        view.body.innerHTML = `<div class="set-note">${esc(t('history.archivedHint'))}</div><div class="history-list set-group"></div>`;
+        view.body.innerHTML = `<div class="set-note">${esc(t('history.archivedHint'))}</div><div class="history-list"></div>`;
         renderHistory(dialog,data);
         historyDialog = dialog;
         dialog.addEventListener('close', () => { historyVersion++; if (historyDialog === dialog) historyDialog = null; dialog.remove(); });
