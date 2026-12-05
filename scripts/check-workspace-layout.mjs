@@ -844,3 +844,48 @@ test('selected rows use a background without changing font weight', async t => {
     assert.notEqual(after[1], before[1], classes);
   }
 });
+
+test('only the top modal is interactive and closing restores a usable focus target', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:800}});
+  await loadWorkspace(page, 'light');
+  await page.evaluate(() => {
+    const c = PiUI.components;
+    const main = document.querySelector('main');
+    const trigger = c.button('Open test sheet');
+    const preInert = document.createElement('div');
+    preInert.inert = true;
+    document.body.append(preInert);
+    main.append(trigger);
+    trigger.focus();
+    const parent = c.sheet({title:'Parent'});
+    const heading = parent.sheet.querySelector('h2');
+    const childTrigger = c.button('Open child');
+    parent.body.append(childTrigger);
+    const closeParent = parent.open({focus:childTrigger});
+    const child = c.modal({title:'Child'});
+    child.open();
+    const late = c.button('Late background button');
+    document.body.append(late);
+    window.overlayFixture = {main, trigger, preInert, parent, heading, childTrigger, closeParent, child, late};
+  });
+  const states = await page.evaluate(() => {
+    const {main,trigger,preInert,parent,heading,childTrigger,closeParent,child,late} = window.overlayFixture;
+    trigger.focus();
+    childTrigger.focus();
+    late.focus();
+    const topOnly = main.inert && parent.back.inert && late.inert && document.activeElement === child.heading;
+    child.dialog.close();
+    const closesToTrigger = document.activeElement === childTrigger && main.inert && !parent.back.inert;
+    child.open();
+    childTrigger.remove();
+    child.dialog.close();
+    const closesToParentHeading = document.activeElement === heading;
+    trigger.hidden = true;
+    closeParent(true);
+    const closesToPage = main.contains(document.activeElement) && !main.inert && !late.inert && preInert.inert;
+    return {topOnly,closesToTrigger,closesToParentHeading,closesToPage};
+  });
+  assert.deepEqual(states, {topOnly:true,closesToTrigger:true,closesToParentHeading:true,closesToPage:true});
+});

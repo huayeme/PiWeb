@@ -8,7 +8,7 @@
     const pageById = new Map(pages.map(page => [page.id, page]));
     const compact = matchMedia('(max-width:760px)');
     
-    let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, pageHost = null, returnFocus = null;
+    let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, pageHost = null, dismissSettingsOverlay = null;
     let closing = false, saving = false, syncNavSelection = null;
     compact.addEventListener('change', () => syncNavSelection?.());
     const pendingSettings = () => SET?.settings.filter(s => !sameV(draft[s.key], SET.saved[s.key])) ?? [];
@@ -315,15 +315,12 @@
       accounts.close(true);
       pageHost = null;
       syncNavSelection = null;
-      sheet?.remove();
+      dismissSettingsOverlay?.(true);
+      dismissSettingsOverlay = null;
       sheet = null;
       SET = null;
       draft = {};
       rebuildAllSettings = null;
-      document.body.classList.remove("sheet-open");
-      const focus = returnFocus?.id === 'settings' && !returnFocus.checkVisibility({visibilityProperty:true}) ? $('#nav') : returnFocus;
-      focus?.focus({preventScroll:true});
-      returnFocus = null;
     }
 
     function settingsLoading() {
@@ -585,8 +582,7 @@
     function openSettings(target) {
       if (sheet) return;
 
-      const {back, sheet:windowEl, body, foot, search}=ui.components.sheet({title:t('settings.title'),search:true,onClose:requestCloseSettings,className:'settings-sheet'});
-      returnFocus = document.activeElement;
+      const {back, sheet:windowEl, body, foot, search, open}=ui.components.sheet({title:t('settings.title'),search:true,onClose:requestCloseSettings,className:'settings-sheet'});
       const head = windowEl.querySelector('.sheet-head');
       const backButton = ui.components.button(t('common.back'));
       backButton.className = 'ui-icon settings-back';
@@ -715,8 +711,6 @@
         event.preventDefault();
         event.stopPropagation();
       });
-      document.body.classList.add('sheet-open');
-      document.body.appendChild(back);
       sheet = back;
       pageHost = createPageHost(windowEl);
       accounts.attachHost(pageHost);
@@ -740,7 +734,7 @@
       if (target?.page) select(pageById.get(target.page), {focus:false});
       else applySearch();
       const initialFocus = compact.matches ? (target?.page ? detailTitle : windowTitle) : buttons.get(selected.id);
-      initialFocus.focus({preventScroll:true});
+      dismissSettingsOverlay = open({focus:initialFocus, fallback:()=>$('#nav')});
 
       (async () => {
         let data;

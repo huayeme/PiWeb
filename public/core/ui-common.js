@@ -65,8 +65,7 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt
 const attribute = value => esc(value).replace(/"/g, '&quot;');
 const shortPath = (p) => String(p || "").replace(/^\/home\/[^/]+/, "~");
 
-// One lifecycle for every overlay: append, focus, trap Tab, close on Escape or a
-// backdrop press, then remove and return focus. No native dialog is involved.
+// Overlays share background isolation and focus restoration without native dialogs.
 const FOCUSABLE='a[href],button,input,select,textarea,summary,[tabindex]';
 const tabbableItems = root => [...root.querySelectorAll(FOCUSABLE)].filter(el =>
   el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') &&
@@ -79,25 +78,68 @@ function trapFocus(root,event){
   event.preventDefault();
   (event.shiftKey?items.at(-1):items[0])?.focus();
 }
-function showOverlay(back,{focus=null,onEscape=null,dismissOnBackdrop=false}={}){
-  const previous=document.activeElement;
+const overlays = [], isolated = new Set(); // Only undo inert attributes owned here.
+function syncOverlayBackground(){
+  const top=overlays.at(-1)?.back;
+  for(const node of isolated){
+    if(!top || node===top || node.parentElement!==document.body){node.inert=false;isolated.delete(node);}
+  }
+  if(top)for(const node of document.body.children){
+    if(node!==top&&!node.inert){node.inert=true;isolated.add(node);}
+  }
+  document.body.classList.toggle('sheet-open',!!top);
+}
+const overlayObserver=new MutationObserver(syncOverlayBackground);
+function restoreFocus(target, allowTemporaryTabIndex=false){
+  if(!target?.isConnected || target.closest('[inert]') || !target.getClientRects().length) return false;
+  const temporary=allowTemporaryTabIndex&&target.tabIndex<0&&!target.hasAttribute('tabindex');
+  if(temporary)target.tabIndex=-1;
+  target.focus({preventScroll:true});
+  const focused=document.activeElement===target;
+  if(temporary){
+    const cleanup=()=>{if(target.getAttribute('tabindex')==='-1')target.removeAttribute('tabindex');};
+    if(focused)target.addEventListener('blur',cleanup,{once:true});else cleanup();
+  }
+  return focused;
+}
+function activateOverlay(back, focus, fallback){
+  const active=document.activeElement;
+  const previous=active===document.body?null:active;
+  const scope=previous?.closest('[role="dialog"],main');
+  closeSelect();
   document.body.append(back);
-  document.body.classList.add('sheet-open');
-  const close=()=>{
-    if(!back.isConnected)return false;
-    back.remove();
-    if(!document.querySelector('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer'))document.body.classList.remove('sheet-open');
-    if(previous&&previous.isConnected)previous.focus?.({preventScroll:true});
+  back.hidden=false;
+  const entry={back,focus};
+  overlays.push(entry);
+  overlayObserver.observe(document.body,{childList:true});
+  syncOverlayBackground();
+  restoreFocus(focus);
+  return (remove=false)=>{
+    const index=overlays.indexOf(entry);
+    if(index<0)return false;
+    const wasTop=index===overlays.length-1;
+    overlays.splice(index,1);
+    if(remove)back.remove();else back.hidden=true;
+    syncOverlayBackground();
+    if(!overlays.length)overlayObserver.disconnect();
+    if(wasTop&&!restoreFocus(previous)){
+      const top=overlays.at(-1);
+      const candidates=top?[scope?.querySelector('.sheet-title,h1,h2'),top.focus]
+        :[fallback?.(),scope?.querySelector('h1,h2'),scope,document.querySelector('main'),document.querySelector('header'),document.body];
+      candidates.some(target=>restoreFocus(target,true));
+    }
     return true;
   };
+}
+function showOverlay(back,{focus=null,onEscape=null,dismissOnBackdrop=false}={}){
+  const deactivate=activateOverlay(back,focus||back.querySelector('[autofocus]')||back);
+  const close=()=>deactivate(true);
   const escape=()=>(onEscape||close)();
   back.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();escape();}
     else if(event.key==='Tab')trapFocus(back,event);
   });
   if(dismissOnBackdrop)back.addEventListener('mousedown',event=>{if(event.target===back)escape();});
-  const target=focus||back.querySelector('[autofocus]')||tabbableItems(back)[0]||back;
-  target?.focus?.({preventScroll:true});
   return {close};
 }
 
@@ -494,7 +536,7 @@ const components = Object.freeze({
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dismiss();}
       else if(event.key==='Tab')trapFocus(sheet,event);
     });
-    return {back,sheet,body,foot,search:searchInput};
+    return {back,sheet,body,foot,search:searchInput,open:options=>activateOverlay(back,options.focus,options.fallback)};
   },
   settingsNavigator({dialog, head, body, pages, onSelect}) {
     const compact = matchMedia('(max-width:760px)');
@@ -580,13 +622,11 @@ const components = Object.freeze({
     head.append(heading,close);
     const body=element('div','sheet-body'),foot=element('div','sheet-foot');
     dialog.append(head,body);if(footer)dialog.append(foot);
-    let previous=null;
+    let deactivate=null;
     const requestClose=()=>{if(onClose)onClose();else dialog.close();};
     const closeDialog=()=>{
-      if(back.hidden)return false;
-      back.hidden=true;
-      if(!document.querySelector('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer'))document.body.classList.remove('sheet-open');
-      if(previous&&previous.isConnected)previous.focus?.({preventScroll:true});
+      if(!deactivate?.())return false;
+      deactivate=null;
       dialog.dispatchEvent(new Event('close'));
       return true;
     };
@@ -599,7 +639,7 @@ const components = Object.freeze({
       else if(event.key==='Tab')trapFocus(dialog,event);
     });
     if(dismissOnBackdrop)back.addEventListener('mousedown',event=>{if(event.target===back&&!back.hidden)requestClose();});
-    return {dialog,back,head,heading,body,foot,close,open(){if(!back.hidden)return;previous=document.activeElement;if(!back.isConnected)document.body.append(back);back.hidden=false;document.body.classList.add('sheet-open');(dialog.querySelector('[autofocus]')||heading).focus({preventScroll:true});}};
+    return {dialog,back,head,heading,body,foot,close,open(){if(!back.hidden)return;deactivate=activateOverlay(back,dialog.querySelector('[autofocus]')||heading);}};
   }
 });
 window.PiUI = {createSelectManager,components,enhanceSelect,enhanceSelects,syncSelects,icons:ICON,escape:esc,attribute,shortPath,aiStatus,viewImage,showNotice,confirm:askConfirm,confirmText,prompt:askPrompt,element,passwordToggle:components.passwordToggle};
