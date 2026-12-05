@@ -240,17 +240,10 @@ async function buildSession(manager, cwd = defaultCwd()) {
 
   const loader = resourceLoader(cwd, {
     readParentAgents: readLocal().readParentAgents !== false,
-    extensionFactories: [pi => {
-
-      pi.on('before_agent_start', event => {
-        const loaded = promptContext(cwd, {readParentAgents:readLocal().readParentAgents !== false});
-        event.systemPromptOptions.customPrompt = loaded.systemPrompt;
-        event.systemPromptOptions.contextFiles = loaded.contextFiles;
-        const prompt = savedManagement({sessionManager:manager}).prompt;
-        if (prompt) event.systemPromptOptions.appendSystemPrompt =
-          [event.systemPromptOptions.appendSystemPrompt, prompt].filter(Boolean).join("\n\n");
-      });
-    }],
+    beforeAgentStart: () => ({
+      ...promptContext(cwd, {readParentAgents:readLocal().readParentAgents !== false}),
+      appendPrompt: savedManagement({sessionManager:manager}).prompt,
+    }),
   });
   await loader.reload();
   const created = await createAgentSession({ cwd, sessionManager: manager, modelRuntime: await runtime(), resourceLoader: loader });

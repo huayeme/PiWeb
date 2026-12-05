@@ -17,18 +17,14 @@ export function createSessionCommands({fallbackCwd}) {
       const rest = [];
       try {
 
-        for (const c of session?.extensionRunner?.getRegisteredCommands?.() || []) {
+        for (const c of session?.getExtensionCommands() || []) {
           if (builtinNames.has(c.name)) continue;
           rest.push({name: c.invocationName || c.name, description: c.description || t('cmd.defaultExtension'), source: "extension"});
         }
-        const loader = session?.resourceLoader;
-        if (loader) {
-          const skillsOn = session?.settingsManager?.getEnableSkillCommands?.() !== false;
-          if (skillsOn) for (const s of loader.getSkills()?.skills || [])
-            rest.push({name: `skill:${s.name}`, description: s.description || t('cmd.defaultSkill'), source: "skill"});
-          for (const p of loader.getPrompts()?.prompts || [])
-            rest.push({name: p.name, description: p.description || t('cmd.defaultPrompt'), argumentHint: p.argumentHint, source: "prompt"});
-        }
+        if (session?.skillCommandsEnabled()) for (const s of session.getSkills())
+          rest.push({name: `skill:${s.name}`, description: s.description || t('cmd.defaultSkill'), source: "skill"});
+        for (const p of session?.getPrompts() || [])
+          rest.push({name: p.name, description: p.description || t('cmd.defaultPrompt'), argumentHint: p.argumentHint, source: "prompt"});
       } catch {}
       rest.sort((a, b) => a.name.localeCompare(b.name));
       return [...builtin, ...rest];

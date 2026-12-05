@@ -20,6 +20,30 @@ test('Pi adapter preserves custom session storage and resolves model references'
   assert.equal(await pi.findExactModelReferenceMatch('missing', [model]), undefined);
 });
 
+test('session, storage and model runtime interoperate without exposing SDK instances', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-session-port-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const pi = createPiAdapter();
+  const storage = pi.SessionManager.create(dir, join(dir, 'sessions'));
+  const runtime = await pi.ModelRuntime.create({authPath:join(dir, 'auth.json'), modelsPath:join(dir, 'models.json')});
+  const loader = pi.createResourceLoader({cwd:dir, agentDir:dir});
+  await loader.reload();
+  const {session} = await pi.createAgentSession({cwd:dir, agentDir:dir, sessionManager:storage, modelRuntime:runtime, resourceLoader:loader});
+  try {
+    assert.equal(session.sessionManager, storage);
+    assert.equal(session.modelRuntime, runtime);
+    assert.equal(session.sessionId, storage.getSessionId());
+    assert.equal(session.isIdle, true);
+    const unsubscribe = session.subscribe(() => {});
+    unsubscribe();
+    session.setSessionName('adapter regression');
+    assert.equal(storage.getSessionName(), 'adapter regression');
+    assert.equal(session.extensionRunner, undefined);
+    assert.equal(storage.buildSessionContext, undefined);
+    assert.equal(runtime.hasConfiguredAuth, undefined);
+  } finally { session.dispose(); }
+});
+
 test('Pi loads the bundled schedule extension through a deployment-style symlink', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'piweb-extension-'));
   t.after(() => rm(dir, {recursive:true, force:true}));

@@ -24,12 +24,12 @@ export function createPromptLoader({ getAgentDir, loadProjectContextFiles, creat
     return {systemFile, systemPrompt, contextFiles};
   }
 
-  function resourceLoader(cwd, { readParentAgents = true, extensionFactories = [] } = {}) {
+  function resourceLoader(cwd, { readParentAgents = true, beforeAgentStart } = {}) {
     const globalSystem = path.join(getAgentDir(), "SYSTEM.md");
     return createResourceLoader({
       cwd,
       agentDir: getAgentDir(),
-      extensionFactories,
+      beforeAgentStart,
       // Only skills under this instance's agent/ dir are loaded; ~/.agents/skills is not scanned.
       noSkills: true,
       additionalSkillPaths: [path.join(getAgentDir(), "skills")],
