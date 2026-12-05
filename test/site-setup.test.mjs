@@ -448,10 +448,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const name = dialog.getByRole('textbox', {name:'工作区名称'});
     const editor = dialog.getByRole('textbox', {name:'项目提示词'});
     const savePrompt = dialog.getByRole('button', {name:'保存提示词'});
+    const category = label => dialog.getByRole('navigation').getByRole('button', {name:label, exact:true});
     const saveName = dialog.getByRole('button', {name:'保存名称'});
-    await editor.waitFor();
+    await name.waitFor();
     assert.equal(await dialog.locator('.sheet-foot').count(), 0);
-    assert.equal(await dialog.locator('.prompt-editor-head').getByRole('button', {name:'保存提示词'}).count(), 1);
     const close = dialog.getByRole('button', {name:'关闭', exact:true});
     await name.fill('测试工作区名称');
     await close.click();
@@ -459,6 +459,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await discard.getByText('工作区名称尚未保存。关闭后会丢失这些修改。', {exact:true}).waitFor();
     await discard.getByRole('button', {name:'继续编辑'}).click();
     assert.equal(await name.inputValue(), '测试工作区名称');
+    await category('项目提示词').click();
+    await editor.waitFor();
+    assert.equal(await dialog.locator('.prompt-editor-head').getByRole('button', {name:'保存提示词'}).count(), 1);
     await editor.fill('未保存的提示词');
     await close.click();
     await discard.getByText('工作区名称、项目提示词尚未保存。关闭后会丢失这些修改。', {exact:true}).waitFor();
@@ -466,11 +469,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await dialog.waitFor({state:'detached'});
     assert.equal(await workspaceName.textContent(), originalName);
     await settingsButton.click();
-    await editor.waitFor();
+    await name.waitFor();
     await name.fill('测试工作区名称');
     await saveName.click();
     await dialog.getByText('名称已保存', {exact:true}).waitFor();
     assert.equal(await workspaceName.textContent(), '测试工作区名称');
+    await category('项目提示词').click();
     assert.equal(await savePrompt.isEnabled(), false);
     await editor.fill('工作区独立提示词');
     await savePrompt.click();
@@ -483,6 +487,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await savePrompt.click();
     await dialog.locator('.prompt-edit-pane').getByText('提示词已保存，将从下一条消息起生效', {exact:true}).waitFor();
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '');
+    await category('常规').click();
     await name.fill(originalName);
     await saveName.click();
     await dialog.getByText('名称已保存', {exact:true}).waitFor();

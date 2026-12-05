@@ -241,6 +241,8 @@
 .prompt-editor>.sheet-body>.settings-content{padding:0}
 .prompt-editor .settings-heading{font-size:var(--fs-heading)}
 .workspace-settings .workspace-name-form{display:flex;flex-wrap:wrap;gap:var(--space-4);width:100%}
+.workspace-settings.settings-sheet .set-head:has(.workspace-name-form)>.set-ctl{flex:0 1 min(72%,32rem)}
+.workspace-settings.settings-sheet .set-head:has(.workspace-directory-row)>.set-ctl{max-width:100%;flex:0 1 auto}
 .workspace-name-form>.txt{flex:1 1 10rem;width:auto;min-width:0}
 .workspace-name-form>.foot-note{flex-basis:100%}
 .workspace-name-form>.foot-note:empty{display:none}
@@ -250,8 +252,8 @@
 .prompt-sources-title{margin:0 0 var(--space-3);font-size:var(--fs-control);font-weight:600}
 .prompt-sources>.ui-toolbar{margin-top:var(--space-4)}
 @media (min-width:821px){
-  .prompt-editor{width:min(100%,42rem);height:auto}
-  html[data-theme="light"] .prompt-editor :is(.settings-heading,.set-sec-head .st){font-size:var(--fs-body)}
+  .prompt-editor:not(.settings-sheet){width:min(100%,42rem);height:auto}
+  html[data-theme="light"] .prompt-editor:not(.settings-sheet) :is(.settings-heading,.set-sec-head .st){font-size:var(--fs-body)}
   html[data-theme="light"] .prompt-editor :is(.sheet-body,.settings-content){
     --preference-row-block:var(--space-5);--preference-row-inline:0px;
   }

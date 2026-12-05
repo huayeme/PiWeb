@@ -216,8 +216,24 @@ for (const [mode, viewport, isMobile, theme] of [
     await activate(picker.locator('.x'));
     await activate(summary);
     const details = page.getByRole('dialog', {name:'工作区设置'});
-    await details.getByRole('textbox', {name:'项目提示词'}).waitFor();
-    assert.equal(await details.getByRole('navigation').count(), 0);
+    const editor = details.getByRole('textbox', {name:'项目提示词'});
+    const categories = details.getByRole('navigation', {name:'设置分类'});
+    if (isMobile) {
+      await editor.waitFor();
+      assert.equal(await categories.count(), 0);
+    } else {
+      const general = categories.getByRole('button', {name:'常规'});
+      assert.equal(await general.getAttribute('aria-current'), 'page');
+      assert.equal(await editor.isVisible(), false);
+      const navBox = await categories.boundingBox();
+      const bodyBox = await details.locator('.sheet-body').boundingBox();
+      assert.ok(navBox.x + navBox.width <= bodyBox.x, 'categories sit to the left of content');
+      assert.equal(await details.locator('.settings-layout').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ')[0]), '212px');
+      await categories.getByRole('button', {name:'项目提示词'}).click();
+      await editor.waitFor();
+      assert.equal(await details.getByRole('textbox', {name:'工作区名称'}).isVisible(), false);
+      await general.click();
+    }
     assert.equal(await details.getByRole('textbox', {name:'工作区名称'}).inputValue(), 'PiWeb');
     const path = details.locator('.workspace-directory');
     const copy = details.locator('.workspace-copy');
