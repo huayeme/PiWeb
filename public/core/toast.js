@@ -21,8 +21,7 @@
     return host;
   }
 
-  // A dialog's animation can make it the fixed-position containing block and clip the
-  // notice. Keep the notice in the modal for accessibility, but position it in the top layer.
+  // Keep notices in the dialog for accessibility, but outside its clipping region.
   const popoverOpen = node => typeof node?.hidePopover === 'function' && node.matches(':popover-open');
   function place() {
     const node = mount();

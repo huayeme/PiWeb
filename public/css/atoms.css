@@ -172,23 +172,22 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .menu{
   position:absolute;top:40px;right:0;z-index:40;min-width:280px;max-height:min(60vh,480px);
   overflow:auto;
-  opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none;
-  transition:opacity .18s var(--ease),transform .22s var(--ease);
-  transform-origin:top right;
+  opacity:0;pointer-events:none;
+  transition:opacity .18s var(--ease);
 }
 .picker:not(.open) .menu{display:none}
-.picker.open .menu{opacity:1;transform:none;pointer-events:auto}
-.picker .menu,.menu.dd,.pop{position:fixed;min-width:0;max-width:calc(100dvw - 16px);overflow:auto;overflow-wrap:anywhere;transform:none}
+.picker.open .menu{opacity:1;pointer-events:auto}
+.picker .menu,.menu.dd,.pop{position:fixed;min-width:0;max-width:calc(100dvw - 16px);overflow:auto;overflow-wrap:anywhere}
 .menu.dd{box-sizing:border-box;right:auto;width:280px;overscroll-behavior:contain;touch-action:pan-y}
 .menu.dd[popover]{margin:0;inset:auto;color:inherit}
-.menu.dd.on{opacity:1;transform:none;pointer-events:auto}
+.menu.dd.on{opacity:1;pointer-events:auto}
 .pop{
   position:fixed;z-index:70;min-width:170px;padding:var(--space-5) var(--space-6);border-radius:var(--radius-menu);
   background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);
-  font-size:var(--fs-caption);line-height:1.5;color:var(--fg);opacity:0;transform:none;
-  transition:opacity .14s var(--ease),transform .14s var(--ease);
+  font-size:var(--fs-caption);line-height:1.5;color:var(--fg);opacity:0;
+  transition:opacity .14s var(--ease);
 }
-.pop.in{opacity:1;transform:none}
+.pop.in{opacity:1}
 .pop-t{font-size:var(--fs-micro);color:var(--dim);margin-bottom:var(--space-3)}
 .pop-r{display:flex;justify-content:space-between;gap:var(--space-9);padding:var(--space-1) 0}
 .pop-r span{color:var(--dim)}
@@ -219,13 +218,12 @@ body.sheet-open{overflow:hidden}
 :is(.sheet,.ui-dialog){
   position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;width:min(100%,64rem);height:min(100%,50rem);max-height:100%;
   padding:0;border-radius:var(--radius-card);overflow:hidden;background:var(--card);color:var(--fg);border:1px solid var(--line);
-  box-shadow:var(--shadow);animation:sheetIn .36s var(--ease);
+  box-shadow:var(--shadow);
   container-type:inline-size;container-name:sheetlayout;
 }
-@keyframes sheetIn{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
-.sheet-page{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;min-width:0;background:var(--card);transform:translateX(100%);will-change:transform;transition:transform .3s var(--ease);box-shadow:var(--shadow-sheet-page)}
-.sheet-page.in{transform:none}
-.sheet-page-instant{transform:none;transition:none;will-change:auto;box-shadow:none}
+.sheet-page{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;min-width:0;background:var(--card);opacity:0;transition:opacity .3s var(--ease);box-shadow:var(--shadow-sheet-page)}
+.sheet-page.in,.sheet-page-instant{opacity:1}
+.sheet-page-instant{transition:none;box-shadow:none}
 .sheet-page .sheet-head{padding-left:var(--space-6)}
 .sheet-page .sheet-head .back{display:grid;place-items:center;width:30px;height:30px;border-radius:var(--radius-circle);background:var(--fill);color:var(--dim);transition:background .16s var(--ease),color .16s var(--ease)}
 .sheet-page .sheet-head .back:hover{background:var(--hover);color:var(--fg)}
@@ -245,8 +243,7 @@ body.sheet-open{overflow:hidden}
  .sheet-foot .foot-note:not(:empty){flex-basis:100%}
 }
 @media(max-width:760px){
- :is(.sheet,.ui-dialog){width:100%;height:100%;border-radius:0;border:0;box-shadow:none;animation:sheetUp .3s var(--ease)}
- @keyframes sheetUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+ :is(.sheet,.ui-dialog){width:100%;height:100%;border-radius:0;border:0;box-shadow:none}
  .sheet-back{padding:0}
  .sheet-foot{padding-bottom:max(var(--space-6),env(safe-area-inset-bottom))}
 }

@@ -455,7 +455,7 @@ async function checkBubbleWidth(t, width, mobile) {
     'the bare style still uses the full line width');
 }
 
-test('modal selects stay anchored through the desktop dialog animation', {timeout:20000}, async t => {
+test('dialog content and select stay in place during the fade', {timeout:20000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:1280,height:800}, reducedMotion:'no-preference'});
@@ -466,24 +466,30 @@ test('modal selects stay anchored through the desktop dialog animation', {timeou
     view.body.append(ui.select({label:'Modal options',options:[{value:'1',text:'First'},{value:'2',text:'Second'}]}));
     PiUI.enhanceSelects(view.body);
     view.open();
-    const animation = view.dialog.getAnimations().find(a => a.animationName === 'sheetIn');
-    animation.pause(); animation.currentTime = 70;
+    const animation = view.back.getAnimations().find(a => a.animationName === 'fade');
+    animation.pause();
     await animation.ready;
     const button = view.dialog.querySelector('.custom-sel');
+    animation.currentTime = 0;
+    const start = button.getBoundingClientRect();
+    animation.currentTime = animation.effect.getComputedTiming().endTime;
+    const end = button.getBoundingClientRect();
+    animation.currentTime = 70;
     animation.play();
     button.click();
     const anchor = button.getBoundingClientRect();
     const option = view.dialog.querySelector('[role=listbox]').getBoundingClientRect();
-    return {dx:option.left-anchor.left, gap:option.top-anchor.bottom, right:option.right};
+    return {stable:start.x === end.x && start.y === end.y && start.width === end.width,
+      dx:option.left-anchor.left, gap:option.top-anchor.bottom, right:option.right};
   });
-  assert.ok(Math.abs(opening.dx) < 1 && Math.abs(opening.gap-6) < 1 && opening.right <= 1272, JSON.stringify(opening));
+  assert.ok(opening.stable && Math.abs(opening.dx) < 1 && Math.abs(opening.gap-6) < 1 && opening.right <= 1272, JSON.stringify(opening));
   const dialog = page.getByRole('dialog', {name:'Editor'});
   const button = dialog.getByRole('button', {name:'Modal options'});
   await page.waitForFunction(() => {
     const dialog = document.querySelector('.sheet-back:not([hidden]) > [role="dialog"]');
     const box = dialog.querySelector('.custom-sel').getBoundingClientRect();
     const menu = dialog.querySelector('[role=listbox]').getBoundingClientRect();
-    return !dialog.getAnimations().length && Math.abs(menu.top-box.bottom-6) < 1;
+    return !dialog.parentElement.getAnimations().length && Math.abs(menu.top-box.bottom-6) < 1;
   });
   await dialog.getByRole('option', {name:'First'}).press('Escape');
   assert.equal(await dialog.getByRole('listbox').count(), 0);

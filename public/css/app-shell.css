@@ -160,13 +160,12 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 #chat-pane{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;padding-bottom:env(safe-area-inset-bottom);container-type:inline-size;container-name:chatpanel}
 #chat{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-behavior:auto;padding:var(--space-12) 0 30px;-webkit-mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%)}
 #chat::-webkit-scrollbar{display:none}
-.msg{display:flex;flex-direction:column;margin-bottom:var(--space-12);animation:pop .34s var(--ease) both}
+.msg{display:flex;flex-direction:column;margin-bottom:var(--space-12);animation:fade .34s var(--ease) both}
 .col{display:flex;flex-direction:column;min-width:0}
 .msg.assistant .col{width:calc(100% - var(--avatar) - 11px)}
 .msg.user .col{margin-left:auto;max-width:calc(100% - var(--avatar) - 11px)}
 .msg.assistant .speaker-name{font-size:var(--fs-caption);color:var(--dim);margin-bottom:var(--space-4)}
 .msg.assistant + .msg.assistant{margin-bottom:var(--space-9)}
-@keyframes pop{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
 .line{display:flex;align-items:flex-start;gap:var(--space-6);min-width:0}
 .msg.user .line{flex-direction:row-reverse;max-width:100%}
 .msg.assistant .line{max-width:100%}

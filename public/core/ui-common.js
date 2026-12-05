@@ -167,9 +167,8 @@ let openSelect=null;
 const selectParts=new WeakMap();
 function closeSelect(){
   if(!openSelect)return;
-  const {button,menu,modal,onModalClose,frame}=openSelect;
+  const {button,menu,modal,onModalClose}=openSelect;
   openSelect=null;
-  if(frame)cancelAnimationFrame(frame);
   modal?.removeEventListener('close',onModalClose);
   menu.remove();
   button.setAttribute('aria-expanded','false');
@@ -237,22 +236,15 @@ function enhanceSelect(select){
     const modal=button.closest('[role="dialog"]');
     (modal||document.body).append(menu);
     if(modal&&typeof menu.showPopover==='function'){
-      // Keep focus within the dialog, but escape its transforms and overflow for positioning.
+      // Keep focus within the dialog while escaping its clipping region.
       menu.setAttribute('popover','manual');
       menu.showPopover();
     }
     menu.onkeydown=event=>{const items=[...menu.querySelectorAll('.item:not(:disabled)')],index=items.indexOf(document.activeElement);if(event.key==='ArrowDown'){event.preventDefault();(items[index+1]||items[0])?.focus();}else if(event.key==='ArrowUp'){event.preventDefault();(items[index-1]||items.at(-1))?.focus();}};
-    const state={button,menu,modal,onModalClose:closeSelect,frame:null};
+    const state={button,menu,modal,onModalClose:closeSelect};
     openSelect=state;
     if(!placeSelect(state,visibleViewport()))return;
     modal?.addEventListener('close',state.onModalClose,{once:true});
-    // The anchor moves until the modal's entrance animation ends.
-    const animating=()=>modal?.getAnimations().some(animation=>animation.playState==='running'||animation.pending);
-    const follow=()=>{
-      if(openSelect!==state || !placeSelect(state,visibleViewport()))return;
-      state.frame=animating()?requestAnimationFrame(follow):null;
-    };
-    if(animating())state.frame=requestAnimationFrame(follow);
     button.setAttribute('aria-expanded','true');
     requestAnimationFrame(()=>menu.classList.add('on'));
     (menu.querySelector('[aria-checked="true"]')||menu.firstElementChild)?.focus({preventScroll:true});
