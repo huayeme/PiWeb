@@ -58,6 +58,10 @@
 .sheet .acc-row .src{font-size:var(--fs-caption)}
 :is(.set-desc,.set-note,.set-err){font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim);overflow-wrap:anywhere}
 .set-desc,.set-err{margin-block:var(--space-3) 0}
+.settings-option-details{display:grid;gap:var(--space-2)}
+.settings-option-details>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:var(--space-3)}
+.settings-option-details dt{font-weight:500;color:var(--fg)}
+.settings-option-details dd{margin:0}
 .set-err{color:var(--red)}
 .stack{display:flex;flex-direction:column;gap:var(--space-3);width:100%}
 .set-acts{display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap;margin-top:var(--space-5)}

@@ -906,6 +906,13 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
           updateInputDeviceSetting() {}, updateThinkingVisibility() {},
         }).open({page:'tools'});
       }, SETTINGS);
+      for (const [key, options] of [['defaultProjectTrust',['每次询问','始终信任','始终拒绝']], ['codemode.mode',['直接或脚本','仅脚本']]]) {
+        const row = page.locator(`[data-key="${key}"]`);
+        const details = row.locator('.settings-option-details');
+        assert.deepEqual(await details.locator('dt').allTextContents(), options);
+        assert.equal(await details.locator('dd').count(), options.length);
+        assert.ok((await details.boundingBox()).y >= (await row.getByRole('radiogroup').boundingBox()).y);
+      }
       const tools = page.locator('[data-key="defaultTools"]');
       const chips = tools.locator('.chips');
       const hint = tools.locator(':scope > .set-desc');

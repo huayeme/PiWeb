@@ -44,6 +44,16 @@
       };
 
       ctl.appendChild(control(s, rebuild));
+      if (s.optionDetails) {
+        const details = ui.element('dl', 'set-desc settings-option-details');
+        for (const option of s.options) {
+          if (!s.optionDetails[option]) continue;
+          const entry = ui.element('div');
+          entry.append(ui.element('dt', '', optLabel(s, option)), ui.element('dd', '', s.optionDetails[option]));
+          details.append(entry);
+        }
+        item.append(details);
+      }
       return item;
     }
 

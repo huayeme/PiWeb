@@ -105,6 +105,11 @@
     "group": "tools",
     "label": "i18n:settings.defaultProjectTrust.label",
     "desc": "i18n:settings.defaultProjectTrust.desc",
+    "optionDetails": {
+      "ask": "i18n:settings.defaultProjectTrust.details.ask",
+      "always": "i18n:settings.defaultProjectTrust.details.always",
+      "never": "i18n:settings.defaultProjectTrust.details.never"
+    },
     "labels": {
       "ask": "i18n:settings.defaultProjectTrust.labels.ask",
       "always": "i18n:settings.defaultProjectTrust.labels.always",
@@ -119,7 +124,10 @@
   "codemode.mode": {
     "group": "execution",
     "label": "i18n:settings.codemode.mode.label",
-    "desc": "i18n:settings.codemode.mode.desc",
+    "optionDetails": {
+      "on": "i18n:settings.codemode.mode.details.on",
+      "only": "i18n:settings.codemode.mode.details.only"
+    },
     "labels": {
       "on": "i18n:settings.codemode.mode.labels.on",
       "only": "i18n:settings.codemode.mode.labels.only"
@@ -275,7 +283,7 @@
     const settings = (data.settings || []).map(spec => {
       if (!Object.hasOwn(fields, spec.key)) throw new Error(PiI18n.t('settings.unknownField', {key:spec.key}));
       const merged = {...spec,...fields[spec.key]};
-      return {...merged, label: tr(merged.label), desc: tr(merged.desc), example: tr(merged.example), labels: trMap(merged.labels), options: trMap(merged.options)};
+      return {...merged, label: tr(merged.label), desc: tr(merged.desc), example: tr(merged.example), labels: trMap(merged.labels), optionDetails: trMap(merged.optionDetails), options: trMap(merged.options)};
     });
     settings.sort((a,b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity));
     return {...data,settings};
