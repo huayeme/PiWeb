@@ -315,6 +315,7 @@
       'common.open': "打开",
       'common.copied': "已复制",
       'common.copyFailed': "复制失败",
+      'prompt.systemScope': '适用于各工作区，不会修改项目或成员提示词。',
       'prompt.system': "系统提示词",
       'prompt.project': "项目提示词",
       'prompt.reading': "正在读取…",

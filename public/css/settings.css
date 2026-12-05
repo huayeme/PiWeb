@@ -238,15 +238,18 @@
 /* Workspace settings: one scroll surface, no category navigation. */
 .workspace-settings>.sheet-body{display:flex;flex-direction:column;gap:var(--space-12)}
 .workspace-settings>.sheet-body>*{flex:none}
-.workspace-settings>.sheet-body>.settings-content{padding:0}
-.workspace-settings .settings-heading{font-size:var(--fs-heading)}
+.prompt-editor>.sheet-body>.settings-content{padding:0}
+.prompt-editor .settings-heading{font-size:var(--fs-heading)}
 .workspace-settings .workspace-name-form{display:flex;flex-wrap:wrap;gap:var(--space-4);width:100%}
 .workspace-name-form>.txt{flex:1 1 10rem;width:auto;min-width:0}
 .workspace-name-form>.foot-note{flex-basis:100%}
 .workspace-name-form>.foot-note:empty{display:none}
-.workspace-settings .prompt-edit-pane>.foot-note:empty{display:none}
-.workspace-prompt-hint{margin:0;color:var(--dim);font-size:var(--fs-control)}
-@media (min-width:821px){.workspace-settings{width:min(100%,42rem);height:auto}}
+.prompt-edit-pane>.foot-note:empty{display:none}
+.prompt-scope-hint{margin:0;color:var(--dim);font-size:var(--fs-control)}
+.prompt-editor .prompt-sources{border-top:1px solid var(--hair);padding-top:var(--space-3)}
+.prompt-sources>summary{padding:var(--space-3) var(--space-4);font-size:var(--fs-control);cursor:pointer}
+.prompt-sources>.ui-toolbar{margin-top:var(--space-4)}
+@media (min-width:821px){.prompt-editor{width:min(100%,42rem);height:auto}}
 
 /* Read-only actions have no save bar; retain status when an action reports an error. */
 .conversation-settings>.sheet-foot:has(#save-chat-management[hidden]):not(:has(.foot-note:not(:empty))){display:none}

@@ -593,27 +593,24 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const prompt = left.getByRole('dialog', {name:'系统提示词', exact:true});
     const editor = prompt.getByRole('textbox', {name:'系统提示词', exact:true});
     await editor.waitFor();
-    const appearanceOf = panel => panel.evaluate(el => {
-      const style = node => getComputedStyle(node);
-      return [style(el).borderRadius, style(el.querySelector('.settings-layout')).gridTemplateColumns,
-        style(el.querySelector('.sheet-body')).backgroundColor, style(el.querySelector('.sheet-body')).padding];
-    });
-    assert.deepEqual(await appearanceOf(prompt), await appearanceOf(settings));
-    const promptNav = prompt.getByRole('navigation', {name:'设置分类'});
-    await promptNav.getByRole('button', {name:'加载来源', exact:true}).click();
-    await prompt.locator('.settings-content').getByText('工作区', {exact:true}).waitFor();
-    assert.equal(await editor.isVisible(), false);
-    await promptNav.getByRole('button', {name:'编辑', exact:true}).click();
-    await prompt.getByRole('button', {name:'重新读取', exact:true}).click();
+    assert.equal(await prompt.getByRole('navigation').count(), 0);
+    assert.equal(await prompt.locator('.sheet-foot').count(), 0);
+    const sources = prompt.locator('.prompt-sources');
+    assert.equal(await sources.evaluate(el => el.open), false);
+    await sources.getByText('加载来源', {exact:true}).click();
+    await sources.getByText('工作区', {exact:true}).waitFor();
+    assert.equal(await editor.isVisible(), true);
+    await sources.getByRole('button', {name:'重新读取', exact:true}).click();
+    await sources.getByText('加载来源', {exact:true}).click();
     await editor.fill('Fixture system prompt');
     const [promptSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/prompt-settings' && response.request().method() === 'POST'),
-      prompt.getByRole('button', {name:'保存', exact:true}).click(),
+      prompt.locator('.prompt-editor-head').getByRole('button', {name:'保存提示词', exact:true}).click(),
     ]);
     assert.equal(promptSaved.ok(), true);
     assert.equal((await promptSaved.json()).content, 'Fixture system prompt');
     const savedNote = '提示词已保存，将从下一条消息起生效';
-    await prompt.locator('.sheet-foot [role=status]').filter({hasText:savedNote}).waitFor();
+    await prompt.locator('.prompt-edit-pane [role=status]').filter({hasText:savedNote}).waitFor();
     const toast = prompt.locator('.toast').getByText(savedNote);
     await toast.waitFor();
     const toastPosition = await toast.evaluate(node => {

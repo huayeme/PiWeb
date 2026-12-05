@@ -394,7 +394,7 @@ test('content dialogs share the settings frame while confirmations stay compact'
       settings.back.remove();
       const panels = [
         ['global-search-dialog ui-dialog',false], ['history-dialog ui-dialog',false],
-        ['workspace-picker ui-dialog',true], ['settings-detail-sheet',true], ['prompt-editor settings-sheet',true],
+        ['workspace-picker ui-dialog',true], ['settings-detail-sheet',true],
       ].map(([className,sheet]) => {
         const modal = ui.modal({title:'Content',className,sheet});
         modal.open();

@@ -6,7 +6,7 @@
     const ui = PiUI, c = ui.components, system = scope === 'system';
     const title = system ? t('prompt.system') : t('prompt.project');
     const previousFocus = document.activeElement;
-    const view = c.modal({title:general ? t('workspace.settings') : title, footer:!general, onClose:close, className:general ? 'workspace-settings prompt-editor' : 'settings-sheet prompt-editor'});
+    const view = c.modal({title:general ? t('workspace.settings') : title, onClose:close, className:general ? 'workspace-settings prompt-editor' : 'prompt-editor'});
     const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
@@ -16,13 +16,11 @@
     const sourceGroup = c.group();
     const sourceRow = (label, value) => c.field(label, {inline:true, control:ui.element('span', 'set-note', value)}).item;
     const editorPane = ui.element('section', 'set-sec prompt-edit-pane');
-    const sourcesPane = ui.element('section', 'set-sec');
+    const sourcesPane = ui.element('details','prompt-sources');
+    sourcesPane.append(ui.element('summary','ui-nav-row',t('prompt.currentSource')));
     const editorLoading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
     editorLoading.setAttribute('aria-hidden', 'true');
     editorLoading.innerHTML = '<span class="ui-skeleton-bar"></span>'.repeat(4);
-    const sourceLoading = ui.element('div', 'ui-skeleton');
-    sourceLoading.setAttribute('aria-hidden', 'true');
-    sourceLoading.innerHTML = '<div class="settings-skeleton-row"><div><span class="ui-skeleton-bar"></span></div><span class="ui-skeleton-bar settings-skeleton-control"></span></div>'.repeat(3);
     const dirty = () => saved && (resetDraft || text.value !== baseline);
     async function close() {
       if (busy || closing || extraBusy()) return;
@@ -43,38 +41,29 @@
       if (dirty() && !await ui.confirmText(t('prompt.reloadConfirm'))) return;
       await load();
     }});
-    const reset = c.button(t(general ? 'workspace.resetPrompt' : 'prompt.resetDefault'), {kind:'danger', onClick:async () => {
-      if (!await ui.confirmText(t(general ? 'workspace.resetPromptConfirm' : 'prompt.resetConfirm'), {title:t(general ? 'workspace.resetPrompt' : 'settings.resetDefault'), okText:t(general ? 'workspace.resetPrompt' : 'settings.resetDefault'), danger:true})) return;
-      resetDraft = system; text.value = ''; changed(); state.textContent = t(general ? 'workspace.resetPromptHint' : 'prompt.resetHint');
+    const reset = c.button(t(system ? 'prompt.resetDefault' : 'workspace.resetPrompt'), {kind:'danger', onClick:async () => {
+      if (!await ui.confirmText(t(system ? 'prompt.resetConfirm' : 'workspace.resetPromptConfirm'), {title:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), okText:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), danger:true})) return;
+      resetDraft = system; text.value = ''; changed(); state.textContent = t(system ? 'prompt.resetHint' : 'workspace.resetPromptHint');
     }});
-    reset.hidden = !system && !general;
-    refresh.hidden = !!general;
-    const saveLabel = () => t(general ? 'workspace.savePrompt' : 'common.save');
-    const save = c.button(saveLabel(), {kind:'primary', disabled:true}); save.type = 'submit';
-    save.setAttribute('form', form.id);
+    const saveLabel = () => t('workspace.savePrompt');
+    const save = c.button(saveLabel(), {kind:'primary', type:'submit', disabled:true});
     const editorHead = ui.element('div', 'prompt-editor-head');
-    const actions = c.toolbar(refresh, reset);
-    if (general) actions.append(save);
-    editorHead.append(ui.element('h2', 'settings-heading', general ? title : t('prompt.content')), actions);
+    const heading = ui.element('h2','settings-heading',general ? title : t('prompt.content'));
+    editorHead.append(heading, c.toolbar(reset, save));
+    const hint = ui.element('p','prompt-scope-hint',t(system ? 'prompt.systemScope' : 'workspace.promptScope'));
+    const retry = c.button(t('prompt.reload'), {onClick:load}); retry.hidden = true;
     text.hidden = true;
-    editorPane.append(editorHead);
-    if (general) editorPane.append(ui.element('p','workspace-prompt-hint',t('workspace.promptScope')),state);
-    editorPane.append(editorLoading, text);
-    sourcesPane.append(sourceLoading, sourceGroup);
+    editorPane.append(editorHead, hint, state, retry, editorLoading, text, sourcesPane);
+    sourcesPane.append(sourceGroup, c.toolbar(refresh));
+    sourcesPane.hidden = true;
     form.append(editorPane);
-    if (!general) form.append(sourcesPane);
     if (general) view.body.append(general);
     view.body.append(form);
-    if (!general) view.foot.append(state, save);
-    const navigator = !general && c.settingsNavigator({...view, pages:[
-      {title:'prompt.editor', icon:'rename', content:editorPane},
-      {title:'prompt.currentSource', icon:'file', content:sourcesPane},
-    ]});
     function changed() { save.disabled = busy || !dirty(); }
     text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
     function lock(value) {
       busy = value; dialog.setAttribute('aria-busy', String(value));
-      for (const button of [view.close, refresh, reset]) button.disabled = value;
+      for (const button of [view.close, refresh, retry, reset]) button.disabled = value;
       text.disabled = value || !saved;
       reset.disabled = value || !saved?.exists;
       changed();
@@ -100,12 +89,14 @@
     }
     async function load() {
       if (busy) return;
+      retry.hidden = true;
       lock(true); state.textContent = t('prompt.reading');
       try { render(await call()); }
       catch (error) { state.textContent = error.message; }
       finally {
-        if (general) refresh.hidden = !!saved;
-        editorLoading.hidden = sourceLoading.hidden = true;
+        retry.hidden = !!saved;
+        sourcesPane.hidden = !saved;
+        editorLoading.hidden = true;
         text.hidden = false;
         lock(false);
       }
@@ -135,7 +126,6 @@
     const beforeUnload = event => { if (dirty() || extraDirty()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     view.open();
-    if (navigator) navigator.reset({showDetail:true});
     await load();
   }
   function systemRow({request}) {
