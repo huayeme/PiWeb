@@ -243,7 +243,7 @@ for (const [mode, viewport, isMobile, theme] of [
     }
 
     await activate(menu.getByRole('button', { name: '工作区详情' }));
-    const details = page.locator('dialog.workspace-details[open]');
+    const details = page.locator('.sheet-back:not([hidden]) .workspace-details[role="dialog"]');
     const path = details.locator('.workspace-directory');
     const copy = details.locator('.workspace-copy');
     assert.equal(await path.textContent(), cwd, 'workspace details still show the path');
@@ -268,7 +268,7 @@ for (const [mode, viewport, isMobile, theme] of [
     await account.locator('img').waitFor();
     assert.equal(await account.locator('#sidebarAccountName').textContent(), '测试用户');
     assert.equal(await account.locator('#siteLogout').count(), 1);
-    const rows = page.locator('dialog.history-dialog[open] .session-row');
+    const rows = page.locator('.sheet-back:not([hidden]) .history-dialog[role="dialog"] .session-row');
     await rows.last().waitFor();
     if (!isMobile) await page.mouse.move(viewport.width - 1, viewport.height - 1);
     assert.equal(await rows.count(), archivedTitles.length);
@@ -379,7 +379,7 @@ test('modal selects stay anchored through the desktop dialog animation', {timeou
   const dialog = page.getByRole('dialog', {name:'Editor'});
   const button = dialog.getByRole('button', {name:'Modal options'});
   await page.waitForFunction(() => {
-    const dialog = document.querySelector('dialog:modal');
+    const dialog = document.querySelector('.sheet-back:not([hidden]) > [role="dialog"]');
     const box = dialog.querySelector('.custom-sel').getBoundingClientRect();
     const menu = dialog.querySelector('[role=listbox]').getBoundingClientRect();
     return !dialog.getAnimations().length && Math.abs(menu.top-box.bottom-6) < 1;
@@ -392,8 +392,8 @@ test('modal selects stay anchored through the desktop dialog animation', {timeou
   assert.equal(await button.textContent(), 'Second');
   await button.click();
   await dialog.evaluate(node => node.close());
-  await page.locator('dialog .menu.dd').waitFor({state:'detached'});
-  assert.equal(await page.locator('dialog .custom-sel').getAttribute('aria-expanded'), 'false');
+  await page.locator('[role="dialog"] .menu.dd').waitFor({state:'detached'});
+  assert.equal(await page.locator('[role="dialog"] .custom-sel').getAttribute('aria-expanded'), 'false');
 });
 
 test('content dialogs share the settings frame while confirmations stay compact', {timeout:15000}, async t => {
@@ -435,7 +435,7 @@ test('content dialogs share the settings frame while confirmations stay compact'
     assert.equal(frames.reference.height, Math.min(height - 24, 800));
   }
   await page.evaluate(() => { void PiUI.confirm('Confirm', '', 'OK'); });
-  const confirm = page.locator('dialog.modal-back[open] .modal');
+  const confirm = page.locator('.modal-back[role="dialog"] .modal');
   const box = await confirm.boundingBox();
   assert.ok(box.width < 512 && box.height < 240);
 });
@@ -470,7 +470,7 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
       view.foot.append(ui.button('Save'));
       view.open();
     }, className);
-    const dialog = page.locator('dialog[open]');
+    const dialog = page.locator('.sheet-back:not([hidden]) > [role="dialog"]');
     await dialog.getByRole('textbox').fill('draft');
     await view(0,480,'resize');
     await view(230,480,'scroll');

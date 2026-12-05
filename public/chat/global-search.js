@@ -175,7 +175,7 @@
     });
     document.addEventListener('keydown', event => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'k' ||
-          document.body.classList.contains('sheet-open') || (!dialog.open && document.querySelector('dialog:modal')) || !trigger.getClientRects().length) return;
+          document.body.classList.contains('sheet-open') || (!dialog.open && document.querySelector('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer')) || !trigger.getClientRects().length) return;
       event.preventDefault();
       show();
     });

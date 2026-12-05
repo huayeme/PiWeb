@@ -143,7 +143,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   const openWorkspacePicker = async page => {
     await page.locator('.workspace-menu summary').click();
     await page.getByRole('button', {name:'切换工作区', exact:true}).click();
-    return page.locator('dialog.workspace-picker[open]');
+    return page.locator('.sheet-back:not([hidden]) .workspace-picker[role="dialog"]');
   };
   const openWorkspace = async (page, dir) => {
     const picker = await openWorkspacePicker(page);
@@ -679,7 +679,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const settings = left.getByRole('dialog', {name:'设置', exact:true});
       await settings.getByRole('button', {name:'服务商与模型', exact:true}).click();
       await settings.getByRole('button', {name:'添加服务商', exact:true}).click();
-      const dialog = left.locator('dialog[open]');
+      const dialog = left.locator('.sheet-back:not([hidden]) .settings-detail-sheet[role="dialog"]');
       const save = dialog.getByRole('button', {name:'保存', exact:true});
       await dialog.getByLabel('服务商名称').fill('测试模型服务商');
       await dialog.getByLabel('模型 ID', {exact:true}).fill('fixture-model');

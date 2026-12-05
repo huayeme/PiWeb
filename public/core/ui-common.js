@@ -63,23 +63,42 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt
 const attribute = value => esc(value).replace(/"/g, '&quot;');
 const shortPath = (p) => String(p || "").replace(/^\/home\/[^/]+/, "~");
 
-// One lifecycle for native dialogs: append, show modally, and on close remove it and
-// return focus to the trigger. Modal, decision and the image viewer all use it.
-function showDialog(dialog, focus) {
-  const previous = document.activeElement;
-  document.body.append(dialog);
-  dialog.showModal();
-  (focus || dialog).focus?.({ preventScroll: true });
-  dialog.addEventListener('close', () => {
-    dialog.remove();
-    if (previous && previous.isConnected) previous.focus?.({ preventScroll: true });
-  }, { once: true });
+// One lifecycle for every overlay: append, focus, trap Tab, close on Escape or a
+// backdrop press, then remove and return focus. No native dialog is involved.
+const FOCUSABLE='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+function trapFocus(root,event){
+  const items=[...root.querySelectorAll(FOCUSABLE)].filter(el=>el.getClientRects().length);
+  if(!items.length)return;
+  const first=items[0],last=items.at(-1);
+  if(event.shiftKey&&(document.activeElement===first||document.activeElement===root)){event.preventDefault();last.focus();}
+  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+}
+function showOverlay(back,{focus=null,onEscape=null,dismissOnBackdrop=false}={}){
+  const previous=document.activeElement;
+  document.body.append(back);
+  document.body.classList.add('sheet-open');
+  const close=()=>{
+    if(!back.isConnected)return false;
+    back.remove();
+    if(!document.querySelector('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer'))document.body.classList.remove('sheet-open');
+    if(previous&&previous.isConnected)previous.focus?.({preventScroll:true});
+    return true;
+  };
+  const escape=()=>(onEscape||close)();
+  back.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();escape();}
+    else if(event.key==='Tab')trapFocus(back,event);
+  });
+  if(dismissOnBackdrop)back.addEventListener('mousedown',event=>{if(event.target===back)escape();});
+  const target=focus||back.querySelector('[autofocus]')||[...back.querySelectorAll(FOCUSABLE)].find(el=>el.getClientRects().length)||back;
+  target?.focus?.({preventScroll:true});
+  return {close};
 }
 
 function decision({title, tip='', okText=t('ui.ok'), danger=false, value, notice=false}) {
   return new Promise(resolve=>{
-    const dialog=document.createElement('dialog');dialog.className='modal-back'+(danger?' danger-confirm':'');
-    dialog.setAttribute('aria-label',title);
+    const dialog=element('div','modal-back'+(danger?' danger-confirm':''));
+    dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',title);dialog.tabIndex=-1;
     const content=tip||value!==undefined?`<div class="modal-content"><p class="tip">${tip}</p></div>`:'';
     dialog.innerHTML=`<form class="modal"><h3>${esc(title)}</h3>${content}</form>`;
     const cancelButton=components.button(t('ui.cancel'));
@@ -90,14 +109,11 @@ function decision({title, tip='', okText=t('ui.ok'), danger=false, value, notice
     if(notice)cancelButton.hidden=true;
     let input;
     if(value!==undefined){input=document.createElement('input');input.className='txt';input.value=String(value);input.setAttribute('aria-label',title);dialog.querySelector('.modal-content').append(input);}
-    let settled=false;
-    const finish=result=>{if(settled)return;settled=true;dialog.close();resolve(result);};
+    let lifecycle=null,settled=false;
+    const finish=result=>{if(settled)return;settled=true;lifecycle.close();resolve(result);};
     dialog.querySelector('form').onsubmit=event=>{event.preventDefault();finish(input?input.value:true);};
     cancelButton.onclick=()=>finish(input?null:false);
-    dialog.addEventListener('cancel',event=>{event.preventDefault();finish(input?null:false);});
-    dialog.addEventListener('close',()=>finish(input?null:false));
-    dialog.onclick=event=>{if(event.target===dialog)finish(input?null:false);};
-    showDialog(dialog, input||(danger?cancelButton:okButton));
+    lifecycle=showOverlay(dialog,{focus:input||(danger?cancelButton:okButton),onEscape:()=>finish(input?null:false),dismissOnBackdrop:true});
     input?.select();
   });
 }
@@ -121,15 +137,16 @@ function aiStatus(event) {
   return null;
 }
 function viewImage(source) {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'chat-image-viewer';
+  const viewer = element('div', 'chat-image-viewer');
+  viewer.setAttribute('role', 'dialog'); viewer.setAttribute('aria-modal', 'true');
+  viewer.setAttribute('aria-label', t('ui.imageAlt')); viewer.tabIndex = -1;
   const image = document.createElement('img'); image.src = source; image.alt = t('ui.imageAlt');
   const close = document.createElement('button'); close.type = 'button';
   close.className = 'ghost'; close.setAttribute('aria-label', t('ui.closeImage')); close.innerHTML = ICON.close;
-  close.onclick = () => dialog.close();
-  dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
-  dialog.tabIndex = -1;
-  dialog.append(image, close); showDialog(dialog, dialog);
+  let lifecycle = null;
+  close.onclick = () => lifecycle.close();
+  viewer.append(image, close);
+  lifecycle = showOverlay(viewer, {focus:close, onEscape:() => lifecycle.close(), dismissOnBackdrop:true});
 }
 
 document.addEventListener('click', event => {
@@ -215,8 +232,8 @@ function enhanceSelect(select){
       item.onclick=()=>{select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));closeSelect();button.focus();sync();};
       menu.append(item);
     }
-    const modal=button.closest('dialog:modal');
-    (modal||button.closest('dialog, .sheet-back')||document.body).append(menu);
+    const modal=button.closest('[role="dialog"]');
+    (modal||document.body).append(menu);
     if(modal&&typeof menu.showPopover==='function'){
       // Keep focus within the dialog, but escape its transforms and overflow for positioning.
       menu.setAttribute('popover','manual');
@@ -527,24 +544,35 @@ const components = Object.freeze({
     };
   },
   modal({title='', label='', className='', sheet=true, footer=false, onClose, dismissOnBackdrop=false}={}) {
-    const dialog=element('dialog',(sheet?'sheet ':'')+'ui-scope'+(className?' '+className:''));
-    dialog.setAttribute('aria-label',label||title);
+    const back=element('div','sheet-back');back.hidden=true;
+    const dialog=element('div',(sheet?'sheet ':'ui-dialog ')+'ui-scope'+(className?' '+className:''));
+    dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',label||title);dialog.tabIndex=-1;
+    back.append(dialog);
     const head=element('div','sheet-head'),heading=element('div','sheet-title',title);
     const close=element('button','x ui-icon');close.type='button';close.title=t('ui.close');close.setAttribute('aria-label',t('ui.close'));close.innerHTML=ICON.close;
     head.append(heading,close);
     const body=element('div','sheet-body'),foot=element('div','sheet-foot');
     dialog.append(head,body);if(footer)dialog.append(foot);
+    let previous=null;
     const requestClose=()=>{if(onClose)onClose();else dialog.close();};
+    const closeDialog=()=>{
+      if(back.hidden)return false;
+      back.hidden=true;
+      if(!document.querySelector('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer'))document.body.classList.remove('sheet-open');
+      if(previous&&previous.isConnected)previous.focus?.({preventScroll:true});
+      dialog.dispatchEvent(new Event('close'));
+      return true;
+    };
+    Object.defineProperty(dialog,'open',{get:()=>back.isConnected&&!back.hidden});
+    dialog.close=closeDialog;
     close.onclick=requestClose;
-    dialog.addEventListener('cancel',event=>{if(!onClose)return;event.preventDefault();onClose();});
-    dialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation();});
-    if(dismissOnBackdrop)dialog.addEventListener('click',event=>{
-      if(event.target!==dialog)return;
-      const rect=dialog.getBoundingClientRect();
-      if(event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom)return;
-      requestClose();
+    back.addEventListener('keydown',event=>{
+      if(back.hidden)return;
+      if(event.key==='Escape'){if(event.defaultPrevented)return;event.preventDefault();event.stopPropagation();requestClose();}
+      else if(event.key==='Tab')trapFocus(back,event);
     });
-    return {dialog,head,heading,body,foot,close,open(){if(!dialog.isConnected)document.body.append(dialog);if(!dialog.open)dialog.showModal();}};
+    if(dismissOnBackdrop)back.addEventListener('mousedown',event=>{if(event.target===back&&!back.hidden)requestClose();});
+    return {dialog,back,head,heading,body,foot,close,open(){if(!back.hidden)return;previous=document.activeElement;if(!back.isConnected)document.body.append(back);back.hidden=false;document.body.classList.add('sheet-open');(dialog.querySelector('[autofocus]')||dialog).focus?.({preventScroll:true});}};
   }
 });
 window.PiUI = {createSelectManager,components,enhanceSelect,enhanceSelects,syncSelects,icons:ICON,escape:esc,attribute,shortPath,aiStatus,viewImage,showNotice,confirm:askConfirm,confirmText,prompt:askPrompt,element,passwordToggle:components.passwordToggle};

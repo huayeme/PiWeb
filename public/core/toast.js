@@ -26,7 +26,8 @@
   const popoverOpen = node => typeof node?.hidePopover === 'function' && node.matches(':popover-open');
   function place() {
     const node = mount();
-    const modal = [...document.querySelectorAll('dialog:modal')].at(-1);
+    const overlay = [...document.querySelectorAll('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer')].at(-1);
+    const modal = overlay ? (overlay.matches('[role="dialog"]') ? overlay : overlay.querySelector(':scope > [role="dialog"]')) : null;
     const target = modal ?? document.body;
     if (node.parentNode !== target) {
       if (popoverOpen(node)) node.hidePopover();
