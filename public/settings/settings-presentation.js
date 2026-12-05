@@ -101,21 +101,6 @@
       "all": "i18n:settings.followUpMode.labels.all"
     }
   },
-  "defaultProjectTrust": {
-    "group": "tools",
-    "label": "i18n:settings.defaultProjectTrust.label",
-    "desc": "i18n:settings.defaultProjectTrust.desc",
-    "optionDetails": {
-      "ask": "i18n:settings.defaultProjectTrust.details.ask",
-      "always": "i18n:settings.defaultProjectTrust.details.always",
-      "never": "i18n:settings.defaultProjectTrust.details.never"
-    },
-    "labels": {
-      "ask": "i18n:settings.defaultProjectTrust.labels.ask",
-      "always": "i18n:settings.defaultProjectTrust.labels.always",
-      "never": "i18n:settings.defaultProjectTrust.labels.never"
-    }
-  },
   "defaultTools": {
     "group": "tools",
     "label": "i18n:settings.defaultTools.label",
