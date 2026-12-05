@@ -192,7 +192,7 @@ test('system and workspace settings keep matching navigation rows when only one 
       assert.equal(await systemNav.evaluate(el => el.scrollHeight > el.clientHeight), true);
       assert.deepEqual(await measure(systemNav), workspaceRow);
       assert.deepEqual(workspaceRow.insets, [16, 16]);
-      assert.equal(workspaceRow.gap, 16);
+      assert.equal(workspaceRow.gap, 6);
       await systemNav.locator('button').last().scrollIntoViewIfNeeded();
       assert.ok(await systemNav.evaluate(el => el.scrollTop > 0));
     } finally {
