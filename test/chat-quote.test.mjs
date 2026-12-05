@@ -1,29 +1,26 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import '../shared/i18n.js';
+import { addQuoteButton } from '../public/chat/chat-messages.js';
 
-const source = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const app = source('../public/chat/app.js');
-const start = app.indexOf('function addQuoteButton(');
-const end = app.indexOf('function switchComposerSession(', start);
-assert.ok(start >= 0 && end > start);
+globalThis.PiUI = {icons:{quote:''}};
+globalThis.document = {createElement:() => ({})};
 
 function fixture() {
   const notices = [], quotes = [];
   let focused = 0;
-  const browser = {
-    currentArchived:false, treeBrowsing:false, streaming:true, turn:null,
-    document:{createElement:() => ({})}, PiUI:{icons:{quote:''}},
-    setStatus:(kind, text) => notices.push({kind, text}),
-    setMessageQuote:({text}) => quotes.push(text), input:{focus:() => focused++},
+  const browser = {treeBrowsing:false, streaming:true, turn:null};
+  const options = {
+    session:{archived:() => false, browsing:() => browser.treeBrowsing, streaming:() => browser.streaming},
+    activeReply:() => browser.turn?.el,
+    status:(kind, text) => notices.push({kind, text}),
+    quote:({text}) => { quotes.push(text); focused++; },
   };
-  runInNewContext(source('../shared/i18n.js') + '\n' + app.slice(start, end), browser);
   function reply(text = '') {
     const el = {classList:{contains:() => false}, querySelectorAll:selector =>
       selector === '.body > .part' && text ? [{quoteText:text}] : []};
     let button;
-    browser.addQuoteButton(el, {insertBefore:child => { button = child; }, querySelector:() => ({})});
+    addQuoteButton(el, {insertBefore:child => { button = child; }, querySelector:() => ({})}, options);
     return {el, click:() => button.onclick(), setText:value => { text = value; }};
   }
   return {browser, reply, notices, quotes, focusCount:() => focused};

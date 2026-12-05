@@ -142,7 +142,7 @@ function treeNavigationFixture() {
   const fixture = {
     panel:{hidden:false,querySelector:() => button}, backdrop:{}, trigger:{setAttribute(){},focus(){}},
     document:{body:{classList:{toggle(){}}}}, panelBridge:{state:{restoring:false}},
-    treeSessionId:'S',selected:'old-leaf',navigating:false,browseVersion:0,chatPanelId:'A',initialSnapshotStarted:true,
+    treeSessionId:'S',selected:'old-leaf',navigating:false,browseVersion:0,chatPanelId:'A',historyView:{started:true},
     forkBusy:false,treeMutationBusy:false,pendingViewMutations:0,currentSessionId:'S',
     input:{value:''}, resizeInput(){}, chatFetch:() => response.promise, appData:{invalidate(){}},
     async loadState(view) { snapshots.push(view.reason); return {sessionId:fixture.currentSessionId}; },

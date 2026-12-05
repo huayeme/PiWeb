@@ -28,7 +28,7 @@ const scripts = new Map([
   ['/settings/settings-ui.js', new URL('settings/settings-ui.js', publicDir)],
 ]);
 const html = (await readFile(new URL('index.html', publicDir), 'utf8'))
-  .replace(/<script src="([^"]+)"><\/script>/g, (tag, src) => scripts.has(src) ? tag : '')
+  .replace(/<script(?: type="module")? src="([^"]+)"><\/script>/g, (tag, src) => scripts.has(src) ? tag : '')
   .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
 
 const cwd = '/fixture/' + 'long-directory/'.repeat(8) + 'PiWeb';
@@ -929,4 +929,105 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
       assert.ok((await shell.locator(':scope > .set-desc').boundingBox()).y >= (await input.boundingBox()).y + (await input.boundingBox()).height);
     } finally { await page.close(); }
   }
+});
+
+test('chat entry composes history paging, optimistic sending and live message rendering', {timeout:90000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:900,height:420}});
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      constructor() {
+        super();
+        window.fixtureEvents = this;
+        queueMicrotask(() => this.reconnect());
+      }
+      reconnect() {
+        this.readyState = 1;
+        const event = new Event('open');
+        this.dispatchEvent(event);
+        this.onopen?.(event);
+      }
+      receive(data) {
+        const event = new MessageEvent('message', {data:JSON.stringify(data)});
+        this.dispatchEvent(event);
+        this.onmessage?.(event);
+      }
+    };
+  });
+  const shell = (await readFile(new URL('index.html', publicDir), 'utf8'))
+    .replace(/<script src="\/vendor\/[^>]+><\/script>\s*/g, '')
+    .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
+  const message = (role, entryId, text) => ({role, entryId, timestamp:Date.now(), content:[{type:'text',text}]});
+  const older = message('user','older','Earlier message');
+  const first = message('user','first',Array(32).fill('A line in the history').join('\n'));
+  const answer = message('assistant','answer','**Saved answer**');
+  const base = {sessionId:'chat',workspaceId:'workspace',model:'fixture-model',modelProvider:'fixture',streaming:false,serverEpoch:'fixture'};
+  let snapshot = {...base, sequence:2, messages:[first,answer], history:{hasMore:true,before:'first'}};
+  const allowPrompt = Promise.withResolvers();
+  t.after(() => allowPrompt.resolve());
+  await page.route(`${origin}/**`, async route => {
+    const url = new URL(route.request().url()), path = url.pathname;
+    if (path === '/') return route.fulfill({contentType:'text/html',body:shell});
+    if (path === '/api/state') return route.fulfill({json:url.searchParams.has('before') ? {...base,messages:[older]} : snapshot});
+    if (path === '/api/prompt') {
+      await allowPrompt.promise;
+      return route.fulfill({json:{ok:true}});
+    }
+    const api = {
+      '/api/dirs':{dirs:[{id:'workspace',dir:'/workspace',label:'Workspace',current:true,sessions:[]}],suggestions:[]},
+      '/api/models':{models:[],current:base.model,currentProvider:base.modelProvider},
+      '/api/targets':{sessionId:base.sessionId,messages:snapshot.messages},
+      '/api/commands':{commands:[]},
+    };
+    if (path.startsWith('/api/')) return route.fulfill({json:api[path] || {}});
+    const shared = path === '/message-content.js' ? new URL('../shared/message-content.js', import.meta.url) : scripts.get(path);
+    if (shared || /^\/(?:core|chat|settings)\/[\w-]+\.js$/.test(path)) {
+      return route.fulfill({contentType:'text/javascript',path:fileURLToPath(shared || new URL(path.slice(1), publicDir))});
+    }
+    if (/^\/css\/[\w-]+\.css$/.test(path) || path === '/icon.svg') {
+      return route.fulfill({path:fileURLToPath(new URL(path.slice(1), publicDir))});
+    }
+    return route.fulfill({status:404});
+  });
+  await page.goto(origin, {waitUntil:'domcontentloaded',timeout:25000});
+  const rows = page.locator('#stream .msg');
+  await page.locator('#stream .msg b', {hasText:'Saved answer'}).waitFor();
+  await page.locator('.history-more').click();
+  await page.getByText('Earlier message', {exact:true}).waitFor();
+  assert.deepEqual((await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId))), ['older','first','answer']);
+
+  await page.locator('#input').fill('New question');
+  const sending = page.waitForRequest(request => new URL(request.url()).pathname === '/api/prompt');
+  await page.locator('#send').click();
+  const sent = (await sending).postDataJSON();
+  assert.equal(sent.message, 'New question');
+  assert.equal(sent.sessionId, base.sessionId);
+  assert.ok(sent.requestId);
+  assert.equal(await page.locator('#stream .msg.user .body').filter({hasText:'New question'}).count(), 1);
+  assert.equal(await page.locator('#input').inputValue(), '');
+  allowPrompt.resolve();
+  const user = message('user','new','New question'), reply = message('assistant','reply','New reply');
+  snapshot = {...base,sequence:6,messages:[older,first,answer,user,reply]};
+  await page.evaluate(({sessionId, requestId, user, reply}) => {
+    for (const event of [
+      {kind:'user',sequence:3,message:{content:user.content[0].text,timestamp:user.timestamp,requestId}},
+      {kind:'streaming',sequence:4,value:true},
+      {kind:'event',sequence:5,event:{type:'message_end',message:reply}},
+      {kind:'done',sequence:6},
+    ]) window.fixtureEvents.receive({...event,sessionId});
+  }, {sessionId:base.sessionId,requestId:sent.requestId,user,reply});
+  await page.locator('#stream .assistant .part').filter({hasText:'New reply'}).waitFor();
+  assert.equal(await page.locator('#stream .msg.user .body').filter({hasText:'New question'}).count(), 1);
+  assert.equal(await rows.count(), 5);
+  assert.equal(await page.locator('#send').evaluate(button => button.classList.contains('stop')), false);
+
+  const skipped = page.waitForEvent('console', {predicate:event => event.text().includes('unchanged snapshot')});
+  await page.evaluate(() => window.fixtureEvents.reconnect());
+  await skipped;
+  assert.equal(await rows.count(), 5);
+  assert.deepEqual(errors, []);
 });
