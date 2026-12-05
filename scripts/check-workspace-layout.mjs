@@ -164,7 +164,18 @@ for (const [mode, viewport, isMobile, theme] of [
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await loadWorkspace(page, theme);
+    const iconCenters = selector => page.locator(selector).evaluateAll(icons => icons.map(icon => {
+      const {x, y, width, height} = icon.getBoundingClientRect();
+      return [x + width / 2, y + height / 2];
+    }));
+    let loadingWorkspaceIcons, loadingAccountIcons, loadingComposerIcons;
+    await loadWorkspace(page, theme, async () => {
+      if (isMobile) await page.evaluate(() => document.body.classList.add('nav'));
+      loadingWorkspaceIcons = await iconCenters('.workspace-loading-action');
+      loadingAccountIcons = await iconCenters('.account-skeleton .ui-skeleton-bar:nth-child(n+3)');
+      loadingComposerIcons = await iconCenters('.composer-input-skeleton .tools > .ui-skeleton-bar');
+      if (isMobile) await page.evaluate(() => document.body.classList.remove('nav'));
+    });
     if (isMobile) await page.locator('#nav').tap();
 
     const summary = page.locator('.workspace-settings-trigger');
@@ -195,6 +206,14 @@ for (const [mode, viewport, isMobile, theme] of [
     );
     for (const box of [sessionActionBox, recentActionBox, logoutBox]) assert.equal(centerX(box), centerX(toggleBox), 'right-column actions align');
     assert.equal(centerX(settingsBox), centerX(menuBox), 'settings aligns with workspace actions');
+    const composerIcons = await iconCenters('.composer .bar .tool');
+    const composerGaps = composerIcons.slice(1).map(([x], i) => x - composerIcons[i][0]);
+    assert.equal(composerGaps.length, 3);
+    assert.ok(composerGaps.every(gap => gap === composerGaps[0]), 'composer icons have even horizontal spacing');
+    const centers = boxes => boxes.map(box => [centerX(box), centerY(box)]);
+    assert.deepEqual({ workspace:loadingWorkspaceIcons, account:loadingAccountIcons, composer:loadingComposerIcons }, {
+      workspace:centers([switchBox, menuBox]), account:centers([settingsBox, logoutBox]), composer:composerIcons,
+    }, 'icon placeholders align with the loaded controls');
     assert.ok(centerX(settingsBox) < centerX(logoutBox), 'settings is to the left of logout');
     assert.equal(centerY(settingsBox), centerY(logoutBox), 'account actions share a centerline');
     assert.equal(centerY(avatarBox), centerY(logoutBox), 'avatar and account actions share a centerline');

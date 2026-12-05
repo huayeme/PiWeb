@@ -24,8 +24,9 @@
         <div id="workspace-info"></div>
         <div class="ui-skeleton workspace-loading" aria-hidden="true">
           <span class="ui-skeleton-bar workspace-loading-name"></span>
-          <span class="ui-skeleton-bar workspace-loading-path"></span>
           <span class="ui-skeleton-bar workspace-loading-action"></span>
+          <span class="ui-skeleton-bar workspace-loading-action"></span>
+          <span class="ui-skeleton-bar workspace-loading-path"></span>
         </div>
       </div>
       <button type="button" class="ghost" id="sideToggle" data-i18n-title="sidebar.collapse" data-ui-icon="sidebar" aria-controls="side"></button>
@@ -86,7 +87,13 @@
         <div class="composer">
           <div class="ui-skeleton composer-input-skeleton" aria-hidden="true">
             <span class="ui-skeleton-bar"></span>
-            <div><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
+            <div class="composer-loading-row">
+              <div class="tools">
+                <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
+              </div>
+              <span class="ui-skeleton-bar composer-loading-model"></span>
+              <span class="ui-skeleton-bar composer-loading-submit"></span>
+            </div>
           </div>
           <div id="messageQuote" class="composer-quote" hidden></div>
           <div class="atts" id="atts" hidden></div>
