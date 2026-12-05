@@ -166,7 +166,10 @@ for (const [mode, viewport, isMobile, theme] of [
     if (isMobile) await page.locator('#nav').tap();
 
     const summary = page.locator('.workspace-settings-trigger');
-    const switcher = page.locator('.workspace-switch');
+    const switcher = page.getByRole('button', {name:'切换工作区', exact:true});
+    assert.equal(await switcher.textContent(), '切换工作区');
+    assert.equal(await page.locator('.workspace-identity > .name').textContent(), 'PiWeb');
+    assert.equal(await switcher.locator('svg').count(), 0);
     const activate = locator => isMobile ? locator.tap() : locator.click();
     const sidebar = page.locator('#side');
     const header = page.locator('body > header');

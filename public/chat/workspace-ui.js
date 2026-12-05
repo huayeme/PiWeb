@@ -314,12 +314,11 @@
       for (const d of shown) {
         const head = document.createElement('div');
         head.className = 'workspace-identity';
-        const switcher = ui.element('button','workspace-switch');
-        switcher.type = 'button'; switcher.title = t('workspace.switch');
-        switcher.setAttribute('aria-label', `${t('workspace.switch')}：${d.label}`);
+        const name = ui.element('span','name',d.label);
+        name.title = d.label;
+        const switcher = ui.element('button','workspace-switch',t('workspace.switch'));
+        switcher.type = 'button';
         switcher.setAttribute('aria-haspopup','dialog');
-        const caret = ui.element('span','workspace-switch-caret'); caret.innerHTML = ui.icons.caret;
-        switcher.append(ui.element('span','name',d.label), caret);
         switcher.onclick = () => {closeSessionMenus(); openDirDialog(switcher);};
         const path = ui.element('span','dir-path',shortPath(d.dir)); path.title = d.dir;
         const settings = ui.element('button','ghost workspace-settings-trigger');
@@ -327,7 +326,7 @@
         settings.title = settings.ariaLabel = t('workspace.settings');
         settings.setAttribute('aria-haspopup','dialog');
         settings.onclick = () => {closeSessionMenus(); void openWorkspaceSettings(d);};
-        head.append(switcher,path,settings);
+        head.append(name,switcher,settings,path);
         $("#workspace-info").append(head);
       }
       window.dispatchEvent(new CustomEvent("workspace-list-rendered", {detail:data}));

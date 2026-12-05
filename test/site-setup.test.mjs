@@ -440,8 +440,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
 
   await t.test('workspace rename and project prompt save independently', async () => {
     const settingsButton = left.locator('.workspace-settings-trigger');
-    const switcher = left.locator('.workspace-switch');
-    const originalName = await switcher.locator('.name').textContent();
+    const workspaceName = left.locator('.workspace-identity > .name');
+    const originalName = await workspaceName.textContent();
     await settingsButton.click();
     const dialog = left.getByRole('dialog', {name:'工作区设置', exact:true});
     const name = dialog.getByRole('textbox', {name:'工作区名称'});
@@ -452,7 +452,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await name.fill('测试工作区名称');
     await saveName.click();
     await dialog.getByText('名称已保存', {exact:true}).waitFor();
-    assert.equal(await switcher.locator('.name').textContent(), '测试工作区名称');
+    assert.equal(await workspaceName.textContent(), '测试工作区名称');
     assert.equal(await savePrompt.isEnabled(), false);
     await editor.fill('工作区独立提示词');
     await savePrompt.click();
