@@ -249,6 +249,7 @@
 .prompt-edit-pane>.foot-note:empty{display:none}
 .prompt-scope-hint{margin:0;color:var(--dim);font-size:var(--fs-control)}
 .prompt-editor .prompt-sources{border-top:1px solid var(--hair);padding-top:var(--space-3)}
+.prompt-sources>.set-group{--preference-row-inline:var(--space-8)}
 .prompt-sources-title{margin:0 0 var(--space-3);font-size:var(--fs-control);font-weight:600}
 .prompt-sources>.ui-toolbar{margin-top:var(--space-4)}
 @media (min-width:821px){

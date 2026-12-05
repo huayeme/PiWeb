@@ -140,6 +140,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   const left = await context.newPage();
   await left.clock.install();
   const input = page => page.locator('#input');
+  const assertSourceInsets = async dialog => {
+    const rows = dialog.locator('.prompt-sources .set-item');
+    await rows.first().waitFor();
+    const insets = await rows.evaluateAll(items => items.map(row => {
+      const style = getComputedStyle(row);
+      return [style.paddingInlineStart, style.paddingInlineEnd];
+    }));
+    for (const inset of insets) assert.deepEqual(inset, ['16px', '16px']);
+  };
   const openWorkspacePicker = async page => {
     await page.locator('.workspace-switch').click();
     return page.locator('.sheet-back:not([hidden]) .workspace-picker[role="dialog"]');
@@ -462,6 +471,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await category('项目提示词').click();
     await editor.waitFor();
     assert.equal(await dialog.locator('.prompt-editor-head').getByRole('button', {name:'保存提示词'}).count(), 1);
+    await assertSourceInsets(dialog);
     await editor.fill('未保存的提示词');
     await close.click();
     await discard.getByText('工作区名称、项目提示词尚未保存。关闭后会丢失这些修改。', {exact:true}).waitFor();
@@ -605,6 +615,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await sources.getByRole('heading', {name:'加载来源'}).waitFor();
     assert.equal(await sources.locator('summary').count(), 0);
     await sources.getByText('工作区', {exact:true}).waitFor();
+    await assertSourceInsets(prompt);
     assert.equal(await editor.isVisible(), true);
     await sources.getByRole('button', {name:'重新读取', exact:true}).click();
     await editor.fill('Fixture system prompt');
