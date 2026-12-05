@@ -157,18 +157,18 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .foot-note.err{color:var(--red)}
 
 /* Menus and anchored detail panels */
-:is(.menu,.session-menu,.header-tools-menu){
+:is(.menu,.session-menu){
   padding:var(--space-4);border:1px solid var(--hair);border-radius:var(--radius-menu);
   background:var(--card);color:var(--fg);box-shadow:var(--shadow);
 }
-:is(.menu .item,.session-menu button,.header-tools-menu button.ghost,.global-search-option){
+:is(.menu .item,.session-menu button,.global-search-option){
   min-height:var(--control-height);padding:var(--space-3) var(--space-4);border-radius:var(--radius-control);
   color:var(--fg);text-align:start;font-size:var(--fs-control);
 }
-:is(.menu .item,.session-menu button,.header-tools-menu button.ghost,.global-search-option):hover:not(:disabled),
+:is(.menu .item,.session-menu button,.global-search-option):hover:not(:disabled),
 :is(.menu .item,.session-menu button,.global-search-option):is([aria-checked="true"],[aria-selected="true"],[aria-pressed="true"],.sel){background:var(--fill)}
-:is(.menu .item,.session-menu button,.header-tools-menu button.ghost,.global-search-option):active:not(:disabled){background:var(--hover)}
-:is(.menu,.session-menu,.header-tools-menu) button.ui-danger{color:var(--red)}
+:is(.menu .item,.session-menu button,.global-search-option):active:not(:disabled){background:var(--hover)}
+:is(.menu,.session-menu) button.ui-danger{color:var(--red)}
 .menu{
   position:absolute;top:40px;right:0;z-index:40;min-width:280px;max-height:min(60vh,480px);
   overflow:auto;

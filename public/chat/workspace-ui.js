@@ -22,18 +22,10 @@
       return url.href;
     };
     const sessionList = $('#sessions');
-    document.addEventListener('click', e => {document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{if(!menu.contains(e.target))menu.open=false;});});
-    document.addEventListener('keydown', e => {if(e.key==='Escape')document.querySelectorAll('.workspace-menu[open]').forEach(menu=>{menu.open=false;menu.querySelector('summary').focus();});});
     const closeSessionMenus = () => sessionList.querySelectorAll('.session-menu:popover-open').forEach(menu => menu.hidePopover());
-    function repositionMenus() {
-      closeSessionMenus();
-      for (const entry of document.querySelectorAll('.workspace-menu[open]')) {
-        positionActionMenu(entry.querySelector('summary'), entry.querySelector('.header-tools-menu'));
-      }
-    }
-    window.addEventListener('resize', repositionMenus);
-    window.visualViewport?.addEventListener('resize', repositionMenus);
-    window.visualViewport?.addEventListener('scroll', repositionMenus);
+    window.addEventListener('resize', closeSessionMenus);
+    window.visualViewport?.addEventListener('resize', closeSessionMenus);
+    window.visualViewport?.addEventListener('scroll', closeSessionMenus);
     sessionList.addEventListener('scroll', closeSessionMenus, {passive:true});
     let historyDialog = null;
     let historyVersion = 0;
@@ -322,76 +314,77 @@
       for (const d of shown) {
         const head = document.createElement('div');
         head.className = 'workspace-identity';
-        head.innerHTML = `<span class="name">${esc(d.label)}</span><span class="dir-path" title="${esc(d.dir)}">${esc(shortPath(d.dir))}</span>`;
-        const menu = document.createElement('details');
-        menu.className = 'workspace-menu header-tools';
-        const summary = document.createElement('summary');
-        summary.innerHTML = ui.icons.moreCircle; summary.title = summary.ariaLabel = t('workspace.actions');
-        const actions = document.createElement('div'); actions.className = 'header-tools-menu';
-        const rename = document.createElement('button'); rename.type = 'button'; rename.className = 'ghost'; rename.title = rename.ariaLabel = t('workspace.rename'); rename.innerHTML = ui.icons.rename;
-        rename.onclick = async () => {
-          menu.open = false;
-          const name = await PiUI.prompt(t('workspace.name'), d.label);
-          if (name === null) return;
-          try {
-            const response = await chatFetch('/api/dirs/rename', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspaceId:d.id,name})});
-            if (!response.ok) {const result = await response.json(); throw new Error(result.error || t('workspace.renameFailed'));}
-            await refreshSessions();
-          } catch(error) {setStatus('error',error.message);}
-        };
-        const details = document.createElement('button'); details.type = 'button'; details.className = 'ghost'; details.title = details.ariaLabel = t('workspace.details'); details.innerHTML = ui.icons.copy;
-        const showDetails = () => {
-          menu.open = false;
-          const view = ui.components.modal({title:t('workspace.details'),label:t('workspace.details'),className:'workspace-details ui-dialog', sheet:false});
-          const dialog = view.dialog;
-          const c = ui.components;
-          const section = ui.element('div','ui-preferences ui-preferences-flat');
-          const name = ui.element('span', '', d.label);
-          const directory = ui.element('div', 'workspace-directory'); directory.setAttribute('aria-label', t('workspace.fullPath'));
-          const copy = ui.element('button','ui-icon workspace-copy'); copy.type='button'; copy.title=copy.ariaLabel=t('workspace.copyPath'); copy.innerHTML=ui.icons.copy;
-          section.append(c.group(c.field(t('workspace.fieldName'),{control:name}).item,c.field(t('workspace.fieldChats'),{control:ui.element('span','',String((d.sessions || []).length))}).item,c.field(t('workspace.fieldPath'),{control:directory}).item));
-          const directoryControl = directory.closest('.set-ctl');
-          const directoryRow = ui.element('div','workspace-directory-row');
-          directoryRow.append(directory,copy); directoryControl.append(directoryRow);
-          view.body.append(section);
-          const path = dialog.querySelector('.workspace-directory'); path.textContent = d.dir;
-          const selectPath = () => { const range = document.createRange(); range.selectNodeContents(path); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); };
-          dialog.querySelector('.workspace-copy').onclick = async e => {
-            const button = e.currentTarget;
-            try {
-              if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(d.dir);
-              else { selectPath(); if (!document.execCommand('copy')) throw new Error(t('common.copyFailed')); }
-              button.innerHTML = ui.icons.check; button.title = button.ariaLabel = t('common.copied');
-              setTimeout(() => { button.innerHTML = ui.icons.copy; button.title = button.ariaLabel = t('workspace.copyPath'); }, 1600);
-            } catch { selectPath(); setStatus('notice', t('workspace.copyManually')); }
-          };
-          dialog.addEventListener('close', () => dialog.remove(), {once:true});
-          view.open(); view.close.focus({preventScroll:true});
-        };
-        details.onclick = showDetails;
-        const switchWorkspace = document.createElement('button'); switchWorkspace.type = 'button'; switchWorkspace.className = 'ghost'; switchWorkspace.title = switchWorkspace.ariaLabel = t('workspace.switch'); switchWorkspace.innerHTML = ui.icons.swap;
-        switchWorkspace.onclick = () => {menu.open = false; openDirDialog();};
-        const prompt = document.createElement('button'); prompt.type = 'button'; prompt.className = 'ghost';
-        prompt.title = prompt.ariaLabel = t('workspace.projectPrompt'); prompt.innerHTML = ui.icons.file;
-        prompt.onclick = () => {menu.open = false; void PiPromptSettings.open({request:chatFetch, scope:'project'});};
-        actions.append(rename,details,prompt,switchWorkspace); menu.append(summary,actions);
-        menu.onclick = e => e.stopPropagation();
-        summary.addEventListener('click', () => {if (!menu.open) positionActionMenu(summary, actions);});
-        menu.addEventListener('toggle', () => {
-          if (!menu.open) return;
-          positionActionMenu(summary, actions);
-          closeSessionMenus();
-          document.querySelectorAll('.workspace-menu[open]').forEach(other => {if (other !== menu) other.open = false;});
-        });
-        head.append(menu);
+        const switcher = ui.element('button','workspace-switch');
+        switcher.type = 'button'; switcher.title = t('workspace.switch');
+        switcher.setAttribute('aria-label', `${t('workspace.switch')}：${d.label}`);
+        switcher.setAttribute('aria-haspopup','dialog');
+        const caret = ui.element('span','workspace-switch-caret'); caret.innerHTML = ui.icons.caret;
+        switcher.append(ui.element('span','name',d.label), caret);
+        switcher.onclick = () => {closeSessionMenus(); openDirDialog(switcher);};
+        const path = ui.element('span','dir-path',shortPath(d.dir)); path.title = d.dir;
+        const settings = ui.element('button','ghost workspace-settings-trigger');
+        settings.type = 'button'; settings.innerHTML = ui.icons.settings;
+        settings.title = settings.ariaLabel = t('workspace.settings');
+        settings.setAttribute('aria-haspopup','dialog');
+        settings.onclick = () => {closeSessionMenus(); void openWorkspaceSettings(d);};
+        head.append(switcher,path,settings);
         $("#workspace-info").append(head);
       }
       window.dispatchEvent(new CustomEvent("workspace-list-rendered", {detail:data}));
     }
 
-    function openDirDialog() {
+    function openWorkspaceSettings(d) {
       const c = ui.components;
-      const trigger = document.querySelector('.workspace-menu summary');
+      const general = c.section(t('workspace.general'));
+      const name = c.input({label:t('workspace.name'),value:d.label});
+      name.maxLength = PiChatRules.workspaceNameLength;
+      const feedback = ui.element('span','foot-note'); feedback.setAttribute('role','status');
+      const directory = ui.element('div','workspace-directory',d.dir);
+      const copy = ui.element('button','ui-icon workspace-copy');
+      copy.type = 'button'; copy.title = copy.ariaLabel = t('workspace.copyPath'); copy.innerHTML = ui.icons.copy;
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(d.dir);
+          ui.showNotice(t('common.copied'));
+        } catch {
+          const range = document.createRange(); range.selectNodeContents(directory);
+          const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+          ui.showNotice(t('workspace.copyManually'));
+        }
+      };
+      let baseline = d.label, busy = false;
+      const dirty = () => name.value.trim() !== baseline;
+      const form = ui.element('form','workspace-name-form');
+      const save = c.button(t('workspace.saveName'),{type:'submit',disabled:true});
+      name.oninput = () => {feedback.textContent = ''; save.disabled = busy || !dirty();};
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (busy || !dirty()) return;
+        busy = name.disabled = save.disabled = true;
+        const value = name.value.trim();
+        try {
+          const response = await chatFetch('/api/dirs/rename',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspaceId:d.id,name:value})});
+          if (!response.ok) throw new Error((await response.json()).error || t('workspace.renameFailed'));
+          appData.invalidate?.(['dirs']);
+          await refreshSessions();
+          baseline = lastDir?.id === d.id ? lastDir.label : value;
+          name.value = baseline; feedback.textContent = t('workspace.nameSaved');
+        } catch (error) {feedback.textContent = error.message;}
+        finally {busy = name.disabled = false; save.disabled = !dirty();}
+      };
+      form.append(name,save,feedback);
+      const path = ui.element('div','workspace-directory-row'); path.append(directory,copy);
+      general.append(c.group(
+        c.field(t('workspace.fieldName'),{control:form}).item,
+        c.field(t('workspace.fieldPath'),{control:path}).item,
+        c.field(t('workspace.fieldChats'),{control:ui.element('span','',String((d.sessions || []).length))}).item,
+      ));
+      return PiPromptSettings.open({request:chatFetch,scope:'project',general,extraDirty:dirty,extraBusy:()=>busy,
+        restoreFocus:()=>$('.workspace-settings-trigger')});
+    }
+
+    function openDirDialog(trigger) {
+      const c = ui.components;
       const view = c.modal({title:t('workspace.switch'), className:'workspace-picker ui-dialog'});
       const {dialog} = view;
       let busy = false, expanded = false, entries = [], prepared = null;
@@ -516,7 +509,7 @@
       dialog.addEventListener('cancel',event => {if(busy)event.preventDefault();});
       view.close.onclick=() => {if(!busy)dialog.close();};
       input.addEventListener('input', clearPrepared);
-      dialog.addEventListener('close',() => {dialog.remove();trigger?.focus({preventScroll:true});},{once:true});
+      dialog.addEventListener('close',() => {view.back.remove();trigger?.focus({preventScroll:true});},{once:true});
       view.open();view.heading.tabIndex=-1;view.heading.focus();
       const loading = ui.element('div','ui-loading',t('history.reading'));
       loading.setAttribute('role','status');
@@ -532,7 +525,7 @@
         const failure = ui.element('div','ui-error');
         const message = ui.element('p','',`${t('history.readFailed')} ${error.message}`);
         message.setAttribute('role','alert');
-        failure.append(message,c.button(t('common.retry'),{onClick:() => {dialog.close();openDirDialog();}}));
+        failure.append(message,c.button(t('common.retry'),{onClick:() => {dialog.close();openDirDialog(trigger);}}));
         list.replaceChildren(failure);
       });
     };

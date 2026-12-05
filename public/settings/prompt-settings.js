@@ -1,12 +1,12 @@
 (() => {
   let active = null;
   const {maxLength, rows} = PiPromptRules;
-  async function open({request, scope} = {}) {
+  async function open({request, scope, general, extraDirty = () => false, extraBusy = () => false, restoreFocus} = {}) {
     if (active) { active.focus(); return; }
     const ui = PiUI, c = ui.components, system = scope === 'system';
     const title = system ? t('prompt.system') : t('prompt.project');
     const previousFocus = document.activeElement;
-    const view = c.modal({title, footer:true, onClose:close, className:'settings-sheet prompt-editor'});
+    const view = c.modal({title:general ? t('workspace.settings') : title, footer:true, onClose:close, className:general ? 'workspace-settings prompt-editor' : 'settings-sheet prompt-editor'});
     const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
@@ -25,10 +25,10 @@
     sourceLoading.innerHTML = '<div class="settings-skeleton-row"><div><span class="ui-skeleton-bar"></span></div><span class="ui-skeleton-bar settings-skeleton-control"></span></div>'.repeat(3);
     const dirty = () => saved && (resetDraft || text.value !== baseline);
     async function close() {
-      if (busy || closing) return;
+      if (busy || closing || extraBusy()) return;
       closing = true;
       try {
-        if (dirty() && !await ui.confirmText(t('prompt.discardClose'), {title:t('manage.discardOk')})) return;
+        if ((dirty() || extraDirty()) && !await ui.confirmText(t(general ? 'workspace.discardChanges' : 'prompt.discardClose'), {title:t('manage.discardOk')})) return;
         dialog.close();
       } finally { closing = false; }
     }
@@ -38,23 +38,29 @@
       if (dirty() && !await ui.confirmText(t('prompt.reloadConfirm'))) return;
       await load();
     }});
-    const reset = c.button(t('prompt.resetDefault'), {kind:'danger', onClick:async () => {
-      if (!await ui.confirmText(t('prompt.resetConfirm'), {title:t('settings.resetDefault'), okText:t('settings.resetDefault'), danger:true})) return;
-      resetDraft = true; text.value = ''; changed(); state.textContent = t('prompt.resetHint');
+    const reset = c.button(t(general ? 'workspace.resetPrompt' : 'prompt.resetDefault'), {kind:'danger', onClick:async () => {
+      if (!await ui.confirmText(t(general ? 'workspace.resetPromptConfirm' : 'prompt.resetConfirm'), {title:t(general ? 'workspace.resetPrompt' : 'settings.resetDefault'), okText:t(general ? 'workspace.resetPrompt' : 'settings.resetDefault'), danger:true})) return;
+      resetDraft = system; text.value = ''; changed(); state.textContent = t(general ? 'workspace.resetPromptHint' : 'prompt.resetHint');
     }});
-    reset.hidden = !system;
+    reset.hidden = !system && !general;
+    refresh.hidden = !!general;
     const cancel = c.button(t('common.cancel'), {onClick:close});
-    const save = c.button(t('common.save'), {kind:'primary', disabled:true}); save.type = 'submit';
+    const saveLabel = () => t(general ? 'workspace.savePrompt' : 'common.save');
+    const save = c.button(saveLabel(), {kind:'primary', disabled:true}); save.type = 'submit';
     save.setAttribute('form', form.id);
     const editorHead = ui.element('div', 'prompt-editor-head');
-    editorHead.append(ui.element('h2', 'settings-heading', t('prompt.content')), c.toolbar(refresh, reset));
+    editorHead.append(ui.element('h2', 'settings-heading', general ? title : t('prompt.content')), c.toolbar(refresh, reset));
     text.hidden = true;
-    editorPane.append(editorHead, editorLoading, text);
+    editorPane.append(editorHead);
+    if (general) editorPane.append(ui.element('p','workspace-prompt-hint',t('workspace.promptScope')));
+    editorPane.append(editorLoading, text);
     sourcesPane.append(sourceLoading, sourceGroup);
-    form.append(editorPane, sourcesPane);
+    form.append(editorPane);
+    if (!general) form.append(sourcesPane);
+    if (general) view.body.append(general);
     view.body.append(form);
     view.foot.append(state, cancel, save);
-    const navigator = c.settingsNavigator({...view, pages:[
+    const navigator = !general && c.settingsNavigator({...view, pages:[
       {title:'prompt.editor', icon:'rename', content:editorPane},
       {title:'prompt.currentSource', icon:'file', content:sourcesPane},
     ]});
@@ -92,6 +98,7 @@
       try { render(await call()); }
       catch (error) { state.textContent = error.message; }
       finally {
+        if (general) refresh.hidden = !!saved;
         editorLoading.hidden = sourceLoading.hidden = true;
         text.hidden = false;
         lock(false);
@@ -111,18 +118,18 @@
         state.textContent = t('prompt.saved');
         ui.showNotice(state.textContent);
       } catch (error) { state.textContent = error.message; }
-      finally { save.textContent = t('common.save'); lock(false); }
+      finally { save.textContent = saveLabel(); lock(false); }
     };
     dialog.addEventListener('close', () => {
-      active = null; dialog.remove(); window.removeEventListener('beforeunload', beforeUnload);
+      active = null; view.back.remove(); window.removeEventListener('beforeunload', beforeUnload);
       const nav = document.getElementById('nav');
-      const focus = previousFocus?.isConnected && previousFocus.getClientRects().length ? previousFocus : system ? document.getElementById('settings') : nav?.getClientRects().length ? nav : document.getElementById('sideToggle');
+      const focus = restoreFocus?.() || (previousFocus?.isConnected && previousFocus.getClientRects().length ? previousFocus : system ? document.getElementById('settings') : nav?.getClientRects().length ? nav : document.getElementById('sideToggle'));
       focus?.focus({preventScroll:true});
     }, {once:true});
-    const beforeUnload = event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
+    const beforeUnload = event => { if (dirty() || extraDirty()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     view.open();
-    navigator.reset({showDetail:true});
+    if (navigator) navigator.reset({showDetail:true});
     await load();
   }
   function systemRow({request}) {

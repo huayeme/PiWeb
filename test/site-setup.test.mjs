@@ -141,8 +141,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   await left.clock.install();
   const input = page => page.locator('#input');
   const openWorkspacePicker = async page => {
-    await page.locator('.workspace-menu summary').click();
-    await page.getByRole('button', {name:'切换工作区', exact:true}).click();
+    await page.locator('.workspace-switch').click();
     return page.locator('.sheet-back:not([hidden]) .workspace-picker[role="dialog"]');
   };
   const openWorkspace = async (page, dir) => {
@@ -422,26 +421,55 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
-  await t.test('project prompt uses the settings layout on a phone', async () => {
+  await t.test('workspace settings keep general and project prompt together on a phone', async () => {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     try {
       await left.locator('body:not(.nav) #nav').click();
-      const workspace = left.locator('.workspace-menu');
-      await workspace.locator('summary').click();
-      await workspace.getByRole('button', {name:'项目提示词', exact:true}).click();
-      const prompt = left.getByRole('dialog', {name:'项目提示词', exact:true});
+      await left.locator('.workspace-settings-trigger').click();
+      const prompt = left.getByRole('dialog', {name:'工作区设置', exact:true});
       const editor = prompt.getByRole('textbox', {name:'项目提示词', exact:true});
       await editor.waitFor();
       assert.equal(await prompt.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
-      assert.equal(await prompt.getByRole('navigation').isVisible(), false);
-      await prompt.getByRole('button', {name:'返回', exact:true}).click();
-      await prompt.getByRole('button', {name:'加载来源', exact:true}).click();
-      await prompt.getByText('工作区', {exact:true}).waitFor();
-      assert.equal(await editor.isVisible(), false);
+      assert.equal(await prompt.getByRole('navigation').count(), 0);
+      assert.equal(await prompt.getByRole('textbox', {name:'工作区名称'}).isVisible(), true);
       await prompt.getByRole('button', {name:'关闭', exact:true}).click();
       await prompt.waitFor({state:'detached'});
     } finally { await left.setViewportSize(viewport); }
+  });
+
+  await t.test('workspace rename and project prompt save independently', async () => {
+    const settingsButton = left.locator('.workspace-settings-trigger');
+    const switcher = left.locator('.workspace-switch');
+    const originalName = await switcher.locator('.name').textContent();
+    await settingsButton.click();
+    const dialog = left.getByRole('dialog', {name:'工作区设置', exact:true});
+    const name = dialog.getByRole('textbox', {name:'工作区名称'});
+    const editor = dialog.getByRole('textbox', {name:'项目提示词'});
+    const savePrompt = dialog.getByRole('button', {name:'保存提示词'});
+    const saveName = dialog.getByRole('button', {name:'保存名称'});
+    await editor.waitFor();
+    await name.fill('测试工作区名称');
+    await saveName.click();
+    await dialog.getByText('名称已保存', {exact:true}).waitFor();
+    assert.equal(await switcher.locator('.name').textContent(), '测试工作区名称');
+    assert.equal(await savePrompt.isEnabled(), false);
+    await editor.fill('工作区独立提示词');
+    await savePrompt.click();
+    await dialog.locator('.sheet-foot').getByText('提示词已保存，将从下一条消息起生效', {exact:true}).waitFor();
+    assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
+    await dialog.getByRole('button', {name:'重置项目提示词'}).click();
+    await left.locator('.modal-back').getByRole('button', {name:'重置项目提示词'}).click();
+    assert.equal(await editor.inputValue(), '');
+    assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
+    await savePrompt.click();
+    await dialog.locator('.sheet-foot').getByText('提示词已保存，将从下一条消息起生效', {exact:true}).waitFor();
+    assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '');
+    await name.fill(originalName);
+    await saveName.click();
+    await dialog.getByText('名称已保存', {exact:true}).waitFor();
+    await dialog.getByRole('button', {name:'关闭',exact:true}).click();
+    assert.equal(await settingsButton.evaluate(el => el === document.activeElement), true);
   });
 
   await t.test('settings navigation groups related controls and searches across categories', async () => {
