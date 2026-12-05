@@ -520,7 +520,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const check = settings.getByRole('button', {name:'检查更新', exact:true});
     const defaults = settings.getByText('默认服务商', {exact:true});
     const enter = settings.getByRole('switch', {name:'在手机和平板上按 Enter 换行', exact:true});
-    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '对话', '服务商与模型', '提示词', '工具与扩展', '网络与重试', '站点安全', '软件更新', '恢复默认']);
+    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '对话', '服务商与模型', '系统提示词', '工具与扩展', '网络与重试', '站点安全', '软件更新', '恢复默认']);
     assert.equal(await category('外观').getAttribute('aria-current'), 'page');
     assert.equal(await content.getByRole('heading').count(), 0);
     assert.equal(await enter.isVisible(), false);
@@ -559,7 +559,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const closeSystem = settings.locator(':scope > .sheet-head').getByRole('button', {name:'关闭', exact:true});
     await closeSystem.click();
     const unsaved = left.locator('.modal-back');
-    await unsaved.getByText('还有 1 项系统设置未保存。关闭后会丢失这些修改。', {exact:true}).waitFor();
+    await unsaved.locator('.tip').getByText('• 显示思考过程', {exact:false}).waitFor();
     await unsaved.getByRole('button', {name:'继续编辑'}).click();
     await save.waitFor();
     assert.equal(await category('外观').getAttribute('aria-current'), 'page');
@@ -588,7 +588,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await edit.isVisible(), false);
     await category('工具与扩展').click();
     assert.equal(await edit.isVisible(), false);
-    await category('提示词').click();
+    await category('系统提示词').click();
     await edit.click();
     const prompt = left.getByRole('dialog', {name:'系统提示词', exact:true});
     const editor = prompt.getByRole('textbox', {name:'系统提示词', exact:true});

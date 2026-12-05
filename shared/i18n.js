@@ -404,7 +404,7 @@
       'settings.unavailableSuffix': "（当前不可用）",
       'settings.autoProvider': "自动选择可用服务商",
       'settings.autoModel': "自动选择可用模型",
-      'settings.unsavedCount': '还有 {n} 项系统设置未保存。关闭后会丢失这些修改。',
+      'settings.unsavedItems': '以下设置尚未保存，关闭后会丢失修改：\n{items}',
       'settings.readFailed': "读取设置失败：",
       'settings.saveCount': "保存 {n} 项",
       'settings.noMatch': "未找到匹配的设置项",

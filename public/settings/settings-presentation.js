@@ -4,7 +4,7 @@
     {id:'appearance', title:'appearance.title', icon:'systemTheme'},
     {id:'chat', title:'settings.page.chat', icon:'bubble'},
     {id:'model', startsGroup:true, title:'settings.providersAndModels', icon:'grid'},
-    {id:'prompts', title:'prompt.section', icon:'file'},
+    {id:'prompts', title:'prompt.system', icon:'file'},
     {id:'tools', title:'settings.page.tools', icon:'terminal'},
     {id:'network', title:'settings.page.network', icon:'connection'},
     {id:'security', startsGroup:true, title:'site.security', icon:'shieldCheck'},

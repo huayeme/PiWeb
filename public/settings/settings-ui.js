@@ -293,11 +293,11 @@
 
     async function requestCloseSettings() {
       if (!sheet || closing || saving) return;
-      const count = pendingSettings().length;
-      if (!count) { closeSettings(); return; }
+      const changes = pendingSettings();
+      if (!changes.length) { closeSettings(); return; }
       closing = true;
       try {
-        const abandon = await ui.confirmText(t('settings.unsavedCount', {n:count}), {
+        const abandon = await ui.confirmText(t('settings.unsavedItems', {items:changes.map(s => `• ${s.label}`).join('\n')}), {
           title:t('manage.discardTitle'), okText:t('manage.discardOk'), cancelText:t('common.keepEditing'), danger:true,
         });
         if (abandon) closeSettings();
