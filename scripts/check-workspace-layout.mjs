@@ -606,3 +606,41 @@ test('desktop light text and search fields share neutral surfaces and blue focus
   assert.deepEqual(await colors(search), focused);
   assert.notDeepEqual(focused, hovered);
 });
+
+test('selected rows use a background without changing font weight', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  await loadWorkspace(page, 'light');
+  const rows = await page.evaluate(() => {
+    const host = document.createElement('section');
+    document.body.append(host);
+    return [
+      ['sess ui-nav-row', 't', 'aria-current', 'true'],
+      ['settings-nav-item ui-nav-row', '', 'aria-current', 'page', 'settings-sheet'],
+      ['member-item', '', 'aria-pressed', 'true'],
+      ['tree-message', 'tree-summary', 'aria-pressed', 'true'],
+      ['workspace-picker-open ui-nav-row', 'workspace-picker-name', 'aria-current', 'true', 'workspace-picker-row'],
+    ].map(([classes, labelClass, attribute, value, group]) => {
+      const row = document.createElement('div');
+      row.className = group || '';
+      const button = document.createElement('button');
+      button.className = classes;
+      const label = document.createElement('span');
+      label.className = labelClass;
+      label.textContent = 'Row';
+      button.append(label);
+      row.append(button);
+      host.append(row);
+      const surface = group === 'workspace-picker-row' ? row : button;
+      const before = [getComputedStyle(label).fontWeight, getComputedStyle(surface).backgroundColor];
+      button.setAttribute(attribute, value);
+      const after = [getComputedStyle(label).fontWeight, getComputedStyle(surface).backgroundColor];
+      return {classes, before, after};
+    });
+  });
+  for (const {classes, before, after} of rows) {
+    assert.equal(after[0], before[0], classes);
+    assert.notEqual(after[1], before[1], classes);
+  }
+});

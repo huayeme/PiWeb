@@ -105,9 +105,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sess{min-width:0;width:100%;position:relative;display:block;transition:background .16s var(--ease)}
 .sess[data-side="left"]{background:var(--fill)}
 .sess[data-side="right"]{background:color-mix(in srgb,var(--pane-secondary) 16%,transparent)}
-.sess[data-side="right"] .t{font-weight:600}
 :where(#side) .sess .t{gap:var(--row-text-gap);font-size:var(--row-title-size);line-height:var(--row-line-height);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sess[aria-current="true"] .t{font-weight:600}
 .sess .s{display:flex;gap:var(--space-2);white-space:nowrap;overflow:hidden}
 :where(#side) .sess .s{font-size:var(--fs-caption);line-height:var(--row-line-height)}
 .sess .s i{font-style:normal;opacity:.5}
@@ -144,7 +142,6 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 #sessions .session-row{position:relative;min-width:0}
 #sessions .sess{min-height:44px;padding:var(--space-3) calc(var(--control-height) + var(--space-4)) var(--space-3) var(--sidebar-inset);border-radius:var(--sidebar-radius)}
 #sessions .sess .t{font-weight:500}
-#sessions .sess[aria-current="true"] .t{font-weight:600}
 #sessions .sess .s{margin-block-start:var(--space-1);font-size:var(--fs-caption);font-weight:400;color:var(--dim)}
 #sessions .sess .s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .session-more,.session-busy{position:absolute;inset-block-start:50%;inset-inline-end:var(--sidebar-action-inset,var(--space-2));transform:translateY(-50%);width:var(--control-height);height:var(--control-height);color:var(--dim)}
@@ -305,7 +302,6 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-picker-text{display:flex;min-width:0;flex-direction:column;gap:var(--space-1)}
 .workspace-picker-name{font-size:var(--fs-body);font-weight:500;overflow-wrap:anywhere}
 .workspace-picker-path{font:var(--fs-caption)/1.5 var(--mono);color:var(--dim);overflow-wrap:anywhere}
-.workspace-picker-open[aria-current="true"] .workspace-picker-name{font-weight:600}
 .workspace-picker-current{color:var(--dim);pointer-events:none}
 .workspace-picker .set-sec>.ui-button{margin-top:var(--space-6)}
 .workspace-picker-form{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4);padding:var(--preference-row-block) var(--preference-row-inline)}

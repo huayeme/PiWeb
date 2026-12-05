@@ -83,7 +83,6 @@
 #member-list:focus-visible{outline:none;box-shadow:var(--ring);border-radius:var(--radius-control)}
 .member-item{display:flex;gap:var(--space-4);align-items:center;width:100%;min-height:48px;flex:none;box-sizing:border-box;padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);text-align:left;font-size:var(--fs-body);overflow-wrap:anywhere}
 .member-item:hover,.member-item[aria-pressed="true"]{background:var(--fill)}
-.member-item[aria-pressed="true"]{font-weight:600}
 .member-item[aria-pressed="true"]:hover{background:var(--hover)}
 .member-item:focus-visible{box-shadow:var(--ring)}
 .member-avatar{width:32px;height:32px;flex:none;border-radius:var(--radius-circle);overflow:hidden;display:grid;place-items:center;background:var(--fill);font-size:var(--fs-body)}
@@ -139,7 +138,6 @@
 .settings-sidebar .sheet-search{padding:var(--space-6) var(--space-6) var(--space-4)}
 .settings-nav{min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-2) var(--space-4) var(--space-6)}
 .settings-nav-item{display:flex;align-items:center;gap:var(--space-6);width:100%;min-height:2.75rem;padding:var(--space-5) var(--space-6);font-size:var(--fs-body);line-height:1.35}
-.settings-nav-item[aria-current="page"]{font-weight:600}
 .settings-nav-item:focus-visible,.settings-back:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .settings-nav-icon,.settings-nav-arrow{display:grid;place-items:center;flex:none}
 .settings-nav-icon svg,.settings-nav-arrow svg{width:var(--action-icon);height:var(--action-icon)}
@@ -198,7 +196,6 @@
 .settings-sheet .settings-nav{padding:0 var(--space-8) var(--space-8)}
 .settings-sheet .settings-sidebar>.settings-nav:first-child{padding-block-start:var(--space-8)}
 .settings-sheet .settings-nav-item{gap:var(--space-4);padding:var(--space-3) var(--space-4);font-weight:400}
-.settings-sheet .settings-nav-item[aria-current="page"]{font-weight:500}
 .settings-nav-divider{height:1px;margin:var(--space-6) var(--space-6);background:var(--hair)}
 .settings-sheet .settings-content{width:100%;--preference-row-block:var(--space-5);--preference-row-inline:0px}
 .settings-sheet .settings-content>.set-sec{margin-block-start:calc(var(--space-12) + var(--space-8))}
@@ -234,8 +231,6 @@
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching)) .settings-back,.settings-nav-arrow{display:grid}
- .settings-nav-item[aria-current="page"]{background:none;font-weight:400}
- .settings-nav-item[aria-current="page"]:hover{background:var(--fill)}
  .settings-inline-row .set-head{flex-wrap:wrap}
  :is(.settings-inline-row,.settings-form-content) .set-ctl>.sel{max-width:100%}
 }
