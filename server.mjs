@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from 'node:module';
+import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { findMessageSnippet, searchText } from './features/chat/session-search.mjs';
 import { sendText } from './core/http-response.mjs';
@@ -72,43 +72,12 @@ const { createSessionIndex } = deps["sessionIndex"];
 const { workspaceFiles } = deps["workspaceFiles"];
 const { createSessionRegistry } = deps["sessionRegistry"];
 const { createSettingsManager } = deps["settings"];
-const { resourceLoader, promptContext } = deps["promptLoader"];
+const { createPromptLoader } = deps["promptLoader"];
 const { createPromptSettings } = deps["promptSettings"];
 
-const requireSdk = createRequire(import.meta.url);
-
-const SDK_ENTRY = (() => {
-  try { return fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")); }
-  catch { return null; }
-})();
-let kernelNamespace;
-function kernel() {
-  if (kernelNamespace) return kernelNamespace;
-  try {
-    if (!SDK_ENTRY) throw new Error("Pi kernel entry not found");
-    kernelNamespace = requireSdk(SDK_ENTRY);
-  } catch (error) { health.record("piKernel", error); kernelNamespace = health.stub("piKernel"); }
-  return kernelNamespace;
-}
-const createAgentSession = (...args) => kernel().createAgentSession(...args);
-const sessionEntryToContextMessages = (...args) => kernel().sessionEntryToContextMessages(...args);
-const lazyStatic = get => new Proxy({}, { get: (_target, key) => {
-  const owner = kernel()[get];
-  const value = owner[key];
-  return typeof value === 'function' ? value.bind(owner) : value;
-} });
-const ModelRuntime = lazyStatic('ModelRuntime');
-const SessionManager = lazyStatic('SessionManager');
-
-const PI_PKG = (() => {
-  try { return path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))); }
-  catch (error) { health.record("piKernel", error); return null; }
-})();
-async function piInternal(module, file, key, fallback) {
-  try { return (await import(path.join(PI_PKG, file)))[key]; }
-  catch (error) { health.record(module, error); return fallback; }
-}
-const BUILTIN_SLASH_COMMANDS = await piInternal("piSlashCommands", "core/slash-commands.js", "BUILTIN_SLASH_COMMANDS", []);
+const pi = createPiAdapter(health);
+const { createAgentSession, sessionEntryToContextMessages, ModelRuntime, SessionManager, findExactModelReferenceMatch } = pi;
+const { resourceLoader, promptContext } = health.create("promptLoader", () => createPromptLoader(pi));
 const clientDiagnostics = health.create("clientDiagnostics", () => createClientDiagnostics(process.env.PIWEB_DIAGNOSTICS_LOG || path.join(DATA_DIR, 'client-diagnostics.log')));
 const PORT = Number(process.env.PORT || 5599);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -201,7 +170,7 @@ const serverEpoch = crypto.randomUUID();
 const send = payload => sessionRegistry.deliver(payload);
 const broadcast = payload => sessionRegistry.broadcast(payload);
 
-const sessionRegistry = health.create("sessionRegistry", () => createSessionRegistry({treeQuery:{home:os.homedir()}, commandsQuery:{builtinCommands:BUILTIN_SLASH_COMMANDS, fallbackCwd:defaultCwd}, modelsQuery:{sync:() => syncModels(), available:async() => (await runtime()).getAvailable(), nameFor:async id => isManagedProvider(id) ? (await runtime()).getProvider(id)?.name : undefined}, targetsQuery:{sessionEntryToContextMessages}, stateQuery:{sessionEntryToContextMessages,
+const sessionRegistry = health.create("sessionRegistry", () => createSessionRegistry({treeQuery:{home:os.homedir()}, commandsQuery:{fallbackCwd:defaultCwd}, modelsQuery:{sync:() => syncModels(), available:async() => (await runtime()).getAvailable(), nameFor:async id => isManagedProvider(id) ? (await runtime()).getProvider(id)?.name : undefined}, targetsQuery:{sessionEntryToContextMessages}, stateQuery:{sessionEntryToContextMessages,
   archived:isArchivedSession,
   workspaceIdFor},
   archived:isArchivedSession,
@@ -830,13 +799,6 @@ function commands(res) {
   json(res, sessionRegistry.readCommands());
 }
 
-let modelResolver;
-const findExactModelReferenceMatch = async (query, models) => {
-  modelResolver ??= piInternal("piModelResolver", "core/model-resolver.js", "findExactModelReferenceMatch", () => null);
-  const match = await modelResolver;
-  return match ? match(query, models) : null;
-};
-
 async function runCommand(req, res) {
   const commands = sessionRegistry.commandOperations();
   const { text: raw } = await readJson(req);
@@ -1013,8 +975,6 @@ async function serveStatic(req, res, url, site) {
   return true;
 }
 
-// Kernel classes must be constructed for real; the lazy proxy forwards static methods only.
-const DefaultResourceLoader = class { constructor(config) { const Loader = kernel().DefaultResourceLoader; return new Loader(config); } };
 const independentRequest = await health.createAsync("independentRoutes", () => createIndependentRequestHandler({configDirectory:CONFIG,
   clientDiagnostics,json,readJson,health}));
 

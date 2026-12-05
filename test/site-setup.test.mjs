@@ -1082,6 +1082,7 @@ for (const skip of [false, true]) {
     const { settings } = await settingsResponse.json();
     assert.equal(settings.find(field => field.key === 'cacheWarming')?.default, 'idle');
     assert.equal(settings.some(field => field.key === 'enableInstallTelemetry'), false);
+    assert.equal(settings.some(field => field.key === 'branchSummary.skipPrompt'), false);
     assert.equal((await request('/api/custom-providers', {data:{}, csrf:false})).status, 403);
     const updates = await request('/api/updates');
     assert.equal(updates.status, 200);

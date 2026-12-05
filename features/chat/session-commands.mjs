@@ -1,12 +1,14 @@
 import { t } from '../../core/i18n.mjs';
 
-const WEB_COMMANDS = new Set(["tree", "model", "thinking", "settings", "new", "resume", "name", "session", "copy", "export", "compact", "reload"]);
+const WEB_COMMANDS = [
+  ['settings'], ['model', '<provider/model>'], ['tree'], ['thinking', '<level>'],
+  ['export'], ['copy'], ['name'], ['session'], ['new'], ['compact'], ['resume'], ['reload'],
+];
 
-export function createSessionCommands({builtinCommands, fallbackCwd}) {
-
-  // Kernel commands arrive with English descriptions; the ones this interface shows are named here.
-  const describe = c => { const key = `cmd.desc.${c.name}`; const text = t(key); return text === key ? c.description : text; };
-  const builtin = builtinCommands.filter(c => WEB_COMMANDS.has(c.name)).map(c => ({...c, description: describe(c), source: "builtin"}));
+export function createSessionCommands({fallbackCwd}) {
+  const builtin = WEB_COMMANDS.map(([name, argumentHint]) => ({
+    name, description: t(`cmd.desc.${name}`), argumentHint, source: 'builtin',
+  }));
   const builtinNames = new Set(builtin.map(c => c.name));
   return Object.freeze({
 

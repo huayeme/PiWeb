@@ -123,11 +123,6 @@ export const SETTINGS = [
     "step": 1024
   },
   {
-    "key": "branchSummary.skipPrompt",
-    "type": "switch",
-    "default": false
-  },
-  {
     "key": "httpProxy",
     "type": "text"
   },

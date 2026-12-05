@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAgentSession, DefaultResourceLoader, SessionManager, getAgentDir } from '@earendil-works/pi-coding-agent';
+import { createPiAdapter } from '../../../core/pi-adapter.mjs';
 import { createScheduler } from './scheduler.js';
 import { config } from './schedule.js';
 
+const { createAgentSession, createResourceLoader, SessionManager, getAgentDir } = createPiAdapter();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDirectory = path.join(here, 'data');
 const sessionsDirectory = path.join(dataDirectory, 'sessions');
@@ -45,7 +46,7 @@ async function runTask(task, payload, { signal } = {}) {
   signal?.throwIfAborted();
   const cwd = task.owner.cwd;
   const agentDir = getAgentDir();
-  const loader = new DefaultResourceLoader({ cwd, agentDir });
+  const loader = createResourceLoader({ cwd, agentDir });
   await loader.reload();
   const sessionManager = SessionManager.create(cwd, sessionsDirectory);
   const { session } = await createAgentSession({ cwd, agentDir, resourceLoader: loader, sessionManager });
