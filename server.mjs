@@ -623,16 +623,17 @@ async function pickThinking(req, res) {
   json(res,{ok:true,thinkingLevel:result.thinking});
 }
 
-let AUTH = null, authRunning = false;
+let AUTH = null;
 
 const deviceId = settingsManager.deviceId;
 
 const authEvent = (event) => send({ kind: "auth", event });
 
-function authPending(prompt) {
+function authPending(flow, prompt) {
+  if (AUTH !== flow) return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    AUTH.pending = resolve;
-    authEvent({ type: "prompt", id: AUTH.id, prompt: { ...prompt, signal: undefined } });
+    flow.pending = resolve;
+    authEvent({ type: "prompt", id: flow.id, prompt: { ...prompt, signal: undefined } });
   });
 }
 
@@ -695,7 +696,7 @@ async function authProviders(res) {
         : { configured: false },
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
-  json(res, { providers, running: authRunning });
+  json(res, { providers, running: AUTH !== null });
 }
 
 async function authTarget(providerId, type) {
@@ -713,31 +714,31 @@ async function authLogin(req, res) {
   const body = await readJson(req);
   const target = await authTarget(body.provider, body.type);
   if (!target) return json(res, { error: t('auth.noSuchLogin') }, 400);
-  if (authRunning) return json(res, { error: t('auth.loginBusy') }, 409);
+  if (AUTH) return json(res, { error: t('auth.loginBusy') }, 409);
   const { provider, type: kind } = target;
   const id = crypto.randomUUID();
   const ac = new AbortController();
-  AUTH = { id, providerId: provider.id, type: kind, ac, pending: null };
-  authRunning = true;
+  const flow = AUTH = { id, ac, pending: null };
   authEvent({ type: "open", id, providerId: provider.id, providerName: provider.name, authType: kind, oauthName: provider.auth?.oauth?.name, loginLabel: provider.auth?.oauth?.loginLabel });
   json(res, { ok: true, id });
 
-  const ask = (prompt) => authPending(prompt);
-  const notify = (e) => authEvent({ type: "event", id, event: e });
+  const ask = (prompt) => authPending(flow, prompt);
+  const notify = (e) => {
+    if (AUTH === flow) authEvent({ type: "event", id, event: e });
+  };
 
   try {
     const rt = await runtime();
+    if (AUTH !== flow) return;
 
     await rt.login(provider.id, kind, { signal: ac.signal, prompt: ask, notify }, { getDeviceId: deviceId, agentName: "PiWeb" });
-    if (AUTH?.id !== id) return;
+    if (AUTH !== flow) return;
     authEvent({ type: "done", id, providerId: provider.id, providerName: provider.name });
     await refreshModelState();
   } catch (e) {
-    if (ac.signal.aborted) return;
-    authEvent({ type: "error", id, message: e?.message || String(e) });
+    if (AUTH === flow) authEvent({ type: "error", id, message: e?.message || String(e) });
   } finally {
-    if (AUTH?.id === id) AUTH = null;
-    authRunning = false;
+    if (AUTH === flow) AUTH = null;
   }
 }
 
@@ -751,14 +752,14 @@ async function authReply(req, res) {
 }
 
 function authAbort(res) {
-  if (AUTH) {
-    AUTH.pending?.(undefined);
-    AUTH.pending = null;
-    try { AUTH.ac.abort(); } catch {}
-    authEvent({ type: "aborted", id: AUTH.id });
-  }
+  const flow = AUTH;
   AUTH = null;
-  authRunning = false;
+  if (flow) {
+    flow.pending?.(undefined);
+    flow.pending = null;
+    try { flow.ac.abort(); } catch {}
+    authEvent({ type: "aborted", id: flow.id });
+  }
   json(res, { ok: true });
 }
 
