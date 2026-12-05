@@ -58,7 +58,7 @@ function treeBranchStyles(nodes) {
     <div class="tree-actions"><button class="ui-button tree-return" disabled>${esc(t('tree.returnCurrent'))}</button><button class="ui-button ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button></div>`;
 
   const notice = panel.querySelector('.tree-no-results');
-  const search = PiUI.components.searchField({label:t('tree.search'),placeholder:t('tree.searchPlaceholder')});
+  const search = PiUI.components.searchField({label:t('tree.search')});
   panel.querySelector('.tree-search').append(search.root);
   const chatPane = treeHost;
   const chatBody = document.createElement('div');

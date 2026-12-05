@@ -11,7 +11,7 @@
     const trigger = document.getElementById('globalSearch');
     const {element, icons, components} = PiUI;
     const label = t('search.label');
-    const {root, input, clearValue} = components.searchField({label, placeholder:t('search.placeholder')});
+    const {root, input, clearValue} = components.searchField({label});
     input.maxLength = 160;
     input.autocomplete = 'off';
     input.autofocus = true;

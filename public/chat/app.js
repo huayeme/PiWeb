@@ -998,7 +998,7 @@ function renderModelMenu() {
   const menu = $("#modelMenu");
   menu.innerHTML = "";
   if (models.length) {
-    const field = PiUI.components.searchField({placeholder:t('model.searchPlaceholder'),value:modelQuery,
+    const field = PiUI.components.searchField({label:t('model.search'),value:modelQuery,
       onChange:value => { modelQuery = value; renderModelList(); }});
     field.root.classList.add('model-search');
     field.root.onclick = e => e.stopPropagation();

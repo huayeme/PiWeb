@@ -525,7 +525,7 @@ const components = Object.freeze({
     head.append(element('h2','sheet-title',title),close);sheet.append(head);
     let searchInput=null;
     if(search){
-      const row=element('div','sheet-search'),field=components.searchField({placeholder:t('ui.searchSettings')});
+      const row=element('div','sheet-search'),field=components.searchField({label:t('ui.searchSettings')});
       searchInput=field.input;searchInput.spellcheck=false;
       row.append(field.root);sheet.append(row);
     }

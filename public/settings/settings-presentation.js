@@ -265,8 +265,7 @@
   },
   "readParentAgents": {
     "group": "prompts",
-    "label": "i18n:settings.readParentAgents.label",
-    "desc": "i18n:settings.readParentAgents.desc"
+    "label": "i18n:settings.readParentAgents.label"
   }
 };
   const order = new Map(Object.keys(fields).map((key,index) => [key,index]));

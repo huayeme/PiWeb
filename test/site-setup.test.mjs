@@ -543,7 +543,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const category = name => nav.getByRole('button', {name, exact:true});
     const content = settings.locator('.settings-content');
     const heading = name => content.getByRole('heading', {name, exact:true});
-    const search = settings.getByPlaceholder('搜索设置…');
+    const search = settings.getByRole('searchbox', {name:'搜索设置', exact:true});
+    assert.equal(await search.getAttribute('placeholder'), '搜索');
     const add = settings.getByRole('button', {name:'添加账户', exact:true});
     const edit = settings.getByRole('button', {name:'编辑系统提示词', exact:true});
     const password = settings.getByRole('button', {name:'更改站点密码', exact:true});
