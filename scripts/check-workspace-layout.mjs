@@ -889,3 +889,37 @@ test('only the top modal is interactive and closing restores a usable focus targ
   });
   assert.deepEqual(states, {topOnly:true,closesToTrigger:true,closesToParentHeading:true,closesToPage:true});
 });
+
+test('tool settings keep field hints separate from the controls', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const width of [360,1280]) {
+    const page = await browser.newPage({viewport:{width,height:800},isMobile:width<760,hasTouch:width<760});
+    try {
+      await loadWorkspace(page, 'light');
+      await page.evaluate(settings => {
+        window.PiCustomProviders = {append() {}};
+        PiSettingsUI.create({
+          ui:PiUI, request:async () => Response.json({}),
+          data:{read:async () => ({settings, flat:{}, writable:true, toolChoices:['read','bash','edit']})},
+          accounts:{attachHost() {}, append() {}, close() {}}, getModels:() => [],
+          updateInputDeviceSetting() {}, updateThinkingVisibility() {},
+        }).open({page:'tools'});
+      }, SETTINGS);
+      const tools = page.locator('[data-key="defaultTools"]');
+      const chips = tools.locator('.chips');
+      const hint = tools.locator(':scope > .set-desc');
+      assert.equal(await chips.locator('button').count(), 3);
+      assert.equal(await chips.textContent(), 'readbashedit');
+      assert.equal(await hint.textContent(), '未选择时使用 Pi 的默认工具组合。');
+      assert.ok((await hint.boundingBox()).y >= (await chips.boundingBox()).y + (await chips.boundingBox()).height);
+      await chips.getByRole('button', {name:'read', exact:true}).click();
+      assert.equal(await chips.getByRole('button', {name:'read', exact:true}).getAttribute('aria-pressed'), 'true');
+      const shell = page.locator('[data-key="shellPath"]');
+      const input = shell.getByRole('textbox', {name:'Shell 路径'});
+      assert.equal(await shell.locator('.ui-guided-field').count(), 0);
+      assert.equal(await input.getAttribute('placeholder'), '/bin/zsh');
+      assert.ok((await shell.locator(':scope > .set-desc').boundingBox()).y >= (await input.boundingBox()).y + (await input.boundingBox()).height);
+    } finally { await page.close(); }
+  }
+});

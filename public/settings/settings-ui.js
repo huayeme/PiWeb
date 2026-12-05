@@ -22,7 +22,7 @@
 
     function buildRow(s, rebuildAll) {
       const inline = ['switch', 'number', 'model', 'provider'].includes(s.type);
-      const description = ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
+      const description = s.key !== 'shellPath' && ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
       const {item,head,control:ctl}=ui.components.field(s.label,{inline,description});
       if (inline) {
         const copy = ui.element('div', 'settings-row-copy');
@@ -84,12 +84,7 @@
         case "list":
         case "tools": {
           if (s.type === "tools") {
-            const wrap=ui.components.chips({label:s.label,options:SET.toolChoices||[],values:norm(draft[s.key])||[],onChange:value=>{set(value);showDefault();}});
-            const hint = ui.element('div', 'set-note', t('settings.allTools'));
-            const showDefault = () => { hint.hidden = isSet(s); };
-            wrap.appendChild(hint);
-            showDefault();
-            return wrap;
+            return ui.components.chips({label:s.label,options:SET.toolChoices||[],values:norm(draft[s.key])||[],onChange:set});
           }
           const ta = document.createElement("textarea");
           ta.className = "ta mono";
@@ -204,6 +199,7 @@
             });
           }
           inp.onchange = () => set(inp.value.trim());
+          if (s.key === 'shellPath') { inp.placeholder = s.example; return inp; }
           return guidedField(s, inp);
         }
       }
