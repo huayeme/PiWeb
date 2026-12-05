@@ -316,8 +316,10 @@
         head.className = 'workspace-identity';
         const name = ui.element('span','name',d.label);
         name.title = d.label;
-        const switcher = ui.element('button','workspace-switch',t('workspace.switch'));
+        const switcher = ui.element('button','ghost workspace-switch');
         switcher.type = 'button';
+        switcher.innerHTML = ui.icons.swap;
+        switcher.title = switcher.ariaLabel = t('workspace.switch');
         switcher.setAttribute('aria-haspopup','dialog');
         switcher.onclick = () => {closeSessionMenus(); openDirDialog(switcher);};
         const path = ui.element('span','dir-path',shortPath(d.dir)); path.title = d.dir;
