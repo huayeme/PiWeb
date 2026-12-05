@@ -296,12 +296,21 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await picker.locator('.sheet-foot').count(), 0);
     assert.equal(await picker.getByText('输入完整目录路径，在新标签页打开。', {exact:true}).count(), 0);
     const form = picker.getByRole('form', {name:'打开其他工作区'});
-    assert.ok(await form.getByRole('textbox', {name:'工作区路径'}).isVisible());
-    assert.ok(await form.getByRole('button', {name:'打开', exact:true}).isVisible());
+    const input = form.getByRole('textbox', {name:'工作区路径'});
+    const open = form.getByRole('button', {name:'打开', exact:true});
+    assert.equal(await input.getAttribute('placeholder'), '/home/…');
+    assert.equal(await form.textContent(), '打开');
+    const checkAlignment = async () => {
+      const field = await input.boundingBox(), button = await open.boundingBox();
+      assert.ok(field && button);
+      assert.equal(field.y, button.y);
+      assert.equal(field.height, button.height);
+    };
+    await checkAlignment();
     const viewport = left.viewportSize();
     await left.setViewportSize({width:360, height:740});
     assert.ok(await picker.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth));
-    assert.ok(await form.getByRole('button', {name:'打开', exact:true}).isVisible());
+    await checkAlignment();
     await left.setViewportSize(viewport);
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });

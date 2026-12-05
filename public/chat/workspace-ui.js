@@ -400,7 +400,7 @@
       search.root.classList.add('workspace-picker-search');
       history.append(search.root,list,more);
 
-      const input = c.input({label:t('workspace.pathLabel')});
+      const input = c.input({label:t('workspace.pathLabel'),placeholder:'/home/…'});
       input.spellcheck = false;
       const manualTitle = t('workspace.openOther');
       const manual = c.section(manualTitle);
@@ -409,7 +409,7 @@
       const open = c.button('',{kind:'primary',type:'submit'});
       const openLabel = ui.element('span','',t('common.open'));
       open.append(openLabel);
-      form.append(c.guidedField(input,{id:'workspace-open-path-hint',hint:t('workspace.pathFormat'),example:'/home/user/project'}),open);
+      form.append(input,open);
       manual.append(c.group(form));
       form.addEventListener('submit',event => {event.preventDefault();void openWorkspace(input.value,open);});
       view.body.classList.add('ui-preferences');

@@ -294,7 +294,6 @@
       'workspace.searchLabel': "搜索历史工作区",
       'workspace.searchPlaceholder': "搜索名称或路径",
       'workspace.pathLabel': "工作区路径",
-      'workspace.pathFormat': "填写服务器上已有目录的完整路径。",
       'workspace.openOther': "打开其他工作区",
       'workspace.needPath': "请输入工作区路径",
       'workspace.popupBlocked': "新标签页被拦截，请允许弹出窗口后重试。",
