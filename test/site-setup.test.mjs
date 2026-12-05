@@ -556,6 +556,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await thinking.click();
     const save = settings.getByRole('button', {name:'保存 1 项', exact:true});
     await save.waitFor();
+    const closeSystem = settings.locator(':scope > .sheet-head').getByRole('button', {name:'关闭', exact:true});
+    await closeSystem.click();
+    const unsaved = left.locator('.modal-back');
+    await unsaved.getByText('还有 1 项系统设置未保存。关闭后会丢失这些修改。', {exact:true}).waitFor();
+    await unsaved.getByRole('button', {name:'继续编辑'}).click();
+    await save.waitFor();
     assert.equal(await category('外观').getAttribute('aria-current'), 'page');
     await category('对话').click();
     await enter.waitFor();
@@ -615,7 +621,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       return Math.abs(box.left + box.width / 2 - offsetLeft - width / 2);
     });
     assert.ok(toastPosition < 1, `prompt toast is ${toastPosition}px off center`);
-    await prompt.getByRole('button', {name:'取消', exact:true}).click();
+    assert.equal(await prompt.getByRole('button', {name:'取消', exact:true}).count(), 0);
+    await prompt.getByRole('button', {name:'关闭', exact:true}).click();
     await prompt.waitFor({state:'detached'});
     assert.equal(await add.isVisible(), false);
     await category('站点安全').click();
@@ -726,6 +733,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       await settings.getByRole('button', {name:'添加服务商', exact:true}).click();
       const dialog = left.locator('.sheet-back:not([hidden]) .settings-detail-sheet[role="dialog"]');
       const save = dialog.getByRole('button', {name:'保存', exact:true});
+      assert.equal(await dialog.getByRole('button', {name:'关闭', exact:true}).count(), 1);
       await dialog.getByLabel('服务商名称').fill('测试模型服务商');
       await dialog.getByLabel('模型 ID', {exact:true}).fill('fixture-model');
       await save.click();
@@ -787,8 +795,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const ai = dialog.locator('[data-member-id="ai"]');
     const human = dialog.locator('[data-member-id="user"]');
     const prompt = dialog.getByRole('textbox', {name:'角色提示词', exact:true});
+    const save = dialog.getByRole('button', {name:'保存成员、模型与权限设置', exact:true});
+    assert.equal(await save.isVisible(), false);
     await category('成员').click();
     await ai.waitFor();
+    assert.equal(await save.isVisible(), true);
     assert.equal(await ai.getAttribute('aria-pressed'), 'true');
     await human.click();
     assert.equal(await human.getAttribute('aria-pressed'), 'true');
@@ -803,6 +814,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
     await left.keyboard.press('Escape');
     await category('会话操作').click();
+    assert.equal(await save.isVisible(), false);
     const exportJson = dialog.getByRole('button', {name:'导出 JSON', exact:true});
     const [download] = await Promise.all([left.waitForEvent('download'), exportJson.click()]);
     assert.match(download.suggestedFilename(), /\.json$/);

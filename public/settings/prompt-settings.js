@@ -31,9 +31,9 @@
         if (general) {
           const items = [extraDirty() && t('workspace.name'), dirty() && title].filter(Boolean);
           if (items.length && !await ui.confirmText(t('workspace.discardChanges', {items:items.join('、')}), {
-            title:t('manage.discardOk'), okText:t('manage.discardOk'), cancelText:t('workspace.keepEditing'), danger:true,
+            title:t('manage.discardOk'), okText:t('manage.discardOk'), cancelText:t('common.keepEditing'), danger:true,
           })) return;
-        } else if (dirty() && !await ui.confirmText(t('prompt.discardClose'), {title:t('manage.discardOk')})) return;
+        } else if (dirty() && !await ui.confirmText(t('prompt.discardClose'), {title:t('manage.discardTitle'), okText:t('manage.discardOk'), cancelText:t('common.keepEditing'), danger:true})) return;
         dialog.close();
       } finally { closing = false; }
     }
@@ -49,7 +49,6 @@
     }});
     reset.hidden = !system && !general;
     refresh.hidden = !!general;
-    const cancel = c.button(t('common.cancel'), {onClick:close});
     const saveLabel = () => t(general ? 'workspace.savePrompt' : 'common.save');
     const save = c.button(saveLabel(), {kind:'primary', disabled:true}); save.type = 'submit';
     save.setAttribute('form', form.id);
@@ -66,7 +65,7 @@
     if (!general) form.append(sourcesPane);
     if (general) view.body.append(general);
     view.body.append(form);
-    if (!general) view.foot.append(state, cancel, save);
+    if (!general) view.foot.append(state, save);
     const navigator = !general && c.settingsNavigator({...view, pages:[
       {title:'prompt.editor', icon:'rename', content:editorPane},
       {title:'prompt.currentSource', icon:'file', content:sourcesPane},
@@ -75,7 +74,7 @@
     text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
     function lock(value) {
       busy = value; dialog.setAttribute('aria-busy', String(value));
-      for (const button of [view.close, cancel, refresh, reset]) button.disabled = value;
+      for (const button of [view.close, refresh, reset]) button.disabled = value;
       text.disabled = value || !saved;
       reset.disabled = value || !saved?.exists;
       changed();

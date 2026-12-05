@@ -58,11 +58,10 @@
       form.noValidate = true;
       const note = el('span', 'foot-note');
       note.setAttribute('role', 'status');
-      const back = c.button(t('ui.close'), {onClick:close});
       const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
       save.setAttribute('form', form.id);
       view.body.append(form);
-      view.foot.append(note, back, save);
+      view.foot.append(note, save);
 
       function field(key, label, control, {hint = '', required = false, secret = false} = {}) {
         control.id = `custom-provider-${key}`;
@@ -164,13 +163,13 @@
         view.dialog.setAttribute('aria-busy', String(busy));
         for (const control of form.elements) control.disabled = busy;
         addModel.disabled = busy || modelInputs.length >= 100;
-        view.close.disabled = back.disabled = busy;
+        view.close.disabled = busy;
         changed();
       }
       async function close() {
         if (busy || closing) return;
         closing = true;
-        try { if (!dirty() || await ui.confirmText(t('prompt.discardClose'))) view.dialog.close(); }
+        try { if (!dirty() || await ui.confirmText(t('custom.discardClose'), {title:t('manage.discardTitle'), okText:t('manage.discardOk'), cancelText:t('common.keepEditing'), danger:true})) view.dialog.close(); }
         finally { closing = false; }
       }
       form.onsubmit = async event => {

@@ -9,6 +9,8 @@
     const compact = matchMedia('(max-width:760px)');
     
     let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, pageHost = null, returnFocus = null;
+    let closing = false, saving = false;
+    const pendingSettings = () => SET?.settings.filter(s => !sameV(draft[s.key], SET.saved[s.key])) ?? [];
     const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
     const norm = (v) => (isEmpty(v) ? undefined : v);
     const sameV = (a, b) => JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
@@ -289,11 +291,26 @@
       return { push, removeAll, get depth() { return stack.length; } };
     }
 
+    async function requestCloseSettings() {
+      if (!sheet || closing || saving) return;
+      const count = pendingSettings().length;
+      if (!count) { closeSettings(); return; }
+      closing = true;
+      try {
+        const abandon = await ui.confirmText(t('settings.unsavedCount', {n:count}), {
+          title:t('manage.discardTitle'), okText:t('manage.discardOk'), cancelText:t('common.keepEditing'), danger:true,
+        });
+        if (abandon) closeSettings();
+      } finally { closing = false; }
+    }
+
     function closeSettings() {
       accounts.close(true);
       pageHost = null;
       sheet?.remove();
       sheet = null;
+      SET = null;
+      draft = {};
       rebuildAllSettings = null;
       document.body.classList.remove("sheet-open");
       const focus = returnFocus?.id === 'settings' && !returnFocus.checkVisibility({visibilityProperty:true}) ? $('#nav') : returnFocus;
@@ -560,7 +577,7 @@
     function openSettings(target) {
       if (sheet) return;
 
-      const {back, sheet:windowEl, body, foot, search}=ui.components.sheet({title:t('settings.title'),search:true,onClose:closeSettings,className:'settings-sheet'});
+      const {back, sheet:windowEl, body, foot, search}=ui.components.sheet({title:t('settings.title'),search:true,onClose:requestCloseSettings,className:'settings-sheet'});
       returnFocus = document.activeElement;
       const head = windowEl.querySelector('.sheet-head');
       const backButton = ui.components.button(t('common.back'));
@@ -589,9 +606,8 @@
       const note = ui.element('div', 'foot-note');
       note.setAttribute('role', 'status');
       const reset = ui.components.button(t('settings.resetDefault'), {kind:'danger', disabled:true});
-      const cancel = ui.components.button(t('settings.discard'));
       const save = ui.components.button(t('common.save'),{kind:'primary',disabled:true});
-      foot.append(note,cancel,save);
+      foot.append(note,save);
       foot.hidden = true;
 
       const loading = settingsLoading();
@@ -685,7 +701,6 @@
         event.preventDefault();
         event.stopPropagation();
       });
-      cancel.onclick = closeSettings;
       document.body.classList.add('sheet-open');
       document.body.appendChild(back);
       sheet = back;
@@ -725,7 +740,7 @@
           note.classList.add('ui-error');
           note.setAttribute('role','alert');
           foot.hidden = false;
-          cancel.hidden = save.hidden = true;
+          save.hidden = true;
           applySearch();
           return;
         }
@@ -762,8 +777,8 @@
       };
       const refreshFoot = () => {
         refreshReset();
-        const n = SET.settings.filter((s) => !sameV(draft[s.key], SET.saved[s.key])).length;
-        okBtn.disabled = n === 0;
+        const n = pendingSettings().length;
+        okBtn.disabled = saving || n === 0;
         okBtn.textContent = n ? t('settings.saveCount', { n }) : t('common.save');
         foot.hidden = n === 0;
         footNote.textContent = "";
@@ -801,9 +816,11 @@
       refreshFoot();
 
       okBtn.onclick = async () => {
+        const changes = pendingSettings();
+        if (saving || !changes.length) return;
+        saving = true;
         const patch = {}, remove = [];
-        for (const s of SET.settings) {
-          if (sameV(draft[s.key], SET.saved[s.key])) continue;
+        for (const s of changes) {
           const v = norm(draft[s.key]);
           if (v === undefined) remove.push(s.key);
           else patch[s.key] = v;
@@ -820,6 +837,7 @@
         } catch (e) {
           r = { error: e.message };
         }
+        saving = false;
         if (!okBtn.isConnected) return;
         if (r.error) {
           refreshFoot();
@@ -829,7 +847,10 @@
         }
         updateInputDeviceSetting(r.values?.detectInputDevice);
         updateThinkingVisibility(r.values?.showThinking);
-        closeSettings();
+        Object.assign(SET.saved, patch);
+        for (const key of remove) delete SET.saved[key];
+        if (pendingSettings().length) refreshFoot();
+        else closeSettings();
         ui.showNotice(t('settings.saved'));
         await loadModels();
         await loadCommands();
@@ -850,7 +871,7 @@
     }
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") accounts.close(true); });
 
-    return {open:openSettings, close:closeSettings, get opened(){return !!sheet;}};
+    return {open:openSettings, close:requestCloseSettings, get opened(){return !!sheet;}};
   }
   window.PiSettingsUI = {create};
 })();

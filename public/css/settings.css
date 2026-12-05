@@ -247,3 +247,10 @@
 .workspace-settings .prompt-edit-pane>.foot-note:empty{display:none}
 .workspace-prompt-hint{margin:0;color:var(--dim);font-size:var(--fs-control)}
 @media (min-width:821px){.workspace-settings{width:min(100%,42rem);height:auto}}
+
+/* Read-only actions have no save bar; retain status when an action reports an error. */
+.conversation-settings>.sheet-foot:has(#save-chat-management[hidden]):not(:has(.foot-note:not(:empty))){display:none}
+@media (max-width:760px){
+ .conversation-settings:not(:has(.settings-layout.settings-detail)) #save-chat-management{display:none}
+ .conversation-settings:not(:has(.settings-layout.settings-detail))>.sheet-foot:not(:has(.foot-note:not(:empty))){display:none}
+}
