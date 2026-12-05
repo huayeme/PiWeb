@@ -83,8 +83,7 @@
   },
   "detectInputDevice": {
     "group": "input",
-    "label": "i18n:settings.detectInputDevice.label",
-    "desc": "i18n:settings.detectInputDevice.desc"
+    "label": "i18n:settings.detectInputDevice.label"
   },
   "steeringMode": {
     "group": "input",
