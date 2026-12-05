@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { SETTINGS } from '../features/settings/settings-schema.mjs';
 
 const origin = 'http://piweb.test';
 const extension = new URL('../agent/extensions/browser/', import.meta.url);
@@ -150,6 +151,61 @@ test('ordinary controls share the text font and code keeps its monospace font', 
     };
   });
   assert.deepEqual(fonts, {step:true, placeholder:true, digits:'tabular-nums', chip:true, code:true, patterns:true, chineseHint:true, sharedCjk:true});
+});
+
+test('settings keep format guidance and examples visible beside the editable value', {timeout:30000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const examples = new Map([
+    ['enabledModels', 'anthropic/*\n*sonnet*'],
+    ['modelThinkingLevels', 'openai/gpt-6.1-sol=high'],
+    ['thinkingBudgets', 'low=2000\nhigh=16000'],
+  ]);
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']]) {
+    const page = await browser.newPage({viewport:{width,height:720}, isMobile:width < 760, hasTouch:width < 760});
+    try {
+      await loadWorkspace(page, theme);
+      await page.evaluate(settings => {
+        window.PiCustomProviders = {append() {}};
+        PiSettingsUI.create({
+          ui:PiUI, request:async () => Response.json({}),
+          data:{read:async () => ({settings, flat:{}, writable:true})},
+          accounts:{attachHost() {}, append() {}, close() {}},
+          getModels:() => [], updateInputDeviceSetting() {}, updateThinkingVisibility() {},
+        }).open({page:'model'});
+      }, SETTINGS);
+      const dialog = page.getByRole('dialog', {name:'设置', exact:true});
+      const title = dialog.locator('.sheet-title');
+      const group = dialog.getByRole('heading', {name:'思考设置', exact:true, level:3});
+      await group.waitFor();
+      assert.equal(await title.evaluate(el => getComputedStyle(el).fontSize), '17px');
+      assert.equal(await group.evaluate(el => getComputedStyle(el).fontSize), '13px');
+      for (const [key, example] of examples) {
+        const row = dialog.locator(`[data-key="${key}"]`);
+        const input = row.locator('textarea');
+        const guide = row.locator('.ui-guided-field > .ui-field-guide');
+        assert.equal(await row.locator('.set-label').evaluate(el => getComputedStyle(el).fontWeight), '500');
+        assert.equal(await input.inputValue(), '');
+        assert.equal(await input.evaluate(el => el.placeholder), '');
+        assert.equal(await input.evaluate(el => getComputedStyle(el).fontSize), width < 760 ? '16px' : '13px');
+        assert.ok((await input.getAttribute('aria-describedby')).split(' ').includes(await guide.getAttribute('id')));
+        assert.equal(await guide.locator('.ui-field-hint').isVisible(), true);
+        assert.equal(await guide.locator('.ui-field-example span').textContent(), '示例：');
+        assert.equal(await guide.locator('code').textContent(), example);
+        await input.fill(example);
+        await input.blur();
+        assert.equal(await input.inputValue(), example);
+        assert.equal(await guide.locator('code').isVisible(), true);
+      }
+      const budget = dialog.locator('[data-key="thinkingBudgets"]');
+      await budget.locator('textarea').fill('low=invalid');
+      await budget.locator('textarea').blur();
+      assert.equal(await budget.locator('textarea').getAttribute('aria-invalid'), 'true');
+      assert.equal(await budget.getByRole('alert').isVisible(), true);
+      assert.equal(await budget.locator('.ui-field-guide').isVisible(), true);
+      assert.equal(await dialog.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth), true);
+    } finally { await page.close(); }
+  }
 });
 
 test('system and workspace settings keep matching navigation rows when only one list scrolls', {timeout:20000}, async t => {

@@ -8,9 +8,9 @@
 :is(.msg,.ui-result) ul,:is(.msg,.ui-result) ol{margin:0 0 var(--space-6);padding-left:var(--space-12)}
 :is(.msg,.ui-result) :is(h1,h2,h3,h4,h5,h6){margin:var(--space-12) 0 var(--space-6);font-weight:600;color:var(--fg)}
 :is(.msg,.ui-result) h1{font-size:var(--fs-title);line-height:1.4}
-:is(.msg,.ui-result) h2{font-size:var(--fs-heading);line-height:1.41}
-:is(.msg,.ui-result) h3{font-size:var(--fs-body);line-height:1.6}
-:is(.msg,.ui-result) :is(h4,h5,h6){font-size:var(--fs-control);line-height:1.54}
+:is(.msg,.ui-result) h2{font-size:var(--fs-heading);line-height:var(--lh-heading)}
+:is(.msg,.ui-result) h3{font-size:var(--fs-body);line-height:var(--lh)}
+:is(.msg,.ui-result) :is(h4,h5,h6){font-size:var(--fs-control);line-height:var(--lh-control)}
 :is(.msg,.ui-result) a{color:var(--blue);overflow-wrap:anywhere}
 :is(.msg,.ui-result) code{background:var(--fill);padding:var(--space-1) var(--space-3);border-radius:var(--radius-xs);overflow-wrap:anywhere}
 :is(.msg,.ui-result) pre{margin:0 0 var(--space-6);padding:var(--space-6) var(--space-7);border-radius:var(--radius-control);background:var(--code);overflow:auto;max-width:100%}

@@ -593,9 +593,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await defaults.waitFor();
     assert.equal(await category('服务商与模型').getAttribute('aria-current'), 'page');
     const levels = settings.getByRole('textbox', {name:'按模型设置思考级别', exact:true});
-    assert.equal(await levels.getAttribute('aria-describedby'), 'setting-modelThinkingLevels-hint');
-    assert.equal(await settings.locator('.ui-textarea-field > #setting-modelThinkingLevels-hint').textContent(), '每行一项，格式为「模型=思考级别」。');
-    assert.equal(await content.getByRole('heading').count(), 0);
+    assert.equal(await levels.getAttribute('aria-describedby'), 'setting-modelThinkingLevels-hint setting-modelThinkingLevels-error');
+    const modelGuide = settings.locator('.ui-guided-field > #setting-modelThinkingLevels-hint');
+    assert.equal(await modelGuide.locator('.ui-field-hint').textContent(), '每行一项，格式为「模型=思考级别」。');
+    assert.equal(await modelGuide.locator('code').textContent(), 'openai/gpt-6.1-sol=high');
+    assert.equal(await content.getByRole('heading', {name:'思考设置', exact:true, level:3}).isVisible(), true);
     assert.equal(await content.getByText('较高的思考级别会增加响应时间和费用。', {exact:true}).count(), 0);
     await add.click();
     const providers = settings.getByRole('dialog', {name:'添加账户', exact:true});
@@ -763,7 +765,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.equal(await dialog.getByLabel('基础 URL').getAttribute('aria-invalid'), 'true');
       assert.equal(await dialog.getByLabel('服务商名称').inputValue(), '测试模型服务商');
       await dialog.getByLabel('基础 URL').fill('http://127.0.0.1:1/v1');
+      assert.equal(await dialog.locator('#custom-provider-baseUrl-hint code').textContent(), 'https://example.com/v1');
       await dialog.getByLabel('API 密钥', {exact:true}).fill('custom-fixture-secret');
+      assert.equal(await dialog.getByText('接口无需认证时可留空。').isVisible(), true);
       const body = dialog.locator('.sheet-body');
       assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true);
       await save.click();

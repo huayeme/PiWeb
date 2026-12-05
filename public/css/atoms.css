@@ -2,8 +2,10 @@
  * Shared atoms: buttons, inputs, labels, menus, overlays, and toast.
  * Visual values come from tokens.css; page layers may arrange these but must not reskin them.
  */
+*{box-sizing:border-box}
 [hidden]{display:none!important}
 :where(button,input,select,textarea){font-family:var(--font)}
+:where(input,textarea)::placeholder{font-family:var(--font);color:var(--dim);opacity:1}
 
 /* Regional feedback */
 .ui-empty,.ui-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-12);min-width:0;text-align:center;color:var(--dim);font-size:var(--fs-control);overflow-wrap:anywhere}
@@ -20,7 +22,7 @@
 .ui-button{
   display:inline-flex;align-items:center;justify-content:center;gap:var(--space-3);flex-shrink:0;
   min-height:var(--control-height);padding:var(--space-3) var(--space-6);border:1px solid transparent;border-radius:var(--radius-control);
-  background:var(--fill);color:var(--fg);font:var(--control-fs)/var(--fs-title) var(--font);text-decoration:none;
+  background:var(--fill);color:var(--fg);font:500 var(--control-fs)/var(--lh-control) var(--font);text-decoration:none;
   cursor:pointer;box-sizing:border-box;transition:background .18s var(--ease),opacity .18s var(--ease);
 }
 .ui-button:hover{background:var(--hover)}
@@ -52,9 +54,8 @@
 /* Inputs and selection controls */
 .ui-search-field{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-width:0}
 .ui-search-field>input,.ui-search-clear{grid-area:1/1}
-.ui-search-field>input[type="search"]{width:100%;min-width:0;height:var(--control-height);padding-inline:calc(var(--space-10) + var(--action-icon)) calc(var(--action-size) + var(--space-4));border-radius:var(--radius-control);border:1px solid transparent;outline:0;background:var(--fill);color:var(--fg);font:var(--input-fs) var(--font);-webkit-appearance:none;appearance:none;transition:background .16s var(--ease),box-shadow .16s var(--ease)}
+.ui-search-field>input[type="search"]{width:100%;min-width:0;height:var(--control-height);padding-inline:calc(var(--space-10) + var(--action-icon)) calc(var(--action-size) + var(--space-4));border-radius:var(--radius-control);border:1px solid transparent;outline:0;background:var(--fill);color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);-webkit-appearance:none;appearance:none;transition:background .16s var(--ease),box-shadow .16s var(--ease)}
 .ui-search-field>input[type="search"]::-webkit-search-cancel-button{display:none}
-.ui-search-field>input[type="search"]::placeholder{color:var(--dim)}
 .ui-search-field>input[type="search"]:hover{background:var(--hover)}
 .ui-search-field>input[type="search"]:focus{background:var(--card);box-shadow:var(--ring)}
 .ui-search-clear{place-self:center end;margin-inline-end:var(--space-1)}
@@ -62,25 +63,26 @@
 .ui-search-glyph svg{width:var(--action-icon);height:var(--action-icon)}
 .txt,.ta{
   width:100%;padding:var(--space-5) var(--space-6);border-radius:var(--radius-control);border:1px solid var(--line);
-  background:var(--code);color:var(--fg);font:var(--input-fs)/1.5 var(--font);outline:none;
+  background:var(--code);color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);outline:none;
   transition:border-color .18s var(--ease),box-shadow .18s var(--ease);
 }
 .txt{height:var(--control-height);padding:0 var(--space-6);background:var(--fill);border-color:transparent}
 .ta{background:var(--fill);border-color:transparent;resize:vertical;min-height:62px}
 .txt.mono,.ta.mono{font-family:var(--mono)}
-.txt::placeholder,.ta::placeholder{font-family:var(--font)}
 .txt:focus,.ta:focus{border-color:var(--blue);box-shadow:var(--ring)}
-.ta.bad{border-color:var(--red);box-shadow:0 0 0 4px color-mix(in srgb, var(--red) 15%, transparent)}
 .txt[aria-invalid="true"],.ta[aria-invalid="true"]{border-color:var(--red);box-shadow:var(--ring-danger)}
 .txt[aria-invalid="true"]:focus,.ta[aria-invalid="true"]:focus{border-color:var(--red);box-shadow:var(--ring-danger)}
 .txt:disabled,.ta:disabled,.sel:disabled{opacity:.5;cursor:default}
 
-/* Show format guidance inside the same field surface, including after typing. */
-.ui-textarea-field{width:100%;min-width:0;border:1px solid transparent;border-radius:var(--radius-control);background:var(--fill);transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
-.ui-textarea-field:focus-within{border-color:var(--blue);box-shadow:var(--ring)}
-.ui-textarea-field:has(>.ta.bad){border-color:var(--red);box-shadow:var(--ring-danger)}
-.ui-textarea-field>.ta{display:block;border:0;border-radius:0;background:transparent;box-shadow:none}
-.ui-textarea-hint{padding:var(--space-1) var(--space-6) var(--space-4);font-size:var(--fs-caption);line-height:1.5;color:var(--dim);overflow-wrap:anywhere}
+/* Format guidance stays visible inside the field, without becoming part of its value. */
+.ui-guided-field{width:100%;min-width:0;border:1px solid transparent;border-radius:var(--radius-control);background:var(--fill);transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
+.ui-guided-field:focus-within{border-color:var(--blue);box-shadow:var(--ring);background:var(--card)}
+.ui-guided-field:has(:is(.txt,.ta)[aria-invalid="true"]){border-color:var(--red);box-shadow:var(--ring-danger)}
+.ui-guided-field :is(.txt,.ta){display:block;border:0;background:transparent}
+.ui-guided-field :is(.txt,.ta):is(:focus,[aria-invalid="true"]){box-shadow:none}
+.ui-field-guide{display:grid;gap:var(--space-2);padding:var(--space-1) var(--space-6) var(--space-5);font:400 var(--fs-caption)/var(--lh-note) var(--font);color:var(--dim);overflow-wrap:anywhere}
+.ui-field-example{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-2)}
+.ui-field-example code{font:inherit;font-family:var(--mono);white-space:pre-wrap}
 
 /* Password visibility toggle: sits inside the field, never in the tab order ahead of it. */
 /* The wrapper stands in for the input, so it fills the control area exactly as .txt would. */
@@ -96,7 +98,7 @@
 
 .sel{
   height:var(--control-height);padding:0 34px 0 var(--space-6);border-radius:var(--radius-control);border:1px solid transparent;
-  background-color:var(--fill);color:var(--fg);font:var(--control-fs) var(--font);cursor:pointer;
+  background-color:var(--fill);color:var(--fg);font:500 var(--control-fs)/var(--lh-control) var(--font);cursor:pointer;
   -webkit-appearance:none;appearance:none;max-width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   background-image:url('data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%2386868b%22 stroke-width=%222.4%22 stroke-linecap=%22round%22%3E%3Cpath d=%22m6 9 6 6 6-6%22/%3E%3C/svg%3E');
   background-repeat:no-repeat;background-position:right 11px center;background-size:13px;
@@ -111,7 +113,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .step button:hover{background:var(--hover);color:var(--fg)}
 .step input{
   width:92px;height:var(--control-height);border:0;outline:0;text-align:center;background:none;
-  color:var(--fg);font:var(--input-fs) var(--font);font-variant-numeric:tabular-nums;-moz-appearance:textfield;
+  color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);font-variant-numeric:tabular-nums;-moz-appearance:textfield;
 }
 .step input::-webkit-outer-spin-button,.step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .step button svg{width:18px;height:18px;display:block}
@@ -164,7 +166,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .ui-toolbar-scroll{overflow:auto;min-height:0;min-width:0}
 
 .tag{font-size:var(--fs-micro);line-height:1.7;padding:0 var(--space-4);border-radius:var(--radius-bubble);background:var(--fill);color:var(--faint);white-space:nowrap}
-.foot-note{flex:1;min-width:0;font-size:var(--fs-caption);line-height:1.4;color:var(--dim)}
+.foot-note{flex:1;min-width:0;font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim)}
 .foot-note.err{color:var(--red)}
 
 /* Menus and anchored detail panels */
@@ -241,7 +243,8 @@ body.sheet-open{overflow:hidden}
 .sheet-page .sheet-head .back svg{width:16px;height:16px}
 .sheet-head,.sheet-search,.sheet-foot{flex-shrink:0;min-width:0}
 .sheet-head{display:flex;align-items:center;gap:var(--space-5);padding:var(--space-3) var(--space-8);border-bottom:1px solid var(--hair);-webkit-user-select:none;user-select:none}
-.sheet-title{flex:1;min-width:0;font-size:var(--fs-body);font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.ui-panel-title,.sheet-title,.modal h3{margin:0;font-size:var(--fs-heading);font-weight:600;line-height:var(--lh-heading);color:var(--fg);overflow-wrap:anywhere}
+.sheet-title{flex:1;min-width:0}
 .sheet-title:focus{outline:none}
 .sheet-search{padding:var(--space-6) var(--space-8)}
 .sheet-body{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-wrap:anywhere;overscroll-behavior:contain;background:var(--card);padding:var(--space-8)}
@@ -264,7 +267,7 @@ body.sheet-open{overflow:hidden}
 .modal{display:flex;flex-direction:column;min-width:0;width:min(92%,30rem);max-height:100%;padding:var(--space-10);border-radius:var(--radius-menu);background:var(--card);box-shadow:var(--shadow);border:1px solid var(--line)}
 .modal-content{min-height:0;overflow:auto;overflow-wrap:anywhere;padding:var(--space-2);margin:calc(var(--space-2)*-1)}
 .modal h3,.modal-acts{flex-shrink:0}
-.modal h3{margin:0 0 var(--space-3);font-size:var(--fs-heading);font-weight:600}
+.modal h3{margin-block-end:var(--space-3)}
 .modal .tip{margin:0 0 var(--space-6);font-size:var(--fs-control);color:var(--dim);line-height:1.55;white-space:pre-line}
 .modal .tip code{font-size:var(--fs-caption);word-break:break-all}
 .modal input{width:100%}
@@ -295,8 +298,9 @@ body.chat-only .toast-host{--toast-top:.75rem}
 
 /* Fields share a focus surface in both themes and at every viewport size. */
 .ui-search-field>input[type="search"]:focus{border-color:var(--blue)}
-:is(.txt,.ta):not(.bad,[aria-invalid="true"]):focus{background:var(--card)}
+:is(.txt,.ta):not(.ui-guided-field *,[aria-invalid="true"]):focus{background:var(--card)}
 @media (hover:hover){
-  :is(.txt,.ta,.ui-search-field>input[type="search"]):not(:disabled):hover:not(:focus){background:var(--hover)}
+  :is(.txt,.ta,.ui-search-field>input[type="search"]):not(.ui-guided-field *,:disabled):hover:not(:focus),
+  .ui-guided-field:has(:is(.txt,.ta):hover:not(:disabled)):not(:focus-within){background:var(--hover)}
   :is(.menu .item:not(.mention-row>.item),.global-search-option):is([aria-checked="true"],[aria-selected="true"],.sel):hover:not(:disabled){background:var(--hover)}
 }

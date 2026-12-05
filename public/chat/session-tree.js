@@ -52,7 +52,7 @@ function treeBranchStyles(nodes) {
   panel.id = 'treePreview';
   panel.hidden = true;
   panel.setAttribute('aria-label', t('tree.title'));
-  panel.innerHTML = `<div class="tree-width-handle" role="separator" aria-label="${attr(t('tree.resize'))}" aria-orientation="vertical" tabindex="0"></div><div class="tree-head"><h2>${esc(t('tree.title'))}</h2><button type="button" class="ghost tree-close" aria-label="${attr(t('tree.close'))}">${PiUI.icons.close}</button></div>
+  panel.innerHTML = `<div class="tree-width-handle" role="separator" aria-label="${attr(t('tree.resize'))}" aria-orientation="vertical" tabindex="0"></div><div class="tree-head"><h2 class="ui-panel-title">${esc(t('tree.title'))}</h2><button type="button" class="ghost tree-close" aria-label="${attr(t('tree.close'))}">${PiUI.icons.close}</button></div>
     <div class="tree-search"></div>
     <div class="tree-scroll"><div class="tree-origin">${esc(t('tree.origin'))} <span>${esc(t('tree.originNote'))}</span></div><div class="tree-nodes" role="group" aria-label="${attr(t('tree.nodes'))}"></div><p class="tree-no-results" hidden>${esc(t('tree.noResults'))}</p></div>
     <div class="tree-actions"><button class="ui-button tree-return" disabled>${esc(t('tree.returnCurrent'))}</button><button class="ui-button ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button></div>`;

@@ -1,5 +1,4 @@
 /* Application shell, sidebar, chat canvas, and workspace UI. */
-*{box-sizing:border-box}
 html,body{height:100%}
 body{
   --app-header-height:50px;
@@ -62,7 +61,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .app-booting :is(#nav,#sideToggle,#globalSearch){position:relative;visibility:hidden}
 .app-booting :is(#nav,#sideToggle,#globalSearch)::after{content:"";position:absolute;inset:0;margin:auto;width:var(--action-icon);height:var(--action-icon);border-radius:var(--radius-circle);background:var(--hover);visibility:visible;pointer-events:none;animation:ui-skeleton-pulse 1.6s var(--ease) infinite}
 #sideToggle{flex:none;color:var(--dim)}
-#side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600}
+#side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600;line-height:var(--lh-heading)}
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-4) var(--sidebar-gutter) var(--space-4)}
 .sidebar-controls button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
 .sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card)}
@@ -82,7 +81,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sidebar-loading-row .ui-skeleton-bar:first-child{width:65%}
 .sidebar-loading-row:nth-child(3) .ui-skeleton-bar:first-child{width:52%}
 .sidebar-loading-row .ui-skeleton-bar:last-child{width:33%;height:var(--space-3)}
-.sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-caption);font-weight:500;color:var(--dim)}
+.sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-control);font-weight:600;line-height:var(--lh-control);color:var(--fg)}
 .sidebar-section-header{display:flex;align-items:center;justify-content:space-between;min-height:var(--sidebar-section-height);padding-inline-end:var(--sidebar-action-inset);margin-block-end:var(--space-1)}
 .sidebar-section-header .sidebar-section-title{padding-block:0}
 .sidebar-recent-more{width:var(--control-height);height:var(--action-size)}
@@ -291,8 +290,8 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-picker-path{font:var(--fs-caption)/1.5 var(--mono);color:var(--dim);overflow-wrap:anywhere}
 .workspace-picker-current{color:var(--dim);pointer-events:none}
 .workspace-picker .set-sec>.ui-button{margin-top:var(--space-6)}
-.workspace-picker-form{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4);padding:var(--preference-row-block) var(--preference-row-inline)}
-.workspace-picker-form>.txt{flex:1 1 12rem;min-width:0}
+.workspace-picker-form{display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4);padding:var(--preference-row-block) var(--preference-row-inline)}
+.workspace-picker-form>.ui-guided-field{flex:1 1 12rem;min-width:0}
 .workspace-picker-form>.ui-button{max-width:100%;white-space:normal}
 
 @media (hover:hover){
@@ -324,7 +323,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
   :is(.workspace-identity,.workspace-loading){row-gap:var(--space-2)}
   .sidebar-controls{
     --new-chat-gap:var(--space-9);
-    --next-title-inset:max(0px, (var(--sidebar-section-height) - var(--fs-caption)*var(--sidebar-line-height))/2);
+    --next-title-inset:max(0px, (var(--sidebar-section-height) - var(--fs-control)*var(--lh-control))/2);
     /* Balance against the visible section title, not its taller touch row. */
     padding-block:calc(var(--new-chat-gap) - var(--space-4)) calc(var(--new-chat-gap) - var(--next-title-inset));
   }

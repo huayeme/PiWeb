@@ -352,6 +352,20 @@ const components = Object.freeze({
     if(label)input.setAttribute('aria-label',label);
     return input;
   },
+  guidedField(input, {id, hint, example, control=input}={}) {
+    if(!hint&&!example)return control;
+    const field=element('div','ui-guided-field'), guide=element('div','ui-field-guide');
+    guide.id=id;
+    if(hint)guide.append(element('div','ui-field-hint',hint));
+    if(example){
+      const sample=element('div','ui-field-example');
+      sample.append(element('span','',t('ui.fieldExample')),element('code','',example));
+      guide.append(sample);
+    }
+    input.setAttribute('aria-describedby',[id,input.getAttribute('aria-describedby')].filter(Boolean).join(' '));
+    field.append(control,guide);
+    return field;
+  },
   passwordToggle(input) {
     if (input.dataset.pwToggle) return input.parentElement;
     input.dataset.pwToggle = '1';
@@ -433,7 +447,7 @@ const components = Object.freeze({
   },
   section(title, {note=''}={}) {
     const section=element('section','set-sec'),head=element('div','set-sec-head');
-    head.append(element('span','st',title));if(note)head.append(element('span','sn',note));
+    head.append(element('h3','st',title));if(note)head.append(element('span','sn',note));
     section.append(head);return section;
   },
   groupFields(root) {
@@ -466,7 +480,7 @@ const components = Object.freeze({
     sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-label',title||'');
     const head=element('div','sheet-head'),close=element('button','x ui-icon');close.type='button';
     close.title=t('ui.close');close.setAttribute('aria-label',t('ui.close'));close.innerHTML=ICON.close;
-    head.append(element('div','sheet-title',title),close);sheet.append(head);
+    head.append(element('h2','sheet-title',title),close);sheet.append(head);
     let searchInput=null;
     if(search){
       const row=element('div','sheet-search'),field=components.searchField({placeholder:t('ui.searchSettings')});
@@ -560,7 +574,7 @@ const components = Object.freeze({
     const dialog=element('div',(sheet?'sheet ':'ui-dialog ')+'ui-scope'+(className?' '+className:''));
     dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',label||title);dialog.tabIndex=-1;
     back.append(dialog);
-    const head=element('div','sheet-head'),heading=element('div','sheet-title',title);
+    const head=element('div','sheet-head'),heading=element('h2','sheet-title',title);
     heading.tabIndex=-1;
     const close=element('button','x ui-icon');close.type='button';close.title=t('ui.close');close.setAttribute('aria-label',t('ui.close'));close.innerHTML=ICON.close;
     head.append(heading,close);

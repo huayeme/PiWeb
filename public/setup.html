@@ -20,15 +20,17 @@
       <div class="onboard-brand" aria-hidden="true">
         <span class="logo" data-ui-icon="pi"></span>
       </div>
-      <h1 id="site-title">PiWeb</h1>
+      <h1 id="site-title" class="ui-panel-title">PiWeb</h1>
       <p id="site-hint" class="field-hint" data-i18n="common.loading"></p>
     </header>
     <div class="panel">
       <form id="site-install" class="panel" method="post" autocomplete="on" hidden>
         <div class="field">
           <label for="install-code" data-i18n="site.code"></label>
-          <input class="txt" id="install-code" autocomplete="off" spellcheck="false" required aria-describedby="install-code-hint">
-          <p id="install-code-hint" class="field-note" data-i18n="site.codeHint"></p>
+          <div class="ui-guided-field">
+            <input class="txt" id="install-code" autocomplete="off" spellcheck="false" required aria-describedby="install-code-hint">
+            <div id="install-code-hint" class="ui-field-guide" data-i18n="site.codeHint"></div>
+          </div>
         </div>
         <div class="field" data-password-field>
           <label for="install-password" data-i18n="site.newPassword"></label>

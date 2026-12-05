@@ -35,13 +35,11 @@
   const fields = {
   "defaultProvider": {
     "group": "model",
-    "label": "i18n:settings.defaultProvider.label",
-    "placeholder": ""
+    "label": "i18n:settings.defaultProvider.label"
   },
   "defaultModel": {
     "group": "model",
-    "label": "i18n:settings.defaultModel.label",
-    "placeholder": ""
+    "label": "i18n:settings.defaultModel.label"
   },
   "defaultThinkingLevel": {
     "group": "model",
@@ -60,18 +58,19 @@
     "group": "tuning",
     "label": "i18n:settings.modelThinkingLevels.label",
     "desc": "i18n:settings.modelThinkingLevels.desc",
-    "placeholder": "i18n:settings.modelThinkingLevels.placeholder"
+    "example": "i18n:settings.modelThinkingLevels.example"
   },
   "thinkingBudgets": {
     "group": "tuning",
     "label": "i18n:settings.thinkingBudgets.label",
     "desc": "i18n:settings.thinkingBudgets.desc",
-    "placeholder": "i18n:settings.thinkingBudgets.placeholder"
+    "example": "i18n:settings.thinkingBudgets.example"
   },
   "enabledModels": {
     "group": "model",
     "label": "i18n:settings.enabledModels.label",
-    "placeholder": "i18n:settings.enabledModels.placeholder"
+    "desc": "i18n:settings.enabledModels.desc",
+    "example": "i18n:settings.enabledModels.example"
   },
   "cacheWarming": {
     "group": "cache",
@@ -148,7 +147,7 @@
     "group": "context",
     "label": "i18n:settings.compaction.modelOverrides.label",
     "desc": "i18n:settings.compaction.modelOverrides.desc",
-    "placeholder": "i18n:settings.compaction.modelOverrides.placeholder"
+    "example": "i18n:settings.compaction.modelOverrides.example"
   },
   "branchSummary.reserveTokens": {
     "group": "context",
@@ -162,7 +161,8 @@
   "httpProxy": {
     "group": "network",
     "label": "i18n:settings.httpProxy.label",
-    "placeholder": "i18n:settings.httpProxy.placeholder"
+    "desc": "i18n:settings.httpProxy.desc",
+    "example": "i18n:settings.httpProxy.example"
   },
   "httpIdleTimeoutMs": {
     "group": "network",
@@ -209,39 +209,44 @@
   "shellPath": {
     "group": "execution",
     "label": "i18n:settings.shellPath.label",
-    "placeholder": "i18n:settings.shellPath.placeholder"
+    "desc": "i18n:settings.shellPath.desc",
+    "example": "i18n:settings.shellPath.example"
   },
   "shellCommandPrefix": {
     "group": "execution",
     "label": "i18n:settings.shellCommandPrefix.label",
-    "placeholder": "i18n:settings.shellCommandPrefix.placeholder"
+    "desc": "i18n:settings.shellCommandPrefix.desc",
+    "example": "i18n:settings.shellCommandPrefix.example"
   },
   "npmCommand": {
     "group": "extensions",
     "label": "i18n:settings.npmCommand.label",
-    "placeholder": "i18n:settings.npmCommand.placeholder"
+    "desc": "i18n:settings.npmCommand.desc",
+    "example": "i18n:settings.npmCommand.example"
   },
   "packages": {
     "group": "extensions",
     "label": "i18n:settings.packages.label",
     "desc": "i18n:settings.packages.desc",
-    "placeholder": "i18n:settings.packages.placeholder"
+    "example": "i18n:settings.packages.example"
   },
   "extensions": {
     "group": "extensions",
     "label": "i18n:settings.extensions.label",
     "desc": "i18n:settings.extensions.desc",
-    "placeholder": "i18n:settings.extensions.placeholder"
+    "example": "i18n:settings.extensions.example"
   },
   "skills": {
     "group": "extensions",
     "label": "i18n:settings.skills.label",
-    "placeholder": "i18n:settings.skills.placeholder"
+    "desc": "i18n:settings.skills.desc",
+    "example": "i18n:settings.skills.example"
   },
   "prompts": {
     "group": "prompts",
     "label": "i18n:settings.prompts.label",
-    "placeholder": "i18n:settings.prompts.placeholder"
+    "desc": "i18n:settings.prompts.desc",
+    "example": "i18n:settings.prompts.example"
   },
   "enableSkillCommands": {
     "group": "extensions",
@@ -272,7 +277,7 @@
     const settings = (data.settings || []).map(spec => {
       if (!Object.hasOwn(fields, spec.key)) throw new Error(PiI18n.t('settings.unknownField', {key:spec.key}));
       const merged = {...spec,...fields[spec.key]};
-      return {...merged, label: tr(merged.label), desc: tr(merged.desc), placeholder: tr(merged.placeholder), labels: trMap(merged.labels), options: trMap(merged.options)};
+      return {...merged, label: tr(merged.label), desc: tr(merged.desc), example: tr(merged.example), labels: trMap(merged.labels), options: trMap(merged.options)};
     });
     settings.sort((a,b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity));
     return {...data,settings};

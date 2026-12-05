@@ -22,7 +22,7 @@
 
     function buildRow(s, rebuildAll) {
       const inline = ['switch', 'number', 'model', 'provider'].includes(s.type);
-      const description = s.type === 'list' || s.type === 'json' ? undefined : s.desc;
+      const description = ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
       const {item,head,control:ctl}=ui.components.field(s.label,{inline,description});
       if (inline) {
         const copy = ui.element('div', 'settings-row-copy');
@@ -49,14 +49,8 @@
 
     const mkSelect = ui.createSelectManager();
 
-    function textareaField(s, textarea) {
-      if (!s.desc) return textarea;
-      const field = ui.element('div', 'ui-textarea-field');
-      const hint = ui.element('div', 'ui-textarea-hint', s.desc);
-      hint.id = `setting-${s.key}-hint`;
-      textarea.setAttribute('aria-describedby', hint.id);
-      field.append(textarea, hint);
-      return field;
+    function guidedField(s, input) {
+      return ui.components.guidedField(input, {id:`setting-${s.key}-hint`, hint:s.desc, example:s.example});
     }
 
     function control(s, rebuild) {
@@ -101,11 +95,10 @@
           ta.className = "ta mono";
           ta.rows = 3;
           ta.spellcheck = false;
-          ta.placeholder = s.placeholder || t('settings.oneLineEach');
-          ta.title = ta.placeholder; ta.setAttribute("aria-label", s.label);
+          ta.setAttribute("aria-label", s.label);
           ta.value = (norm(draft[s.key]) || []).join("\n");
           ta.onchange = () => set(ta.value.split("\n").map((x) => x.trim()).filter(Boolean));
-          return textareaField(s, ta);
+          return guidedField(s, ta);
         }
         case "json": {
           const shape = s.valueType || "text";
@@ -113,15 +106,17 @@
           ta.className = "ta mono";
           ta.rows = 4;
           ta.spellcheck = false;
-          ta.placeholder = s.placeholder || (shape === "array" ? t('settings.jsonArrayExample') : t('settings.keyValueLines'));
-          ta.title = ta.placeholder; ta.setAttribute("aria-label", s.label);
+          ta.setAttribute("aria-label", s.label);
           const raw = norm(draft[s.key]);
           const asText = (v) => (typeof v === "string" ? v : JSON.stringify(v));
           if (shape === "array") ta.value = raw === undefined ? "" : JSON.stringify(raw, null, 2);
           else ta.value = raw === undefined ? "" : Object.entries(raw).map(([k, v]) => `${k}=${asText(v)}`).join("\n");
           const err = document.createElement("div");
           err.className = "set-err";
+          err.id = `setting-${s.key}-error`;
+          err.setAttribute('role', 'alert');
           err.hidden = true;
+          ta.setAttribute('aria-describedby', err.id);
           const parseValue = (text, line) => {
             if (shape === "number") {
               if (!/^-?\d+(\.\d+)?$/.test(text)) throw new Error(t('settings.error.lineNumber', { line }));
@@ -138,8 +133,8 @@
             if (shape === "array") {
               let value;
               try { value = JSON.parse(text); }
-              catch { throw new Error(t('settings.jsonArrayExample')); }
-              if (!Array.isArray(value)) throw new Error(t('settings.jsonArrayExample'));
+              catch { throw new Error(t('settings.error.jsonArray')); }
+              if (!Array.isArray(value)) throw new Error(t('settings.error.jsonArray'));
               return value.length ? value : undefined;
             }
             const out = {};
@@ -155,7 +150,7 @@
             return Object.keys(out).length ? out : undefined;
           };
           ta.onchange = () => {
-            ta.classList.remove("bad");
+            ta.removeAttribute('aria-invalid');
             const text = ta.value.trim();
             if (!text) { err.hidden = true; return set(undefined); }
             try {
@@ -163,14 +158,14 @@
               err.hidden = true;
               set(value);
             } catch (e) {
-              ta.classList.add("bad");
+              ta.setAttribute('aria-invalid', 'true');
               err.hidden = false;
               err.textContent = e.message;
             }
           };
           const box = document.createElement("div");
           box.className = "stack";
-          box.append(textareaField(s, ta), err);
+          box.append(guidedField(s, ta), err);
           return box;
         }
         default: {
@@ -179,8 +174,7 @@
           inp.className = "txt" + (s.type === "path" ? " mono" : "");
           inp.spellcheck = false;
           inp.autocomplete = "off";
-          inp.placeholder = s.placeholder || t('ui.notSet');
-          inp.title = inp.placeholder;
+          if (!s.desc && !s.example) inp.placeholder = t('ui.notSet');
           inp.setAttribute("aria-label", s.label);
           inp.value = v === undefined ? "" : String(v);
           if (s.type === "model" || s.type === "provider") {
@@ -210,7 +204,7 @@
             });
           }
           inp.onchange = () => set(inp.value.trim());
-          return inp;
+          return guidedField(s, inp);
         }
       }
     }
@@ -233,7 +227,7 @@
         back.title = t('common.back');
         back.setAttribute("aria-label", t('common.back'));
         back.innerHTML = ui.icons.chevronLeft;
-        const name = document.createElement("div");
+        const name = document.createElement("h2");
         name.className = "sheet-title";
         name.tabIndex = -1;
         name.textContent = title || "";
@@ -811,7 +805,7 @@
         }
         for (const s of SET.settings) {
           const row = buildRow(s, refreshFoot);
-          row.dataset.text = [s.label, s.desc, s.key].filter(Boolean).join(' ');
+          row.dataset.text = [s.label, s.desc, s.example, s.key].filter(Boolean).join(' ');
           rowGroups.get(s.group).append(row);
         }
         applySearch();

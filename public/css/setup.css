@@ -7,10 +7,9 @@ body.onboarding{padding:4rem var(--space-12);--radius-control:.875rem;--control-
 .onboard-brand{display:flex;justify-content:center;margin-bottom:var(--space-10)}
 .onboard-brand .logo{width:3.25rem;height:3.25rem;border-radius:var(--radius-card);display:grid;place-items:center;color:var(--on-accent);background:linear-gradient(180deg,var(--blue-hi),var(--blue))}
 .onboard-brand .logo svg{display:block;width:1.75rem;height:1.75rem}
-.onboarding #site-title{margin:0;font-size:var(--fs-display);font-weight:600;line-height:1.14;letter-spacing:normal}
-.onboarding .onboard-head .field-hint{max-width:100%;margin:var(--space-5) auto 0;font-size:var(--fs-control);line-height:1.55;color:var(--text-2);text-wrap:balance}
+.onboarding .onboard-head .field-hint{max-width:100%;margin:var(--space-5) auto 0;font-size:var(--fs-body);line-height:var(--lh);color:var(--dim);text-wrap:balance}
 .onboarding form{gap:var(--space-8)}
-.onboarding label,.onboarding .field-label{font-size:var(--fs-caption);font-weight:500;color:var(--text-2)}
+.onboarding label,.onboarding .field-label{font-size:var(--fs-control);font-weight:500;line-height:var(--lh-control);color:var(--fg)}
 
 /* Signet's select popup already uses menu atoms; keep its typography consistent. */
 .onboarding > .menu.dd{font:var(--fs)/var(--lh) var(--font);color:var(--fg)}
@@ -18,8 +17,7 @@ body.onboarding{padding:4rem var(--space-12);--radius-control:.875rem;--control-
 .onboarding .custom-sel:focus:not(:focus-visible){box-shadow:none}
 .onboarding .custom-sel:focus-visible,.onboarding > .menu.dd .item:focus-visible{outline:none;outline-offset:0;box-shadow:var(--ring)}
 
-.onboarding .field-note{margin:0;padding-inline:var(--space-1);font-size:var(--fs-caption);line-height:1.5;color:var(--text-2)}
-.onboarding .message{margin:0;padding-inline:var(--space-1);font-size:var(--fs-caption);line-height:1.5;color:var(--text-2);overflow-wrap:anywhere}
+.onboarding .message{margin:0;padding-inline:var(--space-1);font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim);overflow-wrap:anywhere}
 .onboarding .message:empty{display:none}
 #site-signet > .panel > .message{margin-top:var(--space-6)}
 .onboarding form > .message{margin-top:calc(var(--space-5)*-1)}

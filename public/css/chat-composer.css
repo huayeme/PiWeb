@@ -19,7 +19,6 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .composer:focus-within{box-shadow:var(--ring)}
 .composer.drop{border-color:var(--blue);border-style:dashed}
 #input{width:100%;min-height:24px;max-height:var(--input-max-height,200px);padding:var(--space-2) var(--space-2) 0 0;border:0;outline:0;resize:none;background:none;color:var(--fg);font:max(var(--fs),var(--input-fs))/1.55 var(--font)}
-#input::placeholder{color:var(--faint)}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);-webkit-user-select:none;user-select:none}
 .tools{display:flex;align-items:center;gap:var(--space-1)}
 .tool.on{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}

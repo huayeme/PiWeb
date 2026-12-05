@@ -113,7 +113,7 @@
         if (data.error) throw new Error(data.error);
         for (const spec of data.settings) {
           const [groupKey, page] = groups[spec.group];
-          entries.push(link(spec.label, page, spec.key, names.get(page), [spec.key, spec.desc, groupKey && t(groupKey)].filter(Boolean).join(' ')));
+          entries.push(link(spec.label, page, spec.key, names.get(page), [spec.key, spec.desc, spec.example, groupKey && t(groupKey)].filter(Boolean).join(' ')));
         }
       } catch { error = true; }
       const ranked = entries.filter(entry => normalize([entry.title, entry.detail, entry.aliases].join(' ')).includes(query))
