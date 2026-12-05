@@ -75,6 +75,13 @@
 .txt[aria-invalid="true"]:focus,.ta[aria-invalid="true"]:focus{border-color:var(--red);box-shadow:var(--ring-danger)}
 .txt:disabled,.ta:disabled,.sel:disabled{opacity:.5;cursor:default}
 
+/* Show format guidance inside the same field surface, including after typing. */
+.ui-textarea-field{width:100%;min-width:0;border:1px solid transparent;border-radius:var(--radius-control);background:var(--fill);transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
+.ui-textarea-field:focus-within{border-color:var(--blue);box-shadow:var(--ring)}
+.ui-textarea-field:has(>.ta.bad){border-color:var(--red);box-shadow:var(--ring-danger)}
+.ui-textarea-field>.ta{display:block;border:0;border-radius:0;background:transparent;box-shadow:none}
+.ui-textarea-hint{padding:var(--space-1) var(--space-6) var(--space-4);font-size:var(--fs-caption);line-height:1.5;color:var(--dim);overflow-wrap:anywhere}
+
 /* Password visibility toggle: sits inside the field, never in the tab order ahead of it. */
 /* The wrapper stands in for the input, so it fills the control area exactly as .txt would. */
 .input-wrap{position:relative;display:block;width:100%}

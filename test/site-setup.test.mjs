@@ -557,9 +557,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const group = button.closest('.set-group');
       const separator = getComputedStyle(group.querySelector('.set-item + .set-item'), '::before');
       return [style(sidebar).backgroundColor === style(body).backgroundColor, style(group).borderTopWidth,
-        getComputedStyle(body, '::-webkit-scrollbar-button').display, separator.insetInlineStart, separator.insetInlineEnd];
+        getComputedStyle(body, '::-webkit-scrollbar-button').display, separator.content];
     });
-    assert.deepEqual(appearance, [true, '0px', 'none', '0px', '0px']);
+    assert.deepEqual(appearance, [true, '0px', 'none', 'none']);
     const [themeSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/appearance' && response.request().method() === 'POST'),
       dark.click(),
@@ -587,10 +587,14 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await category('对话').click();
     await enter.waitFor();
     assert.equal(await thinking.isVisible(), false);
+    assert.equal(await content.locator('[data-key="images.blockImages"]').evaluate(row => getComputedStyle(row, '::before').content), '""');
     await category('服务商与模型').click();
     await add.waitFor();
     await defaults.waitFor();
     assert.equal(await category('服务商与模型').getAttribute('aria-current'), 'page');
+    const levels = settings.getByRole('textbox', {name:'按模型设置思考级别', exact:true});
+    assert.equal(await levels.getAttribute('aria-describedby'), 'setting-modelThinkingLevels-hint');
+    assert.equal(await settings.locator('.ui-textarea-field > #setting-modelThinkingLevels-hint').textContent(), '每行一项，格式为「模型=思考级别」。');
     assert.equal(await content.getByRole('heading').count(), 0);
     assert.equal(await content.getByText('较高的思考级别会增加响应时间和费用。', {exact:true}).count(), 0);
     await add.click();

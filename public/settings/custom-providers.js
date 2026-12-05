@@ -66,7 +66,7 @@
       function field(key, label, control, {hint = '', required = false, secret = false} = {}) {
         control.id = `custom-provider-${key}`;
         control.required = required;
-        const f = c.field(label, {control, description:hint});
+        const f = c.field(label, {control});
         const target = control === api ? ui.enhanceSelect(control) : control;
         if (target !== control) target.id = `${control.id}-trigger`;
         const visibleLabel = el('label', 'set-label', label);
@@ -78,8 +78,11 @@
         f.item.append(error);
         const describedBy = [error.id];
         if (hint) {
-          const description = f.item.querySelector('.set-desc');
+          control.placeholder = hint;
+          const description = el('span', '', hint);
           description.id = `${control.id}-hint`;
+          description.hidden = true;
+          f.item.append(description);
           describedBy.unshift(description.id);
         }
         target.setAttribute('aria-describedby', describedBy.join(' '));

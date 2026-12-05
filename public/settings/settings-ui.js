@@ -22,7 +22,8 @@
 
     function buildRow(s, rebuildAll) {
       const inline = ['switch', 'number', 'model', 'provider'].includes(s.type);
-      const {item,head,control:ctl}=ui.components.field(s.label,{inline,description:s.desc});
+      const description = s.type === 'list' || s.type === 'json' ? undefined : s.desc;
+      const {item,head,control:ctl}=ui.components.field(s.label,{inline,description});
       if (inline) {
         const copy = ui.element('div', 'settings-row-copy');
         copy.append(head.firstElementChild);
@@ -47,6 +48,16 @@
     }
 
     const mkSelect = ui.createSelectManager();
+
+    function textareaField(s, textarea) {
+      if (!s.desc) return textarea;
+      const field = ui.element('div', 'ui-textarea-field');
+      const hint = ui.element('div', 'ui-textarea-hint', s.desc);
+      hint.id = `setting-${s.key}-hint`;
+      textarea.setAttribute('aria-describedby', hint.id);
+      field.append(textarea, hint);
+      return field;
+    }
 
     function control(s, rebuild) {
       const v = eff(s);
@@ -94,7 +105,7 @@
           ta.title = ta.placeholder; ta.setAttribute("aria-label", s.label);
           ta.value = (norm(draft[s.key]) || []).join("\n");
           ta.onchange = () => set(ta.value.split("\n").map((x) => x.trim()).filter(Boolean));
-          return ta;
+          return textareaField(s, ta);
         }
         case "json": {
           const shape = s.valueType || "text";
@@ -159,7 +170,7 @@
           };
           const box = document.createElement("div");
           box.className = "stack";
-          box.append(ta, err);
+          box.append(textareaField(s, ta), err);
           return box;
         }
         default: {

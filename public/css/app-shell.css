@@ -226,8 +226,7 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 #chat details summary .badge{flex:0 0 auto;padding:var(--space-1) var(--space-4);border-radius:var(--radius-pill);font-size:var(--fs-caption);font-weight:600;background:var(--fill);color:var(--dim)}
 #chat details summary .brief{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:var(--fs-caption);color:var(--dim)}
 #chat details summary .err{color:var(--red);font-size:var(--fs-caption);font-weight:600}
-#chat details pre{margin:0;padding:var(--space-6) var(--space-7);border-radius:0;border:0;background:none;border-top:1px solid var(--hair);max-height:340px}
-#chat details pre:first-of-type{border-top:0}
+#chat details pre{margin:0;padding:var(--space-6) var(--space-7);border-radius:0;border:0;background:none;max-height:340px}
 #chat details pre code{color:var(--dim)}
 #chat details.thinking summary{color:var(--dim)}
 #chat details.thinking .think-body{padding:var(--space-5) var(--space-7);font-size:var(--fs-control);color:var(--dim);white-space:pre-wrap}

@@ -39,10 +39,11 @@
 .set-sec>.set-item{border-radius:0}
 .set-sec>.set-item:nth-child(1 of .set-item:not([hidden]):not([data-search-hidden])){border-top-left-radius:var(--radius-card);border-top-right-radius:var(--radius-card)}
 .set-sec>.set-item:nth-last-child(1 of .set-item:not([hidden]):not([data-search-hidden])){border-bottom-left-radius:var(--radius-card);border-bottom-right-radius:var(--radius-card)}
-:is(.set-sec,.set-group)>.set-item:not([hidden]):not([data-search-hidden])~.set-item:not([hidden]):not([data-search-hidden])::before{content:"";position:absolute;inset-inline:var(--preference-row-inline,var(--space-8));inset-block-start:0;height:1px;background:var(--hair)}
+/* Framed controls and section spacing already separate fields. Keep lines only between adjacent plain rows. */
+:is(.set-sec,.set-group)>.set-item:not([hidden],[data-search-hidden],:has(:is(.txt,.ta,.sel,.step,.ui-segmented,.chips)))
++.set-item:not([hidden],[data-search-hidden],:has(:is(.txt,.ta,.sel,.step,.ui-segmented,.chips)))::before{content:"";position:absolute;inset-inline:var(--preference-row-inline,var(--space-8));inset-block-start:0;height:1px;background:var(--hair)}
 .set-item{position:relative;padding:var(--space-8);background:var(--card)}
 .set-item[hidden],.set-item[data-search-hidden]{display:none}
-.set-item + .set-item::before{content:"";position:absolute;inset-inline:var(--preference-row-inline,var(--space-8)) var(--preference-row-inline,0px);inset-block-start:0;height:1px;background:var(--hair)}
 .set-sec-head + .set-item{border-radius:var(--radius-card) var(--radius-card) 0 0}
 .set-item:last-child{border-radius:0 0 var(--radius-card) var(--radius-card)}
 .set-sec-head + .set-item:last-child{border-radius:var(--radius-card)}
@@ -127,7 +128,6 @@
 .settings-layout{display:grid;grid-template-columns:minmax(0,13.25rem) minmax(0,1fr);flex:1;min-height:0}
 .settings-skeleton-heading{width:7rem;height:var(--space-6);margin-block-end:var(--space-8)}
 .settings-skeleton-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-8);min-height:4.25rem;padding-block:var(--space-4)}
-.settings-skeleton-row+.settings-skeleton-row{border-block-start:1px solid var(--hair)}
 .settings-skeleton-row>div{display:grid;gap:var(--space-3)}
 .settings-skeleton-row>div .ui-skeleton-bar:first-child{width:min(55%,9rem)}
 .settings-skeleton-row>div .ui-skeleton-bar:last-child{width:78%}
@@ -165,7 +165,6 @@
 .prompt-editor-skeleton .ui-skeleton-bar:last-child{width:54%}
 .custom-provider-form :is(.txt,.sel,.input-wrap){width:100%}
 .custom-provider-form .ui-form-grid > .set-item{padding:0;background:none}
-.custom-provider-form .ui-form-grid > .set-item::before{content:none}
 .dlg-provider{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);min-height:3.25rem;text-align:start;cursor:pointer}
 .dlg-provider-copy{display:grid;gap:var(--space-2);min-width:0}
 .dlg-provider-arrow{display:grid;place-items:center;flex:none;color:var(--dim)}
@@ -244,7 +243,7 @@
 .workspace-name-form>.foot-note:empty{display:none}
 .prompt-edit-pane>.foot-note:empty{display:none}
 .prompt-scope-hint{margin:0;color:var(--dim);font-size:var(--fs-control)}
-.prompt-editor .prompt-sources{border-top:1px solid var(--hair);padding-top:var(--space-3)}
+.prompt-editor .prompt-sources{padding-top:var(--space-3)}
 .prompt-sources>.set-group{--preference-row-inline:var(--space-8)}
 .prompt-sources-title{margin:0 0 var(--space-3);font-size:var(--fs-control);font-weight:600}
 @media (min-width:761px){
