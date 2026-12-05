@@ -58,6 +58,16 @@ export const SETTINGS = [
     ]
   },
   {
+    "key": "defaultProjectTrust",
+    "type": "select",
+    "default": "ask",
+    "options": [
+      "ask",
+      "always",
+      "never"
+    ]
+  },
+  {
     "key": "defaultTools",
     "type": "tools"
   },
