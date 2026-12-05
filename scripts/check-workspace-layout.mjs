@@ -190,7 +190,7 @@ test('system and workspace settings keep matching navigation rows when only one 
       await system.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
       assert.equal(await systemNav.evaluate(el => el.scrollHeight > el.clientHeight), true);
       assert.deepEqual(await measure(systemNav), workspaceRow);
-      assert.equal(workspaceRow.size[1], 32);
+      assert.equal(workspaceRow.size[1], 36);
       assert.deepEqual(workspaceRow.insets, [16, 16]);
       assert.equal(workspaceRow.gap, 6);
       await systemNav.locator('button').last().scrollIntoViewIfNeeded();
