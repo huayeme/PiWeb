@@ -50,7 +50,7 @@ function workspaceRequest(path, workspace) {
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-async function checkWorkspaceRoutes(request, a, b) {
+async function checkWorkspaceRoutes(request, a, b, dir) {
   const source = { 'x-chat-panel': 'workspace-a' };
   const target = { 'x-chat-panel': 'workspace-b' };
   const state = async (workspace, headers) => {
@@ -98,6 +98,25 @@ async function checkWorkspaceRoutes(request, a, b) {
   const aScope = { headers:source };
   const bScope = { headers:target };
   assert.equal((await request(workspaceRequest('/api/dirs/rename', bId), {...bScope,data:{workspaceId:bId,name:'Workspace B'}})).status, 200);
+  const search = (id, scope) => request(workspaceRequest('/api/sessions?q=scope-needle', id), scope);
+  const fixtures = [['search-a', a], ['search-b', b], ['search-archived', b]];
+  for (const [id, cwd] of fixtures) {
+    const entries = [
+      {type:'session', id, cwd},
+      {type:'session_info', name:`scope-needle ${id}`},
+      {type:'message', message:{role:'user', content:'scope-needle in a message'}},
+    ];
+    await writeFile(join(dir, 'sessions', `${id}.jsonl`), entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+  }
+  assert.equal((await request('/api/session/archive', {...bScope, data:{id:'search-archived', archived:true}})).status, 200);
+  for (const [id, scope, expected] of [[aId, aScope, 'search-a'], [bId, bScope, 'search-b']]) {
+    const response = await search(id, scope);
+    assert.equal(response.status, 200);
+    const {titles, messages} = await response.json();
+    assert.deepEqual(titles.map(row => row.id), [expected]);
+    assert.deepEqual(messages.map(row => row.id), [expected]);
+  }
+  assert.equal((await search(bId, aScope)).status, 409);
   const prompt = workspaceRequest('/api/prompt-settings?scope=project', bId);
   assert.equal((await request(prompt, aScope)).status, 409);
   const firstPrompt = await (await request(prompt, bScope)).json();
@@ -1080,7 +1099,7 @@ for (const skip of [false, true]) {
     if (!skip) {
       const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
       await mkdir(b);
-      await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b); });
+      await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
       // Use a fresh directory so the browser also exercises first-time registration.
       const fresh = join(dir, '新工作区 B + &');
       await mkdir(fresh);

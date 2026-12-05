@@ -586,6 +586,8 @@ async function archiveSession(req, res) {
 async function sessions(req, res, url) {
   const rawQuery = url.searchParams.get('q');
   if (rawQuery === null) return json(res, {sessions:await sessionList(panelOf(req))});
+  const panel = panelOf(req);
+  const workspaceId = workspaceIdFor(workspaceForRequest(url, panel));
   const query = searchText(rawQuery.slice(0, 160));
   res.setHeader('cache-control', 'no-store');
   if (!query) return json(res, {titles:[], messages:[]});
@@ -595,7 +597,8 @@ async function sessions(req, res, url) {
   try {
     const files = await sessionIndex.list();
     const paths = new Map(files.map(file => [file.id, file.path]));
-    const sessions = await sessionList(panelOf(req), files);
+    const sessions = (await sessionList(panel, files))
+      .filter(session => session.workspaceId === workspaceId && !session.archived);
     const titles = sessions.filter(session => searchText(session.title).includes(query)).slice(0, 6);
     const messages = [];
     for (const session of sessions) {
