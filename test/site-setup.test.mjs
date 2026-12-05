@@ -809,6 +809,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await current.getByRole('button', {name:'会话设置', exact:true}).click();
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['成员', '模型与权限', '会话操作']);
     assert.equal(await nav.locator('[aria-current]').count(), 0);
+    assert.equal(await category('成员').evaluate(el => el.getBoundingClientRect().height), 36);
+    assert.equal(await dialog.locator('.sheet-title').evaluate(el => el === document.activeElement), true);
     assert.ok(await dialog.locator('.set-group').evaluateAll(groups =>
       groups.length > 0 && groups.every(group => getComputedStyle(group).borderTopWidth === '0px')));
     const ai = dialog.locator('[data-member-id="ai"]');

@@ -137,7 +137,6 @@
       };
       q.oninput = draw;
       draw();
-      setTimeout(() => { if (!page.removed) q.focus(); }, 30);
     }
 
     async function startLogin(provider, kind) {
@@ -195,7 +194,6 @@
             inp.onkeydown = (e) => { if (e.key === "Enter") submit(); };
             row.append(inp, ok);
             box.appendChild(row);
-            setTimeout(() => inp.focus(), 20);
           } else if (p.type === "select") {
             const box = addStep("", p.message || t('acc.chooseOne'));
             const sel = accEl("div", "dlg-sel");

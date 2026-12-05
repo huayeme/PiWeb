@@ -224,6 +224,7 @@
         back.innerHTML = ui.icons.chevronLeft;
         const name = document.createElement("div");
         name.className = "sheet-title";
+        name.tabIndex = -1;
         name.textContent = title || "";
         const close = document.createElement("button");
         close.type = "button";
@@ -244,7 +245,7 @@
           page.classList.add("in");
         }
         const previous = stack.at(-1);
-        if (instant && previous) previous.el.inert = true;
+        if (previous) previous.el.inert = true;
         if (!stack.length) setBehind(true);
         stack.push(entry);
         back.onclick = () => { if (entry.removed) return; entry.onBack?.(); pop(); };
@@ -255,7 +256,7 @@
           event.stopPropagation();
           back.click();
         });
-        back.focus({ preventScroll: true });
+        name.focus({ preventScroll: true });
         return entry;
       }
 
@@ -268,7 +269,7 @@
         const restore = () => {
           entry.el.remove();
           if (stack.length) {
-            if (entry.instant) stack.at(-1).el.inert = false;
+            stack.at(-1).el.inert = false;
             if (entry.returnFocus?.isConnected) entry.returnFocus.focus({ preventScroll: true });
             else stack[stack.length - 1].el.querySelector(".back")?.focus({ preventScroll: true });
             return;
@@ -662,7 +663,7 @@
           else button.removeAttribute('aria-current');
         }
       }
-      function select(page) {
+      function select(page, {focus = true} = {}) {
         selected = page;
         layout.classList.add('settings-detail');
         syncCurrentPage();
@@ -671,7 +672,7 @@
           search.dispatchEvent(new Event('input', {bubbles:true}));
         } else applySearch();
         body.scrollTop = 0;
-        if (compact.matches) detailTitle.focus({preventScroll:true});
+        if (focus && compact.matches) detailTitle.focus({preventScroll:true});
       }
       for (const page of pages) {
         if (page.startsGroup) {
@@ -731,12 +732,10 @@
       resetList.hidden = true;
       resetRow.append(resetStatus, resetList);
       rowGroups.get('reset').append(resetRow);
-      if (target?.page) select(pageById.get(target.page));
-      else {
-        applySearch();
-        const initialFocus = compact.matches ? windowTitle : buttons.get(selected.id);
-        initialFocus.focus({preventScroll:true});
-      }
+      if (target?.page) select(pageById.get(target.page), {focus:false});
+      else applySearch();
+      const initialFocus = compact.matches ? (target?.page ? detailTitle : windowTitle) : buttons.get(selected.id);
+      initialFocus.focus({preventScroll:true});
 
       (async () => {
         let data;
@@ -755,7 +754,7 @@
           return;
         }
         fillSettings(data, {rowGroups, reset, resetStatus, resetList, foot, note, save, applySearch});
-        if (target?.key && selected.id === target.page && !search.value) {
+        if (target?.key && selected.id === target.page && !search.value && document.activeElement === initialFocus) {
           const row = [...content.querySelectorAll('[data-key]')].find(node => node.dataset.key === target.key);
           if (row) {
             row.tabIndex = -1;

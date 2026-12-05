@@ -204,8 +204,6 @@
           (invalidControl || view.heading).focus({preventScroll:!invalidControl});
         }
       };
-      view.heading.tabIndex = -1;
-      view.heading.setAttribute('autofocus', '');
       const beforeUnload = event => { if (dirty()) event.preventDefault(); };
       window.addEventListener('beforeunload', beforeUnload);
       view.dialog.addEventListener('close', () => {

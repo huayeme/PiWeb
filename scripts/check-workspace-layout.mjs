@@ -202,6 +202,10 @@ test('system and workspace settings keep matching navigation rows when only one 
         assert.equal(await current.count(), 0);
         assert.equal(await focus(system.locator('.settings-window-title')), true);
         assert.equal(await system.locator('.sheet-body').isVisible(), false);
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await focus(systemNav.locator('button').last()), true);
+        await page.keyboard.press('Tab');
+        assert.equal(await focus(system.locator('.sheet-head .x')), true);
         const chat = systemNav.getByRole('button', {name:'对话', exact:true});
         await chat.tap();
         assert.equal(await focus(system.locator('.settings-detail-title')), true);

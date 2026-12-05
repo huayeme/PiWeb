@@ -67,13 +67,17 @@ const shortPath = (p) => String(p || "").replace(/^\/home\/[^/]+/, "~");
 
 // One lifecycle for every overlay: append, focus, trap Tab, close on Escape or a
 // backdrop press, then remove and return focus. No native dialog is involved.
-const FOCUSABLE='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE='a[href],button,input,select,textarea,summary,[tabindex]';
+const tabbableItems = root => [...root.querySelectorAll(FOCUSABLE)].filter(el =>
+  el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') &&
+  el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
 function trapFocus(root,event){
-  const items=[...root.querySelectorAll(FOCUSABLE)].filter(el=>el.getClientRects().length);
-  if(!items.length)return;
-  const first=items[0],last=items.at(-1);
-  if(event.shiftKey&&(document.activeElement===first||document.activeElement===root)){event.preventDefault();last.focus();}
-  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+  const items=tabbableItems(root),active=document.activeElement;
+  const direction=event.shiftKey?Node.DOCUMENT_POSITION_FOLLOWING:Node.DOCUMENT_POSITION_PRECEDING;
+  // A programmatically focused heading or dialog can also be a tab boundary.
+  if(root.contains(active) && items.some(el=>el.compareDocumentPosition(active)&direction))return;
+  event.preventDefault();
+  (event.shiftKey?items.at(-1):items[0])?.focus();
 }
 function showOverlay(back,{focus=null,onEscape=null,dismissOnBackdrop=false}={}){
   const previous=document.activeElement;
@@ -92,7 +96,7 @@ function showOverlay(back,{focus=null,onEscape=null,dismissOnBackdrop=false}={})
     else if(event.key==='Tab')trapFocus(back,event);
   });
   if(dismissOnBackdrop)back.addEventListener('mousedown',event=>{if(event.target===back)escape();});
-  const target=focus||back.querySelector('[autofocus]')||[...back.querySelectorAll(FOCUSABLE)].find(el=>el.getClientRects().length)||back;
+  const target=focus||back.querySelector('[autofocus]')||tabbableItems(back)[0]||back;
   target?.focus?.({preventScroll:true});
   return {close};
 }
@@ -471,7 +475,11 @@ const components = Object.freeze({
     }
     const body=element('div','sheet-body'),foot=element('div','sheet-foot');sheet.append(body,foot);back.append(sheet);
     const dismiss=()=>onClose?.();close.onclick=dismiss;back.onclick=event=>{if(event.target===back)dismiss();};
-    back.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();dismiss();}});
+    back.addEventListener('keydown',event=>{
+      if(event.defaultPrevented)return;
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dismiss();}
+      else if(event.key==='Tab')trapFocus(sheet,event);
+    });
     return {back,sheet,body,foot,search:searchInput};
   },
   settingsNavigator({dialog, head, body, pages, onSelect}) {
@@ -553,6 +561,7 @@ const components = Object.freeze({
     dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',label||title);dialog.tabIndex=-1;
     back.append(dialog);
     const head=element('div','sheet-head'),heading=element('div','sheet-title',title);
+    heading.tabIndex=-1;
     const close=element('button','x ui-icon');close.type='button';close.title=t('ui.close');close.setAttribute('aria-label',t('ui.close'));close.innerHTML=ICON.close;
     head.append(heading,close);
     const body=element('div','sheet-body'),foot=element('div','sheet-foot');
@@ -573,10 +582,10 @@ const components = Object.freeze({
     back.addEventListener('keydown',event=>{
       if(back.hidden)return;
       if(event.key==='Escape'){if(event.defaultPrevented)return;event.preventDefault();event.stopPropagation();requestClose();}
-      else if(event.key==='Tab')trapFocus(back,event);
+      else if(event.key==='Tab')trapFocus(dialog,event);
     });
     if(dismissOnBackdrop)back.addEventListener('mousedown',event=>{if(event.target===back&&!back.hidden)requestClose();});
-    return {dialog,back,head,heading,body,foot,close,open(){if(!back.hidden)return;previous=document.activeElement;if(!back.isConnected)document.body.append(back);back.hidden=false;document.body.classList.add('sheet-open');(dialog.querySelector('[autofocus]')||dialog).focus?.({preventScroll:true});}};
+    return {dialog,back,head,heading,body,foot,close,open(){if(!back.hidden)return;previous=document.activeElement;if(!back.isConnected)document.body.append(back);back.hidden=false;document.body.classList.add('sheet-open');(dialog.querySelector('[autofocus]')||heading).focus({preventScroll:true});}};
   }
 });
 window.PiUI = {createSelectManager,components,enhanceSelect,enhanceSelects,syncSelects,icons:ICON,escape:esc,attribute,shortPath,aiStatus,viewImage,showNotice,confirm:askConfirm,confirmText,prompt:askPrompt,element,passwordToggle:components.passwordToggle};

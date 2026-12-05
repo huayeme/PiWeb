@@ -511,7 +511,7 @@
       view.close.onclick=() => {if(!busy)dialog.close();};
       input.addEventListener('input', clearPrepared);
       dialog.addEventListener('close',() => {view.back.remove();trigger?.focus({preventScroll:true});},{once:true});
-      view.open();view.heading.tabIndex=-1;view.heading.focus();
+      view.open();
       const loading = ui.element('div','ui-loading',t('history.reading'));
       loading.setAttribute('role','status');
       list.append(loading);

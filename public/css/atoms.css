@@ -42,8 +42,12 @@
 .ui-avatar-fallback svg{width:56%;height:56%;display:block}
 .ui-card{background:var(--card);border-radius:var(--radius-card)}
 .ui-nav-row{border-radius:var(--radius-control);text-align:start;color:var(--fg)}
-.ui-nav-row:hover,.ui-nav-row[aria-current]:not([aria-current="false"]){background:var(--fill)}
-.ui-nav-row:active,.ui-nav-row[aria-current]:not([aria-current="false"]):hover{background:var(--hover)}
+.ui-nav-row:where([aria-current]:not([aria-current="false"])){background:var(--fill)}
+@media(hover:hover){
+ .ui-nav-row:hover:not(:disabled){background:var(--fill)}
+ .ui-nav-row:where([aria-current]:not([aria-current="false"])):hover:not(:disabled){background:var(--hover)}
+}
+.ui-nav-row:active:not(:disabled){background:var(--hover)}
 
 /* Inputs and selection controls */
 .ui-search-field{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-width:0}
@@ -224,14 +228,14 @@ body.sheet-open{overflow:hidden}
 .sheet-page{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;min-width:0;background:var(--card);opacity:0;transition:opacity .3s var(--ease);box-shadow:var(--shadow-sheet-page)}
 .sheet-page.in,.sheet-page-instant{opacity:1}
 .sheet-page-instant{transition:none;box-shadow:none}
-.sheet-page .sheet-head{padding-left:var(--space-6)}
+.sheet-page .sheet-head{padding-inline-start:var(--space-6)}
 .sheet-page .sheet-head .back{display:grid;place-items:center;width:30px;height:30px;border-radius:var(--radius-circle);background:var(--fill);color:var(--dim);transition:background .16s var(--ease),color .16s var(--ease)}
 .sheet-page .sheet-head .back:hover{background:var(--hover);color:var(--fg)}
 .sheet-page .sheet-head .back svg{width:16px;height:16px}
-@media (prefers-reduced-motion:reduce){.sheet-page{transition:none}}
 .sheet-head,.sheet-search,.sheet-foot{flex-shrink:0;min-width:0}
 .sheet-head{display:flex;align-items:center;gap:var(--space-5);padding:var(--space-3) var(--space-8);border-bottom:1px solid var(--hair);-webkit-user-select:none;user-select:none}
 .sheet-title{flex:1;min-width:0;font-size:var(--fs-body);font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.sheet-title:focus{outline:none}
 .sheet-search{padding:var(--space-6) var(--space-8)}
 .sheet-body{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-wrap:anywhere;overscroll-behavior:contain;background:var(--card);padding:var(--space-8)}
 .sheet-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);padding:var(--space-6) var(--space-8);background:var(--card);border-top:1px solid var(--hair)}
@@ -280,7 +284,7 @@ body.chat-only .toast-host{--toast-top:.75rem}
 .toast.on{opacity:1}
 .toast[data-level="error"]{color:var(--red)}
 .toast[data-level="warning"]{color:var(--amber)}
-@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* Fields share a focus surface in both themes and at every viewport size. */
 .ui-search-field>input[type="search"]:focus{border-color:var(--blue)}

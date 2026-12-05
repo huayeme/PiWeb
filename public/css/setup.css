@@ -34,4 +34,7 @@ body.onboarding{padding:4rem var(--space-12);--radius-control:.875rem;--control-
 .onboarding .ui-primary[aria-busy='true']{opacity:1;color:transparent}
 .onboarding .ui-primary[aria-busy='true']::after{content:'';position:absolute;inset:0;margin:auto;width:15px;height:15px;border:2px solid color-mix(in srgb,var(--on-accent) 35%,transparent);border-top-color:var(--on-accent);border-radius:var(--radius-circle);animation:onboarding-spin .75s linear infinite}
 @keyframes onboarding-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.onboarding .ui-primary[aria-busy='true']::after{animation-duration:1.8s}}
+@media (prefers-reduced-motion:reduce){
+ .onboarding .ui-primary[aria-busy='true']{color:var(--on-accent)}
+ .onboarding .ui-primary[aria-busy='true']::after{content:none}
+}
