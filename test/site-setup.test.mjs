@@ -724,6 +724,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await affected.getByText('外观 › 主题', {exact:true}).count(), 0);
     await reset.click();
     const confirmation = left.getByRole('dialog', {name:'恢复默认', exact:true});
+    assert.equal(await confirmation.getByText(/会话和文件不受影响/).isVisible(), true);
     await confirmation.getByRole('button', {name:'取消', exact:true}).click();
     assert.equal(await save.isVisible(), false);
 
@@ -777,7 +778,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       await dialog.getByLabel('基础 URL').fill('http://127.0.0.1:1/v1');
       assert.equal(await dialog.getByLabel('基础 URL').getAttribute('placeholder'), 'https://example.com/v1');
       assert.equal(await dialog.locator('#custom-provider-baseUrl-hint').count(), 0);
-      await dialog.getByLabel('API 密钥', {exact:true}).fill('custom-fixture-secret');
+      await dialog.getByLabel('API 密钥（选填）', {exact:true}).fill('custom-fixture-secret');
       assert.equal(await dialog.locator('#custom-provider-apiKey-hint').count(), 0);
       const body = dialog.locator('.sheet-body');
       assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true);

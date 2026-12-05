@@ -156,6 +156,7 @@
 .settings-form-content .set-head>.set-ctl{flex:0 1 auto}
 .settings-form-content .set-head>.set-ctl>.sel{min-width:min(100%,10rem);max-width:16rem}
 .prompt-editor .prompt-edit-pane{display:grid;gap:var(--space-6)}
+.prompt-scope{margin:0}
 .prompt-editor-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-4)}
 .prompt-editor textarea,.prompt-editor-skeleton{width:100%;min-height:12rem;background:var(--card)}
 .prompt-editor textarea:not(:focus){border-color:var(--line)}

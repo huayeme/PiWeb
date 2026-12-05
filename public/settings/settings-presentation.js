@@ -155,7 +155,8 @@
   },
   "branchSummary.skipPrompt": {
     "group": "context",
-    "label": "i18n:settings.branchSummary.skipPrompt.label"
+    "label": "i18n:settings.branchSummary.skipPrompt.label",
+    "desc": "i18n:settings.branchSummary.skipPrompt.desc"
   },
   "httpProxy": {
     "group": "network",

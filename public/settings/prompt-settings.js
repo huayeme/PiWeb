@@ -39,7 +39,7 @@
     form.id = 'prompt-settings-form';
     const reset = c.button(t(system ? 'prompt.resetDefault' : 'workspace.resetPrompt'), {kind:'danger', onClick:async () => {
       if (!await ui.confirmText(t(system ? 'prompt.resetConfirm' : 'workspace.resetPromptConfirm'), {title:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), okText:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), danger:true})) return;
-      resetDraft = system; text.value = ''; changed(); state.textContent = t(system ? 'prompt.resetHint' : 'workspace.resetPromptHint');
+      resetDraft = system; text.value = ''; changed(); state.textContent = t('prompt.resetPending');
     }});
     const saveLabel = () => t('workspace.savePrompt');
     const save = c.button(saveLabel(), {kind:'primary', type:'submit', disabled:true});
@@ -48,7 +48,9 @@
     editorHead.append(heading, c.toolbar(reset, save));
     const retry = c.button(t('common.retry'), {onClick:load}); retry.hidden = true;
     text.hidden = true;
-    editorPane.append(editorHead, state, retry, editorLoading, text, sourcesPane);
+    editorPane.append(editorHead);
+    if (system) editorPane.append(ui.element('p', 'set-note prompt-scope', t('prompt.systemScope')));
+    editorPane.append(state, retry, editorLoading, text, sourcesPane);
     sourcesPane.append(sourceGroup);
     sourcesPane.hidden = true;
     form.append(editorPane);

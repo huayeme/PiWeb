@@ -722,7 +722,7 @@
       appendSite(rowGroups.get('security'));
       appendUpdates(rowGroups.get('updates'));
       const {item:resetRow} = ui.components.field(t('settings.resetScope'), {
-        inline:true, control:reset, description:t('settings.resetScopeDesc'),
+        inline:true, control:reset,
       });
       resetRow.dataset.text = [t('settings.resetScope'), reset.textContent].join(' ');
       const resetStatus = ui.element('p', 'set-desc settings-reset-status', t('common.loading'));
@@ -810,7 +810,7 @@
         const n = affected().length;
         const yes = await askConfirm(
           t('settings.resetDefault'),
-          t('settings.resetConfirm', { n }),
+          `${t('settings.resetConfirm', { n })} ${t('settings.resetScopeDesc')}`,
           t('settings.resetDefault'),
           {danger:true},
         );
