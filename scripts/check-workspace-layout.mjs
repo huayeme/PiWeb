@@ -33,7 +33,7 @@ const cwd = '/fixture/' + 'long-directory/'.repeat(8) + 'PiWeb';
 const workspaceId = 'c5d95800-8f53-4acf-8512-778280227ee5';
 const archivedTitles = ['很长的归档会话标题'.repeat(20), '第二条归档会话'];
 
-async function loadWorkspace(page, theme, beforeData) {
+async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) {
   // Use the real shell, styles, and workspace UI, with only the data layer stubbed.
   await page.route(`${origin}/**`, async route => {
     const url = new URL(route.request().url());
@@ -48,7 +48,7 @@ async function loadWorkspace(page, theme, beforeData) {
   });
   await page.goto(origin);
   await beforeData?.();
-  await page.evaluate(async ({ cwd, workspaceId, archivedTitles, theme }) => {
+  await page.evaluate(async ({ cwd, workspaceId, archivedTitles, theme, starred }) => {
     PiI18n.setLocale('zh-CN');
     document.documentElement.dataset.theme = theme;
     const sessions = archivedTitles.map((title, i) => ({
@@ -59,14 +59,14 @@ async function loadWorkspace(page, theme, beforeData) {
       request:async () => new Response(JSON.stringify({content:'样例提示词',revision:'test',exists:true,dir:cwd,sources:[]})),
       capabilities: { workspaces: true },
       data: {
-        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true}] }] }),
+        read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true, starred}] }] }),
         run: async (_, __, render) => render(),
       },
       status() {},
     });
     await workspace.refresh();
     document.body.classList.remove('app-booting', 'chat-loading');
-  }, { cwd, workspaceId, archivedTitles, theme });
+  }, { cwd, workspaceId, archivedTitles, theme, starred });
 }
 
 test('regional feedback and notices stay readable in both themes on a narrow screen', {timeout:15000}, async t => {
@@ -175,7 +175,7 @@ for (const [mode, viewport, isMobile, theme] of [
       loadingAccountIcons = await iconCenters('.account-skeleton .ui-skeleton-bar:nth-child(n+3)');
       loadingComposerIcons = await iconCenters('.composer-input-skeleton .tools > .ui-skeleton-bar');
       if (isMobile) await page.evaluate(() => document.body.classList.remove('nav'));
-    });
+    }, {starred:isMobile && theme === 'dark'});
     if (isMobile) await page.locator('#nav').tap();
 
     const summary = page.locator('.workspace-settings-trigger');
@@ -201,6 +201,17 @@ for (const [mode, viewport, isMobile, theme] of [
     const centerY = box => box.y + box.height / 2;
     assert.equal(centerX(menuBox) - centerX(switchBox), centerX(toggleBox) - centerX(menuBox), 'sidebar header icons have even horizontal spacing');
     for (const box of [switchBox, menuBox, toggleBox]) assert.equal(centerY(box), centerY(headerBox), 'sidebar header actions share the header centerline');
+    if (isMobile) {
+      const [directory, newChat, titleTop] = await Promise.all([
+        sidebar.locator('.workspace-identity .dir-path').boundingBox(),
+        sidebar.locator('#newChat').boundingBox(),
+        sidebar.locator('#sessions .dir-group:first-child .sidebar-section-title').evaluate(title =>
+          title.getBoundingClientRect().top + parseFloat(getComputedStyle(title).paddingBlockStart)),
+      ]);
+      assert.equal(directory.y - (switchBox.y + switchBox.height), 4, 'the workspace path sits just below the action row');
+      assert.equal(newChat.y - (directory.y + directory.height), 18, 'the new chat button clears the path');
+      assert.ok(Math.abs(titleTop - (newChat.y + newChat.height) - 18) < 0.1, 'the new chat button has the same space below');
+    }
     const [sessionActionBox, recentActionBox, settingsBox, logoutBox, avatarBox] = await Promise.all(
       ['.session-more', '#recentActions', '.sidebar-account #settings', '#siteLogout', '.sidebar-account-avatar'].map(selector => sidebar.locator(selector).boundingBox()),
     );
