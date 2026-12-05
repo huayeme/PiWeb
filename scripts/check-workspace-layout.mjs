@@ -155,7 +155,7 @@ test('ordinary controls share the text font and code keeps its monospace font', 
 test('system and workspace settings keep matching navigation rows when only one list scrolls', {timeout:20000}, async t => {
   const browser = await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars']});
   t.after(() => browser.close());
-  for (const [viewport, isMobile] of [[{width:1024,height:340},false], [{width:390,height:460},true]]) {
+  for (const [viewport, isMobile] of [[{width:1024,height:340},false], [{width:390,height:420},true]]) {
     const page = await browser.newPage({viewport, isMobile, hasTouch:isMobile, reducedMotion:'reduce'});
     try {
       await loadWorkspace(page, isMobile ? 'dark' : 'light');
@@ -163,9 +163,8 @@ test('system and workspace settings keep matching navigation rows when only one 
       const measure = locator => locator.evaluate(nav => {
         const [first, second] = nav.querySelectorAll('.settings-nav-item');
         const n = nav.getBoundingClientRect(), a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
-        const {borderRadius, backgroundColor} = getComputedStyle(first);
         return {
-          size:[a.width, a.height], borderRadius, backgroundColor,
+          size:[a.width, a.height], borderRadius:getComputedStyle(first).borderRadius,
           insets:[a.left - n.left, n.right - a.right], gap:b.top - a.bottom,
         };
       });
@@ -191,10 +190,29 @@ test('system and workspace settings keep matching navigation rows when only one 
       await system.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
       assert.equal(await systemNav.evaluate(el => el.scrollHeight > el.clientHeight), true);
       assert.deepEqual(await measure(systemNav), workspaceRow);
+      assert.equal(workspaceRow.size[1], 32);
       assert.deepEqual(workspaceRow.insets, [16, 16]);
       assert.equal(workspaceRow.gap, 6);
       await systemNav.locator('button').last().scrollIntoViewIfNeeded();
       assert.ok(await systemNav.evaluate(el => el.scrollTop > 0));
+
+      const current = systemNav.locator('[aria-current="page"]');
+      const focus = locator => locator.evaluate(el => el === document.activeElement);
+      if (isMobile) {
+        assert.equal(await current.count(), 0);
+        assert.equal(await focus(system.locator('.settings-window-title')), true);
+        assert.equal(await system.locator('.sheet-body').isVisible(), false);
+        const chat = systemNav.getByRole('button', {name:'对话', exact:true});
+        await chat.tap();
+        assert.equal(await focus(system.locator('.settings-detail-title')), true);
+        assert.equal(await systemNav.isVisible(), false);
+        await system.locator('.settings-back').tap();
+        assert.equal(await focus(chat), true);
+        assert.equal(await current.count(), 0);
+      } else {
+        assert.equal(await current.textContent(), '外观');
+        assert.equal(await focus(current), true);
+      }
     } finally {
       await page.close();
     }

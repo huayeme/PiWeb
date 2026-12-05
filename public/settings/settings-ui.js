@@ -9,7 +9,8 @@
     const compact = matchMedia('(max-width:760px)');
     
     let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, pageHost = null, returnFocus = null;
-    let closing = false, saving = false;
+    let closing = false, saving = false, syncNavSelection = null;
+    compact.addEventListener('change', () => syncNavSelection?.());
     const pendingSettings = () => SET?.settings.filter(s => !sameV(draft[s.key], SET.saved[s.key])) ?? [];
     const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
     const norm = (v) => (isEmpty(v) ? undefined : v);
@@ -307,6 +308,7 @@
     function closeSettings() {
       accounts.close(true);
       pageHost = null;
+      syncNavSelection = null;
       sheet?.remove();
       sheet = null;
       SET = null;
@@ -588,7 +590,7 @@
       const title = head.querySelector('.sheet-title');
       const windowTitle = ui.element('span', 'settings-window-title', title.textContent);
       const detailTitle = ui.element('span', 'settings-detail-title');
-      detailTitle.tabIndex = -1;
+      windowTitle.tabIndex = detailTitle.tabIndex = -1;
       title.replaceChildren(windowTitle, detailTitle);
       const layout = ui.element('div', 'settings-layout');
       const sidebar = ui.element('div', 'settings-sidebar');
@@ -653,13 +655,17 @@
         }
         none.hidden = pending || !q || visible > 0;
       };
+      function syncCurrentPage() {
+        const current = !compact.matches || layout.classList.contains('settings-detail') ? selected.id : null;
+        for (const [id, button] of buttons) {
+          if (id === current) button.setAttribute('aria-current', 'page');
+          else button.removeAttribute('aria-current');
+        }
+      }
       function select(page) {
         selected = page;
         layout.classList.add('settings-detail');
-        for (const [id, button] of buttons) {
-          if (id === page.id) button.setAttribute('aria-current', 'page');
-          else button.removeAttribute('aria-current');
-        }
+        syncCurrentPage();
         if (search.value) {
           search.value = '';
           search.dispatchEvent(new Event('input', {bubbles:true}));
@@ -684,9 +690,11 @@
         nav.append(button);
         buttons.set(page.id, button);
       }
-      buttons.get(selected.id).setAttribute('aria-current', 'page');
+      syncNavSelection = syncCurrentPage;
+      syncCurrentPage();
       backButton.onclick = () => {
         layout.classList.remove('settings-detail');
+        syncCurrentPage();
         buttons.get(selected.id).focus({preventScroll:true});
       };
       search.oninput = () => { applySearch(); body.scrollTop = 0; };
@@ -724,9 +732,11 @@
       resetRow.append(resetStatus, resetList);
       rowGroups.get('reset').append(resetRow);
       if (target?.page) select(pageById.get(target.page));
-      else applySearch();
-      if (!target?.page) buttons.get(selected.id).focus({preventScroll:true});
-      else detailTitle.focus({preventScroll:true});
+      else {
+        applySearch();
+        const initialFocus = compact.matches ? windowTitle : buttons.get(selected.id);
+        initialFocus.focus({preventScroll:true});
+      }
 
       (async () => {
         let data;
