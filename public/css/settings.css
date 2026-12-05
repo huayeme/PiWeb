@@ -235,9 +235,7 @@
  :is(.settings-inline-row,.settings-form-content) .set-ctl>.sel{max-width:100%}
 }
 
-/* Workspace settings: one scroll surface, no category navigation. */
-.workspace-settings>.sheet-body{display:flex;flex-direction:column;gap:var(--space-12)}
-.workspace-settings>.sheet-body>*{flex:none}
+/* Workspace settings and shared prompt editor. */
 .prompt-editor>.sheet-body>.settings-content{padding:0}
 .prompt-editor .settings-heading{font-size:var(--fs-heading)}
 .workspace-settings .workspace-name-form{display:flex;flex-wrap:wrap;gap:var(--space-4);width:100%}
@@ -251,15 +249,15 @@
 .prompt-editor .prompt-sources{border-top:1px solid var(--hair);padding-top:var(--space-3)}
 .prompt-sources>.set-group{--preference-row-inline:var(--space-8)}
 .prompt-sources-title{margin:0 0 var(--space-3);font-size:var(--fs-control);font-weight:600}
-@media (min-width:821px){
+@media (min-width:761px){
   .prompt-editor:not(.settings-sheet){width:min(100%,42rem);height:auto}
-  html[data-theme="light"] .prompt-editor:not(.settings-sheet) :is(.settings-heading,.set-sec-head .st){font-size:var(--fs-body)}
-  html[data-theme="light"] .prompt-editor :is(.sheet-body,.settings-content){
-    --preference-row-block:var(--space-5);--preference-row-inline:0px;
-  }
-  html[data-theme="light"] .prompt-editor .set-group>.set-item{
-    padding:var(--preference-row-block) var(--preference-row-inline);
-  }
+  .prompt-editor:not(.settings-sheet) :is(.settings-heading,.set-sec-head .st){font-size:var(--fs-body)}
+  .prompt-editor:not(.settings-sheet) .settings-content{--preference-row-block:var(--space-5)}
+}
+@media (max-width:760px){
+  .workspace-settings.settings-sheet .set-head:has(:is(.workspace-name-form,.workspace-directory-row))>.set-ctl{flex:1 1 100%}
+  .prompt-sources .set-head{align-items:flex-start}
+  .prompt-sources .set-head>.set-ctl{flex:0 1 auto;overflow-wrap:anywhere}
 }
 
 /* Read-only actions have no save bar; retain status when an action reports an error. */

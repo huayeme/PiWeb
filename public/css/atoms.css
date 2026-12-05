@@ -285,10 +285,10 @@ body.chat-only .toast-host{--toast-top:.75rem}
 .toast[data-level="warning"]{color:var(--amber)}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 
-/* Desktop light uses the existing neutral surfaces and blue field focus. */
-@media (min-width:821px){
-  html[data-theme="light"] :is(.txt,.ta,.ui-search-field>input[type="search"]):not(:disabled):hover:not(:focus){background:var(--hover)}
-  html[data-theme="light"] .ui-search-field>input[type="search"]:focus{border-color:var(--blue)}
-  html[data-theme="light"] :is(.txt,.ta):not(.bad,[aria-invalid="true"]):focus{background:var(--card)}
-  html[data-theme="light"] :is(.menu .item:not(.mention-row>.item),.global-search-option):is([aria-checked="true"],[aria-selected="true"],.sel):hover:not(:disabled){background:var(--hover)}
+/* Fields share a focus surface in both themes and at every viewport size. */
+.ui-search-field>input[type="search"]:focus{border-color:var(--blue)}
+:is(.txt,.ta):not(.bad,[aria-invalid="true"]):focus{background:var(--card)}
+@media (hover:hover){
+  :is(.txt,.ta,.ui-search-field>input[type="search"]):not(:disabled):hover:not(:focus){background:var(--hover)}
+  :is(.menu .item:not(.mention-row>.item),.global-search-option):is([aria-checked="true"],[aria-selected="true"],.sel):hover:not(:disabled){background:var(--hover)}
 }

@@ -293,10 +293,12 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-picker-form>.txt{flex:1 1 12rem;min-width:0}
 .workspace-picker-form>.ui-button{max-width:100%;white-space:normal}
 
-@media (min-width:821px){
-  html[data-theme="light"] .workspace-picker-row:has(>button[aria-current="true"]):hover{background:var(--hover)}
-  html[data-theme="light"] .workspace-picker{width:min(100%,42rem);height:auto}
-  html[data-theme="light"] .global-search-dialog{
+@media (hover:hover){
+  .workspace-picker-row:has(>button[aria-current="true"]):hover{background:var(--hover)}
+}
+@media (min-width:761px){
+  .workspace-picker{width:min(100%,42rem);height:auto}
+  .global-search-dialog{
     --search-offset:clamp(var(--space-4),8vh,5rem);
     width:min(100%,44rem);height:auto;align-self:flex-start;
     margin-block-start:var(--search-offset);max-height:calc(100% - var(--search-offset));

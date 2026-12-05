@@ -1,12 +1,12 @@
 (() => {
   let active = null;
   const {maxLength, rows} = PiPromptRules;
-  async function open({request, scope, general, sectioned = false, extraDirty = () => false, extraBusy = () => false, restoreFocus} = {}) {
+  async function open({request, scope, general, extraDirty = () => false, extraBusy = () => false, restoreFocus} = {}) {
     if (active) { active.focus(); return; }
     const ui = PiUI, c = ui.components, system = scope === 'system';
     const title = system ? t('prompt.system') : t('prompt.project');
     const previousFocus = document.activeElement;
-    const view = c.modal({title:general ? t('workspace.settings') : title, onClose:close, className:general ? `workspace-settings prompt-editor${sectioned ? ' settings-sheet' : ''}` : 'prompt-editor'});
+    const view = c.modal({title:general ? t('workspace.settings') : title, onClose:close, className:general ? 'workspace-settings prompt-editor settings-sheet' : 'prompt-editor'});
     const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
@@ -53,7 +53,7 @@
     sourcesPane.append(sourceGroup);
     sourcesPane.hidden = true;
     form.append(editorPane);
-    if (sectioned) {
+    if (general) {
       const generalPage = ui.element('div', 'ui-preferences settings-content');
       generalPage.append(general);
       view.body.append(generalPage, form);
@@ -62,7 +62,6 @@
         {title:'workspace.projectPrompt', icon:'file', content:form},
       ]});
     } else {
-      if (general) view.body.append(general);
       view.body.append(form);
     }
     function changed() { save.disabled = busy || !dirty(); }

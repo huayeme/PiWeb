@@ -430,7 +430,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
-  await t.test('workspace settings keep general and project prompt together on a phone', async () => {
+  await t.test('workspace settings navigates between sections on a phone', async () => {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     try {
@@ -438,11 +438,14 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       await left.locator('.workspace-settings-trigger').click();
       const prompt = left.getByRole('dialog', {name:'工作区设置', exact:true});
       const editor = prompt.getByRole('textbox', {name:'项目提示词', exact:true});
+      const nav = prompt.getByRole('navigation', {name:'设置分类'});
+      await nav.getByRole('button', {name:'项目提示词'}).click();
       await editor.waitFor();
       assert.equal(await prompt.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
-      assert.equal(await prompt.getByRole('navigation').count(), 0);
-      assert.equal(await prompt.getByRole('textbox', {name:'工作区名称'}).isVisible(), true);
       await prompt.locator('.prompt-sources').getByText('工作区', {exact:true}).waitFor();
+      await prompt.locator('.settings-back').click();
+      await nav.getByRole('button', {name:'常规'}).click();
+      assert.equal(await prompt.getByRole('textbox', {name:'工作区名称'}).isVisible(), true);
       await prompt.getByRole('button', {name:'关闭', exact:true}).click();
       await prompt.waitFor({state:'detached'});
     } finally { await left.setViewportSize(viewport); }

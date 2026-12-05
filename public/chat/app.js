@@ -1097,8 +1097,7 @@ const openMenu = async (query) => {
 };
 const closeMenu = () => {
   const menu = $("#modelMenu"), trigger = $("#model");
-  const restoreFocus = menu.contains(document.activeElement) &&
-    document.documentElement.dataset.theme === 'light' && matchMedia('(min-width:821px)').matches;
+  const restoreFocus = menu.contains(document.activeElement);
   floatingPanels.delete(menu);
   $("#picker").classList.remove("open");
   trigger.setAttribute("aria-expanded", "false");

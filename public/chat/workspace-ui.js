@@ -336,7 +336,6 @@
 
     function openWorkspaceSettings(d) {
       const c = ui.components;
-      const sectioned = document.documentElement.dataset.theme === 'light' && matchMedia('(min-width:821px)').matches;
       const general = c.section(t('workspace.general'));
       const name = c.input({label:t('workspace.name'),value:d.label});
       name.maxLength = PiChatRules.workspaceNameLength;
@@ -377,11 +376,11 @@
       form.append(name,save,feedback);
       const path = ui.element('div','workspace-directory-row'); path.append(directory,copy);
       general.append(c.group(
-        c.field(t('workspace.fieldName'),{control:form,inline:sectioned}).item,
-        c.field(t('workspace.fieldPath'),{control:path,inline:sectioned}).item,
-        c.field(t('workspace.fieldChats'),{control:ui.element('span','',String((d.sessions || []).length)),inline:sectioned}).item,
+        c.field(t('workspace.fieldName'),{control:form,inline:true}).item,
+        c.field(t('workspace.fieldPath'),{control:path,inline:true}).item,
+        c.field(t('workspace.fieldChats'),{control:ui.element('span','',String((d.sessions || []).length)),inline:true}).item,
       ));
-      return PiPromptSettings.open({request:chatFetch,scope:'project',general,sectioned,extraDirty:dirty,extraBusy:()=>busy,
+      return PiPromptSettings.open({request:chatFetch,scope:'project',general,extraDirty:dirty,extraBusy:()=>busy,
         restoreFocus:()=>$('.workspace-settings-trigger')});
     }
 

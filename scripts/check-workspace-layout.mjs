@@ -152,8 +152,10 @@ test('ordinary controls share the text font and code keeps its monospace font', 
 });
 
 for (const [mode, viewport, isMobile, theme] of [
-  ['phone', { width: 320, height: 560 }, true, 'dark'],
-  ['desktop', { width: 1280, height: 900 }, false, 'light'],
+  ['phone light', { width: 320, height: 560 }, true, 'light'],
+  ['phone dark', { width: 320, height: 560 }, true, 'dark'],
+  ['desktop light', { width: 1280, height: 900 }, false, 'light'],
+  ['desktop dark', { width: 1280, height: 900 }, false, 'dark'],
 ]) {
   test(`workspace entrances and dialogs on ${mode}`, { timeout: 20000 }, async t => {
     const browser = await chromium.launch();
@@ -219,8 +221,17 @@ for (const [mode, viewport, isMobile, theme] of [
     const editor = details.getByRole('textbox', {name:'项目提示词'});
     const categories = details.getByRole('navigation', {name:'设置分类'});
     if (isMobile) {
+      const general = categories.getByRole('button', {name:'常规'});
+      const project = categories.getByRole('button', {name:'项目提示词'});
+      assert.equal(await details.locator('.sheet-body').isVisible(), false);
+      await activate(project);
       await editor.waitFor();
-      assert.equal(await categories.count(), 0);
+      assert.equal(await categories.isVisible(), false);
+      assert.equal(await details.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      await activate(details.locator('.settings-back'));
+      assert.equal(await project.evaluate(el => el === document.activeElement), true);
+      await activate(general);
+      assert.equal(await details.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
     } else {
       const general = categories.getByRole('button', {name:'常规'});
       assert.equal(await general.getAttribute('aria-current'), 'page');
@@ -579,32 +590,41 @@ test('global search opens a dialog from the header icon or shortcut', {timeout:2
   assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
 });
 
-test('desktop light text and search fields share neutral surfaces and blue focus', async t => {
+test('text and search share field states across themes and viewport sizes', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
-  await loadWorkspace(page, 'light');
-  await page.evaluate(() => {
-    const {modal, input, searchField} = PiUI.components;
-    const view = modal({title:'Field colors'});
-    view.body.append(input({label:'Text field'}), searchField({label:'Search field'}).root);
-    view.open();
-  });
-  const text = page.getByRole('textbox', {name:'Text field'});
-  const search = page.getByRole('searchbox', {name:'Search field'});
-  const colors = field => field.evaluate(el => {
-    const style = getComputedStyle(el);
-    return [style.backgroundColor, style.borderColor, style.boxShadow];
-  });
-  await text.hover();
-  const hovered = await colors(text);
-  await search.hover();
-  assert.deepEqual(await colors(search), hovered);
-  await text.focus();
-  const focused = await colors(text);
-  await search.focus();
-  assert.deepEqual(await colors(search), focused);
-  assert.notDeepEqual(focused, hovered);
+  for (const theme of ['light', 'dark']) {
+    for (const [width, isMobile] of [[1280, false], [390, true]]) {
+      const page = await browser.newPage({viewport:{width,height:900},isMobile,hasTouch:isMobile,reducedMotion:'reduce'});
+      await loadWorkspace(page, theme);
+      await page.evaluate(() => {
+        const {modal, input, searchField} = PiUI.components;
+        const view = modal({title:'Field colors'});
+        view.body.append(input({label:'Text field'}), searchField({label:'Search field'}).root);
+        view.open();
+      });
+      const text = page.getByRole('textbox', {name:'Text field'});
+      const search = page.getByRole('searchbox', {name:'Search field'});
+      const colors = field => field.evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.backgroundColor, style.borderColor, style.boxShadow];
+      });
+      const idle = await colors(text);
+      assert.deepEqual(await colors(search), idle);
+      if (!isMobile) {
+        await text.hover();
+        const hovered = await colors(text);
+        await search.hover();
+        assert.deepEqual(await colors(search), hovered);
+      }
+      await text.focus();
+      const focused = await colors(text);
+      await search.focus();
+      assert.deepEqual(await colors(search), focused);
+      assert.notDeepEqual(focused, idle);
+      await page.close();
+    }
+  }
 });
 
 test('selected rows use a background without changing font weight', async t => {
