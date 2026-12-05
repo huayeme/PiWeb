@@ -312,6 +312,10 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-picker-form>.txt{flex:1 1 12rem;min-width:0}
 .workspace-picker-form>.ui-button{max-width:100%;white-space:normal}
 
+@media (min-width:821px){
+  html[data-theme="light"] .workspace-picker-row:has(>button[aria-current="true"]):hover{background:var(--hover)}
+}
+
 @media (min-width:1280px){.wrap{max-width:60rem}}
 @media (min-width:821px){
   body{display:grid;grid-template:var(--app-header-height) minmax(0,1fr) / auto minmax(0,1fr)}

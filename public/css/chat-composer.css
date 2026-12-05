@@ -90,6 +90,9 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .mention-row:has(>.item:active){background:var(--hover)}
 .mention-row .item{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .mention-row>.item:is(:hover,:active,[aria-selected="true"]){background:transparent}
+@media (min-width:821px){
+  html[data-theme="light"] .mention-row:has(>.item[aria-selected="true"]):hover{background:var(--hover)}
+}
 .mention-browse{flex:none}
 
 /* Command and emoji menus */

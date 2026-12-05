@@ -578,3 +578,31 @@ test('global search opens a dialog from the header icon or shortcut', {timeout:2
   await dialog.waitFor({state:'hidden'});
   assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
 });
+
+test('desktop light text and search fields share neutral surfaces and blue focus', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  await loadWorkspace(page, 'light');
+  await page.evaluate(() => {
+    const {modal, input, searchField} = PiUI.components;
+    const view = modal({title:'Field colors'});
+    view.body.append(input({label:'Text field'}), searchField({label:'Search field'}).root);
+    view.open();
+  });
+  const text = page.getByRole('textbox', {name:'Text field'});
+  const search = page.getByRole('searchbox', {name:'Search field'});
+  const colors = field => field.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.backgroundColor, style.borderColor, style.boxShadow];
+  });
+  await text.hover();
+  const hovered = await colors(text);
+  await search.hover();
+  assert.deepEqual(await colors(search), hovered);
+  await text.focus();
+  const focused = await colors(text);
+  await search.focus();
+  assert.deepEqual(await colors(search), focused);
+  assert.notDeepEqual(focused, hovered);
+});
