@@ -1095,7 +1095,15 @@ const openMenu = async (query) => {
   if (!models.length) await loadModels();
   placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true });
 };
-const closeMenu = () => { floatingPanels.delete($("#modelMenu")); $("#picker").classList.remove("open"); $("#model").setAttribute("aria-expanded", "false"); };
+const closeMenu = () => {
+  const menu = $("#modelMenu"), trigger = $("#model");
+  const restoreFocus = menu.contains(document.activeElement) &&
+    document.documentElement.dataset.theme === 'light' && matchMedia('(min-width:821px)').matches;
+  floatingPanels.delete(menu);
+  $("#picker").classList.remove("open");
+  trigger.setAttribute("aria-expanded", "false");
+  if (restoreFocus) trigger.focus({preventScroll:true});
+};
 $("#model").onclick = (e) => { e.stopPropagation(); $("#picker").classList.contains("open") ? closeMenu() : openMenu(); };
 
 const EMOJI = ["😀", "😄", "😁", "😆", "😅", "🤣", "😊", "🙂", "😉", "😍", "🤔", "🤨", "😐", "😴", "😮", "😢", "😭", "😤", "😡", "🥳", "😎", "🤯", "🙏", "👍", "👎", "👌", "✌️", "🤝", "💪", "👀", "🧠", "🔥", "✨", "🎉", "❤️", "💔", "✅", "❌", "⚠️", "❓", "💡", "📌", "🚀", "🐛", "📎", "🖼️", "📝", "⏰"];

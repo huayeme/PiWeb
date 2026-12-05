@@ -371,7 +371,7 @@ test('modal selects stay anchored through the desktop dialog animation', {timeou
   assert.equal(await page.locator('[role="dialog"] .custom-sel').getAttribute('aria-expanded'), 'false');
 });
 
-test('content dialogs share the settings frame while confirmations stay compact', {timeout:15000}, async t => {
+test('desktop light overlays share visual treatment and size to their task', {timeout:15000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
@@ -400,12 +400,19 @@ test('content dialogs share the settings frame while confirmations stay compact'
         modal.open();
         const frame = inspect(modal.dialog);
         modal.dialog.close();
-        modal.dialog.remove();
+        modal.back.remove();
         return frame;
       });
       return {reference,panels};
     });
-    for (const panel of frames.panels) assert.deepEqual(panel, frames.reference);
+    for (const [index, panel] of frames.panels.entries()) {
+      if (index === 1 || index === 3) assert.deepEqual(panel, frames.reference);
+      else {
+        assert.equal(panel.width, index === 0 ? 704 : 672);
+        assert.ok(panel.height < 200 && panel.y >= 12);
+        for (const key of ['radius', 'surface', 'shadow', 'headPadding']) assert.equal(panel[key], frames.reference[key]);
+      }
+    }
     assert.equal(frames.reference.width, 1024);
     assert.equal(frames.reference.height, Math.min(height - 24, 800));
   }
@@ -506,7 +513,7 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
 test('global search opens a dialog from the header icon or shortcut', {timeout:20000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:390,height:800}});
+  const page = await browser.newPage({viewport:{width:390,height:800},reducedMotion:'reduce'});
   page.setDefaultTimeout(5000);
   await loadWorkspace(page, 'light');
   await page.evaluate(() => {
@@ -545,10 +552,12 @@ test('global search opens a dialog from the header icon or shortcut', {timeout:2
 
   await page.setViewportSize({width:1280,height:900});
   await page.keyboard.press('Control+k');
+  const initialField = await input.boundingBox();
   await input.fill('模型');
   await dialog.getByRole('option').first().waitFor();
   const box = await dialog.boundingBox();
   assert.ok(Math.abs(box.x + box.width / 2 - 640) < 1);
+  assert.equal((await input.boundingBox()).y, initialField.y, 'results do not shift the search field');
   await input.press('Escape');
   await dialog.waitFor({state:'hidden'});
   assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
