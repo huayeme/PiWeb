@@ -6,7 +6,7 @@
     const ui = PiUI, c = ui.components, system = scope === 'system';
     const title = system ? t('prompt.system') : t('prompt.project');
     const previousFocus = document.activeElement;
-    const view = c.modal({title:general ? t('workspace.settings') : title, footer:true, onClose:close, className:general ? 'workspace-settings prompt-editor' : 'settings-sheet prompt-editor'});
+    const view = c.modal({title:general ? t('workspace.settings') : title, footer:!general, onClose:close, className:general ? 'workspace-settings prompt-editor' : 'settings-sheet prompt-editor'});
     const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
@@ -28,7 +28,12 @@
       if (busy || closing || extraBusy()) return;
       closing = true;
       try {
-        if ((dirty() || extraDirty()) && !await ui.confirmText(t(general ? 'workspace.discardChanges' : 'prompt.discardClose'), {title:t('manage.discardOk')})) return;
+        if (general) {
+          const items = [extraDirty() && t('workspace.name'), dirty() && title].filter(Boolean);
+          if (items.length && !await ui.confirmText(t('workspace.discardChanges', {items:items.join('、')}), {
+            title:t('manage.discardOk'), okText:t('manage.discardOk'), cancelText:t('workspace.keepEditing'), danger:true,
+          })) return;
+        } else if (dirty() && !await ui.confirmText(t('prompt.discardClose'), {title:t('manage.discardOk')})) return;
         dialog.close();
       } finally { closing = false; }
     }
@@ -49,17 +54,19 @@
     const save = c.button(saveLabel(), {kind:'primary', disabled:true}); save.type = 'submit';
     save.setAttribute('form', form.id);
     const editorHead = ui.element('div', 'prompt-editor-head');
-    editorHead.append(ui.element('h2', 'settings-heading', general ? title : t('prompt.content')), c.toolbar(refresh, reset));
+    const actions = c.toolbar(refresh, reset);
+    if (general) actions.append(save);
+    editorHead.append(ui.element('h2', 'settings-heading', general ? title : t('prompt.content')), actions);
     text.hidden = true;
     editorPane.append(editorHead);
-    if (general) editorPane.append(ui.element('p','workspace-prompt-hint',t('workspace.promptScope')));
+    if (general) editorPane.append(ui.element('p','workspace-prompt-hint',t('workspace.promptScope')),state);
     editorPane.append(editorLoading, text);
     sourcesPane.append(sourceLoading, sourceGroup);
     form.append(editorPane);
     if (!general) form.append(sourcesPane);
     if (general) view.body.append(general);
     view.body.append(form);
-    view.foot.append(state, cancel, save);
+    if (!general) view.foot.append(state, cancel, save);
     const navigator = !general && c.settingsNavigator({...view, pages:[
       {title:'prompt.editor', icon:'rename', content:editorPane},
       {title:'prompt.currentSource', icon:'file', content:sourcesPane},

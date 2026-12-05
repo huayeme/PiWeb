@@ -97,13 +97,13 @@ function showOverlay(back,{focus=null,onEscape=null,dismissOnBackdrop=false}={})
   return {close};
 }
 
-function decision({title, tip='', okText=t('ui.ok'), danger=false, value, notice=false}) {
+function decision({title, tip='', okText=t('ui.ok'), danger=false, value, notice=false, cancelText=t('ui.cancel')}) {
   return new Promise(resolve=>{
     const dialog=element('div','modal-back'+(danger?' danger-confirm':''));
     dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',title);dialog.tabIndex=-1;
     const content=tip||value!==undefined?`<div class="modal-content"><p class="tip">${tip}</p></div>`:'';
     dialog.innerHTML=`<form class="modal"><h3>${esc(title)}</h3>${content}</form>`;
-    const cancelButton=components.button(t('ui.cancel'));
+    const cancelButton=components.button(cancelText);
     const okButton=components.button(okText,{kind:'primary',type:'submit'});
     const acts=element('div','modal-acts ui-toolbar ui-actions-end');
     acts.append(cancelButton,okButton);
@@ -121,7 +121,7 @@ function decision({title, tip='', okText=t('ui.ok'), danger=false, value, notice
 }
 function askConfirm(title,tip,okText,options={}){return decision({title,tip,okText,...options});}
 function askPrompt(title,value=''){return decision({title,value});}
-function confirmText(message,{title=t('ui.confirmTitle'),okText=t('ui.ok'),danger=false}={}){return askConfirm(title,esc(message),okText,{danger});}
+function confirmText(message,{title=t('ui.confirmTitle'),okText=t('ui.ok'),danger=false,cancelText}={}){return askConfirm(title,esc(message),okText,{danger,cancelText});}
 
 function element(tag, cls, text) {
   const node = document.createElement(tag);

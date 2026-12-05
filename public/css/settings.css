@@ -244,5 +244,6 @@
 .workspace-name-form>.txt{flex:1 1 10rem;width:auto;min-width:0}
 .workspace-name-form>.foot-note{flex-basis:100%}
 .workspace-name-form>.foot-note:empty{display:none}
+.workspace-settings .prompt-edit-pane>.foot-note:empty{display:none}
 .workspace-prompt-hint{margin:0;color:var(--dim);font-size:var(--fs-control)}
 @media (min-width:821px){.workspace-settings{width:min(100%,42rem);height:auto}}
