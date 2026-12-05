@@ -433,6 +433,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.equal(await prompt.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
       assert.equal(await prompt.getByRole('navigation').count(), 0);
       assert.equal(await prompt.getByRole('textbox', {name:'工作区名称'}).isVisible(), true);
+      await prompt.locator('.prompt-sources').getByText('工作区', {exact:true}).waitFor();
       await prompt.getByRole('button', {name:'关闭', exact:true}).click();
       await prompt.waitFor({state:'detached'});
     } finally { await left.setViewportSize(viewport); }
@@ -596,12 +597,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await prompt.getByRole('navigation').count(), 0);
     assert.equal(await prompt.locator('.sheet-foot').count(), 0);
     const sources = prompt.locator('.prompt-sources');
-    assert.equal(await sources.evaluate(el => el.open), false);
-    await sources.getByText('加载来源', {exact:true}).click();
+    await sources.getByRole('heading', {name:'加载来源'}).waitFor();
+    assert.equal(await sources.locator('summary').count(), 0);
     await sources.getByText('工作区', {exact:true}).waitFor();
     assert.equal(await editor.isVisible(), true);
     await sources.getByRole('button', {name:'重新读取', exact:true}).click();
-    await sources.getByText('加载来源', {exact:true}).click();
     await editor.fill('Fixture system prompt');
     const [promptSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/prompt-settings' && response.request().method() === 'POST'),

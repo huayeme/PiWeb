@@ -16,8 +16,8 @@
     const sourceGroup = c.group();
     const sourceRow = (label, value) => c.field(label, {inline:true, control:ui.element('span', 'set-note', value)}).item;
     const editorPane = ui.element('section', 'set-sec prompt-edit-pane');
-    const sourcesPane = ui.element('details','prompt-sources');
-    sourcesPane.append(ui.element('summary','ui-nav-row',t('prompt.currentSource')));
+    const sourcesPane = ui.element('section','prompt-sources');
+    sourcesPane.append(ui.element('h3','prompt-sources-title',t('prompt.currentSource')));
     const editorLoading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
     editorLoading.setAttribute('aria-hidden', 'true');
     editorLoading.innerHTML = '<span class="ui-skeleton-bar"></span>'.repeat(4);
