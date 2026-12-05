@@ -13,7 +13,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.6.1",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "katex": "^0.19.1",
     "node-signet": "file:vendor/node-signet-1.0.0.tgz",
     "sherpa-onnx-node": "1.13.8"

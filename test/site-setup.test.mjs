@@ -99,6 +99,7 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
   const bScope = { headers:target };
   assert.equal((await request(workspaceRequest('/api/dirs/rename', bId), {...bScope,data:{workspaceId:bId,name:'Workspace B'}})).status, 200);
   const search = (id, scope) => request(workspaceRequest('/api/sessions?q=scope-needle', id), scope);
+  await mkdir(join(dir, 'sessions'), {recursive:true});
   const fixtures = [['search-a', a], ['search-b', b], ['search-archived', b]];
   for (const [id, cwd] of fixtures) {
     const entries = [

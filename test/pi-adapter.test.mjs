@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createPiAdapter } from '../core/pi-adapter.mjs';
+import { createSavedChat } from '../features/chat/new-chat.mjs';
 import { createSessionCommands } from '../features/chat/session-commands.mjs';
 
 test('Pi adapter preserves custom session storage and resolves model references', async t => {
@@ -15,6 +16,18 @@ test('Pi adapter preserves custom session storage and resolves model references'
   const manager = pi.SessionManager.create(dir, sessions);
   assert.equal(manager.getSessionDir(), sessions);
   assert.equal(manager.getCwd(), dir);
+  const saved = createSavedChat(pi.SessionManager, dir, sessions);
+  const source = saved.getSessionFile();
+  const timestamp = Date.now();
+  const message = {type:'message', id:'fixture-entry', parentId:null, timestamp:new Date(timestamp).toISOString(), message:{role:'user', content:'saved prompt', timestamp}};
+  await appendFile(source, JSON.stringify(message) + '\n');
+  const reopened = pi.SessionManager.open(source, sessions);
+  assert.equal(reopened.getSessionId(), saved.getSessionId());
+  const entry = reopened.appendCustomEntry('test', {value:'persisted'});
+  const fork = reopened.createBranchedSession(entry);
+  assert.notEqual(fork, source);
+  assert.equal(dirname(fork), sessions);
+  assert.equal(pi.SessionManager.open(fork, sessions).getBranch().at(-1).data.value, 'persisted');
   const model = {provider:'test-provider', id:'test-model'};
   assert.equal(await pi.findExactModelReferenceMatch('test-provider/test-model', [model]), model);
   assert.equal(await pi.findExactModelReferenceMatch('missing', [model]), undefined);
