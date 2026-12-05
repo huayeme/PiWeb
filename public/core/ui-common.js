@@ -363,7 +363,7 @@ const components = Object.freeze({
       guide.append(sample);
     }
     input.setAttribute('aria-describedby',[id,input.getAttribute('aria-describedby')].filter(Boolean).join(' '));
-    field.append(control,guide);
+    field.append(guide,control);
     return field;
   },
   passwordToggle(input) {

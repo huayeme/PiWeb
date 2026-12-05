@@ -78,9 +78,10 @@
 .ui-guided-field{width:100%;min-width:0;border:1px solid transparent;border-radius:var(--radius-control);background:var(--fill);transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
 .ui-guided-field:focus-within{border-color:var(--blue);box-shadow:var(--ring);background:var(--card)}
 .ui-guided-field:has(:is(.txt,.ta)[aria-invalid="true"]){border-color:var(--red);box-shadow:var(--ring-danger)}
-.ui-guided-field :is(.txt,.ta){display:block;border:0;background:transparent}
+.ui-guided-field :is(.txt,.ta){display:block;border:0;background:transparent;text-align:start}
+.ui-guided-field>.ta{padding-block-start:var(--space-3)}
 .ui-guided-field :is(.txt,.ta):is(:focus,[aria-invalid="true"]){box-shadow:none}
-.ui-field-guide{display:grid;gap:var(--space-2);padding:var(--space-1) var(--space-6) var(--space-5);font:400 var(--fs-caption)/var(--lh-note) var(--font);color:var(--dim);overflow-wrap:anywhere}
+.ui-field-guide{display:grid;gap:var(--space-2);padding:var(--space-5) var(--space-6) 0;font:400 var(--fs-caption)/var(--lh-note) var(--font);color:var(--dim);text-align:start;overflow-wrap:anywhere}
 .ui-field-example{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-2)}
 .ui-field-example code{font:inherit;font-family:var(--mono);white-space:pre-wrap}
 

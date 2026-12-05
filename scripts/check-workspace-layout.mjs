@@ -153,7 +153,7 @@ test('ordinary controls share the text font and code keeps its monospace font', 
   assert.deepEqual(fonts, {step:true, placeholder:true, digits:'tabular-nums', chip:true, code:true, patterns:true, chineseHint:true, sharedCjk:true});
 });
 
-test('settings keep format guidance and examples visible beside the editable value', {timeout:30000}, async t => {
+test('settings place format guidance and examples at the top left of the field', {timeout:30000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const examples = new Map([
@@ -192,6 +192,21 @@ test('settings keep format guidance and examples visible beside the editable val
         assert.equal(await guide.locator('.ui-field-hint').isVisible(), true);
         assert.equal(await guide.locator('.ui-field-example span').textContent(), '示例：');
         assert.equal(await guide.locator('code').textContent(), example);
+        const position = await guide.evaluate(el => {
+          const field = el.parentElement;
+          const input = field.querySelector('textarea');
+          const guide = el.getBoundingClientRect();
+          const editor = input.getBoundingClientRect();
+          const hint = el.querySelector('.ui-field-hint');
+          const text = document.createRange();
+          text.selectNodeContents(hint);
+          return {
+            onTop: guide.top === field.getBoundingClientRect().top + field.clientTop,
+            beforeEditor: guide.bottom <= editor.top,
+            leftAligned: Math.abs(text.getBoundingClientRect().left - editor.left - parseFloat(getComputedStyle(input).paddingLeft)) < 1,
+          };
+        });
+        assert.deepEqual(position, {onTop:true, beforeEditor:true, leftAligned:true});
         await input.fill(example);
         await input.blur();
         assert.equal(await input.inputValue(), example);
