@@ -814,7 +814,7 @@
       'settings.images.blockImages.label': "禁止向模型发送图片",
       'settings.showThinking.label': "显示思考过程",
       'settings.detectInputDevice.label': "手机和平板上按回车换行",
-      'settings.detectInputDevice.desc': "常用手机或平板写多行消息？打开后，按回车只换行，点「发送」才会发出。电脑上的用法不变。",
+      'settings.detectInputDevice.desc': "用手机或平板写多行消息时开启，避免按回车误发。",
       'settings.readParentAgents.label': "读取上级目录提示词",
       'settings.defaultThinkingLevel.labels.off': "不思考",
       'settings.defaultThinkingLevel.labels.minimal': "极低",
