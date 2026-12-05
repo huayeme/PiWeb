@@ -170,6 +170,7 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.equal(await switcher.getAttribute('title'), '切换工作区');
     assert.equal(await page.locator('.workspace-identity > .name').textContent(), 'PiWeb');
     assert.equal(await switcher.locator('svg').count(), 1);
+    assert.notEqual(await summary.innerHTML(), await page.locator('#settings').innerHTML());
     const activate = locator => isMobile ? locator.tap() : locator.click();
     const sidebar = page.locator('#side');
     const header = page.locator('body > header');

@@ -156,7 +156,7 @@
       trigger.innerHTML = ui.icons.more;
       const settings = ui.element('button', 'session-settings-action');
       settings.type = 'button'; settings.title = settings.ariaLabel = t('sidebar.sessionSettings');
-      settings.innerHTML = ui.icons.settings;
+      settings.innerHTML = ui.icons.workspaceSettings;
       settings.onclick = async () => {
         if (s.current) closeNav();
         if (s.current || await select()) onSessionSettings?.(s.id, trigger);
@@ -318,13 +318,13 @@
         name.title = d.label;
         const switcher = ui.element('button','ghost workspace-switch');
         switcher.type = 'button';
-        switcher.innerHTML = ui.icons.swap;
+        switcher.innerHTML = ui.icons.workspaceSwitch;
         switcher.title = switcher.ariaLabel = t('workspace.switch');
         switcher.setAttribute('aria-haspopup','dialog');
         switcher.onclick = () => {closeSessionMenus(); openDirDialog(switcher);};
         const path = ui.element('span','dir-path',shortPath(d.dir)); path.title = d.dir;
         const settings = ui.element('button','ghost workspace-settings-trigger');
-        settings.type = 'button'; settings.innerHTML = ui.icons.settings;
+        settings.type = 'button'; settings.innerHTML = ui.icons.workspaceSettings;
         settings.title = settings.ariaLabel = t('workspace.settings');
         settings.setAttribute('aria-haspopup','dialog');
         settings.onclick = () => {closeSessionMenus(); void openWorkspaceSettings(d);};
