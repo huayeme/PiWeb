@@ -63,7 +63,7 @@
       view.body.append(form);
       view.foot.append(note, save);
 
-      function field(key, label, control, {hint, example, required = false, secret = false} = {}) {
+      function field(key, label, control, {hint, required = false, secret = false} = {}) {
         control.id = `custom-provider-${key}`;
         control.required = required;
         const f = c.field(label, {control});
@@ -79,7 +79,7 @@
         target.setAttribute('aria-describedby', error.id);
         fields.set(key, {error, control:target});
         const input = secret ? c.passwordToggle(control) : control;
-        if (hint || example) f.control.append(c.guidedField(control, {id:`${control.id}-hint`, hint, example, control:input}));
+        if (hint) f.control.append(c.guidedField(control, {id:`${control.id}-hint`, hint, control:input}));
         return f.item;
       }
       function input(value, max) {
@@ -103,12 +103,13 @@
         api = c.select({label:t('custom.api'), value:current?.api, options:apiTypes.map(([value,text]) => ({value,text}))});
         baseUrl = input(current?.baseUrl ?? '', 2048);
         baseUrl.type = 'url';
+        baseUrl.placeholder = 'https://example.com/v1';
         apiKey = input('', 4096);
         apiKey.autocomplete = 'new-password';
         section(t('custom.connection'),
           field('name', t('custom.name'), name, {required:true}),
           field('api', t('custom.api'), api, {required:true}),
-          field('baseUrl', t('custom.baseUrl'), baseUrl, {required:true, hint:t('custom.baseUrlHint'), example:'https://example.com/v1'}),
+          field('baseUrl', t('custom.baseUrl'), baseUrl, {required:true}),
           field('apiKey', t('site.apiKey'), apiKey, {secret:true, hint:t(current?.hasKey ? 'custom.keepKey' : 'custom.optionalKey')}));
         const models = section(t('custom.models'));
         const rows = models.lastElementChild;

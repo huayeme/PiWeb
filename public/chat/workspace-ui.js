@@ -56,7 +56,7 @@
         const view = ui.components.modal({title:t('history.title'),label:t('history.title'),className:'history-dialog ui-dialog', sheet:false});
         const dialog = view.dialog;
         view.body.classList.add('ui-stack');
-        view.body.innerHTML = `<div class="set-note">${esc(t('history.archivedHint'))}</div><div class="history-list"></div>`;
+        view.body.append(ui.element('div','history-list'));
         renderHistory(dialog,data);
         historyDialog = dialog;
         dialog.addEventListener('close', () => { historyVersion++; if (historyDialog === dialog) historyDialog = null; dialog.remove(); });

@@ -774,9 +774,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.equal(await dialog.getByLabel('基础 URL').getAttribute('aria-invalid'), 'true');
       assert.equal(await dialog.getByLabel('服务商名称').inputValue(), '测试模型服务商');
       await dialog.getByLabel('基础 URL').fill('http://127.0.0.1:1/v1');
-      assert.equal(await dialog.locator('#custom-provider-baseUrl-hint code').textContent(), 'https://example.com/v1');
+      assert.equal(await dialog.getByLabel('基础 URL').getAttribute('placeholder'), 'https://example.com/v1');
+      assert.equal(await dialog.locator('#custom-provider-baseUrl-hint').count(), 0);
       await dialog.getByLabel('API 密钥', {exact:true}).fill('custom-fixture-secret');
-      assert.equal(await dialog.getByText('接口无需认证时可留空。').isVisible(), true);
+      assert.equal(await dialog.getByText('接口不要求身份验证时，此项可留空。').isVisible(), true);
       const body = dialog.locator('.sheet-body');
       assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true);
       await save.click();

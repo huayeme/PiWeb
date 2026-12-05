@@ -209,7 +209,7 @@
         },
         onNotify(e) {
           if (e.type === "auth_url") {
-            addStep(t('acc.openUrl'), e.url, { link: e.url, hint: e.instructions || t('acc.authorizeHint') });
+            addStep(t('acc.openUrl'), e.url, { link: e.url, hint: e.instructions });
             setWait(t('acc.waitingAuth'));
           } else if (e.type === "device_code") {
             const box = addStep(t('acc.openUrl'), e.verificationUri, { link: e.verificationUri });
