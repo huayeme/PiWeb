@@ -24,6 +24,7 @@ const scripts = new Map([
   ['/settings/prompt-rules.js', new URL('settings/prompt-rules.js', publicDir)],
   ['/settings/prompt-settings.js', new URL('settings/prompt-settings.js', publicDir)],
   ['/settings/settings-presentation.js', new URL('settings/settings-presentation.js', publicDir)],
+  ['/settings/settings-ui.js', new URL('settings/settings-ui.js', publicDir)],
 ]);
 const html = (await readFile(new URL('index.html', publicDir), 'utf8'))
   .replace(/<script src="([^"]+)"><\/script>/g, (tag, src) => scripts.has(src) ? tag : '')
@@ -149,6 +150,55 @@ test('ordinary controls share the text font and code keeps its monospace font', 
     };
   });
   assert.deepEqual(fonts, {step:true, placeholder:true, digits:'tabular-nums', chip:true, code:true, patterns:true, chineseHint:true, sharedCjk:true});
+});
+
+test('system and workspace settings keep matching navigation rows when only one list scrolls', {timeout:20000}, async t => {
+  const browser = await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars']});
+  t.after(() => browser.close());
+  for (const [viewport, isMobile] of [[{width:1024,height:340},false], [{width:390,height:460},true]]) {
+    const page = await browser.newPage({viewport, isMobile, hasTouch:isMobile, reducedMotion:'reduce'});
+    try {
+      await loadWorkspace(page, isMobile ? 'dark' : 'light');
+      if (isMobile) await page.locator('#nav').tap();
+      const measure = locator => locator.evaluate(nav => {
+        const [first, second] = nav.querySelectorAll('.settings-nav-item');
+        const n = nav.getBoundingClientRect(), a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+        const {borderRadius, backgroundColor} = getComputedStyle(first);
+        return {
+          size:[a.width, a.height], borderRadius, backgroundColor,
+          insets:[a.left - n.left, n.right - a.right], gap:b.top - a.bottom,
+        };
+      });
+      await page.locator('.workspace-settings-trigger').click();
+      const workspace = page.locator('.workspace-settings');
+      const workspaceNav = workspace.locator('.settings-nav');
+      await workspaceNav.waitFor();
+      await workspace.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+      assert.equal(await workspaceNav.evaluate(el => el.scrollHeight > el.clientHeight), false);
+      const workspaceRow = await measure(workspaceNav);
+      await workspace.locator('.x').click();
+      await page.mouse.move(viewport.width - 1, viewport.height - 1);
+
+      await page.evaluate(() => {
+        window.PiCustomProviders = {append() {}};
+        PiSettingsUI.create({
+          ui:PiUI, request:async () => Response.json({}), data:{read:async () => ({error:'fixture'})},
+          accounts:{attachHost() {}, append() {}, close() {}},
+        }).open();
+      });
+      const system = page.locator('.settings-sheet:not(.workspace-settings)');
+      const systemNav = system.locator('.settings-nav');
+      await system.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+      assert.equal(await systemNav.evaluate(el => el.scrollHeight > el.clientHeight), true);
+      assert.deepEqual(await measure(systemNav), workspaceRow);
+      assert.deepEqual(workspaceRow.insets, [16, 16]);
+      assert.equal(workspaceRow.gap, 16);
+      await systemNav.locator('button').last().scrollIntoViewIfNeeded();
+      assert.ok(await systemNav.evaluate(el => el.scrollTop > 0));
+    } finally {
+      await page.close();
+    }
+  }
 });
 
 for (const [mode, viewport, isMobile, theme] of [
