@@ -182,16 +182,17 @@ for (const [mode, viewport, isMobile, theme] of [
     const headerBox = await header.boundingBox();
     assert.equal(sideBox.y, headerBox.y, 'sidebar starts at the top of the header');
     if (!isMobile) assert.equal(sideBox.x + sideBox.width, headerBox.x, 'desktop header starts after sidebar');
+    const switchBox = await switcher.boundingBox();
     const menuBox = await summary.boundingBox();
     const toggleBox = await sideToggle.boundingBox();
-    assert.ok(toggleBox.x >= menuBox.x + menuBox.width, 'sidebar toggle sits to the right of workspace actions');
+    assert.ok(switchBox.x + switchBox.width <= menuBox.x && menuBox.x + menuBox.width <= toggleBox.x, 'sidebar header actions appear in order without overlap');
+    const centerX = box => box.x + box.width / 2;
     const centerY = box => box.y + box.height / 2;
-    assert.equal(centerY(menuBox), centerY(headerBox), 'workspace actions align to the header centerline');
-    assert.equal(centerY(toggleBox), centerY(headerBox), 'sidebar toggle aligns to the header centerline');
+    assert.equal(centerX(menuBox) - centerX(switchBox), centerX(toggleBox) - centerX(menuBox), 'sidebar header icons have even horizontal spacing');
+    for (const box of [switchBox, menuBox, toggleBox]) assert.equal(centerY(box), centerY(headerBox), 'sidebar header actions share the header centerline');
     const [sessionActionBox, recentActionBox, settingsBox, logoutBox, avatarBox] = await Promise.all(
       ['.session-more', '#recentActions', '.sidebar-account #settings', '#siteLogout', '.sidebar-account-avatar'].map(selector => sidebar.locator(selector).boundingBox()),
     );
-    const centerX = box => box.x + box.width / 2;
     for (const box of [sessionActionBox, recentActionBox, logoutBox]) assert.equal(centerX(box), centerX(toggleBox), 'right-column actions align');
     assert.equal(centerX(settingsBox), centerX(menuBox), 'settings aligns with workspace actions');
     assert.ok(centerX(settingsBox) < centerX(logoutBox), 'settings is to the left of logout');

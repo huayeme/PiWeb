@@ -145,7 +145,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .session-menu button:disabled,.session-archive-action:disabled{opacity:.5;cursor:default}
 .session-menu button svg,.session-archive-action svg{width:var(--action-icon);height:var(--action-icon);flex:none}
 .session-menu .session-star-action[aria-pressed="true"] svg{color:var(--star);fill:currentColor}
-.workspace-identity{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,var(--action-size));width:100%;gap:var(--row-text-gap);align-items:center}
+.workspace-identity{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,var(--action-size));width:100%;gap:var(--row-text-gap) var(--sidebar-icon-gap);align-items:center}
 .workspace-identity .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-identity .dir-path{grid-column:1 / -1;grid-row:2;font-size:var(--fs-caption);font-weight:400;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-identity .workspace-settings-trigger{grid-column:3;grid-row:1}
