@@ -400,14 +400,17 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await page.locator('body.nav').count(), 1);
     await page.locator('#newChat').tap();
     await page.waitForFunction(oldId => window.chatSessionId && window.chatSessionId !== oldId, leftId);
-    await page.locator('#chat .empty').waitFor();
+    const emptyChat = page.locator('#chat .empty');
+    await emptyChat.getByText('从你的想象，到世界现象。', {exact:true}).waitFor();
+    const composer = page.getByRole('textbox', {name:'消息输入', exact:true});
+    assert.equal(await composer.getAttribute('placeholder'), '今天想做点什么？');
     await page.locator('body.nav').waitFor({state:'detached'});
     assert.equal(await page.locator('#backdrop').evaluate(el => getComputedStyle(el).pointerEvents), 'none');
 
     await t.test('an empty branch panel stays empty after returning to the app', async () => {
       const branchResponse = () => page.waitForResponse(res => new URL(res.url()).pathname === '/api/tree' && res.ok());
       const [initial] = await Promise.all([branchResponse(), page.locator('#treePreviewToggle').tap()]);
-      const empty = page.locator('#treePreview').getByText('发送消息后将显示会话分支', {exact:true});
+      const empty = page.locator('#treePreview').getByText('开始对话后，就能在这里查看分支。', {exact:true});
       await empty.waitFor();
       const [resumed] = await Promise.all([branchResponse(), page.evaluate(() => {
         Object.defineProperty(document, 'hidden', {configurable:true, value:true});
