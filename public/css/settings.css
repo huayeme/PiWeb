@@ -229,6 +229,7 @@
  .settings-layout.settings-detail>.sheet-body,.settings-layout.settings-searching>.sheet-body{display:block}
  .settings-layout.settings-searching>.settings-sidebar{flex:none}
  .settings-layout.settings-searching .settings-nav{display:none}
+ :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head{padding-inline-start:var(--space-2);gap:var(--space-2)}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
  :is(.settings-sheet,.settings-navigator):has(.settings-detail:not(.settings-searching)) .settings-back,.settings-nav-arrow{display:grid}
