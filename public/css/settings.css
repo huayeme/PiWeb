@@ -56,7 +56,7 @@
 .set-ctl>*{min-width:0;max-width:100%}
 .set-ctl>.ui-segmented{width:100%}
 .sheet .acc-row .src{font-size:var(--fs-caption)}
-:is(.set-desc,.set-note,.set-err,.prompt-scope-hint){font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim);overflow-wrap:anywhere}
+:is(.set-desc,.set-note,.set-err){font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim);overflow-wrap:anywhere}
 .set-desc,.set-err{margin-block:var(--space-3) 0}
 .set-err{color:var(--red)}
 .stack{display:flex;flex-direction:column;gap:var(--space-3);width:100%}
@@ -236,7 +236,6 @@
 .workspace-name-form>.foot-note{flex-basis:100%}
 .workspace-name-form>.foot-note:empty{display:none}
 .prompt-edit-pane>.foot-note:empty{display:none}
-.prompt-scope-hint{margin:0}
 .prompt-editor .prompt-sources{padding-top:var(--space-3)}
 .prompt-sources>.set-group{--preference-row-inline:var(--space-8)}
 .prompt-sources-title{margin:0 0 var(--space-3);font-size:var(--fs-control);font-weight:600;line-height:var(--lh-control)}

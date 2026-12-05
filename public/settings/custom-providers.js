@@ -110,7 +110,7 @@
           field('name', t('custom.name'), name, {required:true}),
           field('api', t('custom.api'), api, {required:true}),
           field('baseUrl', t('custom.baseUrl'), baseUrl, {required:true}),
-          field('apiKey', t('site.apiKey'), apiKey, {secret:true, hint:t(current?.hasKey ? 'custom.keepKey' : 'custom.optionalKey')}));
+          field('apiKey', t('site.apiKey'), apiKey, {secret:true, hint:current?.hasKey ? t('custom.keepKey') : undefined}));
         const models = section(t('custom.models'));
         const rows = models.lastElementChild;
         const modelNote = el('p', 'set-err'); modelNote.hidden = true;

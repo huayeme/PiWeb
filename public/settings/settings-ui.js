@@ -84,11 +84,11 @@
         case "list":
         case "tools": {
           if (s.type === "tools") {
-            const wrap=ui.components.chips({label:s.label,options:SET.toolChoices||[],values:norm(draft[s.key])||[],onChange:set});
-            const hint = document.createElement("div");
-            hint.className = "set-note";
-            hint.textContent = isSet(s) ? t('settings.onlySelectedTools') : t('settings.allTools');
+            const wrap=ui.components.chips({label:s.label,options:SET.toolChoices||[],values:norm(draft[s.key])||[],onChange:value=>{set(value);showDefault();}});
+            const hint = ui.element('div', 'set-note', t('settings.allTools'));
+            const showDefault = () => { hint.hidden = isSet(s); };
             wrap.appendChild(hint);
+            showDefault();
             return wrap;
           }
           const ta = document.createElement("textarea");

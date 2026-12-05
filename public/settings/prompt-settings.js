@@ -46,10 +46,9 @@
     const editorHead = ui.element('div', 'prompt-editor-head');
     const heading = ui.element('h2','settings-heading',general ? title : t('prompt.content'));
     editorHead.append(heading, c.toolbar(reset, save));
-    const hint = ui.element('p','prompt-scope-hint',t(system ? 'prompt.systemScope' : 'workspace.promptScope'));
     const retry = c.button(t('common.retry'), {onClick:load}); retry.hidden = true;
     text.hidden = true;
-    editorPane.append(editorHead, hint, state, retry, editorLoading, text, sourcesPane);
+    editorPane.append(editorHead, state, retry, editorLoading, text, sourcesPane);
     sourcesPane.append(sourceGroup);
     sourcesPane.hidden = true;
     form.append(editorPane);

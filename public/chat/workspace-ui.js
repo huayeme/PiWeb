@@ -396,7 +396,7 @@
       const list = ui.element('div','workspace-picker-list');
       const history = c.section(t('workspace.history'));
       const more = c.button(t('workspace.expandAll'), {onClick:() => { expanded = !expanded; render(); more.focus(); }});
-      const search = c.searchField({label:t('workspace.searchLabel'),placeholder:t('workspace.searchPlaceholder'),onChange:() => render()});
+      const search = c.searchField({label:t('workspace.searchLabel'),onChange:() => render()});
       search.root.classList.add('workspace-picker-search');
       history.append(search.root,list,more);
 
