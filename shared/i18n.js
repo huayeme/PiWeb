@@ -323,8 +323,6 @@
       'prompt.editor': "编辑",
       'prompt.content': "提示词内容",
       'prompt.discardClose': "提示词尚未保存。是否放弃修改并关闭？",
-      'prompt.reload': "重新读取",
-      'prompt.reloadConfirm': "重新读取将丢弃尚未保存的修改。是否继续？",
       'prompt.resetDefault': "恢复 Pi 默认提示词",
       'prompt.resetConfirm': "是否恢复 Pi 默认系统提示词？保存后生效。",
       'prompt.resetHint': "保存后将恢复 Pi 默认提示词",

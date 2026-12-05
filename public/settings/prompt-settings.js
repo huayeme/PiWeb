@@ -37,10 +37,6 @@
     }
     const form = ui.element('form', 'ui-preferences settings-content');
     form.id = 'prompt-settings-form';
-    const refresh = c.button(t('prompt.reload'), {onClick:async () => {
-      if (dirty() && !await ui.confirmText(t('prompt.reloadConfirm'))) return;
-      await load();
-    }});
     const reset = c.button(t(system ? 'prompt.resetDefault' : 'workspace.resetPrompt'), {kind:'danger', onClick:async () => {
       if (!await ui.confirmText(t(system ? 'prompt.resetConfirm' : 'workspace.resetPromptConfirm'), {title:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), okText:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), danger:true})) return;
       resetDraft = system; text.value = ''; changed(); state.textContent = t(system ? 'prompt.resetHint' : 'workspace.resetPromptHint');
@@ -51,10 +47,10 @@
     const heading = ui.element('h2','settings-heading',general ? title : t('prompt.content'));
     editorHead.append(heading, c.toolbar(reset, save));
     const hint = ui.element('p','prompt-scope-hint',t(system ? 'prompt.systemScope' : 'workspace.promptScope'));
-    const retry = c.button(t('prompt.reload'), {onClick:load}); retry.hidden = true;
+    const retry = c.button(t('common.retry'), {onClick:load}); retry.hidden = true;
     text.hidden = true;
     editorPane.append(editorHead, hint, state, retry, editorLoading, text, sourcesPane);
-    sourcesPane.append(sourceGroup, c.toolbar(refresh));
+    sourcesPane.append(sourceGroup);
     sourcesPane.hidden = true;
     form.append(editorPane);
     if (sectioned) {
@@ -73,7 +69,7 @@
     text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
     function lock(value) {
       busy = value; dialog.setAttribute('aria-busy', String(value));
-      for (const button of [view.close, refresh, retry, reset]) button.disabled = value;
+      for (const button of [view.close, retry, reset]) button.disabled = value;
       text.disabled = value || !saved;
       reset.disabled = value || !saved?.exists;
       changed();

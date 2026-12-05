@@ -617,7 +617,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await sources.getByText('工作区', {exact:true}).waitFor();
     await assertSourceInsets(prompt);
     assert.equal(await editor.isVisible(), true);
-    await sources.getByRole('button', {name:'重新读取', exact:true}).click();
+    assert.equal(await sources.getByRole('button').count(), 0);
     await editor.fill('Fixture system prompt');
     const [promptSaved] = await Promise.all([
       left.waitForResponse(response => new URL(response.url()).pathname === '/api/prompt-settings' && response.request().method() === 'POST'),

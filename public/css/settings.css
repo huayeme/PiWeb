@@ -251,7 +251,6 @@
 .prompt-editor .prompt-sources{border-top:1px solid var(--hair);padding-top:var(--space-3)}
 .prompt-sources>.set-group{--preference-row-inline:var(--space-8)}
 .prompt-sources-title{margin:0 0 var(--space-3);font-size:var(--fs-control);font-weight:600}
-.prompt-sources>.ui-toolbar{margin-top:var(--space-4)}
 @media (min-width:821px){
   .prompt-editor:not(.settings-sheet){width:min(100%,42rem);height:auto}
   html[data-theme="light"] .prompt-editor:not(.settings-sheet) :is(.settings-heading,.set-sec-head .st){font-size:var(--fs-body)}
