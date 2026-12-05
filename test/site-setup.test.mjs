@@ -439,11 +439,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const prompt = left.getByRole('dialog', {name:'工作区设置', exact:true});
       const editor = prompt.getByRole('textbox', {name:'项目提示词', exact:true});
       const nav = prompt.getByRole('navigation', {name:'设置分类'});
+      assert.equal(await nav.locator('[aria-current]').count(), 0);
       await nav.getByRole('button', {name:'项目提示词'}).click();
       await editor.waitFor();
       assert.equal(await prompt.locator('.sheet-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
       await prompt.locator('.prompt-sources').getByText('工作区', {exact:true}).waitFor();
       await prompt.locator('.settings-back').click();
+      assert.equal(await nav.locator('[aria-current]').count(), 0);
       await nav.getByRole('button', {name:'常规'}).click();
       assert.equal(await prompt.getByRole('textbox', {name:'工作区名称'}).isVisible(), true);
       await prompt.getByRole('button', {name:'关闭', exact:true}).click();
@@ -806,6 +808,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await trigger.click();
     await current.getByRole('button', {name:'会话设置', exact:true}).click();
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['成员', '模型与权限', '会话操作']);
+    assert.equal(await nav.locator('[aria-current]').count(), 0);
     assert.ok(await dialog.locator('.set-group').evaluateAll(groups =>
       groups.length > 0 && groups.every(group => getComputedStyle(group).borderTopWidth === '0px')));
     const ai = dialog.locator('[data-member-id="ai"]');

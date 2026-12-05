@@ -505,15 +505,19 @@ const components = Object.freeze({
 
     const buttons = new Map();
     let selected;
+    function syncCurrentPage() {
+      const current = !compact.matches || layout.classList.contains('settings-detail') ? selected : null;
+      for (const [item, button] of buttons) {
+        if (item === current) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+    }
     function select(page, {showDetail = true, focus = false} = {}) {
       selected = page;
       detail.textContent = t(page.title);
-      for (const [item, button] of buttons) {
-        if (item === page) button.setAttribute('aria-current', 'page');
-        else button.removeAttribute('aria-current');
-        item.content.hidden = item !== page;
-      }
+      for (const item of buttons.keys()) item.content.hidden = item !== page;
       layout.classList.toggle('settings-detail', showDetail);
+      syncCurrentPage();
       onSelect?.(page);
       body.scrollTop = 0;
       if (focus && compact.matches) (showDetail ? detail : buttons.get(page)).focus({preventScroll:true});
@@ -532,6 +536,7 @@ const components = Object.freeze({
     }
     back.onclick = () => {
       layout.classList.remove('settings-detail');
+      syncCurrentPage();
       buttons.get(selected)?.focus({preventScroll:true});
     };
     dialog.addEventListener('keydown', event => {
@@ -539,9 +544,14 @@ const components = Object.freeze({
       event.preventDefault();
       back.click();
     });
-    select(pages[0], {showDetail:false});
+    function reset(options) {
+      compact.addEventListener('change', syncCurrentPage);
+      select(pages[0], options);
+    }
+    dialog.addEventListener('close', () => compact.removeEventListener('change', syncCurrentPage));
+    reset({showDetail:false});
     return {
-      reset: options => select(pages[0], options),
+      reset,
       setDisabled: value => { for (const button of buttons.values()) button.disabled = value; },
     };
   },
