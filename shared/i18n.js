@@ -168,6 +168,7 @@
       'status.output': "输出",
       'status.error': "异常",
       'model.search': "搜索模型",
+      'model.searchPlaceholder': "搜索提供商或者模型",
       'model.noMatch': "未找到与「{query}」匹配的模型",
       'model.none': "未配置模型",
       'model.empty': "当前无可用模型。请前往「设置 → 服务商与模型」添加。",
