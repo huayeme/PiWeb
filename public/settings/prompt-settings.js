@@ -1,3 +1,4 @@
+import { expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiPromptRules } from './prompt-rules.js';
@@ -93,9 +94,7 @@ export const PiPromptSettings = (() => {
     }
     async function call(options) {
       const response = await request('/api/prompt-settings' + (options ? '' : '?' + new URLSearchParams({scope})), options);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || t('prompt.opFailed'));
-      return data;
+      return expectApiJson(response, {fallback:'prompt.opFailed', validate:data => typeof data.content === 'string' && Array.isArray(data.sources)});
     }
     async function load() {
       if (busy) return;

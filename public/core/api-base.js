@@ -1,3 +1,4 @@
+import { apiNetworkError } from './api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from './workspace-link.js';
 
@@ -20,7 +21,7 @@ export const PiApi = (() => {
       const token = csrf();
       if (token) headers.set('x-csrf-token', token);
     }
-    const response = await window.fetch(isRequest ? input : target, { ...init, headers });
+    const response = await window.fetch(isRequest ? input : target, { ...init, headers }).catch(error => { throw apiNetworkError(error); });
     if (response.headers.has('x-pi-site-entry')) {
       location.replace('/setup.html' + PiWorkspaceLink.search(location.search));
       throw new Error(t('auth.sessionExpired'));

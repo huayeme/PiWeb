@@ -1,3 +1,4 @@
+import { expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiSettingsPresentation } from '../settings/settings-presentation.js';
@@ -140,10 +141,7 @@ export const PiGlobalSearch = (() => {
       timer = setTimeout(async () => {
         controller = new AbortController();
         const [sessions, preferences] = await Promise.allSettled([
-          request('/api/sessions?' + new URLSearchParams({q:query}), {signal:controller.signal}).then(response => {
-            if (!response.ok) throw new Error(response.status);
-            return response.json();
-          }),
+          request('/api/sessions?' + new URLSearchParams({q:query}), {signal:controller.signal}).then(response => expectApiJson(response, {validate:data => Array.isArray(data.titles) && Array.isArray(data.messages)})),
           settings(query),
         ]);
         if (generation !== version) return;

@@ -1,3 +1,4 @@
+import { expectApiJson, readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 
 export const PiCustomProviders = (() => {
@@ -23,9 +24,10 @@ export const PiCustomProviders = (() => {
       const response = await request(endpoint, data ? {
         method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data),
       } : undefined);
-      const value = await response.json();
-      if (!response.ok) throw Object.assign(new Error(value.error || t('custom.failed')), {field:value.field});
-      return value;
+      const options = {fallback:'custom.failed'};
+      if (response.ok) return expectApiJson(response, {...options, validate:value => Array.isArray(value.providers)});
+      const value = await readApiJson(response, options);
+      throw Object.assign(new Error(value.error || t('custom.failed')), {field:value.field});
     }
 
     function renderList(providers) {

@@ -23,7 +23,7 @@ export const PiAppEvents = (() => {
     source.addEventListener('message', message => {
       let data;
       try { data = JSON.parse(message.data); } catch { return; }
-      emit(data);
+      if (typeof data?.kind === 'string') emit(data);
     });
     return source;
   }

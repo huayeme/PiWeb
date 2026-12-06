@@ -56,7 +56,7 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     }));
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
-      request:async () => new Response(JSON.stringify({content:'样例提示词',revision:'test',exists:true,dir:cwd,sources:[]})),
+      request:async () => Response.json({content:'样例提示词',revision:'test',exists:true,dir:cwd,sources:[]}),
       capabilities: { workspaces: true },
       data: {
         read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true, starred}] }] }),
@@ -743,10 +743,10 @@ test('global search opens a dialog from the header icon or shortcut', {timeout:2
   await page.evaluate(async () => {
     const { PiGlobalSearch } = await import('/chat/global-search.js');
     PiGlobalSearch.mount({
-      request:async () => new Response(JSON.stringify({
+      request:async () => Response.json({
         titles:[{id:'one', title:'模型会话'}],
         messages:[{id:'two', title:'昨日讨论', snippet:'模型测试'}],
-      })),
+      }),
       readSettings:async () => ({settings:[{key:'defaultModel'}]}),
       openSession:session => { window.searchSelection = session.id; },
       openSetting:setting => { window.searchSelection = setting.key; },

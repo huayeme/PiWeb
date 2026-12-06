@@ -1,3 +1,4 @@
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 
@@ -131,8 +132,7 @@ function treeBranchStyles(nodes) {
     const version = ++loadVersion;
     try {
       const response = await chatFetch("/api/tree");
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || t('tree.loadFailed'));
+      const data = await expectApiJson(response, {fallback:'tree.loadFailed', validate:data => Array.isArray(data.nodes)});
       if (version !== loadVersion || panel.hidden || (requestedSession && requestedSession !== session.id())) return;
       const signature = JSON.stringify(data);
       if (signature === treeSignature) { renderNotice(); return; }
@@ -168,9 +168,8 @@ function treeBranchStyles(nodes) {
     try {
       session.setBranchMutation(true);
       const response = await chatFetch("/api/tree", {method:'POST', headers:{'Content-Type':'application/json','x-session-id':sessionId}, body:JSON.stringify({sessionId, entryId})});
-      const result = await response.json();
+      const result = await expectApiJson(response, {fallback:'session.switchFailed', validate:apiAcknowledged});
       if (!sameSession()) return;
-      if (!response.ok) throw new Error(result.error || t('session.switchFailed'));
       // Closing the tree cancels its UI feedback, not the committed branch change.
       const snapshot = await loadState({reason:'tree-continue'});
       if (!snapshot || snapshot.sessionId !== sessionId || !sameSession() || snapshot.preview || session.browsing()) return;

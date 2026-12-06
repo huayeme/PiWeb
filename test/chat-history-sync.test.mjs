@@ -1,3 +1,4 @@
+import { apiAcknowledged, expectApiJson } from '../public/core/api-json.js';
 import { PiChatHistorySync } from '../public/core/chat-history-sync.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -143,7 +144,7 @@ function treeNavigationFixture() {
     document:{body:{classList:{toggle(){}}}}, panelBridge:{state:{restoring:false}},
     treeSessionId:'S',selected:'old-leaf',navigating:false,browseVersion:0,chatPanelId:'A',historyView:{started:true},
     forkBusy:false,treeMutationBusy:false,pendingViewMutations:0,currentSessionId:'S',
-    input:{value:''}, resizeInput(){}, chatFetch:() => response.promise, appData:{invalidate(){}},
+    input:{value:''}, resizeInput(){}, chatFetch:() => response.promise, expectApiJson, apiAcknowledged, appData:{invalidate(){}},
     async loadState(view) { snapshots.push(view.reason); return {sessionId:fixture.currentSessionId}; },
     stateLoadFailed(error) { throw error; }, refreshTree(){}, select(){},
   };
@@ -160,7 +161,7 @@ for (const switchSession of [false, true]) {
     fixture.reset();
     assert.deepEqual(snapshots, []);
     if (switchSession) fixture.currentSessionId = 'another session';
-    response.resolve({ok:true, json:async () => ({ok:true, editorText:'Restored prompt'})});
+    response.resolve(Response.json({ok:true, editorText:'Restored prompt'}));
     await pending;
     assert.equal(fixture.treeMutationBusy, false);
     assert.deepEqual(snapshots, switchSession ? [] : ['tree-continue']);

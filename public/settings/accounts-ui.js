@@ -1,3 +1,4 @@
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 
 export const PiAccountsUI = (() => {
@@ -10,9 +11,7 @@ export const PiAccountsUI = (() => {
     const authText = (id) => "auth-text:" + id;
 
     async function getAccounts() {
-      const d = await (await chatFetch("/api/auth")).json();
-      if (d.error) throw new Error(d.error);
-      return d;
+      return expectApiJson(await chatFetch("/api/auth"), {validate:data => Array.isArray(data.providers)});
     }
 
     const accEl = ui.element;
@@ -60,7 +59,7 @@ export const PiAccountsUI = (() => {
           if (!await ui.confirm(t('acc.logoutTitle'), t('acc.logoutBody'), t('acc.logout'), {danger:true})) return;
           out.disabled = true; out.textContent = t('acc.loggingOut');
           let r;
-          try { r = await (await chatFetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: p.id }) })).json(); }
+          try { r = await expectApiJson(await chatFetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: p.id }) }), {validate:apiAcknowledged}); }
           catch (e) { r = { error: e.message }; }
           if (r.error) { out.disabled = false; out.textContent = t('acc.logout'); setStatus("error", r.error); return; }
           setStatus('notice', t('acc.loggedOut', { provider: p.name }));
@@ -173,10 +172,10 @@ export const PiAccountsUI = (() => {
         body.scrollTop = body.scrollHeight;
         return box;
       };
-      const reply = value => postAuth('reply', {id:step.id, value}).catch(() => {});
+      const reply = async value => expectApiJson(await postAuth('reply', {id:step.id, value}), {validate:apiAcknowledged});
 
       let r;
-      try { r = await (await postAuth('login', {provider:provider.id, type:kind})).json(); }
+      try { r = await expectApiJson(await postAuth('login', {provider:provider.id, type:kind}), {fallback:'acc.loginStartFailed', validate:data => typeof data.id === 'string'}); }
       catch (e) { r = {error:e.message}; }
       if (step.cancelled || page.removed) {
         // Closing the page before the POST completes still cancels only its own login.
@@ -203,11 +202,18 @@ export const PiAccountsUI = (() => {
             inp.value = p.type === "text" ? saved || "" : "";
             inp.autocomplete = "off";
             const ok = ui.components.button(t('ui.ok'), {kind:"primary"});
-            const submit = () => {
+            const submit = async () => {
+              if (ok.disabled) return;
               if (p.type === "text" && inp.value.trim()) localStorage.setItem(authText(provider.id), inp.value.trim());
               inp.disabled = ok.disabled = true;
-              reply(inp.value);
-              ok.textContent = t('acc.submitted');
+              try {
+                await reply(inp.value);
+                ok.textContent = t('acc.submitted');
+              } catch (error) {
+                if (step.finished || step.cancelled || !row.isConnected) return;
+                inp.disabled = ok.disabled = false;
+                setStatus('error', error.message);
+              }
             };
             ok.onclick = submit;
             inp.onkeydown = (e) => { if (e.key === "Enter") submit(); };
@@ -218,7 +224,15 @@ export const PiAccountsUI = (() => {
             const sel = accEl("div", "dlg-sel");
             for (const op of p.options || []) {
               const b = ui.components.button(op.label);
-              b.onclick = () => { for (const o of sel.children) o.disabled = true; reply(op.id); };
+              b.onclick = async () => {
+                for (const option of sel.children) option.disabled = true;
+                try { await reply(op.id); }
+                catch (error) {
+                  if (step.finished || step.cancelled || !sel.isConnected) return;
+                  for (const option of sel.children) option.disabled = false;
+                  setStatus('error', error.message);
+                }
+              };
               sel.appendChild(b);
             }
             box.appendChild(sel);

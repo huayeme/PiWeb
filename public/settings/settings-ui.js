@@ -1,3 +1,4 @@
+import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../core/workspace-link.js';
 import { PiPromptSettings } from './prompt-settings.js';
@@ -394,8 +395,11 @@ export const PiSettingsUI = (() => {
       const showVersion = state => { installed.textContent = t('update.current', {version:state.version}); };
       const get = async (path = '/api/updates', options = {}) => {
         const response = await chatFetch(path, {cache:'no-store', ...options});
-        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).code || 'updateUnavailable');
-        return response.json();
+        const data = await readApiJson(response, {
+          validate: state => typeof state.version === 'string' && (options.method !== 'POST' || typeof state.phase === 'string'),
+        });
+        if (!response.ok) throw new Error(data.code || 'updateUnavailable');
+        return data;
       };
       const pause = () => new Promise(resolve => setTimeout(resolve, 1000));
       const watch = async job => {
@@ -848,11 +852,11 @@ export const PiSettingsUI = (() => {
         okBtn.textContent = t('settings.saving');
         let r;
         try {
-          r = await (await chatFetch("/api/settings", {
+          r = await expectApiJson(await chatFetch("/api/settings", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ patch, remove }),
-          })).json();
+          }), {validate:apiAcknowledged});
         } catch (e) {
           r = { error: e.message };
         }

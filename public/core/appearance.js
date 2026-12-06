@@ -1,3 +1,4 @@
+import { expectApiJson } from './api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiApi } from './api-base.js';
 import { PiUI } from './ui-common.js';
@@ -21,8 +22,7 @@ export const PiAppearance = (() => {
     let saveQueue = Promise.resolve();
     async function themeRequest(options) {
       const response = await PiApi.fetch('/api/appearance', {cache:'no-store', ...options});
-      if (!response.ok) throw new Error(t('appearance.unavailable'));
-      return response.json();
+      return expectApiJson(response, {fallback:'appearance.unavailable', validate:data => data.theme === null || modes.includes(data.theme)});
     }
     themeRequest().then(saved => {
       if (themeRevision || !modes.includes(saved.theme)) return;

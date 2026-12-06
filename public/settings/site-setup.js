@@ -1,3 +1,4 @@
+import { readApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../core/workspace-link.js';
 import { PiToast } from '../core/toast.js';
@@ -66,8 +67,8 @@ import { PiUI } from '../core/ui-common.js';
         body: JSON.stringify(body),
       }),
     });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data) throw Object.assign(new Error(), { status: response.status, retryAfter: response.headers.get('retry-after') });
+    const data = await readApiJson(response);
+    if (!response.ok) throw Object.assign(new Error(), { status: response.status, retryAfter: response.headers.get('retry-after') });
     return data;
   }
   const isSet = (value, items) => items.some(item => item.id === value);

@@ -1,3 +1,4 @@
+import { expectApiJson } from './api-json.js';
 import { t } from '../../shared/i18n.js';
 
 export const PiData = (() => {
@@ -29,8 +30,8 @@ export const PiData = (() => {
         const response=await transport(url,{signal:controller.signal});
         const headersMs=Date.now()-started;
         report('headers',{status:response.status,encoding:response.headers?.get('content-encoding') || '',serverId:response.headers?.get('x-pi-request-id') || ''});
-        let value,bytes=0;
-        if (typeof response.text==='function') {
+        let bytes=0;
+        const value=await expectApiJson(response,{decode:async response=>{
           let text;
           if(name==='state' && trace && response.body?.getReader) {
             const reader=response.body.getReader(),decoder=new TextDecoder(),parts=[];
@@ -49,9 +50,10 @@ export const PiData = (() => {
           report('body-end');
           const parseStarted=Date.now();
           bytes=new TextEncoder().encode(text).byteLength;
-          value=JSON.parse(text);
+          const data=JSON.parse(text);
           report('parsed',{parseMs:Date.now()-parseStarted});
-        } else value=await response.json();
+          return data;
+        }});
         const durationMs=Date.now()-started;
         metrics.bytes+=bytes;metrics.durationMs+=durationMs;
         const timing={headersMs,bodyMs:durationMs-headersMs};
@@ -68,7 +70,6 @@ export const PiData = (() => {
         }
         metrics.reads.push({name,scope,bytes,durationMs,status:response.status,...timing});
         if(metrics.reads.length>100)metrics.reads.shift();
-        if (!response.ok) throw Object.assign(new Error(value.error||t('data.readFailed')),{status:response.status});
         if (version(name)!==revision) throw Object.assign(new Error(t('data.updated')),{name:'AbortError'});
         if (retain) {
           values.set(key,{name,revision,value});

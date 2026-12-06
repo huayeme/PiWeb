@@ -5,7 +5,12 @@ export const PiChatConnection = (() => {
     const ready = new Promise(resolve => { finish = resolve; });
 
     const timer = setTimer(() => finish(), 500);
-    source.onmessage = message => { if (!disposed) receive(JSON.parse(message.data)); };
+    source.onmessage = message => {
+      if (disposed) return;
+      let event;
+      try { event = JSON.parse(message.data); } catch { return; }
+      if (typeof event?.kind === 'string') receive(event);
+    };
     source.onopen = () => {
       if (disposed) return;
       trace('sse-open', {reason:snapshotStarted ? 'reconnect' : 'initial', readyState:source.readyState});

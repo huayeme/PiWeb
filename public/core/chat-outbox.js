@@ -1,5 +1,4 @@
-import { t } from '../../shared/i18n.js';
-
+import { apiAcknowledged, apiNetworkError, expectApiJson } from './api-json.js';
 export const PiChatOutbox = (() => {
   function create({request, changed = () => {}, timeout = () => AbortSignal.timeout(120000)}) {
     const items = new Map(), active = new Map();
@@ -19,15 +18,12 @@ export const PiChatOutbox = (() => {
           body:JSON.stringify({message:item.text,images:item.images,sessionId:item.sessionId,
             branchLeafId:item.branchLeafId,requestId:item.id}),
         });
-        // A proxy in front can answer itself (413 for a body over its limit), with an HTML page:
-        // the send must still fail with words the reader can act on.
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || (response.status === 413 ? t('error.tooLarge') : t('error.sendFailed')));
+        await expectApiJson(response, {fallback:'error.sendFailed', validate:apiAcknowledged});
         item.state = 'sent'; delete item.error; changed(item);
         return true;
       } catch (error) {
 
-        if (item.state !== 'sent') { item.state = 'failed'; item.error = error.message; changed(item); }
+        if (item.state !== 'sent') { item.state = 'failed'; item.error = apiNetworkError(error).message; changed(item); }
         return item.state === 'sent';
       } finally { if (active.get(item.sessionId) === item) active.delete(item.sessionId); }
     }

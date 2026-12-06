@@ -1,3 +1,4 @@
+import { readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiToast } from '../core/toast.js';
 import { PiUI } from '../core/ui-common.js';
@@ -12,7 +13,9 @@ async function voiceJson(request, url, options, fallback) {
   catch (error) { throw requestError(error.name === 'TimeoutError' ? 'voice.timeout' : fallback); }
   if (response.status === 413) throw requestError('voice.uploadTooLarge');
   if (response.status === 408 || response.status === 504) throw requestError('voice.timeout');
-  if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) throw requestError('voice.unavailable');
+  let data;
+  try { data = await readApiJson(response); }
+  catch { throw requestError('voice.unavailable'); }
   if (!response.ok) {
     if (response.status === 409) throw requestError('voice.busy');
     if (response.status === 400 && url === '/api/voice/transcribe') {
@@ -20,8 +23,7 @@ async function voiceJson(request, url, options, fallback) {
     }
     throw requestError(response.status === 503 ? 'voice.unavailable' : fallback);
   }
-  try { return await response.json(); }
-  catch { throw requestError('voice.unavailable'); }
+  return data;
 }
 
 const clockLabel = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;

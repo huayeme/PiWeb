@@ -1,3 +1,4 @@
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiChatRules } from './chat-rules.js';
@@ -78,7 +79,7 @@ export const PiWorkspaceUI = (() => {
       } else {
         try {
           const response = await chatFetch('/api/session', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({id:s.id})});
-          if (!response.ok) throw new Error((await response.json()).error || t('session.switchFailed'));
+          await expectApiJson(response, {fallback:'session.switchFailed', validate:apiAcknowledged});
         } catch (error) { setStatus('error', error.message); return false; }
       }
       historyDialog?.close(); closeNav();
@@ -110,7 +111,7 @@ export const PiWorkspaceUI = (() => {
         action.disabled = true;
         try {
           const response = await chatFetch('/api/session/archive', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,archived:!s.archived})});
-          const result = await response.json(); if (!response.ok) throw new Error(result.error || t('session.archiveFailed'));
+          await expectApiJson(response, {fallback:'session.archiveFailed', validate:apiAcknowledged});
           onArchive(s.id, !s.archived);
           await Promise.all([refreshSessions(), refreshHistory()]);
         } catch(error) { action.disabled = !!s.running; setStatus('error', error.message); }
@@ -128,7 +129,7 @@ export const PiWorkspaceUI = (() => {
         star.disabled = true;
         try {
           const response = await chatFetch('/api/session/star', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,starred:!s.starred})});
-          const result = await response.json(); if (!response.ok) throw new Error(result.error || t('session.starFailed'));
+          const result = await expectApiJson(response, {fallback:'session.starFailed', validate:data => apiAcknowledged(data) && typeof data.starred === 'boolean'});
           s.starred = result.starred; paintStar();
           await Promise.all([refreshSessions(), refreshHistory()]);
         } catch(error) { setStatus('error',error.message); }
@@ -146,7 +147,7 @@ export const PiWorkspaceUI = (() => {
         rename.disabled = true;
         try {
           const response = await chatFetch('/api/session/rename', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,name})});
-          const result = await response.json(); if (!response.ok) throw new Error(result.error || t('session.renameFailed'));
+          await expectApiJson(response, {fallback:'session.renameFailed', validate:apiAcknowledged});
           await Promise.all([refreshSessions(), refreshHistory()]);
         } catch(error) { setStatus('error',error.message); }
         finally { rename.disabled = false; }
@@ -257,7 +258,7 @@ export const PiWorkspaceUI = (() => {
       button.disabled = true;
       try {
         const response = await chatFetch('/api/new', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspaceId:currentWorkspaceId})});
-        if (!response.ok) throw new Error((await response.json()).error || t('session.createFailed'));
+        await expectApiJson(response, {fallback:'session.createFailed', validate:apiAcknowledged});
         closeNav();
         await refreshSessions();
       } catch (error) { setStatus('error', error.message); }
@@ -280,8 +281,7 @@ export const PiWorkspaceUI = (() => {
       try {
         for (const session of targets) {
           const response = await chatFetch('/api/session/archive', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:session.id,archived:true})});
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.error || t('session.archiveFailed'));
+          await expectApiJson(response, {fallback:'session.archiveFailed', validate:apiAcknowledged});
           archived++;
           onArchive(session.id, true);
         }
@@ -369,7 +369,7 @@ export const PiWorkspaceUI = (() => {
         const value = name.value.trim();
         try {
           const response = await chatFetch('/api/dirs/rename',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({workspaceId:d.id,name:value})});
-          if (!response.ok) throw new Error((await response.json()).error || t('workspace.renameFailed'));
+          await expectApiJson(response, {fallback:'workspace.renameFailed', validate:apiAcknowledged});
           appData.invalidate?.(['dirs']);
           await refreshSessions();
           baseline = lastDir?.id === d.id ? lastDir.label : value;
@@ -454,11 +454,9 @@ export const PiWorkspaceUI = (() => {
         try {
           // History entries can disappear too. Registration validates the directory before returning its ID.
           const response = await chatFetch('/api/dirs/add', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({dir})});
-          result = await response.json().catch(() => null);
-          if (!response.ok || typeof result?.workspaceId !== 'string' || !result.workspaceId) {
-            error = result?.error || t('workspace.openFailed');
-          }
-        } catch { error = t('workspace.openFailed'); }
+          result = await expectApiJson(response, {fallback:'workspace.openFailed',
+            validate:data => apiAcknowledged(data) && typeof data.workspaceId === 'string' && !!data.workspaceId});
+        } catch (failure) { error = failure.message; }
         if (!dialog.open) return;
         setBusy(false);
         clearPrepared();

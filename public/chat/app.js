@@ -1,3 +1,4 @@
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
 import { PiApi } from '../core/api-base.js';
 import { PiPanelBridge } from '../core/panel-bridge.js';
@@ -137,6 +138,7 @@ const chatFetch = (url, options = {}) => {
     // Registering a directory for another tab does not change this tab's data.
     if (route === '/api/dirs/add') return response;
 
+    if (response.ok && viewMutation) await expectApiJson(response.clone(), {validate:apiAcknowledged});
     if (response.ok && options.method === "POST" && route !== '/api/tree' && (!delivery || originSession === currentSessionId)) {
       appData.invalidate(['state', 'targets', 'dirs']);
       if (!delivery) {
@@ -210,8 +212,7 @@ function reportModuleFault(fault) {
 async function reportModuleFaults() {
   try {
     const response = await PiApi.fetch('/api/modules', { headers: { accept: 'application/json' } });
-    if (!response.ok) return;
-    const data = await response.json();
+    const data = await expectApiJson(response);
     for (const fault of data.modules || []) reportModuleFault(fault);
   } catch {}
 }
@@ -342,12 +343,8 @@ function renderModelList() {
         try {
           const response=await chatFetch("/api/model", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: m.id, provider: m.provider }) });
           console.info('[model-switch]',JSON.stringify({phase:'response',durationMs:Math.round(performance.now()-started),status:response.status,serverTiming:response.headers.get('server-timing')}));
-          const result=await response.json();
-          if(!response.ok) {
-            if(modelSwitchTrace?.started===started)modelSwitchTrace=null;
-            PiUI.showNotice(result.error || t('model.switchFailed'), { level: 'error' });
-            return;
-          }
+          const result = await expectApiJson(response, {fallback:'model.switchFailed',
+            validate:data => apiAcknowledged(data) && typeof data.model === 'string' && typeof data.provider === 'string'});
 
           if(sessionId===currentSessionId && selectionVersion===modelSelectionVersion) {
             applySelectedModel(models.find(model=>model.id===result.model && model.provider===result.provider) || {...m,id:result.model},sessionId);
@@ -469,9 +466,8 @@ async function forkMessage(el, fork, isUser) {
   try {
     const response = await chatFetch("/api/fork", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entryId: el.dataset.entryId, sessionId: currentSessionId }) });
     timings.requestMs = Math.round(performance.now() - started);
-    const result = await response.json();
+    const result = await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
     timings.server = result.timings;
-    if (!response.ok) throw new Error(result.error || t('chat.forkFailed'));
     const historyStarted = performance.now();
     await loadState();
     timings.historyMs = Math.round(performance.now() - historyStarted);
@@ -494,8 +490,7 @@ async function retryMessage(el, retry) {
   const sessionId = currentSessionId;
   try {
     const response = await chatFetch('/api/prompt', {method:'POST', headers:{'content-type':'application/json','x-session-id':sessionId}, body:JSON.stringify({sessionId,retryEntryId:el.dataset.entryId,requestId:randomId()})});
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || t('chat.retryFailed'));
+    await expectApiJson(response, {fallback:'chat.retryFailed', validate:apiAcknowledged});
     if (sessionId === currentSessionId) await loadState({reason:'retry-answer'});
   } catch (error) { setStatus('error', error.message); }
   finally { forkBusy = false; retry.disabled = currentArchived || !el.dataset.entryId; }
@@ -602,7 +597,12 @@ function connectEvents() {
   });
 }
 
-const newSession = () => chatFetch("/api/new", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({workspaceId:currentWorkspaceId}) });
+async function newSession() {
+  try {
+    const response = await chatFetch('/api/new', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({workspaceId:currentWorkspaceId})});
+    await expectApiJson(response, {fallback:'session.createFailed', validate:apiAcknowledged});
+  } catch (error) { setStatus('error', error.message); }
+}
 
 const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setStatus,
   reload:loadState, reloadModels:loadModels,

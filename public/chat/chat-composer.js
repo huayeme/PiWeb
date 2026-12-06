@@ -1,3 +1,4 @@
+import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
 import { PiUI } from '../core/ui-common.js';
@@ -178,7 +179,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   async function runBuiltin(text) {
     setAIStatus('executing');
     let r;
-    try { r = await (await request("/api/command", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) })).json(); }
+    try { r = await readApiJson(await request("/api/command", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }), {validate:data => typeof data.command === 'string'}); }
     catch (e) { return setStatus('error', t('cmd.failed', { message: e?.message || e })); }
     if (r.copy) { try { await navigator.clipboard.writeText(r.copy); } catch {} }
     if (r.text) setStatus("notice", r.text);
@@ -309,8 +310,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     for (const f of files) {
       try {
         const r = await request(`/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", headers:{'x-session-id':sessionId}, body: f });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok || !d.path) throw new Error(d.error || t(r.status === 413 ? 'error.tooLarge' : 'att.serverRejected'));
+        const d = await expectApiJson(r, {fallback:'att.serverRejected', validate:data => typeof data.path === 'string' && !!data.path});
         paths.push(d.path);
       } catch (error) { failed.push({ name: f.name || t('att.file'), reason: error.message || t('att.uploadFailed') }); }
     }
@@ -398,7 +398,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     const markStopped = captureReplyStop();
     try {
       const response = await request('/api/abort', { method: 'POST' });
-      if (!response.ok) throw new Error(t('chat.stopFailed'));
+      await expectApiJson(response, {fallback:'chat.stopFailed', validate:apiAcknowledged});
       markStopped();
       setStatus('notice', t('chat.stopped'));
     } catch (error) { setStatus('error', error.message); }

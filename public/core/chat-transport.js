@@ -1,4 +1,4 @@
-import { t } from '../../shared/i18n.js';
+import { expectApiJson } from './api-json.js';
 import { PiApi } from './api-base.js';
 import { PiAppEvents } from './app-events.js';
 
@@ -19,8 +19,7 @@ export const PiChatTransport = (() => {
     }
     async function mentions(query) {
       const response = await send('/api/workspace-files?' + new URLSearchParams({q:query}));
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || t('file.readFailed'));
+      const data = await expectApiJson(response, {fallback:'file.readFailed'});
       return data;
     }
     // Shares the PiAppEvents stream: chat and session events use the same /api/events.

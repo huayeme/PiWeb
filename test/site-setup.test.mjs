@@ -757,7 +757,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await left.route(matcher, route => {
       if (route.request().method() !== 'POST') return route.fallback();
       pending.push(route.request().postDataJSON());
-      return route.fulfill({json:{values:persisted.values}});
+      return route.fulfill({json:{ok:true, values:persisted.values}});
     });
     try {
       await reset.click();
