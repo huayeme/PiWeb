@@ -1,4 +1,13 @@
+import fs from 'node:fs';
 import path from 'node:path';
+
+export function canReopenSession(manager) {
+  const file = manager.getSessionFile();
+  if (!file || !fs.existsSync(file)) return false;
+  // Pi opens the last stored entry as the leaf. Navigation alone can move the live
+  // leaf to a different branch without writing to disk; don't discard that choice.
+  return (manager.getEntries().at(-1)?.id ?? null) === manager.getLeafId();
+}
 
 export function createSessionFiles({index, archive, managers, directory, defaultWorkspace, getAllowedDirs, getCurrentCwd}) {
   async function recentUnarchived(cwd) {

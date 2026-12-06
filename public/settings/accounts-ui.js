@@ -71,16 +71,21 @@
       }
     }
 
-    function abortFlow() {
-      chatFetch("/api/auth/abort", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
-      authStep = null;
-      authFlowId = null;
-      authEarly.length = 0;
+    let authStep = null;
+    function postAuth(path, body) {
+      return chatFetch('/api/auth/' + path, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+    }
+    function abortFlow(step) {
+      if (!step || step.cancelled) return;
+      step.cancelled = true;
+      step.early.length = 0;
+      if (authStep === step) authStep = null;
+      if (step.id && !step.finished) void postAuth('abort', {id:step.id}).catch(() => {});
     }
 
     function closeAuthSheet(abort) {
       if (!pageHost) return;
-      if (abort && pageHost.depth) abortFlow();
+      if (abort) abortFlow(authStep);
       pageHost.removeAll();
     }
 
@@ -140,8 +145,11 @@
     }
 
     async function startLogin(provider, kind) {
-      if (!pageHost) return;
-      const page = pageHost.push({ title: t('acc.loginProvider', { provider: provider.name }), onBack: abortFlow, onClose: abortFlow, instant: true });
+      if (!pageHost || authStep) return;
+      const step = {id:null, early:[], callbacks:null, cancelled:false, finished:false};
+      authStep = step;
+      const cancel = () => abortFlow(step);
+      const page = pageHost.push({ title: t('acc.loginProvider', { provider: provider.name }), onBack: cancel, onClose: cancel, instant: true });
       const body = page.body;
       const content = accEl('div', 'settings-content settings-form-content');
       const steps = ui.components.group();
@@ -164,14 +172,24 @@
         body.scrollTop = body.scrollHeight;
         return box;
       };
-      const reply = (value) => chatFetch("/api/auth/reply", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ value }) }).catch(() => {});
+      const reply = value => postAuth('reply', {id:step.id, value}).catch(() => {});
 
       let r;
-      try { r = await (await chatFetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: provider.id, type: kind }) })).json(); }
-      catch (e) { r = { error: e.message }; }
-      if (r.error || !r.id) { addStep("", r.error || t('acc.loginStartFailed')); return; }
+      try { r = await (await postAuth('login', {provider:provider.id, type:kind})).json(); }
+      catch (e) { r = {error:e.message}; }
+      if (step.cancelled || page.removed) {
+        // Closing the page before the POST completes still cancels only its own login.
+        if (r.id) void postAuth('abort', {id:r.id}).catch(() => {});
+        return;
+      }
+      if (r.error || !r.id) {
+        if (authStep === step) authStep = null;
+        addStep('', r.error || t('acc.loginStartFailed'));
+        return;
+      }
 
-      connectAuthEvents(r.id, {
+      step.id = r.id;
+      step.callbacks = {
         onPrompt(p) {
           setWait(null);
           if (p.type === "secret" || p.type === "text" || p.type === "manual_code") {
@@ -236,41 +254,30 @@
         },
         onError(msg) { setWait(null); addStep(t('acc.failed'), msg || t('acc.loginFailed')); },
         onAborted() { setWait(null); },
-      });
+      };
+      for (const event of step.early.splice(0)) if (event.id === step.id) deliverAuthEvent(step, event);
     }
 
-    let authStep = null;      
-    let authFlowId = null;    
-    const authEarly = [];     
-
-    function connectAuthEvents(stepId, cb) {
-      authFlowId = stepId;
-      authStep = { id: stepId, cb };
-      const rest = authEarly.splice(0);
-      for (const e of rest) deliverAuthEvent(e);
-    }
-
-    function deliverAuthEvent(e) {
-      const cb = authStep?.cb;
-      if (!cb) return;
-      if (e.type === "prompt") cb.onPrompt?.(e.prompt || {});
-      else if (e.type === "event") cb.onNotify?.(e.event || {});
-      else if (e.type === "done") { authStep = null; authFlowId = null; cb.onDone?.(e); }
-      else if (e.type === "error") { authStep = null; authFlowId = null; cb.onError?.(e.message); }
-      else if (e.type === "aborted") { authStep = null; authFlowId = null; cb.onAborted?.(); }
+    function deliverAuthEvent(step, e) {
+      const cb = step.callbacks;
+      if (step.finished || step.cancelled || !cb) return;
+      if (e.type === 'prompt') cb.onPrompt?.(e.prompt || {});
+      else if (e.type === 'event') cb.onNotify?.(e.event || {});
+      else if (['done', 'error', 'aborted'].includes(e.type)) {
+        step.finished = true;
+        if (authStep === step) authStep = null;
+        if (e.type === 'done') cb.onDone?.(e);
+        else if (e.type === 'error') cb.onError?.(e.message);
+        else cb.onAborted?.();
+      }
     }
 
     function handleAuthEvent(e) {
-      if (!e) return;
-      if (e.type === "open") { authFlowId = e.id; return; }   
-      const mine = authFlowId ? e.id === authFlowId : authStep ? e.id === authStep.id : false;
-      if (!mine) {
-        
-        if (e.type === "done") rebuildAccounts();
-        return;
-      }
-      if (!authStep) { authEarly.push(e); return; }   
-      deliverAuthEvent(e);
+      if (!e || e.type === 'open') return;
+      const step = authStep;
+      if (step && !step.id) step.early.push(e);
+      else if (step && step.id === e.id) deliverAuthEvent(step, e);
+      else if (e.type === 'done') rebuildAccounts();
     }
 
     return {append:appendAccounts, handleEvent:handleAuthEvent, close:closeAuthSheet, attachHost:(host)=>{pageHost=host;}, get opened(){return !!pageHost && pageHost.depth>0;}};

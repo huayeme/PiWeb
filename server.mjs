@@ -61,7 +61,7 @@ const deps = Object.fromEntries(await Promise.all([
 
 const { createSavedChat } = deps["newChat"];
 const { savedManagement, applyManagement, manageChat } = deps["chatManagement"];
-const { createSessionFiles } = deps["sessionFiles"];
+const { createSessionFiles, canReopenSession } = deps["sessionFiles"];
 const { readJson } = deps["requestJson"];
 const { createGlobalRequestHandler } = deps["globalRoutes"];
 const { createIndependentRequestHandler } = deps["independentRoutes"];
@@ -181,6 +181,7 @@ const sessionRegistry = health.create("sessionRegistry", () => createSessionRegi
   loadSession: (...args) => sessionFiles.load(...args), reopenSession: manager => sessionFiles.reopen(manager),
   archivedSessions: isArchivedSession,
   managers: SessionManager, directory: SESSIONS, attachmentDir: path.join(os.tmpdir(), "PiWeb-uploads"),
+  canReopen: canReopenSession,
   onRecoveryError: error => console.error("[session-recovery]",error.message),
   onReady: record => {
     log.push("session ready");
@@ -258,6 +259,7 @@ async function buildSession(manager, cwd = defaultCwd()) {
 async function bootstrap() {
   // The socket peer is the real client; a proxy in front must be declared with SIGNET_TRUSTED_PROXIES.
   const { createSignet } = await import('node-signet');
+  const schedule = await load('schedule', './agent/extensions/schedule/index.js');
   const authDir = path.join(CONFIG, 'site-auth');
   fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
   const site = createSiteAccess({
@@ -292,7 +294,7 @@ async function bootstrap() {
       sessionRegistry.write(res, ':heartbeat\n\n');
     }, 15000);
     heartbeat.unref();
-    req.on('close', () => { clearInterval(heartbeat); disconnect(); });
+    res.once('close', () => { clearInterval(heartbeat); disconnect(); });
     try {
       for (const entry of health.status().modules) sessionRegistry.write(res, `data: ${JSON.stringify({ kind: 'module-error', ...entry })}\n\n`);
     } catch {}
@@ -410,13 +412,25 @@ async function bootstrap() {
     console.error("[PiWeb] listen failed:", error.message);
     if (error.code === 'EADDRINUSE') process.exit(1);
   });
+  let scheduler, idleSweep;
   server.listen(PORT, HOST, () => {
+    if (!health.failed('schedule')) {
+      try { scheduler = schedule.startScheduler(path.join(AGENT_DIR, 'extensions', 'schedule', 'data')); }
+      catch (error) { health.record('schedule', error); }
+    }
+    idleSweep = setInterval(() => {
+      try { sessionRegistry.sweepIdle(); }
+      catch (error) { health.record('sessionRegistry', error); }
+    }, 30_000);
+    idleSweep.unref();
     console.log(`[PiWeb] http://${HOST}:${server.address().port}`);
   });
   let shuttingDown = false;
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(idleSweep);
+    scheduler?.stop();
     server.close();
     process.exit(0);
   };
@@ -743,18 +757,21 @@ async function authLogin(req, res) {
 }
 
 async function authReply(req, res) {
-  const { value } = await readJson(req);
-  const resolve = AUTH?.pending;
-  if (!resolve) return json(res, { error: t('auth.notWaiting') }, 409);
-  AUTH.pending = null;
+  const { id, value } = await readJson(req);
+  const flow = AUTH;
+  if (!flow || flow.id !== id || !flow.pending) return json(res, { error: t('auth.notWaiting') }, 409);
+  const resolve = flow.pending;
+  flow.pending = null;
   resolve(String(value ?? ""));
   json(res, { ok: true });
 }
 
-function authAbort(res) {
+async function authAbort(req, res) {
+  const { id } = await readJson(req);
   const flow = AUTH;
-  AUTH = null;
-  if (flow) {
+  // Cancellation is idempotent, but must never cancel a different login.
+  if (flow && flow.id === id) {
+    AUTH = null;
     flow.pending?.(undefined);
     flow.pending = null;
     try { flow.ac.abort(); } catch {}

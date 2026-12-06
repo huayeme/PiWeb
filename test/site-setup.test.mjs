@@ -980,7 +980,11 @@ for (const skip of [false, true]) {
       await symlink(join(root, name), join(dir, name), 'dir');
     }
     const agent = join(dir, 'agent');
-    await mkdir(agent);
+    const schedule = join(agent, 'extensions', 'schedule');
+    await mkdir(schedule, {recursive:true});
+    for (const name of ['index.js','schedule.js','scheduler.js','store.js','package.json']) {
+      await copyFile(join(root, 'agent', 'extensions', 'schedule', name), join(schedule, name));
+    }
     let probes = 0;
     const provider = await listen(t, http.createServer(async (req, res) => {
       if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
@@ -1037,6 +1041,8 @@ for (const skip of [false, true]) {
     }
     const { code, backend } = await start({expectSetupCode:true});
     assert.ok(code);
+    const tasksFile = join(schedule, 'data', 'tasks.json');
+    assert.deepEqual(JSON.parse(await readFile(tasksFile, 'utf8')).tasks, [], 'worker starts before login or chat');
     const origin = backend;
     const request = browser(origin);
     const other = browser(origin);
@@ -1124,8 +1130,12 @@ for (const skip of [false, true]) {
     const exited = once(child, 'exit');
     child.kill('SIGTERM');
     await exited;
+    const interrupted = {id:'interrupted-run', taskId:'fixture-task', status:'running', startedAt:0};
+    await writeFile(tasksFile, JSON.stringify({tasks:[], pending:[], active:interrupted}));
     const restarted = await start({ secure: true });
     assert.equal(restarted.code, undefined);
+    const oldRun = JSON.parse(await readFile(join(schedule, 'data', 'runs', 'interrupted-run.json'), 'utf8'));
+    assert.equal(oldRun.status, 'interrupted', 'restart recovers the task store before any chat request');
     const afterRestart = browser(restarted.backend);
     await afterRestart('/api/me');
     const secureLogin = await afterRestart('/api/login', { data: { password: newPassword } });

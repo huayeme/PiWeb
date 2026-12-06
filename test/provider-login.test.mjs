@@ -42,7 +42,7 @@ function fixture() {
 test('a cancelled provider login settling late cannot unlock the replacement login', async () => {
   const { handlers, events, begin } = fixture();
   const first = await begin('first');
-  handlers.authAbort({});
+  await handlers.authAbort({ id: first.id }, {});
   assert.equal(first.signal.aborted, true);
   const second = await begin('second');
 
@@ -66,7 +66,7 @@ test('cancelled provider callbacks cannot take over the replacement login prompt
   const { handlers, events, begin } = fixture();
   const first = await begin('first');
   const cancelledPrompt = first.prompt({ type: 'text' });
-  handlers.authAbort({});
+  await handlers.authAbort({ id: first.id }, {});
   assert.equal(await cancelledPrompt, undefined);
   const second = await begin('second');
   const secondPrompt = second.prompt({ type: 'text' });
@@ -76,9 +76,31 @@ test('cancelled provider callbacks cannot take over the replacement login prompt
   first.notify({ type: 'info' });
   assert.equal(events.length, count);
   assert.equal(await stalePrompt, undefined);
-  await handlers.authReply({ value: 'second response' }, {});
+  await handlers.authReply({ id: second.id, value: 'second response' }, {});
   assert.equal(await secondPrompt, 'second response');
 
+  first.finish.resolve();
+  second.finish.resolve();
+  await Promise.all([first.done, second.done]);
+});
+
+test('a stale or missing flow ID cannot cancel or answer a newer authorization', async () => {
+  const { handlers, events, begin } = fixture();
+  const first = await begin('first');
+  await handlers.authAbort({ id: first.id }, {});
+  const second = await begin('second');
+  const answer = second.prompt({ type: 'secret' });
+  const count = events.length;
+  for (const body of [{id:first.id}, {}]) {
+    await handlers.authAbort(body, {});
+    const response = {};
+    await handlers.authReply({...body, value:'stale'}, response);
+    assert.equal(response.status, 409);
+  }
+  assert.equal(second.signal.aborted, false);
+  assert.equal(events.length, count);
+  await handlers.authReply({id:second.id, value:'current'}, {});
+  assert.equal(await answer, 'current');
   first.finish.resolve();
   second.finish.resolve();
   await Promise.all([first.done, second.done]);

@@ -6,7 +6,7 @@ export function createGlobalRequestHandler({json,readJson,promptSettings,request
     if (req.method === "POST" && url.pathname === "/api/auth/login") return authLogin(req, res);
     if (req.method === "POST" && url.pathname === "/api/auth/logout") return authLogout(req, res);
     if (req.method === "POST" && url.pathname === "/api/auth/reply") return authReply(req, res);
-    if (req.method === "POST" && url.pathname === "/api/auth/abort") return authAbort(res);
+    if (req.method === "POST" && url.pathname === "/api/auth/abort") return authAbort(req, res);
     if (url.pathname === '/api/prompt-settings') {
       try {
         if (req.method === 'GET') return json(res, promptSettings.read(url.searchParams.get('scope'), requestWorkspace(req,url)));

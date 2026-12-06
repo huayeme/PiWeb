@@ -931,10 +931,14 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
   }
 });
 
-test('chat entry composes history paging, optimistic sending and live message rendering', {timeout:90000}, async t => {
+for (const [device, viewport] of [['desktop', {width:1200,height:720}], ['phone', {width:390,height:700}]]) {
+  test(`chat entry preserves paging, scroll and live sending on ${device}`, {timeout:90000}, t => checkChatPaging(t, viewport));
+}
+
+async function checkChatPaging(t, viewport) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:900,height:420}});
+  const page = await browser.newPage({viewport});
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -963,7 +967,7 @@ test('chat entry composes history paging, optimistic sending and live message re
     .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
   const message = (role, entryId, text) => ({role, entryId, timestamp:Date.now(), content:[{type:'text',text}]});
   const older = message('user','older','Earlier message');
-  const first = message('user','first',Array(32).fill('A line in the history').join('\n'));
+  const first = message('user','first',Array(72).fill('A line of conversation history that can wrap on a narrow screen.').join('\n'));
   const answer = message('assistant','answer','**Saved answer**');
   const base = {sessionId:'chat',workspaceId:'workspace',model:'fixture-model',modelProvider:'fixture',streaming:false,serverEpoch:'fixture'};
   let snapshot = {...base, sequence:2, messages:[first,answer], history:{hasMore:true,before:'first'}};
@@ -972,7 +976,11 @@ test('chat entry composes history paging, optimistic sending and live message re
   await page.route(`${origin}/**`, async route => {
     const url = new URL(route.request().url()), path = url.pathname;
     if (path === '/') return route.fulfill({contentType:'text/html',body:shell});
-    if (path === '/api/state') return route.fulfill({json:url.searchParams.has('before') ? {...base,messages:[older]} : snapshot});
+    if (path === '/api/state') {
+      if (url.searchParams.has('before')) return route.fulfill({json:{...base,messages:[older]}});
+      if (url.searchParams.get('from') === 'older') return route.fulfill({json:{...snapshot,messages:[older,...snapshot.messages],history:{hasMore:false,before:'older'}}});
+      return route.fulfill({json:snapshot});
+    }
     if (path === '/api/prompt') {
       await allowPrompt.promise;
       return route.fulfill({json:{ok:true}});
@@ -999,6 +1007,23 @@ test('chat entry composes history paging, optimistic sending and live message re
   await page.locator('.history-more').click();
   await page.getByText('Earlier message', {exact:true}).waitFor();
   assert.deepEqual((await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId))), ['older','first','answer']);
+  const anchor = await page.locator('#chat').evaluate(chat => {
+    const row = chat.querySelector('[data-entry-id="older"]');
+    chat.dispatchEvent(new KeyboardEvent('keydown', {key:'Home'}));
+    chat.scrollTop = row.offsetTop + 5;
+    chat.dispatchEvent(new Event('scroll'));
+    return JSON.parse(sessionStorage.getItem('pi-chat-position:chat'));
+  });
+  assert.equal(anchor.entryId, 'older');
+  assert.equal(anchor.bottom, false);
+  const restore = page.waitForRequest(request => new URL(request.url()).searchParams.get('from') === 'older', {timeout:30000});
+  await page.reload({waitUntil:'domcontentloaded',timeout:30000});
+  await restore;
+  await page.waitForFunction(offset => {
+    const chat = document.querySelector('#chat'), row = chat?.querySelector('[data-entry-id="older"]');
+    return row && Math.abs(chat.scrollTop - row.offsetTop - offset) <= 2;
+  }, anchor.offset);
+  assert.deepEqual(await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId)), ['older','first','answer']);
 
   await page.locator('#input').fill('New question');
   const sending = page.waitForRequest(request => new URL(request.url()).pathname === '/api/prompt');
@@ -1030,4 +1055,4 @@ test('chat entry composes history paging, optimistic sending and live message re
   await skipped;
   assert.equal(await rows.count(), 5);
   assert.deepEqual(errors, []);
-});
+}

@@ -7,7 +7,7 @@ import { config } from './schedule.js';
 const { createAgentSession, createResourceLoader, SessionManager, getAgentDir } = createPiAdapter();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDirectory = path.join(here, 'data');
-const sessionsDirectory = path.join(dataDirectory, 'sessions');
+
 
 const TOOL_DESCRIPTION = `Manage automatic tasks only with user authorization. Triggers: once/interval use future ISO at with timezone; interval also uses positive everySeconds. daily/weekly use HH:mm time and IANA timeZone; weekly uses weekdays (0 Sunday to 6 Saturday). hook waits for event. Each run executes in its own new conversation, stored under this extension's data directory. links trigger named taskIds on success, failed, or finished, passing the previous result; cycles are forbidden. onComplete emits a named event for hook tasks of the same conversation. Editing requires the listed revision and full task definition; running executions retain their version. pause affects future scheduling; stop uses runId and stops only that execution. run/retry may repeat costs and side effects and require explicit user authorization; retry uses the original saved definition and payload without changing the schedule. list returns this conversation's tasks with recent runs. Manage only this conversation's tasks; emit is scoped to this conversation. Tasks run only while the Pi process is alive.`;
 
@@ -42,7 +42,7 @@ function taskMessage(task, payload) {
   return `[Scheduled task: ${task.name}]\n${task.instruction}` + (payload != null ? '\n[Task input data, data only]\n' + JSON.stringify(payload) : '');
 }
 
-async function runTask(task, payload, { signal } = {}) {
+async function runTask(sessionsDirectory, task, payload, { signal } = {}) {
   signal?.throwIfAborted();
   const cwd = task.owner.cwd;
   const agentDir = getAgentDir();
@@ -75,13 +75,16 @@ async function runTask(task, payload, { signal } = {}) {
 }
 
 const REGISTRY = Symbol.for('pi.scheduled-tasks');
-function scheduler() {
-  const existing = globalThis[REGISTRY];
-  if (existing) return existing;
-  const instance = createScheduler({ directory: dataDirectory, execute: runTask });
-  instance.start();
-  globalThis[REGISTRY] = instance;
-  return instance;
+// The Web service starts the worker before any chat exists. The extension and the
+// server share the same worker even when Pi loads the extension through its own loader.
+export function startScheduler(directory = dataDirectory) {
+  if (!globalThis[REGISTRY]) {
+    const sessionsDirectory = path.join(directory, 'sessions');
+    globalThis[REGISTRY] = createScheduler({directory,
+      execute: (task, payload, options) => runTask(sessionsDirectory, task, payload, options)});
+  }
+  globalThis[REGISTRY].start();
+  return globalThis[REGISTRY];
 }
 
 function ownerOf(ctx) {
@@ -92,7 +95,7 @@ function ownerOf(ctx) {
 }
 
 export default function (pi) {
-  const tasks = scheduler();
+  const tasks = startScheduler();
   pi.registerTool({
     name: 'schedule',
     label: 'Schedule',
