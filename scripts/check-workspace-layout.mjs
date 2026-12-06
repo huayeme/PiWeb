@@ -157,7 +157,6 @@ test('settings place format guidance and examples at the top left of the field',
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const examples = new Map([
-    ['enabledModels', 'anthropic/*\n*sonnet*'],
     ['modelThinkingLevels', 'openai/gpt-6.1-sol=high'],
     ['thinkingBudgets', 'low=2000\nhigh=16000'],
   ]);
@@ -906,13 +905,11 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
           updateInputDeviceSetting() {}, updateThinkingVisibility() {},
         }).open({page:'tools'});
       }, SETTINGS);
-      for (const [key, options] of [['defaultProjectTrust',['每次询问','始终信任','始终拒绝']], ['codemode.mode',['直接或脚本','仅脚本']]]) {
-        const row = page.locator(`[data-key="${key}"]`);
-        const details = row.locator('.settings-option-details');
-        assert.deepEqual(await details.locator('dt').allTextContents(), options);
-        assert.equal(await details.locator('dd').count(), options.length);
-        assert.ok((await details.boundingBox()).y >= (await row.getByRole('radiogroup').boundingBox()).y);
-      }
+      const row = page.locator('[data-key="codemode.mode"]');
+      const details = row.locator('.settings-option-details');
+      assert.deepEqual(await details.locator('dt').allTextContents(), ['直接或脚本','仅脚本']);
+      assert.equal(await details.locator('dd').count(), 2);
+      assert.ok((await details.boundingBox()).y >= (await row.getByRole('radiogroup').boundingBox()).y);
       const tools = page.locator('[data-key="defaultTools"]');
       const chips = tools.locator('.chips');
       const hint = tools.locator(':scope > .set-desc');

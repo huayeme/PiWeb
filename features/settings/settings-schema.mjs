@@ -26,10 +26,6 @@ export const SETTINGS = [
     "valueType": "number"
   },
   {
-    "key": "enabledModels",
-    "type": "list"
-  },
-  {
     "key": "cacheWarming",
     "type": "select",
     "default": "idle",
@@ -55,16 +51,6 @@ export const SETTINGS = [
     "options": [
       "one-at-a-time",
       "all"
-    ]
-  },
-  {
-    "key": "defaultProjectTrust",
-    "type": "select",
-    "default": "ask",
-    "options": [
-      "ask",
-      "always",
-      "never"
     ]
   },
   {
@@ -113,18 +99,6 @@ export const SETTINGS = [
     "key": "compaction.modelOverrides",
     "type": "json",
     "valueType": "object"
-  },
-  {
-    "key": "branchSummary.reserveTokens",
-    "type": "number",
-    "default": 16384,
-    "min": 0,
-    "max": 2000000,
-    "step": 1024
-  },
-  {
-    "key": "httpProxy",
-    "type": "text"
   },
   {
     "key": "httpIdleTimeoutMs",
@@ -213,10 +187,6 @@ export const SETTINGS = [
   },
   {
     "key": "extensions",
-    "type": "list"
-  },
-  {
-    "key": "skills",
     "type": "list"
   },
   {

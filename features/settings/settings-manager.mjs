@@ -132,10 +132,18 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
    for(const item of prepared)try {io.unlinkSync(item.tmp);} catch {}
   }
  }
+ function exposedSettings(pi, local) {
+  const flat=flattenPatch({...pi,...local}),values={};
+  for(const [key,value] of Object.entries(flat)) {
+   if(SCHEMA.has(key))setKey(values,key,value);
+   else delete flat[key];
+  }
+  return {values,flat};
+ }
  function payload(context={}) {
-  const values={...readPi(),...readLocal()};let writable=true;
+  let writable=true;
   try {io.accessSync(path.dirname(piFile),io.constants.W_OK);} catch {writable=false;}
-  return {file:piFile,writable,settings:structuredClone(SETTINGS),values,flat:flattenPatch(values),
+  return {file:piFile,writable,settings:structuredClone(SETTINGS),...exposedSettings(readPi(),readLocal()),
    toolChoices:[...TOOL_CHOICES],activeTools:context.activeTools||[],model:context.model||null};
  }
  function save(body) {
@@ -158,10 +166,10 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   const changes=[];
   if(!sameValue(beforePi,nextPi))changes.push([piFile,nextPi]);
   if(!sameValue(beforeLocal,nextLocal))changes.push([localFile,nextLocal]);
-  if(!changes.length)return {ok:true,applied,values:{...nextPi,...nextLocal},unchanged:true};
+  if(!changes.length)return {ok:true,applied,values:exposedSettings(nextPi,nextLocal).values,unchanged:true};
   persist(changes);
   onChanged(Object.freeze({applied:Object.freeze([...applied])}));
-  return {ok:true,applied,values:{...readPi(),...readLocal()}};
+  return {ok:true,applied,values:exposedSettings(readPi(),readLocal()).values};
  }
  function deviceId() {
   const values=readPi();if(values.deviceId)return values.deviceId;

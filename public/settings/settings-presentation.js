@@ -66,12 +66,6 @@
     "desc": "i18n:settings.thinkingBudgets.desc",
     "example": "i18n:settings.thinkingBudgets.example"
   },
-  "enabledModels": {
-    "group": "model",
-    "label": "i18n:settings.enabledModels.label",
-    "desc": "i18n:settings.enabledModels.desc",
-    "example": "i18n:settings.enabledModels.example"
-  },
   "cacheWarming": {
     "group": "cache",
     "label": "i18n:settings.cacheWarming.label",
@@ -99,21 +93,6 @@
     "labels": {
       "one-at-a-time": "i18n:settings.followUpMode.labels.one-at-a-time",
       "all": "i18n:settings.followUpMode.labels.all"
-    }
-  },
-  "defaultProjectTrust": {
-    "group": "tools",
-    "label": "i18n:settings.defaultProjectTrust.label",
-    "desc": "i18n:settings.defaultProjectTrust.desc",
-    "optionDetails": {
-      "ask": "i18n:settings.defaultProjectTrust.details.ask",
-      "always": "i18n:settings.defaultProjectTrust.details.always",
-      "never": "i18n:settings.defaultProjectTrust.details.never"
-    },
-    "labels": {
-      "ask": "i18n:settings.defaultProjectTrust.labels.ask",
-      "always": "i18n:settings.defaultProjectTrust.labels.always",
-      "never": "i18n:settings.defaultProjectTrust.labels.never"
     }
   },
   "defaultTools": {
@@ -155,16 +134,6 @@
     "label": "i18n:settings.compaction.modelOverrides.label",
     "desc": "i18n:settings.compaction.modelOverrides.desc",
     "example": "i18n:settings.compaction.modelOverrides.example"
-  },
-  "branchSummary.reserveTokens": {
-    "group": "context",
-    "label": "i18n:settings.branchSummary.reserveTokens.label"
-  },
-  "httpProxy": {
-    "group": "network",
-    "label": "i18n:settings.httpProxy.label",
-    "desc": "i18n:settings.httpProxy.desc",
-    "example": "i18n:settings.httpProxy.example"
   },
   "httpIdleTimeoutMs": {
     "group": "network",
@@ -237,12 +206,6 @@
     "label": "i18n:settings.extensions.label",
     "desc": "i18n:settings.extensions.desc",
     "example": "i18n:settings.extensions.example"
-  },
-  "skills": {
-    "group": "extensions",
-    "label": "i18n:settings.skills.label",
-    "desc": "i18n:settings.skills.desc",
-    "example": "i18n:settings.skills.example"
   },
   "prompts": {
     "group": "prompts",

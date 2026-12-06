@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createSettingsManager } from '../features/settings/settings-manager.mjs';
+
+test('PiWeb neither exposes nor changes Pi-only settings', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const piFile = join(dir, 'settings.json');
+  const piOnly = {
+    enabledModels: ['provider/*'], defaultProjectTrust: 'never',
+    branchSummary: { reserveTokens: 1024 }, httpProxy: 'http://localhost:7890', skills: ['./skills'],
+  };
+  writeFileSync(piFile, JSON.stringify({ ...piOnly, retry: { enabled: true } }));
+  const manager = createSettingsManager({ piFile, localFile: join(dir, 'local.json') });
+  const keys = ['enabledModels', 'defaultProjectTrust', 'branchSummary.reserveTokens', 'httpProxy', 'skills'];
+  const { settings, values, flat } = manager.payload();
+  assert.ok(settings.every(({ key }) => !keys.includes(key)));
+  assert.deepEqual(values, { retry: { enabled: true } });
+  assert.deepEqual({ ...flat }, { 'retry.enabled': true });
+  for (const key of keys) {
+    const value = key === 'branchSummary.reserveTokens' ? piOnly.branchSummary.reserveTokens : piOnly[key];
+    assert.throws(() => manager.save({ patch: { [key]: value } }), { status: 400 });
+    assert.throws(() => manager.save({ remove: [key] }), { status: 400 });
+  }
+  assert.deepEqual(manager.save({ patch: { 'retry.enabled': false } }).values, { retry: { enabled: false } });
+  const unchanged = manager.save({ patch: { 'retry.enabled': false } });
+  assert.equal(unchanged.unchanged, true);
+  assert.deepEqual(unchanged.values, { retry: { enabled: false } });
+  assert.deepEqual(JSON.parse(readFileSync(piFile, 'utf8')), { ...piOnly, retry: { enabled: false } });
+});
