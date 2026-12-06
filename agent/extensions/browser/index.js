@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {trackSessionBrowser} from '../../../core/browser-lifecycle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(here, '.browsers');
@@ -41,9 +42,16 @@ async function saveDownload(download, cwd) {
   return file;
 }
 
-export default function (pi) {
-  let browser, context, page, queue = Promise.resolve(), nextTabId = 1;
+async function launchBrowser() {
+  const { chromium } = await import('playwright');
+  return chromium.launch();
+}
+
+export default function browserExtension(pi, {launch = launchBrowser} = {}) {
+  let browser, context, page, closing, queued = 0, queue = Promise.resolve(), nextTabId = 1;
+  let lastUsed = -Infinity;
   const tabs = new Map();
+  const resource = {busy:() => queued > 0 || Boolean(closing), get lastUsed() { return lastUsed; }, close};
 
   function register(p) {
     const id = String(nextTabId++);
@@ -60,16 +68,21 @@ export default function (pi) {
     return Promise.all([...tabs].map(async ([id, p]) => ({ id, url: p.url(), title: await p.title().catch(() => ''), active: p === page })));
   }
 
-  async function close() {
-    await browser?.close();
-    browser = null; context = null; page = null; tabs.clear();
+  function close() {
+    if (!closing && browser) {
+      closing = Promise.resolve().then(async () => {
+        await browser.close();
+        browser = null; context = null; page = null; tabs.clear();
+      }).finally(() => { closing = null; });
+    }
+    return closing;
   }
 
   async function getPage() {
+    if (closing) await closing;
     if (page && !page.isClosed()) return page;
     if (context) { page = await context.newPage(); return page; }
-    const { chromium } = await import('playwright');
-    browser = await chromium.launch();
+    browser = await launch();
     context = await browser.newContext({ acceptDownloads: true });
     context.on('page', register);
     page = await context.newPage();
@@ -92,9 +105,11 @@ export default function (pi) {
     },
     async execute(_id, args, signal, _onUpdate, ctx) {
       const cwd = ctx?.cwd || process.cwd();
+      trackSessionBrowser(ctx?.sessionManager, resource);
+      queued++;
       const work = async () => {
         signal?.throwIfAborted();
-        const abort = () => { void close(); };
+        const abort = () => { void close()?.catch(error => console.error('[browser close]', error.message)); };
         signal?.addEventListener('abort', abort, { once: true });
         try {
           if (args.action === 'close') { await close(); return { content: [{ type: 'text', text: "Browser closed" }] }; }
@@ -153,7 +168,7 @@ export default function (pi) {
           return { content: [{ type: 'text', text: JSON.stringify({ tabId: tabId(p), url: p.url(), title: await p.title(), untrustedPageText: text.slice(0, 24000), truncated: text.length > 24000 }) }] };
         } finally { signal?.removeEventListener('abort', abort); }
       };
-      const result = queue.then(work);
+      const result = queue.then(work).finally(() => { queued--; lastUsed = Date.now(); });
       queue = result.catch(() => {});
       return result;
     },

@@ -1,0 +1,32 @@
+// Pi can load extensions through a different module loader. Key the shared registry
+// by the actual SDK session manager, not by a session ID that a reopened chat reuses.
+const key = Symbol.for('piweb.browser-resources');
+const owners = globalThis[key] ??= new WeakMap();
+
+export function trackSessionBrowser(manager, browser) {
+  if (!manager) return;
+  if (!owners.has(manager)) owners.set(manager, new Set());
+  owners.get(manager).add(browser);
+}
+
+export function sessionBrowserBusy(manager) {
+  for (const browser of owners.get(manager) ?? []) if (browser.busy()) return true;
+  return false;
+}
+
+export function sessionBrowserLastUsed(manager) {
+  let lastUsed = -Infinity;
+  for (const browser of owners.get(manager) ?? []) lastUsed = Math.max(lastUsed, browser.lastUsed);
+  return lastUsed;
+}
+
+export async function closeIdleSessionBrowsers(manager) {
+  const browsers = owners.get(manager);
+  if (!browsers) return;
+  if (sessionBrowserBusy(manager)) throw new Error('A browser tool is still running');
+  // Leave a failed browser registered so the next idle sweep can retry.
+  for (const browser of browsers) {
+    await browser.close();
+    browsers.delete(browser);
+  }
+}

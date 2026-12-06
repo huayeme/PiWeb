@@ -47,6 +47,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
   const tasks = createChatTasks();
   const sessionContext = new AsyncLocalStorage();
   const liveSessions = new Map();
+  const idleClosures = new Map();
   let settingsVersion = 0;
   const sessionSettingsVersions = new WeakMap();
   const chatPanels = new Map();
@@ -66,6 +67,8 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     return {sessionId, cwd, sequence};
   }
 
+  const inUse = record => record.requests || record.session.isIdle !== true || tasks.busy(record) || record.session.browserBusy;
+
   function sweepIdle() {
     const time = now(), cutoff = time - idleMs;
     const connected = new Set(clients.values()), viewed = new Set();
@@ -74,21 +77,31 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
       if (connected.has(panel)) {
         binding.lastSeen = time;
         viewed.add(binding.sessionId);
-      } else if (binding.lastSeen <= cutoff && !record?.requests && !(record && tasks.busy(record))) {
+      } else if (binding.lastSeen <= cutoff && !(record && inUse(record))) {
         chatPanels.delete(panel);
       }
     }
     if (connected.has(undefined) && selectedSlot) viewed.add(selectedSlot.session.sessionId);
     for (const [id, record] of liveSessions) {
-      if (viewed.has(id) || record.requests || tasks.busy(record)) { record.lastUsed = time; continue; }
+      if (idleClosures.has(id)) continue;
+      if (viewed.has(id) || inUse(record)) { record.lastUsed = time; continue; }
       // A new conversation may still have no transcript. Don't discard its unsaved state.
-      if (record.lastUsed > cutoff || !canReopen(record.session.sessionManager)) continue;
-      const binding = remember(record);
-      if (selectedSlot === record) { idleSelection = binding; selectedSlot = null; }
-      liveSessions.delete(id);
-      try { record.unsubscribe(); record.session.dispose(); }
-      catch (error) { onRecoveryError(error); }
+      const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff &&
+        (record.session.browserLastUsed ?? -Infinity) <= cutoff && !inUse(record);
+      if (!stillIdle() || !canReopen(record.session.sessionManager)) continue;
+      const closing = Promise.resolve().then(async () => {
+        if (!stillIdle()) return;
+        await record.session.closeIdleBrowser?.();
+        // A reconnect can reserve this chat while the browser is closing.
+        if (!stillIdle() || !canReopen(record.session.sessionManager)) return;
+        const binding = remember(record);
+        if (selectedSlot === record) { idleSelection = binding; selectedSlot = null; }
+        liveSessions.delete(id);
+        record.unsubscribe(); record.session.dispose();
+      }).catch(onRecoveryError).finally(() => idleClosures.delete(id));
+      idleClosures.set(id, closing);
     }
+    return Promise.all(idleClosures.values());
   }
 
   function status(id) {
@@ -121,6 +134,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     return true;
   }
   async function selectLoaded(id) {
+    if (idleClosures.has(id)) await idleClosures.get(id);
     const record = liveSessions.get(id);
     if (!record) return false;
     assertCurrent(record);
@@ -475,6 +489,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
   const openingSessions = new Map();
   async function openLiveSession(manager, cwd) {
     const id = manager.getSessionId();
+    if (idleClosures.has(id)) await idleClosures.get(id);
     if (liveSessions.has(id)) return liveSessions.get(id).session;
     if (!openingSessions.has(id)) {
       const promise = newSession(manager, cwd).then((agent) => {
@@ -538,9 +553,16 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
   }
   async function resolve({method, panel, requested, cwd, recover = recoverSession}) {
     if (!panel && !selectedSlot && !requested && (cwd === undefined || cwd === getCurrentCwd())) await ensureDefaultSession();
-    touchPanel(panel);
-    return resolveRequestSession({method, panel, requested, cwd, bound:panel === undefined ? null : panelBinding(panel),
-      live:liveSessions, selected:selectedSlot, recover, latest:() => latestInWorkspace(cwd ?? getCurrentCwd())});
+    for (;;) {
+      touchPanel(panel);
+      const record = await resolveRequestSession({method, panel, requested, cwd, bound:panel === undefined ? null : panelBinding(panel),
+        live:liveSessions, selected:selectedSlot, recover, latest:() => latestInWorkspace(cwd ?? getCurrentCwd())});
+      const closing = idleClosures.get(record?.session.sessionId);
+      if (!closing) return record;
+      // Keep the chat selected, but don't start work until its old browser is closed.
+      record.lastUsed = now();
+      await closing;
+    }
   }
   function invalidate() {
     settingsVersion++;

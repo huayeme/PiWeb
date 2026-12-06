@@ -6,19 +6,22 @@ import {createSessionRegistry} from '../features/chat/session-registry.mjs';
 
 const cwd = '/fixture', grace = 10 * 60_000;
 
-function fixture({canReopen} = {}) {
+function fixture({canReopen, closeBrowser} = {}) {
   let time = 0;
-  const disposed = [], managers = new Map();
+  const disposed = [], closed = [], errors = [], managers = new Map();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
   const registry = createSessionRegistry({
     now:() => time, canReopen, getCurrentCwd:() => cwd,
     recentUnarchived:async () => managers.get('A'),
     loadSession:async id => managers.has(id) ? {manager:managers.get(id), cwd} : null,
-    archived:async () => false, commandModels:{match:() => null},
+    archived:async () => false, commandModels:{match:() => null}, onRecoveryError:error => errors.push(error),
     async buildSession(manager) {
       const id = manager.getSessionId();
       return {sessionId:id, sessionManager:manager, model:{id:'fixture'}, isIdle:true, subscribe:() => () => {},
-        dispose:() => disposed.push(id),
+        get browserBusy() { return manager.browserBusy === true; },
+        get browserLastUsed() { return manager.browserLastUsed; },
+        async closeIdleBrowser() { await closeBrowser?.(id); closed.push(id); },
+        dispose:() => { assert.ok(closed.includes(id)); disposed.push(id); },
         async prompt(input) { started.resolve(); await finish.promise; manager.messages.push(input); }};
     },
   });
@@ -32,8 +35,8 @@ function fixture({canReopen} = {}) {
     return registry.openLiveSession(manager, cwd);
   }
   const open = panel => registry.subscribe({write() {}}, panel);
-  const advance = delta => { time += delta; registry.sweepIdle(); };
-  return {registry, add, open, request, advance, disposed, started, finish};
+  const advance = delta => { time += delta; return registry.sweepIdle(); };
+  return {registry, add, open, request, advance, disposed, closed, errors, started, finish};
 }
 
 test('idle cleanup drops disconnected bindings and releases only unviewed chats', async () => {
@@ -45,9 +48,11 @@ test('idle cleanup drops disconnected bindings and releases only unviewed chats'
   await f.request('left', 'A');
   await f.request('right', 'B');
   offA();
-  f.advance(grace - 1);
+  await f.advance(grace - 1);
+  assert.deepEqual(f.closed, []);
   assert.deepEqual(f.disposed, []);
-  f.advance(1);
+  await f.advance(1);
+  assert.deepEqual(f.closed, ['A']);
   assert.deepEqual(f.disposed, ['A']);
   assert.equal(f.registry.currentSessionId('left'), null);
   assert.equal(f.registry.currentSessionId('right'), 'B');
@@ -77,15 +82,18 @@ test('closing a panel during a reply leaves the reply running and starts grace a
   // An observer can receive the final event without pinning the conversation under test.
   await f.add('B');
   await f.request('observer', 'A', async () => { await f.registry.selectLoaded('B'); }, 'POST');
-  f.advance(2 * grace);
+  await f.advance(2 * grace);
   assert.equal(f.registry.status('A').streaming, true);
+  assert.deepEqual(f.closed, []);
   assert.deepEqual(f.disposed, []);
   f.finish.resolve();
   await done.promise;
   assert.deepEqual(agent.sessionManager.messages, ['question']);
-  f.advance(grace - 1);
+  await f.advance(grace - 1);
+  assert.deepEqual(f.closed, []);
   assert.deepEqual(f.disposed, []);
-  f.advance(1);
+  await f.advance(1);
+  assert.deepEqual(f.closed, ['A']);
   assert.deepEqual(f.disposed, ['A']);
   watcher();
 });
@@ -104,11 +112,60 @@ test('idle cleanup preserves unfinished requests and chats that cannot yet be re
   const entered = Promise.withResolvers(), leave = Promise.withResolvers();
   const read = f.request('reader', 'A', async () => { entered.resolve(); await leave.promise; });
   await entered.promise;
-  f.advance(2 * grace);
+  await f.advance(2 * grace);
   assert.deepEqual(f.disposed, []);
   leave.resolve();
   await read;
-  f.advance(grace);
+  await f.advance(grace);
   assert.deepEqual(f.disposed, ['A']);
   assert.ok(f.registry.status('B'));
+});
+
+test('an unfinished browser action pins the chat independently of the reply', async () => {
+  const f = fixture();
+  const agent = await f.add('A');
+  agent.sessionManager.browserBusy = true;
+  await f.advance(2 * grace);
+  assert.deepEqual(f.closed, []);
+  assert.deepEqual(f.disposed, []);
+  agent.sessionManager.browserBusy = false;
+  agent.sessionManager.browserLastUsed = 2 * grace + 50;
+  await f.advance(grace + 49);
+  assert.deepEqual(f.closed, []);
+  await f.advance(1);
+  assert.deepEqual(f.closed, ['A']);
+  assert.deepEqual(f.disposed, ['A']);
+});
+
+test('a returning request waits for an in-progress browser close without losing the chat', async () => {
+  const entered = Promise.withResolvers(), leave = Promise.withResolvers();
+  let closes = 0;
+  const f = fixture({closeBrowser:async () => { closes++; entered.resolve(); await leave.promise; }});
+  await f.add('A');
+  const sweep = f.advance(grace);
+  await entered.promise;
+  const nextSweep = f.advance(1);
+  let resumed = false;
+  const request = f.request('panel', 'A', () => { resumed = true; });
+  await new Promise(setImmediate);
+  assert.equal(resumed, false);
+  assert.equal(closes, 1);
+  assert.deepEqual(f.disposed, []);
+  leave.resolve();
+  await Promise.all([request, sweep, nextSweep]);
+  assert.equal(resumed, true);
+  assert.deepEqual(f.disposed, []);
+});
+
+test('a failed browser close keeps the chat live and can be retried', async () => {
+  let tries = 0;
+  const f = fixture({closeBrowser:() => { if (++tries === 1) throw new Error('browser close failed'); }});
+  await f.add('A');
+  await f.advance(grace);
+  assert.equal(f.errors[0]?.message, 'browser close failed');
+  assert.deepEqual(f.disposed, []);
+  assert.ok(f.registry.status('A'));
+  await f.advance(30_000);
+  assert.deepEqual(f.closed, ['A']);
+  assert.deepEqual(f.disposed, ['A']);
 });

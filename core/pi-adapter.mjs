@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createModuleHealth } from './module-health.mjs';
+import { closeIdleSessionBrowsers, sessionBrowserBusy, sessionBrowserLastUsed } from './browser-lifecycle.mjs';
 
 const requireSdk = createRequire(import.meta.url);
 const packageName = '@earendil-works/pi-coding-agent';
@@ -57,6 +58,9 @@ const sessions = createPort(instance => ({
   get model() { return instance.model; },
   get thinkingLevel() { return instance.thinkingLevel; },
   get isIdle() { return instance.isIdle; },
+  get browserBusy() { return sessionBrowserBusy(instance.sessionManager); },
+  get browserLastUsed() { return sessionBrowserLastUsed(instance.sessionManager); },
+  closeIdleBrowser: () => closeIdleSessionBrowsers(instance.sessionManager),
   getExtensionCommands: () => instance.extensionRunner?.getRegisteredCommands?.() || [],
   getSkills: () => instance.resourceLoader?.getSkills()?.skills || [],
   getPrompts: () => instance.resourceLoader?.getPrompts()?.prompts || [],

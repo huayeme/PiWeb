@@ -418,8 +418,8 @@ async function bootstrap() {
       try { scheduler = schedule.startScheduler(path.join(AGENT_DIR, 'extensions', 'schedule', 'data')); }
       catch (error) { health.record('schedule', error); }
     }
-    idleSweep = setInterval(() => {
-      try { sessionRegistry.sweepIdle(); }
+    idleSweep = setInterval(async () => {
+      try { await sessionRegistry.sweepIdle(); }
       catch (error) { health.record('sessionRegistry', error); }
     }, 30_000);
     idleSweep.unref();
