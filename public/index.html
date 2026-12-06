@@ -100,6 +100,10 @@
           <div class="menu cmd-menu" id="mentionMenu" hidden role="listbox" data-i18n-label="chat.mentionLabel"></div>
           <div class="menu cmd-menu" id="cmdMenu" hidden role="listbox" data-i18n-label="chat.commandLabel"></div>
           <textarea id="input" rows="1" data-i18n-label="chat.messageInput" data-i18n-placeholder="chat.placeholder"></textarea>
+          <div class="voice-status" id="voiceStatus" hidden>
+            <span id="voiceDetail"></span>
+            <button class="ui-button" type="button" id="retryVoice" data-i18n="voice.retry" hidden>重试识别</button>
+          </div>
           <div class="bar">
             <div class="tools">
               <button class="tool" id="pickImage" data-i18n-title="chat.attachImage" data-ui-icon="image">

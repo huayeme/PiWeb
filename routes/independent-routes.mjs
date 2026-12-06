@@ -68,8 +68,18 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
     }
     if (req.method === 'POST' && url.pathname === '/api/voice/transcribe') {
       return use("voice", res, async () => {
-        const chunks = []; let size = 0;
-        for await (const chunk of req) { size += chunk.length; if (size > voiceRules.maxWavBytes) { json(res, { error: t('voice.tooLong') }, 413); req.resume(); return; } chunks.push(chunk); }
+        const tooLong = () => {
+          req.resume();
+          return json(res, { error: t('voice.tooLong', {minutes:voiceRules.maxSeconds / 60}) }, 413);
+        };
+        if (Number(req.headers['content-length']) > voiceRules.maxWavBytes) return tooLong();
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req.iterator({destroyOnReturn:false})) {
+          size += chunk.length;
+          if (size > voiceRules.maxWavBytes) return tooLong();
+          chunks.push(chunk);
+        }
         return json(res, { text: await transcribeVoice(Buffer.concat(chunks)) });
       });
     }

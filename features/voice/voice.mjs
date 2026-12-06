@@ -63,20 +63,22 @@ export async function prepareVoice() {
   } catch (e) { error = e.message; }
   finally { preparing = false; }
 }
+const voiceError = (key, status, values) => Object.assign(new Error(t(key, values)), {status});
+
 export function validateAudio(buffer) {
-  if (buffer.length < rules.minWavBytes || buffer.length > rules.maxWavBytes || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE' || buffer.toString('ascii', 12, 16) !== 'fmt ' || buffer.readUInt32LE(16) !== 16 || buffer.readUInt16LE(20) !== 1 || buffer.readUInt16LE(22) !== rules.channels || buffer.readUInt32LE(24) !== rules.sampleRate || buffer.readUInt16LE(34) !== rules.bitsPerSample || buffer.toString('ascii', 36, 40) !== 'data' || buffer.readUInt32LE(40) !== buffer.length - rules.wavHeaderBytes || (buffer.length - rules.wavHeaderBytes) % rules.bytesPerSample) throw new Error(t('voice.badRecording'));
+  if (buffer.length < rules.minWavBytes || buffer.length > rules.maxWavBytes || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE' || buffer.toString('ascii', 12, 16) !== 'fmt ' || buffer.readUInt32LE(16) !== 16 || buffer.readUInt16LE(20) !== 1 || buffer.readUInt16LE(22) !== rules.channels || buffer.readUInt32LE(24) !== rules.sampleRate || buffer.readUInt16LE(34) !== rules.bitsPerSample || buffer.toString('ascii', 36, 40) !== 'data' || buffer.readUInt32LE(40) !== buffer.length - rules.wavHeaderBytes || (buffer.length - rules.wavHeaderBytes) % rules.bytesPerSample) throw voiceError('voice.badRecording', 400, {minutes:rules.maxSeconds / 60});
 }
 export async function transcribeVoice(buffer) {
   validateAudio(buffer);
-  if (!(await voiceStatus()).ready) throw new Error(t('voice.notPrepared'));
-  if (busy) throw new Error(t('voice.busy'));
+  if (!(await voiceStatus()).ready) throw voiceError('voice.notPrepared', 503);
+  if (busy) throw voiceError('voice.busy', 409);
   busy = true;
   try {
     return await new Promise((resolve, reject) => {
       const child = fork(path.join(here, "voice-worker.mjs"), [directory], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
       let settled = false;
       const finish = (err, text) => { if (settled) return; settled = true; clearTimeout(timer); child.kill('SIGKILL'); err ? reject(err) : resolve(text); };
-      const timer = setTimeout(() => finish(new Error(t('voice.timeout'))), 120000);
+      const timer = setTimeout(() => finish(voiceError('voice.timeout', 504)), rules.transcribeTimeoutMs);
       child.on('error', e => finish(e));
       child.on('exit', (code, signal) => finish(new Error(t('voice.crashed') + ` (${code ?? '-'}/${signal ?? '-'})`)));
       child.stderr.setEncoding('utf8').on('data', chunk => {
