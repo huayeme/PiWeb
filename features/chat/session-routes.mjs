@@ -7,62 +7,107 @@ export function createSessionRoutes({tasks,host,managers,directory,create,archiv
  const fail=(message,status=409)=>{throw Object.assign(new Error(message),{status});};
  const current=record=>{try{host.assertLive(record);}catch(e){e.status??=409;throw e;}};
  function remember(key){if(!key)return;accepted.set(key,true);if(accepted.size>2000)accepted.delete(accepted.keys().next().value);}
- async function send(record,load,panel,ack) {
-  let release,agent,handedOff=false,key;
-  try {
-   current(record);
+ const promptRequestId = body => typeof body.requestId === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(body.requestId)
+   ? body.requestId : null;
 
-   if(!tasks.busy(record))release=tasks.begin(record,'navigation');
-   const body=structuredClone(await load());
-   const requestId=typeof body.requestId==='string'&&/^[a-zA-Z0-9-]{16,80}$/.test(body.requestId)?body.requestId:null;
-   key=requestId?`${panel||''}:${requestId}`:null;
-   if(key&&accepted.has(key)){ack({ok:true});return;}
-   current(record);
-   if(!release)fail(t('error.conversationBusy'));
-   const check=()=>{current(record);tasks.assertPermit(record,release,'navigation');};
-   check();tasks.claim(record,release,'navigation');
-   const locked=await archived(record.session.sessionId);check();
-   if(locked)fail(t('error.archivedNoSend'),403);
-   // A reply needs a model; without one the kernel would only fail later, mid-request.
-   if(!configuredModel(record.session))fail(t('error.noModel'),409);
-   if(!host.isSelected(record)||body.sessionId&&body.sessionId!==record.session.sessionId)fail(t('error.sessionChangedNotSent'));
-   let text=String(body.message||'');
-   let images=(Array.isArray(body.images)?body.images:[]).filter(i=>i&&typeof i.data==='string'&&/^image\//.test(String(i.mimeType||''))).map(i=>({type:'image',data:i.data,mimeType:i.mimeType}));
-   if(!body.retryEntryId&&!text.trim()&&!images.length)fail(t('error.emptyMessage'),400);
-   const manager=record.session.sessionManager;
-   let target,move=false;
-   if(body.retryEntryId){
-    let retry;try{retry=retryTarget(manager,body.retryEntryId);}catch(e){e.status=400;throw e;}
-    ({text,images}=structuredClone(retry));target=retry.parentId;move=true;
-   } else if(body.branchLeafId){
-    const entry=manager.getEntry(body.branchLeafId);
-    if(!entry||manager.getEntries().some(e=>e.parentId===entry.id))fail(t('error.routeUpdated'));
-    target=entry.id;move=target!==manager.getLeafId();
-   }
-   let destination=record;
-   if(move){
-    const copy=managers.open(manager.getSessionFile(),directory,manager.getCwd());
-    if(target)copy.branch(target);else copy.resetLeaf();
-    agent=await create(copy,manager.getCwd());check();
-    if(!host.isSelected(record))fail(t('error.sessionChangedNotSent'));
-    try {host.publish(agent,{branchChanged:true});} finally {handedOff=host.selected()?.session===agent;}
-    if(!handedOff)fail(t('error.routeHandoffFailed'));
-    destination=host.selected();current(destination);
-   }
+ function planPrompt(body, manager) {
+   let text = String(body.message || '');
+   let images = (Array.isArray(body.images) ? body.images : [])
+     .filter(image => image && typeof image.data === 'string' && /^image\//.test(String(image.mimeType || '')))
+     .map(({data, mimeType}) => ({type:'image', data, mimeType}));
+   if (!body.retryEntryId && !text.trim() && !images.length) fail(t('error.emptyMessage'), 400);
 
-   const message={role:'user',content:text,images,timestamp:Date.now(),requestId};
-   release();release=tasks.beginPrompt(destination,message);remember(key);
+   let branch = null;
+   if (body.retryEntryId) {
+     let retry;
+     try { retry = retryTarget(manager, body.retryEntryId); }
+     catch (error) { error.status = 400; throw error; }
+     ({text, images} = structuredClone(retry));
+     branch = {parentId:retry.parentId};
+   } else if (body.branchLeafId) {
+     const entry = manager.getEntry(body.branchLeafId);
+     if (!entry || manager.getEntries().some(child => child.parentId === entry.id)) fail(t('error.routeUpdated'));
+     if (entry.id !== manager.getLeafId()) branch = {parentId:entry.id};
+   }
+   return {text, images, branch};
+ }
+
+ function branchCopy(manager, {parentId}) {
+   const copy = managers.open(manager.getSessionFile(), directory, manager.getCwd());
+   if (parentId) copy.branch(parentId);
+   else copy.resetLeaf();
+   return copy;
+ }
+
+ function queuePrompt(record, {text, images}, requestId, key, ack) {
+   const message = {role:'user', content:text, images, timestamp:Date.now(), requestId};
+   const releasePrompt = tasks.beginPrompt(record, message);
    try {
-    emit(destination,{kind:'user',message});
-    emit(destination,{kind:'streaming',value:true});ack({ok:true});
-   } catch(e){if(key)accepted.delete(key);throw e;}
-   const permit=release;release=null;
-   void Promise.resolve().then(()=>{current(destination);return tasks.prompt(destination,permit,text,images.length?{images}:undefined);})
-    .catch(e=>emit(destination,{kind:'error',message:e?.message||String(e)}))
-    .finally(()=>{permit();emit(destination,{kind:'streaming',value:false});emit(destination,{kind:'done'});});
-  } finally {
-   try{if(agent&&!handedOff)agent.dispose?.();}finally{release?.();}
-  }
+     remember(key);
+     emit(record, {kind:'user', message});
+     emit(record, {kind:'streaming', value:true});
+     ack({ok:true});
+   } catch (error) {
+     if (key) accepted.delete(key);
+     releasePrompt();
+     throw error;
+   }
+
+   void Promise.resolve().then(() => {
+     current(record);
+     return tasks.prompt(record, releasePrompt, text, images.length ? {images} : undefined);
+   }).catch(error => emit(record, {kind:'error', message:error?.message || String(error)}))
+     .finally(() => {
+       releasePrompt();
+       emit(record, {kind:'streaming', value:false});
+       emit(record, {kind:'done'});
+     });
+ }
+
+ async function send(record, load, panel, ack) {
+   current(record);
+   // Reserve before reading the body, but still acknowledge a duplicate while the original runs.
+   const releaseNavigation = tasks.busy(record) ? null : tasks.begin(record, 'navigation');
+   let branchAgent, branchPublished = false;
+   try {
+     const body = structuredClone(await load());
+     const requestId = promptRequestId(body);
+     const key = requestId ? `${panel || ''}:${requestId}` : null;
+     if (key && accepted.has(key)) { ack({ok:true}); return; }
+     current(record);
+     if (!releaseNavigation) fail(t('error.conversationBusy'));
+     const checkNavigation = () => {
+       current(record);
+       tasks.assertPermit(record, releaseNavigation, 'navigation');
+     };
+     checkNavigation();
+     tasks.claim(record, releaseNavigation, 'navigation');
+     const locked = await archived(record.session.sessionId);
+     checkNavigation();
+     if (locked) fail(t('error.archivedNoSend'), 403);
+     if (!configuredModel(record.session)) fail(t('error.noModel'), 409);
+     if (!host.isSelected(record) || (body.sessionId && body.sessionId !== record.session.sessionId)) fail(t('error.sessionChangedNotSent'));
+
+     const manager = record.session.sessionManager;
+     const prompt = planPrompt(body, manager);
+     let destination = record;
+     if (prompt.branch) {
+       branchAgent = await create(branchCopy(manager, prompt.branch), manager.getCwd());
+       checkNavigation();
+       if (!host.isSelected(record)) fail(t('error.sessionChangedNotSent'));
+       try { host.publish(branchAgent, {branchChanged:true}); }
+       finally { branchPublished = host.selected()?.session === branchAgent; }
+       if (!branchPublished) fail(t('error.routeHandoffFailed'));
+       destination = host.selected();
+       current(destination);
+     }
+
+     releaseNavigation();
+     queuePrompt(destination, prompt, requestId, key, ack);
+   } finally {
+     try { if (branchAgent && !branchPublished) branchAgent.dispose?.(); }
+     finally { releaseNavigation?.(); }
+   }
  }
  async function navigate(record,load) {
   current(record);const release=tasks.begin(record,'navigation');

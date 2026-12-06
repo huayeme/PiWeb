@@ -1,5 +1,9 @@
+import { PiI18n, t } from '../../shared/i18n.js';
+import { PiUI } from '../core/ui-common.js';
+import { PiChatRules } from './chat-rules.js';
+import { PiPromptSettings } from '../settings/prompt-settings.js';
 
-(() => {
+export const PiWorkspaceUI = (() => {
   function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, status:setStatus, error:systemError}) {
     const $ = selector => document.querySelector(selector);
     const {escape:esc,shortPath} = ui;
@@ -621,5 +625,5 @@
 
     return {refresh:refreshSessions, refreshHistory, row:sessEl, closeNav, openSession};
   }
-  window.PiWorkspaceUI = {create};
+  return {create};
 })();

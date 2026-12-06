@@ -1,6 +1,5 @@
 import { t } from '../../core/i18n.mjs';
-import '../../public/chat/chat-rules.js';
-const chatRules=globalThis.PiChatRules;
+import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
 
 import {validUserMember} from '../../core/member-identity.mjs';
 import {configuredModel} from './session-models.mjs';

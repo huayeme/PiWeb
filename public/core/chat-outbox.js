@@ -1,5 +1,6 @@
+import { t } from '../../shared/i18n.js';
 
-(() => {
+export const PiChatOutbox = (() => {
   function create({request, changed = () => {}, timeout = () => AbortSignal.timeout(120000)}) {
     const items = new Map(), active = new Map();
     function confirm(id, sessionId) {
@@ -44,5 +45,5 @@
       deliver,
     });
   }
-  window.PiChatOutbox = {create};
+  return {create};
 })();

@@ -1,6 +1,5 @@
-import '../../public/chat/chat-rules.js';
+import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
 import { t } from '../../core/i18n.mjs';
-const chatRules = globalThis.PiChatRules;
 
 // Find the window using only roles and IDs, before projecting bodies or reading reply timings.
 export function historyPage(entries, {rounds: count, before, from, preview}) {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
 import { openOutputFile } from '../../core/output-files.mjs';
 import { saveUploadBody } from '../../core/upload-body.mjs';
-import '../../shared/message-content.js';
+import { PiMessageContent } from '../../shared/message-content.js';
 
 export function createSessionAttachments({ slot, findLiveSession, assertCurrent, attachmentDir }) {
   async function openDeliveredFile({sessionId, target}) {
@@ -12,7 +12,7 @@ export function createSessionAttachments({ slot, findLiveSession, assertCurrent,
     if (!record) throw Object.assign(new Error(t('error.sessionMissing')), {statusCode:404});
     const manager = record.session.sessionManager;
     const declared = target && manager.getEntries().some(entry => entry.type === 'message' && entry.message.role === 'assistant' &&
-      globalThis.PiMessageContent.assistantParts(entry.message).some(part => part.attachments?.some(link => link.target === target)));
+      PiMessageContent.assistantParts(entry.message).some(part => part.attachments?.some(link => link.target === target)));
     if (!declared) throw Object.assign(new Error(t('file.notDelivered')), {statusCode:403});
     const cwd = manager.getCwd();
     return openOutputFile(target, {cwd});

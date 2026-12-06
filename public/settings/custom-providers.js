@@ -1,4 +1,6 @@
-(() => {
+import { t } from '../../shared/i18n.js';
+
+export const PiCustomProviders = (() => {
   const endpoint = '/api/custom-providers';
   const apiTypes = [
     ['openai-completions', 'OpenAI Chat Completions'], ['openai-responses', 'OpenAI Responses'],
@@ -210,5 +212,5 @@
       render(); view.open();
     }
   }
-  window.PiCustomProviders = Object.freeze({append});
+  return Object.freeze({append});
 })();

@@ -1,4 +1,8 @@
-(() => {
+import { t } from '../../shared/i18n.js';
+import { PiUI } from '../core/ui-common.js';
+import { PiSettingsPresentation } from '../settings/settings-presentation.js';
+
+export const PiGlobalSearch = (() => {
   const normalize = text => text.replace(/\s+/gu, ' ').trim().toLowerCase();
   const settingLinks = {
     appearance: ['appearance.theme', 'appearance.chatStyle'],
@@ -180,5 +184,5 @@
       show();
     });
   }
-  window.PiGlobalSearch = {mount};
+  return {mount};
 })();

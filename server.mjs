@@ -1,7 +1,6 @@
 import { t } from './core/i18n.mjs';
-import './public/chat/chat-rules.js';
-import './public/core/workspace-link.js';
-const chatRules=globalThis.PiChatRules;
+import { PiChatRules as chatRules } from './public/chat/chat-rules.js';
+import { PiWorkspaceLink } from './public/core/workspace-link.js';
 
 import http from "node:http";
 import os from "node:os";
@@ -28,8 +27,8 @@ const SIGNET_STYLE = (() => { try { return fileURLToPath(new URL('./public/style
 // Math typesetting ships inside the katex package; its stylesheet loads fonts relative to itself,
 // so the whole dist directory is served under one prefix.
 const KATEX_ROOT = (() => { try { return fs.realpathSync(path.dirname(fileURLToPath(import.meta.resolve('katex/dist/katex.min.js')))); } catch { return null; } })();
-const ASSETS = new Map([['/message-content.js', 'shared/message-content.js'], ['/i18n.js', 'shared/i18n.js'], ...(SIGNET_STYLE ? [['/signet/style.css', SIGNET_STYLE]] : [])]);
-const mimeOf = file => ({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream';
+const ASSETS = new Map([['/shared/message-content.js', 'shared/message-content.js'], ['/shared/i18n.js', 'shared/i18n.js'], ...(SIGNET_STYLE ? [['/signet/style.css', SIGNET_STYLE]] : [])]);
+const mimeOf = file => ({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream';
 
 // The Pi kernel home is pinned to this instance's agent/ dir; ~/.pi is never read or written. An env var still overrides it.
 const AGENT_DIR = (() => {

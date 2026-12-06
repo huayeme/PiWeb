@@ -1,6 +1,26 @@
+import { PiI18n, t } from '../../shared/i18n.js';
+import { PiApi } from '../core/api-base.js';
+import { PiPanelBridge } from '../core/panel-bridge.js';
+import { PiToast } from '../core/toast.js';
+import { PiChatTransport } from '../core/chat-transport.js';
+import { PiChatConnection } from '../core/chat-connection.js';
+import { PiData } from '../core/app-data.js';
+import { PiUI } from '../core/ui-common.js';
+import { PiAppearance } from '../core/appearance.js';
+import { PiUserMember } from '../core/member-identity.js';
+import { PiWorkspaceUI } from './workspace-ui.js';
+import { PiSessionTree } from './session-tree.js';
+import { PiChatManagement } from './chat-management.js';
+import { PiGlobalSearch } from './global-search.js';
+import { PiAccountsUI } from '../settings/accounts-ui.js';
+import { PiSettingsUI } from '../settings/settings-ui.js';
+
 import { createChatMessages } from './chat-messages.js';
 import { createChatComposer } from './chat-composer.js';
 import { createChatHistory, isChatHidden } from './chat-history.js';
+
+// Rendering math is optional; a missing vendor asset must not block chat.
+const katex = await import('/vendor/katex/katex.mjs').then(module => module.default, () => null);
 
 const $ = (s) => document.querySelector(s);
 
@@ -11,7 +31,9 @@ function randomId() {
 }
 
 const {icons:ICON,escape:esc} = PiUI;
+PiUI.initialize();
 PiI18n.apply();
+PiToast.attachPanel(PiPanelBridge);
 const chat = $("#chat"), stream = $("#stream"), input = $("#input");
 const sendBtn = $("#send"), statusEl = $("#status"), totalEl = $("#total");
 
@@ -26,7 +48,7 @@ window.addEventListener('storage', event => {
   if (event.key === "pi-show-thinking") document.documentElement.dataset.showThinking = String(event.newValue !== 'false');
 });
 
-PiAppearance.create();
+const appearance = PiAppearance.create();
 
 const chatPaintHidden = () => isChatHidden(chat);
 
@@ -126,7 +148,7 @@ const chatFetch = (url, options = {}) => {
     return response;
   }).finally(() => { if (viewMutation) pendingViewMutations--; });
 };
-const appData = window.PiWebData = PiData.create({
+export const appData = PiData.create({
   trace: detail => traceChat('snapshot-read', {durationMs:detail.durationMs,rows:detail.bytes}),
   fetch: (url, options) => chatFetch(url, options),
   routes: {state:'/api/state',targets:'/api/targets',dirs:'/api/dirs',models:'/api/models',commands:'/api/commands',settings:'/api/settings'},
@@ -145,7 +167,7 @@ const sessionView = {
   loading: () => historyView.loading, started: () => historyView.started, leaf: () => historyView.leaf,
 };
 const panels = {place:placePanel, forget:panel => floatingPanels.delete(panel)};
-const messages = createChatMessages({stream, totalEl, session:sessionView, panels,
+const messages = createChatMessages({stream, totalEl, katex, session:sessionView, panels,
   viewport:{scroll:() => historyView.scroll(), schedule:() => historyView.schedule(),
     hidden:chatPaintHidden, restoring:() => historyView.restoringScroll},
   actions:{status:setStatus, activity:setAIStatus, settled:() => scheduleSummaryRefresh(true),
@@ -214,7 +236,7 @@ function setStreaming(value) {
   if (value || statusEl.dataset.state !== 'error') setAIStatus(value ? 'running' : 'idle');
 }
 
-const workspaceUI = PiWorkspaceHost.create({ui:PiUI, request:chatFetch, data:appData, bridge:panelBridge,
+const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appData, bridge:panelBridge,
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus, error:messages.systemError,
   onArchive:(id,value)=>{if(id===currentSessionId)setArchivedView(value);},
   onSessionSettings:(id,trigger)=>{if(id===currentSessionId)void chatManagement.open(trigger);},
@@ -432,6 +454,7 @@ function afterMessages(s) {
 
 let forkBusy = false, treeMutationBusy = false;
 
+export let lastForkMetrics;
 async function forkMessage(el, fork, isUser) {
   if (forkBusy || currentArchived) return;
   if (messages.streaming) { setStatus('notice', t('chat.stopBeforeFork')); return; }
@@ -458,7 +481,7 @@ async function forkMessage(el, fork, isUser) {
   } catch (e) { setStatus("error", e.message, { id: 'fork' }); }
   finally {
     timings.totalMs = Math.round(performance.now() - started);
-    window.PiForkMetrics = timings;
+    lastForkMetrics = timings;
     console.info('[fork]', timings);
     forkBusy = false; fork.disabled = currentArchived || !el.dataset.entryId;
   }
@@ -584,7 +607,7 @@ const newSession = () => chatFetch("/api/new", { method: "POST", headers: { "con
 const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setStatus,
   reload:loadState, reloadModels:loadModels,
 });
-const settingsUI = PiSettingsUI.create({ui:PiUI, request:chatFetch, data:appData, accounts:accountsUI,
+const settingsUI = PiSettingsUI.create({ui:PiUI, appearanceRows:appearance.settingsRows, request:chatFetch, data:appData, accounts:accountsUI,
   getModels:()=>models, status:setStatus,
   reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility,
 });

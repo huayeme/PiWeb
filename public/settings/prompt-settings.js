@@ -1,4 +1,8 @@
-(() => {
+import { t } from '../../shared/i18n.js';
+import { PiUI } from '../core/ui-common.js';
+import { PiPromptRules } from './prompt-rules.js';
+
+export const PiPromptSettings = (() => {
   let active = null;
   const {maxLength, rows} = PiPromptRules;
   async function open({request, scope, general, extraDirty = () => false, extraBusy = () => false, restoreFocus} = {}) {
@@ -141,5 +145,5 @@
     item.dataset.text = [t('prompt.section'), t('prompt.system'), button.textContent, 'system prompt'].join(' ');
     return item;
   }
-  window.PiPromptSettings = {open, systemRow};
+  return {open, systemRow};
 })();

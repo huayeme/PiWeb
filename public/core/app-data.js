@@ -1,5 +1,6 @@
+import { t } from '../../shared/i18n.js';
 
-(() => {
+export const PiData = (() => {
   function create({fetch: transport, routes = {}, trace}) {
     const requests = new Map(), values = new Map(), tasks = new Map();
     const revisions = new Map();
@@ -101,5 +102,5 @@
     for (let i=0;i<text.length;i++) { const n=text.charCodeAt(i); a=Math.imul(a^n,16777619); b=Math.imul(b,33)^n; }
     return `${text.length}:${a >>> 0}:${b >>> 0}`;
   }
-  globalThis.PiData={create,fingerprint};
+  return {create,fingerprint};
 })();

@@ -1,6 +1,9 @@
+import { t } from '../../shared/i18n.js';
+import { PiUI } from '../core/ui-common.js';
+import { PiChatRules } from './chat-rules.js';
 
-(() => {
- window.PiChatManagement={create({request,session,changed}){
+export const PiChatManagement = (() => {
+ return {create({request,session,changed}){
  const $=id=>document.getElementById(id),esc=PiUI.attribute,avatarRules=PiChatRules.avatar;
  const avatarTypes=avatarRules.formats.map(format=>format.mime);
  const thinkingLabels={off:t('manage.thinking.off'),minimal:t('manage.thinking.minimal'),low:t('manage.thinking.low'),medium:t('manage.thinking.medium'),high:t('manage.thinking.high'),xhigh:t('manage.thinking.xhigh'),max:t('manage.thinking.max')};

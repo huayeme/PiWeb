@@ -1,6 +1,5 @@
 import { t } from '../../core/i18n.mjs';
-import '../../public/chat/chat-rules.js';
-const chatRules=globalThis.PiChatRules;
+import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
 
 // A copy of a conversation would otherwise carry the same name and read the same in the sidebar,
 // so a branch is named after its source with a suffix, numbered when that name is already taken.

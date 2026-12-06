@@ -1,5 +1,6 @@
+import { t } from './i18n.js';
 
-(() => {
+export const PiMessageContent = (() => {
   const markdownLinks = text => {
     const links = [];
     const pattern = /```[\s\S]*?```|`[^`\n]*`|(!?)\[([^\]\n]*)\]\((<[^>\n]+>|[^)\n]+)\)/g;
@@ -50,7 +51,7 @@
           for (const key of Object.keys(usage)) usage[key] += current[key];
         }
       } else if (message.role === 'toolResult') {
-        parts.push({ type: 'result', id: message.toolCallId, name: message.toolName || calls.get(message.toolCallId) || globalThis.PiI18n.t('chat.toolFallback'), isError: !!message.isError, content: resultParts(message) });
+        parts.push({ type: 'result', id: message.toolCallId, name: message.toolName || calls.get(message.toolCallId) || t('chat.toolFallback'), isError: !!message.isError, content: resultParts(message) });
       }
     }
     return { parts, usage, timestamp, durationMs };
@@ -77,9 +78,9 @@
       let body = ''; i += 2;
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) body += row(tableCells(lines[i++]), 'td');
       i--;
-      output.push('<div class="markdown-table" tabindex="0" role="region" aria-label="' + globalThis.PiI18n.t('chat.table') + '"><table><thead>' + row(header, 'th') + '</thead><tbody>' + body + '</tbody></table></div>');
+      output.push('<div class="markdown-table" tabindex="0" role="region" aria-label="' + t('chat.table') + '"><table><thead>' + row(header, 'th') + '</thead><tbody>' + body + '</tbody></table></div>');
     }
     flush(); return output.join('');
   };
-  globalThis.PiMessageContent = { markdownBlocks, markdownLinks, localFileReferences, assistantParts, resultParts, inputTokens, usageTotals, summarizeTurn };
+  return { markdownBlocks, markdownLinks, localFileReferences, assistantParts, resultParts, inputTokens, usageTotals, summarizeTurn };
 })();

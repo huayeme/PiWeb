@@ -1,4 +1,4 @@
-import '../../public/chat/chat-rules.js';
+import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
 
 export const SETTINGS = [
   {
@@ -13,7 +13,7 @@ export const SETTINGS = [
     "key": "defaultThinkingLevel",
     "type": "select",
     "default": "medium",
-    "options": globalThis.PiChatRules.thinkingLevels
+    "options": chatRules.thinkingLevels
   },
   {
     "key": "modelThinkingLevels",

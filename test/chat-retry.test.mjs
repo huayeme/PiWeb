@@ -52,10 +52,10 @@ function fixture({previous = true} = {}) {
     },
   });
   return {tasks, events, started, finish, done, original, answer, priorAnswer, selected:() => selected,
-    async send(input) {
+    async send(input, acknowledge = () => {}) {
       const sessionId = selected.session.sessionId;
       let ack;
-      await routes.send(selected, async () => ({sessionId, ...input}), 'test-panel', result => { ack = result; });
+      await routes.send(selected, async () => ({sessionId, ...input}), 'test-panel', result => { acknowledge(result); ack = result; });
       assert.deepEqual(ack, {ok:true});
       return selected;
     },
@@ -130,4 +130,32 @@ test('an unsaved prompt is no longer projected after a preflight failure', async
   await f.done.promise;
   assert.equal((await readState(selected)).messages.at(-1).entryId, f.answer);
   assert.equal(f.events.find(event => event.kind === 'error').message, 'fixture preflight error');
+});
+
+
+test('a duplicate request is acknowledged while the original prompt owns the session', async () => {
+  const f = fixture();
+  const body = {message:'Send once', requestId:'deduplication-fixture'};
+  const selected = await f.send(body);
+  await f.started.promise;
+  await f.send(body);
+  assert.equal(f.events.filter(event => event.kind === 'user').length, 1);
+  assert.equal(f.tasks.busy(selected), true);
+  f.finish.resolve();
+  await f.done.promise;
+  assert.equal(f.tasks.busy(selected), false);
+});
+
+test('a failed acknowledgement releases the prompt and permits resending its request ID', async () => {
+  const f = fixture();
+  const body = {message:'Resend after failed acknowledgement', requestId:'failed-acknowledgement'};
+  const failure = new Error('failed to acknowledge');
+  await assert.rejects(f.send(body, () => { throw failure; }), error => error === failure);
+  assert.equal(f.tasks.busy(f.selected()), false);
+  const selected = await f.send(body);
+  assert.equal((await f.started.promise).input, body.message);
+  assert.equal(f.tasks.busy(selected), true);
+  f.finish.resolve();
+  await f.done.promise;
+  assert.equal(f.tasks.busy(selected), false);
 });

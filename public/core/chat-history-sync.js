@@ -1,5 +1,4 @@
-
-(() => {
+export const PiChatHistorySync = (() => {
   function create() {
     let version = 0, sequence = 0, fingerprint = null, epoch = null, sessionId = null;
     let queued = [];
@@ -37,5 +36,5 @@
       invalidate() { fingerprint = null; },
     });
   }
-  window.PiChatHistorySync = {create};
+  return {create};
 })();

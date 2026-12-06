@@ -1,5 +1,7 @@
+import { t } from '../../shared/i18n.js';
+import { PiUI } from '../core/ui-common.js';
 
-(() => {
+export const PiSessionTree = (() => {
 const {escape:esc, attribute:attr} = PiUI;
 
 function treeInitialHistory(nodes) {
@@ -363,5 +365,5 @@ function treeBranchStyles(nodes) {
 
     return {open:()=>open(true),syncReturn,refresh};
   }
-  window.PiSessionTree = {create, initialHistory:treeInitialHistory, branchStyles:treeBranchStyles};
+  return {create, initialHistory:treeInitialHistory, branchStyles:treeBranchStyles};
 })();

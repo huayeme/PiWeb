@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import '../shared/i18n.js';
 import { addQuoteButton } from '../public/chat/chat-messages.js';
 
-globalThis.PiUI = {icons:{quote:''}};
 globalThis.document = {createElement:() => ({})};
 
 function fixture() {

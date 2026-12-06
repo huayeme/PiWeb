@@ -1,5 +1,6 @@
+import { PiI18n } from '../../shared/i18n.js';
 
-(() => {
+export const PiSettingsPresentation = (() => {
   const pages = [
     {id:'appearance', title:'appearance.title', icon:'systemTheme'},
     {id:'chat', title:'settings.page.chat', icon:'bubble'},
@@ -246,5 +247,5 @@
     settings.sort((a,b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity));
     return {...data,settings};
   }
-  window.PiSettingsPresentation = {decorate, pages, groups};
+  return {decorate, pages, groups};
 })();

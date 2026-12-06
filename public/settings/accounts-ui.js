@@ -1,5 +1,6 @@
+import { t } from '../../shared/i18n.js';
 
-(() => {
+export const PiAccountsUI = (() => {
   function create({ui, request:chatFetch, status:setStatus, reload:loadState, reloadModels:loadModels}) {
     
     const ACC_KIND = { oauth: t('acc.kind.oauth'), api_key: t('site.apiKey') };
@@ -282,5 +283,5 @@
 
     return {append:appendAccounts, handleEvent:handleAuthEvent, close:closeAuthSheet, attachHost:(host)=>{pageHost=host;}, get opened(){return !!pageHost && pageHost.depth>0;}};
   }
-  window.PiAccountsUI = {create};
+  return {create};
 })();

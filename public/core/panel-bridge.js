@@ -1,5 +1,6 @@
+import { t } from '../../shared/i18n.js';
 
-(() => {
+export const PiPanelBridge = (() => {
   const namespace='pi-panel', version=1, embedded=window.parent!==window;
   const newId=()=>globalThis.crypto?.randomUUID?.() || 'panel-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   const panelId=new URLSearchParams(location.search).get('panel') || newId();
@@ -69,7 +70,7 @@
     if(embedded)send(window.parent,envelope('event',name,data));
     else void dispatch(hostHandlers,envelope('event',name,data),'chat',()=>{});
   }
-  window.PiPanelBridge={embedded,panelId,newId,get hosted(){return embedded||hostInstalled;},get state(){return state;},ready,
+  const bridge={embedded,panelId,newId,get hosted(){return embedded||hostInstalled;},get state(){return state;},ready,
     notify,request:(name,data)=>requestTo(embedded?window.parent:null,hostHandlers,name,data,'chat'),
     handle:(name,handler)=>clientHandlers.set(name,handler),
     onHost:(name,handler)=>hostHandlers.set(name,handler),
@@ -83,4 +84,5 @@
     for(const name of ['pointerdown','focusin'])document.addEventListener(name,()=>notify('panel-focus'),true);
     window.addEventListener('load',()=>notify('panel-ready'));
   }
+  return bridge;
 })();

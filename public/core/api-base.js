@@ -1,4 +1,7 @@
-(() => {
+import { t } from '../../shared/i18n.js';
+import { PiWorkspaceLink } from './workspace-link.js';
+
+export const PiApi = (() => {
   const origin = location.origin;
   const url = path => {
     const target = new URL(path, location.href);
@@ -34,5 +37,5 @@
     });
     return source;
   };
-  window.PiApi = Object.freeze({ base: '', origin, url, fetch: request, eventSource });
+  return Object.freeze({ base: '', origin, url, fetch: request, eventSource });
 })();

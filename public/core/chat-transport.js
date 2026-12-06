@@ -1,5 +1,8 @@
+import { t } from '../../shared/i18n.js';
+import { PiApi } from './api-base.js';
+import { PiAppEvents } from './app-events.js';
 
-(() => {
+export const PiChatTransport = (() => {
   function create({panelId, sessionId, fetch: request = PiApi.fetch}) {
     const capabilities = Object.freeze({workspaces:true, modelSelection:true, commands:true});
     async function send(url, options = {}) {
@@ -24,5 +27,5 @@
     function events() { return PiAppEvents.connect(); }
     return Object.freeze({capabilities,request:send,mentions,events});
   }
-  window.PiChatTransport = {create};
+  return {create};
 })();

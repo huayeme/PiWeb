@@ -1,3 +1,9 @@
+import { t } from '../../shared/i18n.js';
+import { PiMessageContent } from '../../shared/message-content.js';
+import { PiUI } from '../core/ui-common.js';
+import { PiChatRules } from './chat-rules.js';
+import { PiChatQuote } from './chat-quote.js';
+
 export function attachmentStrip(list, onRemove) {
   const box = document.createElement("div");
   box.className = "atts";
@@ -39,9 +45,11 @@ export function addQuoteButton(el, meta, {session, activeReply, status, quote}) 
   meta.insertBefore(button, meta.querySelector('.stats'));
 }
 
+export let paintMetrics;
+
 // Owns the DOM for message rows, the live reply, and usage/metadata.
-export function createChatMessages({stream, totalEl, session, viewport, panels, actions}) {
-  const { assistantParts, resultParts, inputTokens, usageTotals, markdownLinks } = globalThis.PiMessageContent;
+export function createChatMessages({stream, totalEl, katex, session, viewport, panels, actions}) {
+  const { assistantParts, resultParts, inputTokens, usageTotals, markdownLinks } = PiMessageContent;
   const {icons:ICON,escape:esc,attribute} = PiUI;
   const USER_ICON = ICON.user;
   let turn = null, streaming = false;
@@ -56,11 +64,10 @@ export function createChatMessages({stream, totalEl, session, viewport, panels, 
    * A lone $ stays text: the opening one must be followed by a non-space, the closing one
    * preceded by a non-space and not followed by a digit, so "$5 and $10" remains money.
    */
-  const KATEX = globalThis.katex;
   const formula = (tex, display) => {
-    if (!KATEX) return null;
+    if (!katex) return null;
     try {
-      return KATEX.renderToString(tex.trim(), { displayMode: display, throwOnError: false, strict: 'ignore', trust: false });
+      return katex.renderToString(tex.trim(), { displayMode: display, throwOnError: false, strict: 'ignore', trust: false });
     } catch { return null; }
   };
   const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\\$])\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\d)/g;
@@ -478,7 +485,7 @@ export function createChatMessages({stream, totalEl, session, viewport, panels, 
   }
 
   const pendingPaints = new Set(), pendingThinking = new Map();
-  const paintMetrics = window.PiPaintMetrics = {batches:0,text:0,thinking:0};
+  const metrics = paintMetrics = {batches:0,text:0,thinking:0};
   let paintTimer = null, paintingBatch = false;
 
   function queuePaint() {
@@ -489,11 +496,11 @@ export function createChatMessages({stream, totalEl, session, viewport, panels, 
     const parts = [...pendingPaints]; pendingPaints.clear();
     const thinking = [...pendingThinking]; pendingThinking.clear();
     if (!parts.length && !thinking.length) return;
-    paintMetrics.batches++;
+    metrics.batches++;
     paintingBatch = true;
     try {
       for (const p of parts) if (p.node.isConnected) paint(p);
-      for (const [node,text] of thinking) if (node.isConnected) { node.textContent = text; paintMetrics.thinking++; }
+      for (const [node,text] of thinking) if (node.isConnected) { node.textContent = text; metrics.thinking++; }
     } finally { paintingBatch = false; }
     updateStreamingCursor(); schedule();
   }
@@ -508,7 +515,7 @@ export function createChatMessages({stream, totalEl, session, viewport, panels, 
     }
     pendingPaints.delete(p);
     p.node.quoteText = p.text;
-    p.node.innerHTML = md(p.text); paintMetrics.text++;
+    p.node.innerHTML = md(p.text); metrics.text++;
     if (p.text.trim()) p.node.closest(".msg").hidden = false;
     if (!paintingBatch) { updateStreamingCursor(); schedule(); }
   };

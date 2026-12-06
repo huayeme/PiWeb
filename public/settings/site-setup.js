@@ -1,3 +1,8 @@
+import { PiI18n, t } from '../../shared/i18n.js';
+import { PiWorkspaceLink } from '../core/workspace-link.js';
+import { PiToast } from '../core/toast.js';
+import { PiUI } from '../core/ui-common.js';
+
 (() => {
   const $ = id => document.getElementById(id);
   const forms = { install: $('site-install'), login: $('site-login'), model: $('site-model') };
@@ -8,6 +13,7 @@
   const passwordInput = $('install-password');
   let csrf, providers = [], stage, waiting = false;
   let providerValue = '', modelValue = '';
+  PiUI.initialize();
   const mkSelect = PiUI.createSelectManager();
   PiI18n.apply();
 
@@ -25,8 +31,7 @@
       status.textContent = '';
       const marked = fields.map(id => $(id)).filter(Boolean);
       for (const input of marked) input.setAttribute('aria-invalid', 'true');
-      if (globalThis.PiToast) PiToast.show(text, { level: 'error', duration: 2000 });
-      else status.textContent = text;
+      PiToast.show(text, { level: 'error', duration: 2000 });
       // Put the caret back where the error is, so fixing it needs no extra click.
       (marked[0] || form?.querySelector('input'))?.focus();
       return;

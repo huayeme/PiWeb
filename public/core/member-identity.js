@@ -1,5 +1,7 @@
+import { t } from '../../shared/i18n.js';
+import { PiUI } from './ui-common.js';
 
-(() => {
+export const PiUserMember = (() => {
  let member={name:t('chat.userName'),avatar:''};
  function paint(who){
   who.style.display=member.hidden?'none':'';who.title=member.name||t('chat.userName');
@@ -19,5 +21,5 @@
  }
  function set(value){member=value||{name:t('chat.userName'),avatar:''};paintAccount();document.querySelectorAll('.msg.user .who').forEach(paint);}
  new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node.nodeType!==1)continue;if(node.matches('.msg.user .who'))paint(node);node.querySelectorAll('.msg.user .who').forEach(paint);}}).observe(document.body,{childList:true,subtree:true});
- window.PiUserMember={set};
+ return {set};
 })();

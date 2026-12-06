@@ -1,7 +1,5 @@
 import fs from 'node:fs';
-import '../../core/i18n.mjs';
-import '../../public/chat/voice-rules.js';
-const rules=globalThis.PiVoiceRules;
+import { PiVoiceRules as rules } from '../../public/chat/voice-rules.js';
 const assets=JSON.parse(fs.readFileSync(new URL("voice-assets.json",import.meta.url),'utf8'));
 import { createRequire } from 'node:module';
 import path from 'node:path';

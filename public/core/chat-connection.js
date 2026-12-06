@@ -1,5 +1,4 @@
-
-(() => {
+export const PiChatConnection = (() => {
   function create({open, receive, reconnect, trace = () => {}, setTimer = setTimeout, clearTimer = clearTimeout}) {
     const source = open();
     let snapshotStarted = false, disposed = false, finish;
@@ -29,5 +28,5 @@
       },
     });
   }
-  window.PiChatConnection = {create};
+  return {create};
 })();

@@ -2,8 +2,8 @@ import { t } from '../../core/i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
-import '../../public/settings/prompt-rules.js';
-const {maxLength} = globalThis.PiPromptRules;
+import { PiPromptRules } from '../../public/settings/prompt-rules.js';
+const {maxLength} = PiPromptRules;
 const fail = (message, status=400) => Object.assign(new Error(message), {status});
 
 export function createPromptSettings({context, allowedDirs, currentDir, readParentAgents}) {

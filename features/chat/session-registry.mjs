@@ -1,6 +1,5 @@
 import { t } from '../../core/i18n.mjs';
-import '../../public/chat/chat-rules.js';
-const chatRules=globalThis.PiChatRules;
+import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
 import {createSessionBranches} from './session-branches.mjs';
 import {createSessionRoutes} from './session-routes.mjs';
 import {createStateQuery} from './state-query.mjs';

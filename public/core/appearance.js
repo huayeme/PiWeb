@@ -1,5 +1,8 @@
+import { t } from '../../shared/i18n.js';
+import { PiApi } from './api-base.js';
+import { PiUI } from './ui-common.js';
 
-(() => {
+export const PiAppearance = (() => {
   function create() {
     const prefersDark = matchMedia("(prefers-color-scheme: dark)");
     const modes = ["light","dark","system"];
@@ -77,8 +80,7 @@
         row('appearance.chatStyle', styleSeg, [t('appearance.bare'), t('appearance.bubble')]),
       ];
     }
-    window.PiAppearance.settingsRows = settingsRows;
     return {settingsRows};
   }
-  window.PiAppearance = {create};
+  return {create};
 })();

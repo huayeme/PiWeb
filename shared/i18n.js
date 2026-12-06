@@ -1,6 +1,6 @@
 // Every string a user can see lives here. Keys are English dot paths; add a locale block to
 // translate. Anything a user never sees (logs, comments, internal errors) stays inline English.
-(() => {
+export const PiI18n = (() => {
   const TEXTS = {
     'zh-CN': {
       'site.install': '设置站点密码',
@@ -849,8 +849,7 @@
     apply();
   }
 
-  globalThis.t = t;
-  globalThis.PiI18n = Object.freeze({
+  return Object.freeze({
     t,
     apply,
     setLocale,
@@ -858,3 +857,5 @@
     get locale() { return locale; },
   });
 })();
+
+export const { t } = PiI18n;

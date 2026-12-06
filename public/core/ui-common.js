@@ -1,5 +1,7 @@
+import { t } from '../../shared/i18n.js';
+import { PiToast } from './toast.js';
 
-(() => {
+export const PiUI = (() => {
 const iconSVG = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 const ICON = {
   disclosure: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4"/></svg>',
@@ -58,9 +60,6 @@ const ICON = {
   done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.8l4.4 4.4L19 7"/></svg>',
   tick: '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.8 9.2 18 20 6.4"/></svg>',
 };
-for (const button of document.querySelectorAll('[data-ui-icon]')) {
-  button.innerHTML = ICON[button.dataset.uiIcon];
-}
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const attribute = value => esc(value).replace(/"/g, '&quot;');
 const shortPath = (p) => String(p || "").replace(/^\/home\/[^/]+/, "~");
@@ -89,7 +88,7 @@ function syncOverlayBackground(){
   }
   document.body.classList.toggle('sheet-open',!!top);
 }
-const overlayObserver=new MutationObserver(syncOverlayBackground);
+let overlayObserver;
 function restoreFocus(target, allowTemporaryTabIndex=false){
   if(!target?.isConnected || target.closest('[inert]') || !target.getClientRects().length) return false;
   const temporary=allowTemporaryTabIndex&&target.tabIndex<0&&!target.hasAttribute('tabindex');
@@ -111,6 +110,7 @@ function activateOverlay(back, focus, fallback){
   back.hidden=false;
   const entry={back,focus};
   overlays.push(entry);
+  overlayObserver ??= new MutationObserver(syncOverlayBackground);
   overlayObserver.observe(document.body,{childList:true});
   syncOverlayBackground();
   restoreFocus(focus);
@@ -197,17 +197,9 @@ function viewImage(source) {
   lifecycle = showOverlay(viewer, {focus:close, onEscape:() => lifecycle.close(), dismissOnBackdrop:true});
 }
 
-document.addEventListener('click', event => {
-  const image = event.target.closest?.('img.output-image');
-  if (!image) return;
-  event.preventDefault();
-  viewImage(image.currentSrc || image.src);
-});
 // Every short notice goes through the global queue; controls that show results inline must not use it.
 function showNotice(text, options) {
-  if (window.PiToast) return PiToast.show(text, options);
-  console.warn('[notice]', text);
-  return false;
+  return PiToast.show(text, options);
 }
 let openSelect=null;
 const selectParts=new WeakMap();
@@ -219,8 +211,6 @@ function closeSelect(){
   menu.remove();
   button.setAttribute('aria-expanded','false');
 }
-document.addEventListener('pointerdown',event=>{if(openSelect&&!openSelect.menu.contains(event.target)&&!openSelect.button.contains(event.target))closeSelect();},true);
-document.addEventListener('keydown',event=>{if(openSelect&&event.key==='Escape'){event.preventDefault();event.stopPropagation();const button=openSelect.button;closeSelect();button.focus();}},true);
 // Keyboard resize and pan can change the visible rectangle without resizing the layout viewport.
 function visibleViewport(){
   const view=window.visualViewport, root=document.documentElement;
@@ -250,11 +240,27 @@ function syncViewport(){
   for(const [name,value] of Object.entries(view))style.setProperty(`--view-${name}`,`${value}px`);
   if(openSelect)placeSelect(openSelect,view);
 }
-window.addEventListener('resize',syncViewport);
-window.visualViewport?.addEventListener('resize',syncViewport);
-window.visualViewport?.addEventListener('scroll',syncViewport);
-syncViewport();
-document.addEventListener('scroll',event=>{if(!openSelect||openSelect.menu.contains(event.target))return;const rect=openSelect.button.getBoundingClientRect();if(Math.abs(rect.top-openSelect.rect.top)<1&&Math.abs(rect.left-openSelect.rect.left)<1)return;closeSelect();},true);
+function initialize() {
+  if (initialized) return;
+  initialized = true;
+  for (const button of document.querySelectorAll('[data-ui-icon]')) {
+    button.innerHTML = ICON[button.dataset.uiIcon];
+  }
+  document.addEventListener('pointerdown',event=>{if(openSelect&&!openSelect.menu.contains(event.target)&&!openSelect.button.contains(event.target))closeSelect();},true);
+  document.addEventListener('keydown',event=>{if(openSelect&&event.key==='Escape'){event.preventDefault();event.stopPropagation();const button=openSelect.button;closeSelect();button.focus();}},true);
+  document.addEventListener('click', event => {
+    const image = event.target.closest?.('img.output-image');
+    if (!image) return;
+    event.preventDefault();
+    viewImage(image.currentSrc || image.src);
+  });
+  window.addEventListener('resize',syncViewport);
+  window.visualViewport?.addEventListener('resize',syncViewport);
+  window.visualViewport?.addEventListener('scroll',syncViewport);
+  syncViewport();
+  document.addEventListener('scroll',event=>{if(!openSelect||openSelect.menu.contains(event.target))return;const rect=openSelect.button.getBoundingClientRect();if(Math.abs(rect.top-openSelect.rect.top)<1&&Math.abs(rect.left-openSelect.rect.left)<1)return;closeSelect();},true);
+}
+let initialized = false;
 function enhanceSelect(select){
   if(select.dataset.enhanced)return;select.dataset.enhanced='1';
   const button=document.createElement('button');button.type='button';button.className='sel custom-sel';
@@ -642,6 +648,6 @@ const components = Object.freeze({
     return {dialog,back,head,heading,body,foot,close,open(){if(!back.hidden)return;deactivate=activateOverlay(back,dialog.querySelector('[autofocus]')||heading);}};
   }
 });
-window.PiUI = {createSelectManager,components,enhanceSelect,enhanceSelects,syncSelects,icons:ICON,escape:esc,attribute,shortPath,aiStatus,viewImage,showNotice,confirm:askConfirm,confirmText,prompt:askPrompt,element,passwordToggle:components.passwordToggle};
+return {initialize,createSelectManager,components,enhanceSelect,enhanceSelects,syncSelects,icons:ICON,escape:esc,attribute,shortPath,aiStatus,viewImage,showNotice,confirm:askConfirm,confirmText,prompt:askPrompt,element,passwordToggle:components.passwordToggle};
 
 })();

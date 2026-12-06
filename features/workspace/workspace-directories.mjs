@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import '../../public/core/workspace-link.js';
+import { PiWorkspaceLink } from '../../public/core/workspace-link.js';
 
 export function isWorkspaceDirectory(dir) {
   try { return fs.statSync(dir).isDirectory(); }

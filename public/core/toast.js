@@ -1,6 +1,8 @@
+import { PiCoreRules } from './core-rules.js';
+
 /* Global notices: one at a time; a newer notice replaces the current one and restarts its timer. Embedded panels forward them to the host. */
-(() => {
-  const rules = globalThis.PiCoreRules?.notice ?? {};
+export const PiToast = (() => {
+  const rules = PiCoreRules.notice;
   const defaultMs = rules.durationMs ?? 2000;
 
   let host = null, polite = null, assertive = null, current = null;
@@ -68,8 +70,8 @@
     requestAnimationFrame(() => element.classList.add('on'));
   }
 
+  let bridge;
   function embedded() {
-    const bridge = globalThis.PiPanelBridge;
     return Boolean(bridge?.embedded) && typeof bridge.notify === 'function';
   }
 
@@ -78,7 +80,7 @@
     if (!value) return false;
     if (embedded()) {
       try {
-        globalThis.PiPanelBridge.notify('toast', { level, text: value, id, duration });
+        bridge.notify('toast', { level, text: value, id, duration });
         return true;
       } catch {}
     }
@@ -105,7 +107,7 @@
   function hide(id) {
     if (embedded()) {
       try {
-        globalThis.PiPanelBridge.notify('toast', { id, hide: true });
+        bridge.notify('toast', { id, hide: true });
         return true;
       } catch {}
     }
@@ -117,10 +119,12 @@
   }
 
   // The host window receives forwarded notices from panels and shows them here.
-  const bridge = globalThis.PiPanelBridge;
-  if (bridge?.onHost && !bridge.embedded) {
-    bridge.onHost('toast', data => (data?.hide ? hide(data.id) : show(data?.text, { level: data?.level, id: data?.id, duration: data?.duration })));
+  function attachPanel(panelBridge) {
+    bridge = panelBridge;
+    if (bridge.onHost && !bridge.embedded) {
+      bridge.onHost('toast', data => (data?.hide ? hide(data.id) : show(data?.text, { level: data?.level, id: data?.id, duration: data?.duration })));
+    }
   }
 
-  globalThis.PiToast = Object.freeze({ show, hide, clear });
+  return Object.freeze({ show, hide, clear, attachPanel });
 })();

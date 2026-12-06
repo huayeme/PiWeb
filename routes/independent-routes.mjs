@@ -1,5 +1,4 @@
-import '../public/chat/voice-rules.js';
-const voiceRules=globalThis.PiVoiceRules;
+import { PiVoiceRules as voiceRules } from '../public/chat/voice-rules.js';
 
 import { sendSiteJson } from '../features/settings/site-access.mjs';
 import { moduleFailure } from '../core/module-health.mjs';

@@ -1,16 +1,21 @@
+import { t } from '../../shared/i18n.js';
+import { PiToast } from '../core/toast.js';
+import { PiUI } from '../core/ui-common.js';
+import { PiVoiceRules } from './voice-rules.js';
 
-(() => {
-  const rules=globalThis.PiVoiceRules;
-  function create({input, request:chatFetch, session}) {
+export const PiVoiceInput = (() => {
+  const rules=PiVoiceRules;
+  function create({input, request:chatFetch, session, browser = globalThis, toast = PiToast}) {
+    const { document, navigator, MediaRecorder, AudioContext, OfflineAudioContext } = browser;
     const $ = selector => document.querySelector(selector);
 
     const voiceBtn = $('#voice');
     voiceBtn.setAttribute('aria-label',t('chat.voice'));
     let voiceCapture = null, voiceWorking = false;
     // The composer only ever holds the user's own text; progress and results go through global notices.
-    const progress = text => PiToast.show(text, { id: 'voice', duration: 0 });
-    const settle = () => PiToast.hide('voice');
-    const notice = (text, level = 'notice') => { settle(); PiToast.show(text, { level }); };
+    const progress = text => toast.show(text, { id: 'voice', duration: 0 });
+    const settle = () => toast.hide('voice');
+    const notice = (text, level = 'notice') => { settle(); toast.show(text, { level }); };
     const appendTranscript = text => {
       const draft = input.value, end = draft.length;
       const separator = end && !draft.endsWith('\n') ? '\n' : '';
@@ -46,7 +51,7 @@
       if (voiceWorking) return;
       voiceWorking = true;
       try {
-        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error(t('voice.needSecureContext'));
+        if (!navigator.mediaDevices?.getUserMedia || !MediaRecorder) throw new Error(t('voice.needSecureContext'));
         let status = await (await chatFetch('/api/voice', { signal: AbortSignal.timeout(rules.statusTimeoutMs) })).json();
         if (!status.ready) {
           const description = status.bytes
@@ -97,9 +102,9 @@
     };
     document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelVoice(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) cancelVoice(); });
-    window.addEventListener('pagehide', cancelVoice);
+    browser.addEventListener('pagehide', cancelVoice);
 
     return {cancel:cancelVoice};
   }
-  window.PiVoiceInput = {create};
+  return {create};
 })();

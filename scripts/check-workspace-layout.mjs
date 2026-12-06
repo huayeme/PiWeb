@@ -14,21 +14,14 @@ if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined && existsSync(extensionBr
 }
 const { chromium } = createRequire(new URL('package.json', extension))('playwright');
 const publicDir = new URL('../public/', import.meta.url);
-const scripts = new Map([
-  ['/i18n.js', new URL('../shared/i18n.js', import.meta.url)],
-  ['/core/toast.js', new URL('core/toast.js', publicDir)],
-  ['/core/ui-common.js', new URL('core/ui-common.js', publicDir)],
-  ['/core/member-identity.js', new URL('core/member-identity.js', publicDir)],
-  ['/chat/workspace-ui.js', new URL('chat/workspace-ui.js', publicDir)],
-  ['/chat/global-search.js', new URL('chat/global-search.js', publicDir)],
-  ['/chat/chat-rules.js', new URL('chat/chat-rules.js', publicDir)],
-  ['/settings/prompt-rules.js', new URL('settings/prompt-rules.js', publicDir)],
-  ['/settings/prompt-settings.js', new URL('settings/prompt-settings.js', publicDir)],
-  ['/settings/settings-presentation.js', new URL('settings/settings-presentation.js', publicDir)],
-  ['/settings/settings-ui.js', new URL('settings/settings-ui.js', publicDir)],
-]);
+const katexModule = new URL(import.meta.resolve('katex'));
+function scriptFile(path) {
+  if (path === '/vendor/katex/katex.mjs') return katexModule;
+  if (/^\/shared\/(?:i18n|message-content)\.js$/.test(path)) return new URL('..' + path, import.meta.url);
+  if (/^\/(?:core|chat|settings)\/[\w-]+\.js$/.test(path)) return new URL(path.slice(1), publicDir);
+}
 const html = (await readFile(new URL('index.html', publicDir), 'utf8'))
-  .replace(/<script(?: type="module")? src="([^"]+)"><\/script>/g, (tag, src) => scripts.has(src) ? tag : '')
+  .replace('<script type="module" src="/chat/app.js"></script>', '')
   .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
 
 const cwd = '/fixture/' + 'long-directory/'.repeat(8) + 'PiWeb';
@@ -41,7 +34,8 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     const url = new URL(route.request().url());
     const { pathname } = url;
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
-    if (scripts.has(pathname)) return route.fulfill({ contentType: 'text/javascript', path: fileURLToPath(scripts.get(pathname)) });
+    const script = scriptFile(pathname);
+    if (script) return route.fulfill({ contentType: 'text/javascript', path: fileURLToPath(script) });
     if (/^\/css\/[\w-]+\.css$/.test(pathname)) {
       return route.fulfill({ contentType: 'text/css', path: fileURLToPath(new URL(pathname.slice(1), publicDir)) });
     }
@@ -51,6 +45,10 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
   await page.goto(origin);
   await beforeData?.();
   await page.evaluate(async ({ cwd, workspaceId, archivedTitles, theme, starred }) => {
+    const { PiI18n } = await import('/shared/i18n.js');
+    const { PiUI } = await import('/core/ui-common.js');
+    const { PiWorkspaceUI } = await import('/chat/workspace-ui.js');
+    PiUI.initialize();
     PiI18n.setLocale('zh-CN');
     document.documentElement.dataset.theme = theme;
     const sessions = archivedTitles.map((title, i) => ({
@@ -77,7 +75,8 @@ test('regional feedback and notices stay readable in both themes on a narrow scr
   const page = await browser.newPage({viewport:{width:320,height:560},reducedMotion:'reduce'});
   await loadWorkspace(page, 'light');
   for (const theme of ['light', 'dark']) {
-    const result = await page.evaluate(theme => {
+    const result = await page.evaluate(async theme => {
+      const { PiUI } = await import('/core/ui-common.js');
       document.documentElement.dataset.theme = theme;
       const chat = document.getElementById('chat');
       const loading = PiUI.element('div','ui-loading','正在加载…');
@@ -129,7 +128,8 @@ test('ordinary controls share the text font and code keeps its monospace font', 
   t.after(() => browser.close());
   const page = await browser.newPage();
   await loadWorkspace(page, 'light');
-  const fonts = await page.evaluate(() => {
+  const fonts = await page.evaluate(async () => {
+    const { PiUI } = await import('/core/ui-common.js');
     const step = PiUI.components.stepper({label:'超时',value:null});
     const chips = PiUI.components.chips({label:'工具',options:['read']});
     const code = PiUI.element('code','', 'read()');
@@ -164,10 +164,12 @@ test('settings place format guidance and examples at the top left of the field',
     const page = await browser.newPage({viewport:{width,height:720}, isMobile:width < 760, hasTouch:width < 760});
     try {
       await loadWorkspace(page, theme);
-      await page.evaluate(settings => {
-        window.PiCustomProviders = {append() {}};
+      await page.evaluate(async settings => {
+        const { PiUI } = await import('/core/ui-common.js');
+        const { PiSettingsUI } = await import('/settings/settings-ui.js');
+
         PiSettingsUI.create({
-          ui:PiUI, request:async () => Response.json({}),
+          ui:PiUI, request:async () => Response.json({providers:[]}),
           data:{read:async () => ({settings, flat:{}, writable:true})},
           accounts:{attachHost() {}, append() {}, close() {}},
           getModels:() => [], updateInputDeviceSetting() {}, updateThinkingVisibility() {},
@@ -248,10 +250,12 @@ test('system and workspace settings keep matching navigation rows when only one 
       await workspace.locator('.x').click();
       await page.mouse.move(viewport.width - 1, viewport.height - 1);
 
-      await page.evaluate(() => {
-        window.PiCustomProviders = {append() {}};
+      await page.evaluate(async () => {
+        const { PiUI } = await import('/core/ui-common.js');
+        const { PiSettingsUI } = await import('/settings/settings-ui.js');
+
         PiSettingsUI.create({
-          ui:PiUI, request:async () => Response.json({}), data:{read:async () => ({error:'fixture'})},
+          ui:PiUI, request:async () => Response.json({providers:[]}), data:{read:async () => ({error:'fixture'})},
           accounts:{attachHost() {}, append() {}, close() {}},
         }).open();
       });
@@ -437,7 +441,8 @@ for (const [mode, viewport, isMobile, theme] of [
     await recentMenu.getByRole('button', {name:'批量归档'}).waitFor();
     await activate(recentMenu.getByRole('button', {name:'历史管理'}));
     const account = sidebar.locator('.sidebar-account');
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
+      const { PiUserMember } = await import('/core/member-identity.js');
       PiUserMember.set({name:'测试用户', avatar:`data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>')}`, hidden:true});
     });
     await account.locator('img').waitFor();
@@ -535,6 +540,7 @@ test('dialog content and select stay in place during the fade', {timeout:20000},
   const page = await browser.newPage({viewport:{width:1280,height:800}, reducedMotion:'no-preference'});
   await loadWorkspace(page, 'light');
   const opening = await page.evaluate(async () => {
+    const { PiUI } = await import('/core/ui-common.js');
     const ui = PiUI.components;
     const view = ui.modal({title:'Editor',className:'settings-detail-sheet'});
     view.body.append(ui.select({label:'Modal options',options:[{value:'1',text:'First'},{value:'2',text:'Second'}]}));
@@ -585,7 +591,8 @@ test('desktop light overlays share visual treatment and size to their task', {ti
   for (const height of [900,480]) {
     await page.setViewportSize({width:1280,height});
     await page.waitForFunction(height => document.documentElement.style.getPropertyValue('--view-height') === `${height}px`, height);
-    const frames = await page.evaluate(() => {
+    const frames = await page.evaluate(async () => {
+      const { PiUI } = await import('/core/ui-common.js');
       const ui = PiUI.components;
       const inspect = panel => {
         const rect = panel.getBoundingClientRect();
@@ -622,7 +629,10 @@ test('desktop light overlays share visual treatment and size to their task', {ti
     assert.equal(frames.reference.width, 1024);
     assert.equal(frames.reference.height, Math.min(height - 24, 800));
   }
-  await page.evaluate(() => { void PiUI.confirm('Confirm', '', 'OK'); });
+  await page.evaluate(async () => {
+    const { PiUI } = await import('/core/ui-common.js');
+    void PiUI.confirm('Confirm', '', 'OK');
+  });
   const confirm = page.locator('.modal-back[role="dialog"] .modal');
   const box = await confirm.boundingBox();
   assert.ok(box.width < 512 && box.height < 240);
@@ -651,7 +661,8 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
 
   for (const className of ['workspace-picker ui-dialog', 'settings-detail-sheet prompt-editor', 'settings-detail-sheet']) {
     await view(0,760,'resize');
-    await page.evaluate(className => {
+    await page.evaluate(async className => {
+      const { PiUI } = await import('/core/ui-common.js');
       const ui = PiUI.components;
       const view = ui.modal({title:'Editor',className,footer:true});
       view.body.append(ui.input({label:'Edit',multiline:true}));
@@ -666,16 +677,21 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
     await fits(dialog.getByRole('button',{name:'Save'}),230,710,`${className} save action`);
     if (className.includes('prompt-editor')) {
       // A transformed dialog must not become the toast's containing block.
-      await dialog.evaluate(node => {
+      await dialog.evaluate(async node => {
+        const { PiToast } = await import('/core/toast.js');
         node.style.transform = 'translateX(30px)';
         PiToast.show('Saved in editor', {duration:0});
       });
       const toast = await fits(dialog.locator('.toast'),230,710,'modal notice after pan');
       assert.ok(Math.abs(toast.x + toast.width / 2 - 195) < 1, 'notice is centered in the viewport, not the dialog');
-      await page.evaluate(() => PiToast.clear());
+      await page.evaluate(async () => {
+        const { PiToast } = await import('/core/toast.js');
+              return PiToast.clear();
+            });
     }
     if (className === 'settings-detail-sheet') {
-      await dialog.evaluate(node => {
+      await dialog.evaluate(async node => {
+        const { PiUI } = await import('/core/ui-common.js');
         node.style.transform = 'translateX(30px)';
         const ui = PiUI.components;
         node.querySelector('.sheet-body').prepend(ui.select({label:'Modal options', options:[{value:'1',text:'First'},{value:'2',text:'Second'}]}));
@@ -695,7 +711,9 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
   }
 
   await view(0,480,'resize');
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const { PiUI } = await import('/core/ui-common.js');
+    const { PiToast } = await import('/core/toast.js');
     const ui = PiUI.components;
     const sheet = ui.sheet({title:'Settings',search:true,className:'settings-sheet'});
     const spacer = document.createElement('div');
@@ -722,7 +740,8 @@ test('global search opens a dialog from the header icon or shortcut', {timeout:2
   const page = await browser.newPage({viewport:{width:390,height:800},reducedMotion:'reduce'});
   page.setDefaultTimeout(5000);
   await loadWorkspace(page, 'light');
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const { PiGlobalSearch } = await import('/chat/global-search.js');
     PiGlobalSearch.mount({
       request:async () => new Response(JSON.stringify({
         titles:[{id:'one', title:'模型会话'}],
@@ -776,7 +795,8 @@ test('text and search share field states across themes and viewport sizes', asyn
     for (const [width, isMobile] of [[1280, false], [390, true]]) {
       const page = await browser.newPage({viewport:{width,height:900},isMobile,hasTouch:isMobile,reducedMotion:'reduce'});
       await loadWorkspace(page, theme);
-      await page.evaluate(() => {
+      await page.evaluate(async () => {
+        const { PiUI } = await import('/core/ui-common.js');
         const {modal, input, searchField} = PiUI.components;
         const view = modal({title:'Field colors'});
         view.body.append(input({label:'Text field'}), searchField({label:'Search field'}).root);
@@ -849,7 +869,8 @@ test('only the top modal is interactive and closing restores a usable focus targ
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:1280,height:800}});
   await loadWorkspace(page, 'light');
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const { PiUI } = await import('/core/ui-common.js');
     const c = PiUI.components;
     const main = document.querySelector('main');
     const trigger = c.button('Open test sheet');
@@ -896,10 +917,12 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
     const page = await browser.newPage({viewport:{width,height:800},isMobile:width<760,hasTouch:width<760});
     try {
       await loadWorkspace(page, 'light');
-      await page.evaluate(settings => {
-        window.PiCustomProviders = {append() {}};
+      await page.evaluate(async settings => {
+        const { PiUI } = await import('/core/ui-common.js');
+        const { PiSettingsUI } = await import('/settings/settings-ui.js');
+
         PiSettingsUI.create({
-          ui:PiUI, request:async () => Response.json({}),
+          ui:PiUI, request:async () => Response.json({providers:[]}),
           data:{read:async () => ({settings, flat:{}, writable:true, toolChoices:['read','bash','edit']})},
           accounts:{attachHost() {}, append() {}, close() {}}, getModels:() => [],
           updateInputDeviceSetting() {}, updateThinkingVisibility() {},
@@ -960,12 +983,11 @@ async function checkChatPaging(t, viewport) {
     };
   });
   const shell = (await readFile(new URL('index.html', publicDir), 'utf8'))
-    .replace(/<script src="\/vendor\/[^>]+><\/script>\s*/g, '')
     .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
   const message = (role, entryId, text) => ({role, entryId, timestamp:Date.now(), content:[{type:'text',text}]});
   const older = message('user','older','Earlier message');
   const first = message('user','first',Array(72).fill('A line of conversation history that can wrap on a narrow screen.').join('\n'));
-  const answer = message('assistant','answer','**Saved answer**');
+  const answer = message('assistant','answer','**Saved answer** with $x^2$');
   const base = {sessionId:'chat',workspaceId:'workspace',model:'fixture-model',modelProvider:'fixture',streaming:false,serverEpoch:'fixture'};
   let snapshot = {...base, sequence:2, messages:[first,answer], history:{hasMore:true,before:'first'}};
   const allowPrompt = Promise.withResolvers();
@@ -989,10 +1011,8 @@ async function checkChatPaging(t, viewport) {
       '/api/commands':{commands:[]},
     };
     if (path.startsWith('/api/')) return route.fulfill({json:api[path] || {}});
-    const shared = path === '/message-content.js' ? new URL('../shared/message-content.js', import.meta.url) : scripts.get(path);
-    if (shared || /^\/(?:core|chat|settings)\/[\w-]+\.js$/.test(path)) {
-      return route.fulfill({contentType:'text/javascript',path:fileURLToPath(shared || new URL(path.slice(1), publicDir))});
-    }
+    const script = scriptFile(path);
+    if (script) return route.fulfill({contentType:'text/javascript',path:fileURLToPath(script)});
     if (/^\/css\/[\w-]+\.css$/.test(path) || path === '/icon.svg') {
       return route.fulfill({path:fileURLToPath(new URL(path.slice(1), publicDir))});
     }
@@ -1001,6 +1021,8 @@ async function checkChatPaging(t, viewport) {
   await page.goto(origin, {waitUntil:'domcontentloaded',timeout:25000});
   const rows = page.locator('#stream .msg');
   await page.locator('#stream .msg b', {hasText:'Saved answer'}).waitFor();
+  await page.locator('#stream .msg .katex').waitFor();
+  assert.deepEqual(await page.evaluate(() => Object.getOwnPropertyNames(window).filter(name => name === 't' || /^Pi[A-Z]/.test(name))), []);
   await page.locator('.history-more').click();
   await page.getByText('Earlier message', {exact:true}).waitFor();
   assert.deepEqual((await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId))), ['older','first','answer']);

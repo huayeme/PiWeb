@@ -1,6 +1,11 @@
+import { t } from '../../shared/i18n.js';
+import { PiWorkspaceLink } from '../core/workspace-link.js';
+import { PiPromptSettings } from './prompt-settings.js';
+import { PiSettingsPresentation } from './settings-presentation.js';
+import { PiCustomProviders } from './custom-providers.js';
 
-(() => {
-  function create({ui, request:chatFetch, data:appData, accounts, getModels, status:setStatus, reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility}) {
+export const PiSettingsUI = (() => {
+  function create({ui, appearanceRows = () => [], request:chatFetch, data:appData, accounts, getModels, status:setStatus, reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility}) {
     const $ = selector => document.querySelector(selector);
     const {icons:ICON,confirm:askConfirm} = ui;
     const pretty = model=>model.name || model.id;
@@ -721,7 +726,7 @@
       pageHost = createPageHost(windowEl);
       accounts.attachHost(pageHost);
 
-      rowGroups.get('display').append(...(window.PiAppearance?.settingsRows?.() ?? []));
+      rowGroups.get('display').append(...appearanceRows());
       accounts.append(rowGroups.get('accounts'), {onListChange:applySearch});
       PiCustomProviders.append(rowGroups.get('customProviders'), {ui, request:chatFetch, onListChange:applySearch, reloadModels:async () => { await loadModels(); if (sheet === back) rebuildAllSettings?.(); }});
       rowGroups.get('prompts').append(PiPromptSettings.systemRow({request:chatFetch}));
@@ -887,5 +892,5 @@
 
     return {open:openSettings, close:requestCloseSettings, get opened(){return !!sheet;}};
   }
-  window.PiSettingsUI = {create};
+  return {create};
 })();

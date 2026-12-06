@@ -1,5 +1,4 @@
-
-(() => {
+export const PiInputKeyboard = (() => {
   function create(input) {
     const settingKey = "pi-detect-input-device";
     let detectDevice = localStorage.getItem(settingKey) !== 'false';
@@ -29,5 +28,5 @@
       window.removeEventListener('storage', sync);
     }};
   }
-  window.PiInputKeyboard = {create};
+  return {create};
 })();

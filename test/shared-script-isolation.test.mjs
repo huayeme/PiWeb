@@ -8,10 +8,9 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const browserScripts = ['public/chat/chat-rules.js', 'public/chat/voice-rules.js', 'public/core/workspace-link.js'];
+const browserScripts = ['public/chat/chat-rules.js', 'public/chat/voice-rules.js', 'public/core/workspace-link.js', 'public/settings/prompt-rules.js', 'shared/i18n.js', 'shared/message-content.js'];
 
-// Browser scripts are imported by server modules for their constants. They must load on their
-// own, so no module may depend on another module having published a global (i18n, DOM) first.
+// Shared modules and their server consumers must import without a DOM or globals.
 function importers() {
   const found = new Set();
   for (const dir of ['core', 'features', 'routes', 'shared']) {
@@ -29,7 +28,9 @@ test('shared browser scripts and their server importers load in a fresh process'
   const failures = [];
   for (const file of importers()) {
     try {
-      await run(process.execPath, ['--input-type=module', '-e', `await import('./${file}')`], { cwd: root, timeout: 30000 });
+      await run(process.execPath, ['--input-type=module', '-e', `await import('./${file}');
+        if (Object.hasOwn(globalThis, 't') || Object.getOwnPropertyNames(globalThis).some(name => /^Pi[A-Z]/.test(name)))
+          throw new Error('Shared module published a global');`], { cwd: root, timeout: 30000 });
     } catch (error) {
       failures.push(`${file}: ${(error.stderr || error.message).trim().split('\n')[0]}`);
     }

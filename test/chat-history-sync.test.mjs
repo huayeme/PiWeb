@@ -1,3 +1,4 @@
+import { PiChatHistorySync } from '../public/core/chat-history-sync.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -100,9 +101,7 @@ test('a reconnect snapshot includes completed tools even before their batch is s
   agent.emit({type:'agent_start'});
   agent.emit({type:'tool_execution_end', toolCallId:'fast', result:{content}, isError:true});
   const completion = events.at(-1);
-  const browser = {window:{}};
-  runInNewContext(readSource('../public/core/chat-history-sync.js'), browser);
-  const sync = browser.window.PiChatHistorySync.create();
+  const sync = PiChatHistorySync.create();
   const version = sync.begin();
   assert.equal(sync.event(completion, {loading:true,currentSessionId:sessionId}), 'queued');
   await inPanel('A', sessionId, async () => {

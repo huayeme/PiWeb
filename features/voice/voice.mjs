@@ -1,6 +1,5 @@
 import { t } from '../../core/i18n.mjs';
-import '../../public/chat/voice-rules.js';
-const rules=globalThis.PiVoiceRules;
+import { PiVoiceRules as rules } from '../../public/chat/voice-rules.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';

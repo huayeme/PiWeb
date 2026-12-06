@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
-
-const source = name => readFileSync(new URL(`../public/chat/${name}.js`, import.meta.url), 'utf8');
+import { PiVoiceInput } from '../public/chat/voice-input.js';
+import { t } from '../shared/i18n.js';
 
 async function recording(draft) {
   const input = new EventTarget();
@@ -31,14 +29,10 @@ async function recording(draft) {
       createBufferSource() { return {connect() {}, start() {}}; }
       async startRendering() { return {getChannelData:() => new Float32Array(1)}; }
     },
-    PiToast:{show:text => notices.push(text), hide() {}},
-    t:key => key, Blob, Event, AbortSignal, setTimeout, clearTimeout, addEventListener() {},
+    addEventListener() {},
   };
-  browser.PiI18n = {t:browser.t};
-  browser.window = browser;
-  runInNewContext(source('voice-rules'), browser);
-  runInNewContext(source('voice-input'), browser);
-  browser.window.PiVoiceInput.create({input, session:{id:() => sessionId, archived:() => false}, request:async url => {
+  const toast = {show:text => notices.push(text), hide() {}};
+  PiVoiceInput.create({browser, toast, input, session:{id:() => sessionId, archived:() => false}, request:async url => {
     if (url === '/api/voice') return {json:async () => ({ready:true})};
     assert.equal(url, '/api/voice/transcribe');
     started.resolve(true);
@@ -78,5 +72,5 @@ test('voice leaves the draft alone if the user switches conversations', async ()
   voice.changeSession();
   assert.equal(await voice.finish('语音文字'), 0);
   assert.equal(voice.input.value, '草稿');
-  assert.ok(voice.notices.includes('voice.sessionChanged'));
+  assert.ok(voice.notices.includes(t('voice.sessionChanged')));
 });
