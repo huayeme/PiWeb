@@ -3,47 +3,34 @@ import '../../public/chat/chat-rules.js';
 const chatRules=globalThis.PiChatRules;
 import {createSessionBranches} from './session-branches.mjs';
 import {createSessionRoutes} from './session-routes.mjs';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import {createStateQuery} from './state-query.mjs';
 import {createTreeQuery} from './tree-query.mjs';
 import {createTargetsQuery} from './targets-query.mjs';
-import {createSessionCommands} from './session-commands.mjs';
-import {createSessionModels, projectModel, configuredModel} from './session-models.mjs';
-import {openOutputFile} from '../../core/output-files.mjs';
-import {saveUploadBody} from '../../core/upload-body.mjs';
-import {} from '../../shared/message-content.js';
+import {createSessionModels, configuredModel} from './session-models.mjs';
 import {configureRuntime, configureManagement, configurationSnapshot, savedManagement, validateManagement} from './session-configuration.mjs';
 import {createReplyTiming} from './reply-timing.mjs';
 import {createChatTasks} from './chat-tasks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveRequestSession } from './session-routing.mjs';
+import { createSessionEvents } from './session-events.mjs';
+import { createSessionCommandOperations } from './session-command-operations.mjs';
+import { createSessionAttachments } from './session-attachments.mjs';
 
-export function createSessionRegistry({clients: initialClients = [], buildSession, recentUnarchived, getCurrentCwd, loadSession, reopenSession, onRecoveryError = () => {}, onReady = () => {}, existingSessionNames = null, stateQuery, treeQuery, targetsQuery, commandsQuery, modelsQuery, archived: archivedQuery = null, commandModels: {match: commandModelMatch = null} = {}, archivedSessions: archivedLookup = null, managers = null, directory = null, attachmentDir = null, now = Date.now, idleMs = 10 * 60_000, canReopen = () => true}) {
+export function createSessionRegistry({
+  // Session lifecycle and storage.
+  buildSession, recentUnarchived, getCurrentCwd, loadSession, reopenSession,
+  onRecoveryError = () => {}, onReady = () => {}, existingSessionNames = null,
+  managers = null, directory = null, attachmentDir = null, canReopen = () => true,
+  now = Date.now, idleMs = 10 * 60_000,
+  // Read models and external services.
+  stateQuery, treeQuery, targetsQuery, commandsQuery, modelsQuery,
+  archived: archivedQuery = null, archivedSessions: archivedLookup = null,
+  commandModels: {match: commandModelMatch = null} = {}, clients: initialClients = [],
+}) {
 
   if (typeof archivedQuery !== 'function') throw new Error(t('error.missingArchiveCheck'));
   if (typeof commandModelMatch !== 'function') throw new Error(t('error.missingModelMatch'));
 
-  const clients = new Map([...initialClients].map(res => [res, res.chatPanelId]));
-  function disconnect(res) {
-    if (!clients.has(res)) return;
-    touchPanel(clients.get(res));
-    clients.delete(res);
-  }
-  function write(res, line) {
-    try { if (res.destroyed) { disconnect(res); return false; } res.write(line); return true; }
-    catch { disconnect(res); return false; }
-  }
-  function subscribe(res, panel) {
-    clients.set(res, panel);
-    touchPanel(panel);
-    return () => disconnect(res);
-  }
-  function broadcast(payload) {
-    const line = `data: ${JSON.stringify(payload)}\n\n`;
-    for (const res of clients.keys()) write(res, line);
-  }
   const tasks = createChatTasks();
   const sessionContext = new AsyncLocalStorage();
   const liveSessions = new Map();
@@ -51,8 +38,13 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
   let settingsVersion = 0;
   const sessionSettingsVersions = new WeakMap();
   const chatPanels = new Map();
-  let commandCaches = new WeakMap();
   let selectedSlot = null, idleSelection = null;
+
+  const isCurrent = record => liveSessions.get(record?.session?.sessionId) === record;
+  const { subscribe, disconnect, write, broadcast, sendFor, connectedPanels } = createSessionEvents({
+    initialClients, touchPanel, isCurrent, now,
+    panelBinding: panel => chatPanels.get(panel),
+  });
 
   function touchPanel(panel) {
     const binding = chatPanels.get(panel);
@@ -71,7 +63,7 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
 
   function sweepIdle() {
     const time = now(), cutoff = time - idleMs;
-    const connected = new Set(clients.values()), viewed = new Set();
+    const connected = connectedPanels(), viewed = new Set();
     for (const [panel, binding] of chatPanels) {
       const record = liveSessions.get(binding.sessionId);
       if (connected.has(panel)) {
@@ -204,22 +196,6 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     return queryTargets(slot());
   }
 
-  const queryCommands = commandsQuery && createSessionCommands(commandsQuery);
-  function readCommands() {
-    const record = slot();
-    assertCurrent(record);
-    if (!commandCaches.has(record)) {
-      const commands = queryCommands.commands(record);
-
-      assertCurrent(record);
-      const cached = structuredClone(commands);
-      commandCaches.set(record, cached);
-      return {commands: structuredClone(cached), cwd: queryCommands.cwd(record)};
-    }
-    return {commands: structuredClone(commandCaches.get(record)), cwd: queryCommands.cwd(record)};
-  }
-  function clearCommandCaches() { commandCaches = new WeakMap(); }
-
   const queryModels = modelsQuery && createSessionModels(modelsQuery);
   async function readModels() {
     await queryModels.sync();
@@ -325,90 +301,17 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     });
   }
 
-  function commandOperations() {
-    const record = slot();
-    const check = () => assertCurrent(record);
-    const agent = () => { check(); return record.session; };
-    return Object.freeze({
-      streaming() { return record.streaming; },
-      async archived() { check(); return archivedQuery ? !!(await archivedQuery(record.session.sessionId)) : false; },
-      readCommandState(kind) {
-        const session = agent();
-        if (kind === 'name') return session.sessionManager.getSessionName?.() || '';
-        if (kind === 'copy') return session.getLastAssistantText?.() || '';
-        if (kind === 'thinking') return Object.freeze([...(session.getAvailableThinkingLevels?.() || [])]);
-        if (kind === 'session') {
-          const totals = session.getSessionStats?.() || {}, tokens = totals.tokens || {};
-          return Object.freeze({
-            name: session.sessionManager.getSessionName?.() || '',
-            sessionId: totals.sessionId || '', sessionFile: totals.sessionFile || '',
-            cwd: session.sessionManager.getCwd?.() || getCurrentCwd(),
-            model: configuredModel(session) ? `${session.model.provider}/${session.model.id}` : null,
-            totalMessages: totals.totalMessages, userMessages: totals.userMessages,
-            assistantMessages: totals.assistantMessages, toolCalls: totals.toolCalls,
-            tokens: Object.freeze({input:tokens.input, output:tokens.output, cacheRead:tokens.cacheRead, total:tokens.total}),
-            cost: totals.cost,
-          });
-        }
-        throw new Error(t('error.unknownCommand'));
-      },
-      async renameSession(name) {
-        agent().setSessionName(name);
-        check();
-        sendFor(record, {kind:'session'});
-      },
-      async exportSession(target) {
-        const session = agent();
-        if (target.endsWith('.jsonl')) return session.exportToJsonl(target);
-        return session.exportToHtml(target || undefined);
-      },
-      async compactSession(instructions) {
-        agent();
-        const release = tasks.begin(record, 'compaction');
-        try {
-          sendFor(record, {kind:'streaming', value:true});
-          const result = await tasks.compact(record, release, instructions || undefined);
-          check();
-          return result;
-        } finally {
-          release();
-          sendFor(record, {kind:'streaming', value:false});
-          sendFor(record, {kind:'reset'});
-        }
-      },
-
-      async applySetting(kind, value) {
-        agent();
-        const result = await configureRuntime(record, {tasks, assertCurrent, kind, value,
-          discover:() => modelDiscovery(), match:commandModelMatch});
-        if (result && !result.invalid) sendFor(record, {kind: kind === 'model' ? 'model' : 'thinking'});
-        return result;
-      },
-    });
-  }
-
   async function abortRequest() {
     const record = slot();
     await tasks.stop(record, {compaction:true});
   }
 
-  async function openDeliveredFile({sessionId, target}) {
-    const record = sessionId ? liveSessions.get(sessionId) : slot();
-    if (!record) throw Object.assign(new Error(t('error.sessionMissing')), {statusCode:404});
-    const manager = record.session.sessionManager;
-    const declared = target && manager.getEntries().some(entry => entry.type === 'message' && entry.message.role === 'assistant' &&
-      globalThis.PiMessageContent.assistantParts(entry.message).some(part => part.attachments?.some(link => link.target === target)));
-    if (!declared) throw Object.assign(new Error(t('file.notDelivered')), {statusCode:403});
-    const cwd = manager.getCwd();
-    return openOutputFile(target, {cwd});
-  }
-
   function assertCurrent(record) {
-    if (liveSessions.get(record?.session?.sessionId) !== record) throw new Error(t('error.sessionInvalid'));
+    if (!isCurrent(record)) throw new Error(t('error.sessionInvalid'));
   }
   function bindPanel(panel, record, {onlyIfAbsent = false} = {}) {
     if (!panel) return;
-    if (liveSessions.get(record?.session?.sessionId) !== record) throw new Error(t('error.bindStaleSession'));
+    if (!isCurrent(record)) throw new Error(t('error.bindStaleSession'));
     if (!onlyIfAbsent || !chatPanels.has(panel)) {
       const {sessionId, cwd, sequence} = contextOf(record);
       chatPanels.set(panel, {sessionId, cwd, sequence, lastSeen:now()});
@@ -418,6 +321,13 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     return record === (panelSlot(sessionContext.getStore()?.panel) || selectedSlot);
   }
   const slot = () => sessionContext.getStore()?.slot || selectedSlot;
+  const { readCommands, clearCommandCaches, commandOperations } = createSessionCommandOperations({
+    slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
+    tasks, sendFor, modelDiscovery, commandModelMatch,
+  });
+  const { openDeliveredFile, uploadInput } = createSessionAttachments({
+    slot, findLiveSession: id => liveSessions.get(id), assertCurrent, attachmentDir,
+  });
 
   function compactStreamEvent(event) {
     if (event.type !== 'message_update' || !event.assistantMessageEvent) return event;
@@ -456,21 +366,6 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     });
     return record;
   }
-  function sendFor(record, payload) {
-    if (liveSessions.get(record?.session?.sessionId) !== record) return false;
-    record.lastUsed = now();
-    const selectedModel = payload.kind === 'model' && configuredModel(record.session) ? projectModel(record.session.model) : undefined;
-    const line = `data: ${JSON.stringify({ ...payload, ...(selectedModel ? {selectedModel} : {}), sessionId: record.session.sessionId, sequence: ++record.sequence })}\n\n`;
-    for (const [res, panel] of clients) {
-      if (payload.kind === 'reset' && payload.panelId && panel !== undefined && panel !== payload.panelId) continue;
-
-      const target = panel === undefined ? null : chatPanels.get(panel);
-      if (panel !== undefined && (!target || (target.sessionId !== record.session.sessionId && !['streaming', 'done', 'session', 'archive'].includes(payload.kind)))) continue;
-      write(res, line);
-    }
-    return true;
-  }
-
   async function newSession(manager, cwd = getCurrentCwd()) {
     for (;;) {
       const version = settingsVersion;
@@ -599,15 +494,6 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     return sessionBranches.fork(slot(), load);
   }
 
-  async function uploadInput({name, req}) {
-    const record = slot();
-    if (record) assertCurrent(record);
-    await fs.promises.mkdir(attachmentDir, {recursive:true});
-    const dest = path.join(attachmentDir, `${Date.now()}-${crypto.randomBytes(3).toString('hex')}-${name}`);
-    const size = await saveUploadBody(req, dest, {beforeCommit: () => { if (record) assertCurrent(record); }});
-    return {ok:true, path:dest, size};
-  }
-
   async function configureRequest({kind, value, match}) {
     const record = slot();
     assertCurrent(record);
@@ -648,8 +534,20 @@ export function createSessionRegistry({clients: initialClients = [], buildSessio
     if (context) bindPanel(context.panel, context.slot, {onlyIfAbsent:true});
   }
 
-  return {readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId, readSettingsContext, managementOperations, commandOperations, abortRequest, openDeliveredFile, captureOperationIdentity, configuration, configure, notify, compact, subscribe, disconnect, write, broadcast, assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle, readCommands, clearCommandCaches, readModels, hasBusySessions:()=>[...liveSessions.values()].some(record=>tasks.busy(record)),
+  return {
+    // Queries and commands.
+    readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId,
+    readSettingsContext, managementOperations, commandOperations, captureOperationIdentity,
+    readCommands, clearCommandCaches, readModels, configuration, configure,
+    // Event delivery and attachments.
+    subscribe, disconnect, write, broadcast, notify, deliver, openDeliveredFile, uploadInput,
+    // Session lifecycle.
+    assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle,
+    hasBusySessions: () => [...liveSessions.values()].some(record => tasks.busy(record)),
     newSession, openLiveSession, switchSession, ensureDefaultSession, rebuildSession, resolve, invalidate,
-    promptRequest, navigateRequest, forkRequest, uploadInput, configureRequest, deliver, runRequest, requestArchived, bindRequestPanel,
-    get selected() { return selectedSlot; }};
+    get selected() { return selectedSlot; },
+    // Request-scoped operations.
+    abortRequest, compact, promptRequest, navigateRequest, forkRequest, configureRequest,
+    runRequest, requestArchived, bindRequestPanel,
+  };
 }

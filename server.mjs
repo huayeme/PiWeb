@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
+import { dispatchRouteGroups } from './routes/dispatch-route-groups.mjs';
 import { findMessageSnippet, searchText } from './features/chat/session-search.mjs';
 import { sendText } from './core/http-response.mjs';
 import { pipeline } from 'node:stream/promises';
@@ -268,17 +269,6 @@ async function bootstrap() {
     saveDefault: patch => settingsManager.save({ patch }), refreshModels: refreshModelState,
   });
 
-  const routeFailure = { current: null };
-  async function callRoute(module, req, res, url, fn) {
-    try { return await fn(); }
-    catch (error) {
-      if (error?.code !== 'MODULE_UNAVAILABLE') throw error;
-      console.error(`[PiWeb] ${module}:`, error.message);
-      routeFailure.current = error;
-      return false;
-    }
-  }
-
   function eventStream(req, res, url) {
     const panel = url.searchParams.get('panel') ?? panelOf(req);
     workspaceForRequest(url, panel);
@@ -325,6 +315,11 @@ async function bootstrap() {
   const chatPaths = new Set([...routes.keys()].map(key => key.slice(key.indexOf(' ') + 1)));
   const archivedWritePaths = new Set(['/api/chat-management', '/api/prompt', '/api/fork', '/api/tree', '/api/model', '/api/thinking', '/api/upload']);
 
+  const routeGroups = [
+    ['independentRoutes', independentRequest],
+    ['globalRoutes', globalRequest],
+  ];
+
   async function dispatch(req, res) {
     try {
       const requestStarted = performance.now();
@@ -360,15 +355,12 @@ async function bootstrap() {
         const totalMs = performance.now() - requestStarted;
         if (totalMs > 1500 && url.pathname !== '/api/events') console.info('[http-slow]', JSON.stringify({ route: url.pathname, status: res.statusCode, totalMs: Math.round(totalMs), sessionMs: Math.round(sessionMs) }));
       });
-      routeFailure.current = null;
-
       if (url.pathname === '/api/custom-providers') return customProviderRequest(req, res);
       if (url.pathname === '/api/modules') return json(res, health.status());
       if (url.pathname === '/api/events') return eventStream(req, res, url);
-      if (await callRoute('independentRoutes', req, res, url, () => independentRequest(req, res, url)) !== false) return;
-      if (await callRoute('globalRoutes', req, res, url, () => globalRequest(req, res, url)) !== false) return;
+      const { handled: handledByGroup, failure } = await dispatchRouteGroups(routeGroups, req, res, url);
+      if (handledByGroup) return;
       if (!chatPaths.has(url.pathname)) {
-        const failure = routeFailure.current;
         return failure && !res.headersSent
           ? json(res, { error: failure.message, code: failure.code, module: failure.module }, 503)
           : json(res, { error: t('error.noEndpoint') }, 404);
