@@ -38,6 +38,7 @@ jobs:
         run: |
           bash -n deploy.sh
           bash -n deploy/enable-updates.sh
+          bash -n deploy/start-managed.sh
           bash -n start.sh
           node --test test/*.test.mjs
           npm run check:css

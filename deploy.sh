@@ -14,7 +14,7 @@ unit_file=/etc/systemd/system/$unit
 releases=$root/releases
 current=$root/current
 
-deploy_files=(nginx.conf update.mjs enable-updates.sh piweb-update.socket piweb-update@.service)
+deploy_files=(nginx.conf start-managed.sh update.mjs enable-updates.sh piweb-update.socket piweb-update@.service)
 deploy_paths=()
 for file in "${deploy_files[@]}"; do deploy_paths+=("$source_dir/deploy/$file"); done
 release_dirs=(core features public routes shared vendor)
@@ -307,7 +307,9 @@ Environment=PIWEB_UPDATE_SOCKET=/run/piweb-update/control.sock
 Environment=PIWEB_UPDATE_STATUS=$root/updates/status.json
 Environment=SIGNET_COOKIE_SECURE=1
 Environment=PIWEB_DIAGNOSTICS_LOG=$root/config/client-diagnostics.log
-ExecStart=$node_bin/node $current/server.mjs
+Delegate=memory
+OOMPolicy=stop
+ExecStart=/usr/bin/bash $current/deploy/start-managed.sh $node_bin/node $current/server.mjs
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

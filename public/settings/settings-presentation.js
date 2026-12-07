@@ -9,6 +9,7 @@ export const PiSettingsPresentation = (() => {
     {id:'tools', title:'settings.page.tools', icon:'terminal'},
     {id:'network', title:'settings.page.network', icon:'connection'},
     {id:'security', startsGroup:true, title:'site.security', icon:'shieldCheck'},
+    {id:'system', title:'settings.page.system', icon:'settings'},
     {id:'updates', title:'update.title', icon:'package'},
     {id:'reset', title:'settings.resetDefault', icon:'retry'},
   ];
@@ -29,6 +30,7 @@ export const PiSettingsPresentation = (() => {
     network: ['settings.section.connection', 'network'],
     retry: ['settings.section.retry', 'network'],
     security: [null, 'security'],
+    system: [null, 'system'],
     updates: [null, 'updates'],
     reset: [null, 'reset'],
   };

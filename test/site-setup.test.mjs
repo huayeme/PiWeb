@@ -1014,6 +1014,7 @@ for (const skip of [false, true]) {
         cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...env, PORT: '0', HOST: '127.0.0.1', PIWEB_DATA_DIR: dir,
           PI_CODING_AGENT_DIR: agent, PI_MODELS_PATH: modelsPath, PIWEB_CWD: join(dir, 'workspace'),
+          PIWEB_MEMORY_LIMIT_ACTIVE: skip ? '' : '0',
           SIGNET_BCRYPT_ROUNDS: '4', SIGNET_COOKIE_SECURE: secure ? '1' : '0', PI_CORS_ORIGINS: '*' },
       });
       let code, backend;
@@ -1050,7 +1051,7 @@ for (const skip of [false, true]) {
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/setup.html');
     assert.match(await (await request('/setup.html')).text(), /site-install/);
-    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/updates', '/api/updates/check']) {
+    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
       assert.equal((await fetch(backend + path)).status, 401);
     }
@@ -1091,6 +1092,17 @@ for (const skip of [false, true]) {
     assert.equal(settings.some(field => field.key === 'enableInstallTelemetry'), false);
     assert.equal(settings.some(field => field.key === 'branchSummary.skipPrompt'), false);
     assert.equal((await request('/api/custom-providers', {data:{}, csrf:false})).status, 403);
+    const memory = (options) => request('/api/memory-limit', options);
+    assert.equal((await (await memory()).json()).available, !skip);
+    assert.equal((await memory({data:{limitMiB:512}, csrf:false})).status, 403);
+    if (skip) assert.equal((await memory({data:{limitMiB:512}})).status, 409);
+    else {
+      assert.equal((await memory({data:{limitMiB:255}})).status, 400);
+      const saved = await memory({data:{limitMiB:512}});
+      assert.equal(saved.status, 200);
+      assert.deepEqual(await saved.json(), {available:true, limitMiB:512, activeMiB:0, minMiB:256, maxMiB:999999});
+      assert.equal(await readFile(join(dir, 'config', 'memory-limit'), 'utf8'), '512\n');
+    }
     const updates = await request('/api/updates');
     assert.equal(updates.status, 200);
     assert.equal(updates.headers.get('cache-control'), 'no-store');

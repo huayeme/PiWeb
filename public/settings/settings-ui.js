@@ -347,6 +347,58 @@ export const PiSettingsUI = (() => {
       return node;
     }
 
+    function appendMemoryLimit(group) {
+      const title = t('memoryLimit.title');
+      const input = ui.components.input({label:title});
+      input.inputMode = 'numeric';
+      input.maxLength = 6;
+      input.disabled = true;
+      const save = ui.components.button(t('common.save'), {kind:'primary', disabled:true});
+      const status = ui.element('p', 'set-desc', t('common.loading'));
+      status.setAttribute('role', 'status');
+      const description = t('memoryLimit.hint');
+      const {item} = ui.components.field(title, {description, control:ui.components.toolbar(input, save)});
+      item.dataset.text = `${title} ${description}`;
+      item.append(status);
+      group.append(item);
+
+      let state, savingLimit = false;
+      const get = async options => expectApiJson(await chatFetch('/api/memory-limit', {cache:'no-store', ...options}), {
+        fallback:'memoryLimit.failed',
+        validate: row => typeof row.available === 'boolean' && Number.isInteger(row.limitMiB) &&
+          Number.isInteger(row.minMiB) && Number.isInteger(row.maxMiB) && (!row.available || Number.isInteger(row.activeMiB)),
+      });
+      const render = next => {
+        state = next;
+        input.disabled = !state.available;
+        input.value = state.available ? String(state.limitMiB) : '';
+        status.textContent = !state.available ? t('memoryLimit.unavailable')
+          : state.activeMiB !== state.limitMiB ? t('memoryLimit.pending')
+          : state.activeMiB === 0 ? t('memoryLimit.unlimited') : t('memoryLimit.active', {limitMiB:state.activeMiB});
+      };
+      input.oninput = () => { save.disabled = !state?.available || savingLimit || input.value.trim() === String(state.limitMiB); };
+      save.onclick = async () => {
+        if (!state?.available || savingLimit) return;
+        const value = input.value.trim();
+        const limitMiB = Number(value);
+        if (!/^(0|[1-9][0-9]*)$/.test(value) || (limitMiB !== 0 && (limitMiB < state.minMiB || limitMiB > state.maxMiB))) {
+          status.textContent = t('memoryLimit.invalid', state);
+          return;
+        }
+        savingLimit = input.disabled = save.disabled = true;
+        try {
+          render(await get({method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({limitMiB})}));
+          if (state.activeMiB === state.limitMiB) ui.showNotice(t('memoryLimit.saved'));
+        } catch (err) { status.textContent = err.message; }
+        finally {
+          savingLimit = false;
+          input.disabled = !state.available;
+          input.oninput();
+        }
+      };
+      void get().then(render).catch(err => { status.textContent = err.message; });
+    }
+
     function appendUpdates(group) {
       const title = t('settings.section.softwareVersion');
       const check = ui.components.button(t('update.check'), {disabled:true});
@@ -735,6 +787,7 @@ export const PiSettingsUI = (() => {
       PiCustomProviders.append(rowGroups.get('customProviders'), {ui, request:chatFetch, onListChange:applySearch, reloadModels:async () => { await loadModels(); if (sheet === back) rebuildAllSettings?.(); }});
       rowGroups.get('prompts').append(PiPromptSettings.systemRow({request:chatFetch}));
       appendSite(rowGroups.get('security'));
+      appendMemoryLimit(rowGroups.get('system'));
       appendUpdates(rowGroups.get('updates'));
       const {item:resetRow} = ui.components.field(t('settings.resetScope'), {
         inline:true, control:reset,

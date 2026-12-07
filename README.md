@@ -18,6 +18,8 @@ sudo bash deploy.sh
 
 `piweb` 的家目录是私有可写的 `/opt/piweb/home/`，与工作区 `/opt/piweb/workspace/` 和程序目录 `/opt/piweb/current/` 分开；安装根目录仍由 root 管理。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。站内更新无需登录 GitHub。
 
+在支持 cgroup v2 内存控制的 systemd 部署中，可在「设置 → 系统 → 内存上限」填写 MiB（如 `512`），`0` 表示不限制。保存不会重启服务；设置在下次启动时应用，包含 PiWeb 启动的浏览器等子进程，不单独限制交换空间。上限过低可能导致程序被系统终止。若因此无法进入设置，可在服务器上移除 `/opt/piweb/config/memory-limit` 后再重启 `piweb.service`。
+
 ## 接入 HTTPS
 
 脚本成功后，PiWeb 监听 `127.0.0.1:5599`。在对应域名的 **HTTPS** `server` 块内引入参考配置：

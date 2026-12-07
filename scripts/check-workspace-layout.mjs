@@ -224,6 +224,41 @@ test('settings place format guidance and examples at the top left of the field',
   }
 });
 
+test('system memory limit can be saved without restarting the app', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},isMobile:true});
+  await loadWorkspace(page, 'light');
+  await page.evaluate(async () => {
+    const {PiUI} = await import('/core/ui-common.js');
+    const {PiSettingsUI} = await import('/settings/settings-ui.js');
+    let limitMiB = 0;
+    PiSettingsUI.create({
+      ui:PiUI,
+      async request(path, options) {
+        if (path !== '/api/memory-limit') return Response.json({providers:[]});
+        if (options.method === 'POST') limitMiB = JSON.parse(options.body).limitMiB;
+        return Response.json({available:true, limitMiB, activeMiB:0, minMiB:256, maxMiB:999999});
+      },
+      data:{read:async () => ({settings:[], flat:{}, writable:true})},
+      accounts:{attachHost() {}, append() {}, close() {}},
+      getModels:() => [], updateInputDeviceSetting() {}, updateThinkingVisibility() {},
+    }).open({page:'system'});
+  });
+  const dialog = page.getByRole('dialog', {name:'设置', exact:true});
+  const input = dialog.getByRole('textbox', {name:'内存上限（MiB）'});
+  const save = dialog.locator('.set-item').filter({has:page.getByRole('textbox', {name:'内存上限（MiB）'})})
+    .getByRole('button', {name:'保存', exact:true});
+  await dialog.getByText('当前未设置内存上限。', {exact:true}).waitFor();
+  assert.equal(await input.inputValue(), '0');
+  await input.fill('512');
+  await save.click();
+  await dialog.getByText('已保存，下次重启生效。', {exact:true}).waitFor();
+  assert.equal(await input.inputValue(), '512');
+  assert.equal(await save.isEnabled(), false);
+  assert.equal(await dialog.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth), true);
+});
+
 test('system and workspace settings keep matching navigation rows when only one list scrolls', {timeout:20000}, async t => {
   const browser = await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars']});
   t.after(() => browser.close());

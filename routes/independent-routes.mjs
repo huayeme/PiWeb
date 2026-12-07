@@ -12,6 +12,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
   };
 
   const appearance = await build("appearance", '../features/settings/appearance-store.mjs', m => m.createAppearanceStore(configDirectory));
+  const memoryLimit = await build('memoryLimit', '../features/settings/memory-limit.mjs', m => m.createMemoryLimit(configDirectory));
   const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates());
 
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
@@ -48,6 +49,25 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
         console.error('[PiWeb updates]', error.message);
         return sendSiteJson(res, check ? 502 : 503, { code: check ? 'updateCheckFailed' : 'updateUnavailable' });
       }
+    }
+    if (url.pathname === '/api/memory-limit') {
+      return use('memoryLimit', res, async () => {
+        try {
+          if (req.method === 'GET') return sendSiteJson(res, 200, memoryLimit.state());
+          if (req.method === 'POST') {
+            const {limitMiB} = await readJson(req, {limit:512});
+            return sendSiteJson(res, 200, memoryLimit.save(limitMiB));
+          }
+          return sendSiteJson(res, 405, {error:t('site.methodNotAllowed')}, {allow:'GET, POST'});
+        } catch (err) {
+          if (err.code === 'memoryLimitInvalid') {
+            const {minMiB, maxMiB} = memoryLimit.state();
+            return sendSiteJson(res, 400, {error:t('memoryLimit.invalid', {minMiB, maxMiB})});
+          }
+          if (err.code === 'memoryLimitUnavailable') return sendSiteJson(res, 409, {error:t('memoryLimit.unavailable')});
+          throw err;
+        }
+      });
     }
     if (url.pathname === '/api/appearance') {
       return use("appearance", res, async () => {

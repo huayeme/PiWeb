@@ -63,7 +63,7 @@ function fixture(t) {
   for (const name of ['stat', 'getent', 'id', 'install', 'rsync', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep']) symlinkSync('mock', join(bin, name));
   for (const name of ['runuser', 'nologin', 'useradd', 'usermod']) symlinkSync(join(bin, 'mock'), join(sbin, name));
   for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'deploy/update.mjs', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
-  writeFileSync(join(source, 'deploy/enable-updates.sh'), ':\n');
+  for (const file of ['enable-updates.sh', 'start-managed.sh']) writeFileSync(join(source, 'deploy', file), ':\n');
   let staged = script;
   for (const [before, after] of [
     ['root=/opt/piweb\n', `root='${root}'\n`], ['runtime=/opt/piweb-runtime', `runtime='${dir}/runtime'`],
@@ -100,7 +100,7 @@ test('package check fails before deployment if a required updater file is missin
   const { root, source, check } = fixture(t);
   for (const file of ['server.mjs', 'agent/extensions/browser/index.js', 'agent/extensions/schedule/index.js']) writeFileSync(join(source, file), '');
   success(check());
-  for (const file of ['deploy/update.mjs', 'deploy/enable-updates.sh', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs']) {
+  for (const file of ['deploy/update.mjs', 'deploy/enable-updates.sh', 'deploy/start-managed.sh', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs']) {
     const path = join(source, file), contents = readFileSync(path);
     rmSync(path);
     const result = check();
@@ -116,7 +116,11 @@ test('deployment sets a private writable account and service home without openin
   success(deploy('one'));
   const home = join(root, 'home');
   assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), home);
-  assert.ok(readFileSync(unit, 'utf8').split('\n').includes(`Environment=HOME=${home}`));
+  const service = readFileSync(unit, 'utf8');
+  assert.ok(service.split('\n').includes(`Environment=HOME=${home}`));
+  assert.match(service, /^Delegate=memory$/m);
+  assert.match(service, /^OOMPolicy=stop$/m);
+  assert.match(service, /^ExecStart=\/usr\/bin\/bash .*\/current\/deploy\/start-managed\.sh .*\/current\/server\.mjs$/m);
   const mode = path => statSync(join(root, path)).mode & 0o777;
   assert.equal(mode('.'), 0o755);
   assert.equal(mode('home'), 0o700);
