@@ -20,14 +20,21 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
   let inputEvents = 0, sessionId = 'recording-session', stopped;
   input.addEventListener('input', () => inputEvents++);
   const button = {setAttribute() {}, classList:{add() {}, remove() {}}};
-  const detail = {}, retry = {}, row = {};
-  const nodes = {'#voice':button, '#voiceStatus':row, '#voiceDetail':detail, '#retryVoice':retry};
+  const detail = {setAttribute() {}}, hint = {}, action = {};
+  const dialog = {open:false, close() { this.open = false; }};
+  const foot = {append(node) { assert.equal(node, action); }};
+  const panel = {dialog, foot, heading:{focus() {}}, body:{append() {}}, open() { dialog.open = true; }};
+  let onClose;
+  const ui = {
+    element:() => ui.nodes.shift(), nodes:[detail, hint],
+    components:{button:() => action, modal(options) { onClose = options.onClose; return panel; }},
+  };
   const transcript = Promise.withResolvers(), started = Promise.withResolvers();
-  const notices = [], uploads = [];
-  let tick, time = 0, microphoneRequests = 0;
+  const uploads = [], signals = [];
+  let tick, time = 0, microphoneRequests = 0, trackStops = 0;
   const browser = {
-    document:{querySelector:selector => nodes[selector], addEventListener() {}},
-    navigator:{mediaDevices:{getUserMedia:async () => { microphoneRequests++; return {getTracks:() => []}; }}},
+    document:{querySelector:selector => { assert.equal(selector, '#voice'); return button; }, addEventListener() {}},
+    navigator:{mediaDevices:{getUserMedia:async () => { microphoneRequests++; return {getTracks:() => [{stop() { trackStops++; }}]}; }}},
     MediaRecorder:class {
       start() { this.state = 'recording'; }
       stop() { this.state = 'inactive'; stopped = this.onstop(); }
@@ -43,25 +50,25 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     clearInterval() { tick = null; },
     addEventListener() {},
   };
-  const toast = {show:text => notices.push(text), hide() {}};
-  const controls = PiVoiceInput.create({browser, toast, input, session:{id:() => sessionId, archived:() => false}, request:async (url, options) => {
+  const controls = PiVoiceInput.create({browser, ui, input, session:{id:() => sessionId, archived:() => false}, request:async (url, options) => {
     if (url === '/api/voice') return Response.json({ready:true});
     assert.equal(url, '/api/voice/transcribe');
     uploads.push(options.body);
+    signals.push(options.signal);
     started.resolve(true);
     return uploads.length === 1 ? transcript.promise : Response.json({text:'重试成功'});
   }});
   await button.onclick();
   async function waitForRequest() {
-    assert.equal(await Promise.race([started.promise, stopped]), true, notices.at(-1));
+    assert.equal(await Promise.race([started.promise, stopped]), true, detail.textContent);
   }
   if (autoStop) {
-    await button.onclick();
+    action.onclick();
     await waitForRequest();
   }
   return {
-    input, notices, uploads, detail, retry, row, waitForRequest, cancel:controls.cancel,
-    microphoneRequests:() => microphoneRequests,
+    input, uploads, signals, detail, hint, action, foot, dialog, waitForRequest, cancel:controls.cancel,
+    close:() => onClose(), microphoneRequests:() => microphoneRequests, trackStops:() => trackStops,
     elapse(seconds) { time = seconds * 1000; tick?.(); },
     changeSession() { sessionId = 'another-session'; },
     async respond(response) { transcript.resolve(response); await stopped; return inputEvents; },
@@ -93,49 +100,74 @@ test('voice leaves the draft alone if the user switches conversations', async ()
   voice.changeSession();
   assert.equal(await voice.finish('语音文字'), 0);
   assert.equal(voice.input.value, '草稿');
-  assert.ok(voice.notices.includes(t('voice.sessionChanged')));
+  assert.equal(voice.dialog.open, false);
 });
 
 
-test('recording warns once, stops at five minutes and trims a delayed stop to a valid WAV', async () => {
+test('recording shows a countdown, stops at five minutes and trims a delayed stop to a valid WAV', async () => {
   const voice = await recording('', {autoStop:false, duration:rules.maxSeconds + 3});
   assert.match(voice.detail.textContent, /0:00 \/ 5:00/);
+  assert.equal(voice.dialog.open, true);
+  assert.equal(voice.action.textContent, t('voice.stopRecording'));
   voice.elapse(270);
+  assert.equal(voice.hint.textContent, t('voice.remaining', {seconds:30}));
   voice.elapse(271);
-  assert.deepEqual(voice.notices, [t('voice.remaining', {seconds:30})]);
+  assert.equal(voice.hint.textContent, t('voice.remaining', {seconds:29}));
   voice.elapse(300);
   assert.equal(voice.detail.textContent, t('voice.limitReached', {minutes:5}));
   await voice.waitForRequest();
   assert.equal(voice.uploads[0].byteLength, 9600044);
   assert.doesNotThrow(() => validateAudio(Buffer.from(voice.uploads[0])));
   await voice.finish('识别成功');
-  assert.equal(voice.row.hidden, true);
+  assert.equal(voice.dialog.open, false);
 });
 
 for (const [status, key] of [[413,'voice.uploadTooLarge'], [504,'voice.timeout'], [502,'voice.unavailable'], [200,'voice.unavailable']]) {
   test(`an HTML response (${status}) shows a local message and preserves audio for retry`, async () => {
     const voice = await recording('草稿');
     await voice.respond(new Response('<!doctype html><title>Proxy error</title>', {status, headers:{'Content-Type':'text/html'}}));
-    assert.deepEqual(voice.notices, [t(key)]);
-    assert.equal(voice.retry.hidden, false);
+    assert.equal(voice.dialog.open, true);
+    assert.equal(voice.detail.textContent, t(key));
+    assert.equal(voice.hint.textContent, t('voice.retryReady'));
+    assert.equal(voice.action.textContent, t('voice.retry'));
+    assert.equal(voice.foot.hidden, false);
     assert.equal(voice.input.value, '草稿');
-    await voice.retry.onclick();
+    await voice.action.onclick?.();
     assert.equal(voice.uploads.length, 2);
     assert.equal(voice.uploads[0], voice.uploads[1]);
     assert.equal(voice.microphoneRequests(), 1);
     assert.equal(voice.input.value, '草稿\n重试成功');
-    assert.equal(voice.retry.hidden, true);
+    assert.equal(voice.dialog.open, false);
   });
 }
 
 test('a malformed JSON response does not expose a parser error', async () => {
   const voice = await recording('');
   await voice.respond(new Response('<html>', {headers:{'Content-Type':'application/json'}}));
-  assert.deepEqual(voice.notices, [t('voice.unavailable')]);
-  assert.equal(voice.retry.hidden, false);
+  assert.equal(voice.detail.textContent, t('voice.unavailable'));
+  assert.equal(voice.action.textContent, t('voice.retry'));
+  assert.equal(voice.dialog.open, true);
   voice.cancel();
   voice.changeSession();
-  await voice.retry.onclick();
-  assert.equal(voice.retry.hidden, true);
+  await voice.action.onclick?.();
+  assert.equal(voice.dialog.open, false);
   assert.equal(voice.uploads.length, 1);
+});
+
+
+test('closing the popup during recording stops the microphone without uploading', async () => {
+  const voice = await recording('', {autoStop:false});
+  voice.close();
+  assert.equal(voice.trackStops(), 1);
+  assert.equal(voice.dialog.open, false);
+  assert.equal(voice.uploads.length, 0);
+});
+
+test('closing the popup during recognition ignores even a late successful response', async () => {
+  const voice = await recording('草稿');
+  voice.close();
+  assert.ok(voice.signals[0].aborted);
+  assert.equal(await voice.finish('不应插入'), 0);
+  assert.equal(voice.input.value, '草稿');
+  assert.equal(voice.dialog.open, false);
 });

@@ -224,6 +224,56 @@ test('settings place format guidance and examples at the top left of the field',
   }
 });
 
+test('voice keeps recording, recognition errors and retry in one compact popup', {timeout:30000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},isMobile:true});
+  await loadWorkspace(page, 'dark');
+  await page.evaluate(async () => {
+    const {PiVoiceInput} = await import('/chat/voice-input.js');
+    const result = new Promise(resolve => {
+      window.failRecognition = () => resolve(Response.json({}, {status:504}));
+    });
+    let uploads = 0;
+    PiVoiceInput.create({
+      input:document.querySelector('#input'), session:{id:() => 'fixture', archived:() => false},
+      async request(path, options) {
+        if (path === '/api/voice') return Response.json({ready:options.method === 'POST'});
+        return ++uploads === 1 ? result : Response.json({text:'重试成功'});
+      },
+      browser:{
+        document, performance, setInterval:window.setInterval.bind(window), clearInterval:window.clearInterval.bind(window),
+        addEventListener:window.addEventListener.bind(window),
+        navigator:{mediaDevices:{getUserMedia:async () => ({getTracks:() => []})}},
+        MediaRecorder:class {
+          start() { this.state = 'recording'; }
+          stop() { this.state = 'inactive'; this.onstop(); }
+        },
+        AudioContext:class { async decodeAudioData() { return {duration:1}; } async close() {} },
+        OfflineAudioContext:class {
+          createBufferSource() { return {connect() {}, start() {}}; }
+          async startRendering() { return {getChannelData:() => new Float32Array(16000)}; }
+        },
+      },
+    });
+  });
+  const mic = page.locator('#voice');
+  await mic.click();
+  const popup = page.getByRole('dialog', {name:'语音输入', exact:true});
+  await popup.getByRole('button', {name:'开始下载'}).click();
+  await popup.getByText(/正在录音 0:0\d \/ 5:00/).waitFor();
+  assert.equal(await popup.evaluate(el => el.clientWidth < innerWidth && el.clientHeight < innerHeight / 2), true);
+  await popup.getByRole('button', {name:'停止录音'}).click();
+  await popup.getByText('正在识别…', {exact:true}).waitFor();
+  await page.evaluate(() => window.failRecognition());
+  await popup.getByText('语音识别超时', {exact:true}).waitFor();
+  assert.equal(await page.locator('.composer').getByText(/重试识别|语音识别超时/).count(), 0);
+  await popup.getByRole('button', {name:'重试识别'}).click();
+  await popup.waitFor({state:'hidden'});
+  assert.equal(await page.locator('#input').inputValue(), '重试成功');
+  assert.equal(await mic.evaluate(button => button === document.activeElement), true);
+});
+
 test('system memory limit can be saved without restarting the app', {timeout:15000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

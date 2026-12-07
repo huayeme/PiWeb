@@ -19,8 +19,11 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .composer:focus-within{box-shadow:var(--ring)}
 .composer.drop{border-color:var(--blue);border-style:dashed}
 #input{width:100%;min-height:24px;max-height:var(--input-max-height,200px);padding:var(--space-2) var(--space-2) 0 0;border:0;outline:0;resize:none;background:none;color:var(--fg);font:max(var(--fs),var(--input-fs))/1.55 var(--font)}
-.voice-status{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-3);color:var(--dim);font-size:var(--fs-caption)}
-.voice-status[hidden],.voice-status button[hidden]{display:none}
+.sheet-back:has(>.voice-dialog){padding:var(--space-6)}
+.ui-dialog.voice-dialog{width:min(100%,26rem);height:auto;border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow)}
+.voice-detail{margin:0;font-size:var(--fs-control);line-height:var(--lh-note)}
+.voice-dialog .sheet-foot{justify-content:flex-end}
+.voice-dialog .sheet-foot[hidden]{display:none}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);-webkit-user-select:none;user-select:none}
 .tools{display:flex;align-items:center;gap:var(--space-1)}
 .tool.on{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}

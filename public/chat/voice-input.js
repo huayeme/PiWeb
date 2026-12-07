@@ -1,6 +1,5 @@
 import { readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
-import { PiToast } from '../core/toast.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiVoiceRules as rules } from './voice-rules.js';
 
@@ -29,22 +28,42 @@ async function voiceJson(request, url, options, fallback) {
 const clockLabel = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 export const PiVoiceInput = {
-  create({input, request, session, browser = globalThis, toast = PiToast}) {
+  create({input, request, session, browser = globalThis, ui = PiUI}) {
     const { document, navigator, MediaRecorder, AudioContext, OfflineAudioContext } = browser;
-    const $ = selector => document.querySelector(selector);
-    const voiceBtn = $('#voice'), statusRow = $('#voiceStatus'), detail = $('#voiceDetail'), retryBtn = $('#retryVoice');
+    const voiceBtn = document.querySelector('#voice');
     voiceBtn.setAttribute('aria-label', t('chat.voice'));
-    let capture = null, working = false, pending = null, revision = 0;
+    voiceBtn.setAttribute('aria-haspopup', 'dialog');
+    let active = null, view = null;
 
-    function showStatus(text = '', retry = false) {
+    function show(text, {hint = '', action, actionText, timer = false} = {}) {
+      if (!view) {
+        const panel = ui.components.modal({title:t('voice.dialogTitle'), className:'voice-dialog', sheet:false, footer:true, onClose:cancel});
+        const detail = ui.element('p', 'voice-detail');
+        const note = ui.element('p', 'set-desc');
+        const button = ui.components.button('', {kind:'primary'});
+        panel.body.append(detail, note);
+        panel.foot.append(button);
+        view = {panel, detail, note, button};
+      }
+      const {panel, detail, note, button} = view;
+      const focused = document.activeElement === button;
+      detail.setAttribute('aria-live', timer ? 'off' : 'polite');
       detail.textContent = text;
-      retryBtn.hidden = !retry;
-      statusRow.hidden = !text;
+      note.textContent = hint;
+      note.hidden = !hint;
+      button.textContent = actionText || '';
+      button.onclick = action || null;
+      panel.foot.hidden = !action;
+      if (!panel.dialog.open) panel.open();
+      else if (!action && focused) panel.heading.focus({preventScroll:true});
     }
-    const progress = text => toast.show(text, {id:'voice', duration:0});
-    const settle = () => toast.hide('voice');
-    const notice = (text, level = 'notice') => { settle(); toast.show(text, {level}); };
-    const current = job => job.revision === revision && job.sessionId === session.id() && !session.archived();
+
+    function current(job) {
+      if (active !== job) return false;
+      if (job.sessionId === session.id() && !session.archived()) return true;
+      cancel();
+      return false;
+    }
 
     function appendTranscript(text) {
       const draft = input.value, end = draft.length;
@@ -56,29 +75,30 @@ export const PiVoiceInput = {
 
     function releaseCapture(job) {
       browser.clearInterval(job.timer);
-      job.stream.getTracks().forEach(track => track.stop());
-      if (capture === job) capture = null;
+      job.stream?.getTracks().forEach(track => track.stop());
+      job.stream = null;
       voiceBtn.classList.remove('on');
-      voiceBtn.setAttribute('aria-label', t('chat.voice'));
-    }
-
-    function cancelCapture() {
-      if (!capture) return;
-      const job = capture;
-      job.cancelled = true;
-      releaseCapture(job);
-      if (job.recorder.state === 'recording') job.recorder.stop();
-      settle();
-      showStatus();
     }
 
     function cancel() {
-      revision++;
-      pending = null;
-      cancelCapture();
-      settle();
-      showStatus();
+      const job = active;
+      active = null;
+      if (job) {
+        job.resolveConsent?.(false);
+        job.controller.abort();
+        releaseCapture(job);
+        if (job.recorder?.state === 'recording') job.recorder.stop();
+      }
+      if (view) {
+        view.button.onclick = null;
+        view.panel.dialog.close();
+      }
     }
+
+    const timeout = (job, ms) => {
+      const deadline = AbortSignal.timeout(ms);
+      return AbortSignal.any ? AbortSignal.any([job.controller.signal, deadline]) : deadline;
+    };
 
     async function encodeVoice(blob) {
       const context = new AudioContext();
@@ -100,56 +120,54 @@ export const PiVoiceInput = {
       } finally { await context.close(); }
     }
 
+    const transcribing = job => job.limitReached
+      ? t('voice.limitReached', {minutes:rules.maxSeconds / 60}) : t('voice.transcribing');
+
     async function recognize(job) {
-      working = true;
-      showStatus(job.limitReached ? t('voice.limitReached', {minutes:rules.maxSeconds / 60}) : t('voice.transcribing'));
+      if (!current(job)) return;
+      show(transcribing(job));
       try {
         job.wav ??= await encodeVoice(job.blob);
         job.blob = null;
         if (!current(job)) return;
         const result = await voiceJson(request, '/api/voice/transcribe', {
           method:'POST', headers:{'Content-Type':'audio/wav'}, body:job.wav,
-          signal:AbortSignal.timeout(rules.transcribeTimeoutMs + 5000),
+          signal:timeout(job, rules.transcribeTimeoutMs + 5000),
         }, 'voice.transcribeFailed');
         if (!current(job)) return;
         if (typeof result?.text !== 'string') throw requestError('voice.unavailable');
-        pending = null;
-        showStatus();
-        if (!result.text) notice(t('voice.emptyTranscript'));
-        else appendTranscript(result.text);
+        job.wav = null;
+        if (!result.text) show(t('voice.emptyTranscript'));
+        else { cancel(); appendTranscript(result.text); }
       } catch (error) {
         if (!current(job)) return;
-        notice(error instanceof VoiceRequestError ? error.message : t('voice.recordFailed'), 'error');
-        pending = job.wav ? job : null;
-        showStatus(pending ? t('voice.retryReady') : '', Boolean(pending));
-      } finally {
-        if (!current(job) && job.revision === revision) {
-          pending = null;
-          showStatus();
-          notice(t('voice.sessionChanged'));
-        }
-        working = false;
+        const text = error instanceof VoiceRequestError ? error.message : t('voice.recordFailed');
+        show(text, job.wav ? {hint:t('voice.retryReady'), actionText:t('voice.retry'), action:() => recognize(job)} : {});
       }
     }
 
-    retryBtn.onclick = () => {
-      if (!working && !capture && pending && current(pending)) return recognize(pending);
-    };
-
     async function prepare(job) {
-      const readStatus = () => voiceJson(request, '/api/voice', {signal:AbortSignal.timeout(rules.statusTimeoutMs)}, 'voice.statusFailed');
+      const readStatus = () => voiceJson(request, '/api/voice', {signal:timeout(job, rules.statusTimeoutMs)}, 'voice.statusFailed');
       let status = await readStatus();
       if (!current(job)) return false;
       if (status?.ready) return true;
-      const description = status?.bytes
-        ? t('voice.prepareBody', {size:t('voice.approxSize', {mb:Math.round(status.bytes / 1000000)})})
-        : t('voice.prepareBodyWithoutSize');
       if (!status?.preparing) {
-        if (!(await PiUI.confirm(t('voice.prepareTitle'), description, t('voice.prepareOk'))) || !current(job)) return false;
-        status = await voiceJson(request, '/api/voice', {method:'POST', signal:AbortSignal.timeout(rules.statusTimeoutMs)}, 'voice.prepareFailed');
+        const description = status?.bytes
+          ? t('voice.prepareBody', {size:t('voice.approxSize', {mb:Math.round(status.bytes / 1000000)})})
+          : t('voice.prepareBodyWithoutSize');
+        const allowed = await new Promise(resolve => {
+          job.resolveConsent = resolve;
+          show(description, {actionText:t('voice.prepareOk'), action:() => {
+            job.resolveConsent = null;
+            show(t('voice.preparing'));
+            resolve(true);
+          }});
+        });
+        if (!allowed || !current(job)) return false;
+        status = await voiceJson(request, '/api/voice', {method:'POST', signal:timeout(job, rules.statusTimeoutMs)}, 'voice.prepareFailed');
       }
       while (current(job) && status?.preparing) {
-        progress(status.progress || t('voice.preparing'));
+        show(status.progress || t('voice.preparing'));
         await new Promise(resolve => browser.setTimeout(resolve, 1000));
         if (!current(job)) return false;
         status = await readStatus();
@@ -163,66 +181,71 @@ export const PiVoiceInput = {
       const {recorder} = job, chunks = [];
       recorder.ondataavailable = ({data}) => { if (data.size) chunks.push(data); };
       recorder.onerror = () => {
-        if (job.cancelled) return;
-        job.cancelled = true;
+        if (!current(job)) return;
+        recorder.onstop = null;
         releaseCapture(job);
-        showStatus();
-        notice(t('voice.recordFailed'), 'error');
+        chunks.length = 0;
+        show(t('voice.recordFailed'));
       };
       recorder.onstop = () => {
-        if (job.cancelled) return;
+        if (!current(job)) return;
         releaseCapture(job);
-        if (!current(job)) { showStatus(); return; }
         job.blob = new Blob(chunks, {type:recorder.mimeType});
+        chunks.length = 0;
         return recognize(job);
       };
       recorder.start();
-      pending = null;
-      capture = job;
       voiceBtn.classList.add('on');
-      voiceBtn.setAttribute('aria-label', t('voice.stopRecording'));
       const started = browser.performance.now();
+      const stop = () => {
+        if (!current(job) || recorder.state !== 'recording') return;
+        browser.clearInterval(job.timer);
+        show(transcribing(job));
+        recorder.stop();
+      };
       const tick = () => {
+        if (!current(job)) return;
         const elapsed = Math.min(rules.maxSeconds, Math.floor((browser.performance.now() - started) / 1000));
         const remaining = rules.maxSeconds - elapsed;
-        if (remaining <= 0 && recorder.state === 'recording') {
+        if (remaining <= 0) {
           job.limitReached = true;
-          browser.clearInterval(job.timer);
-          showStatus(t('voice.limitReached', {minutes:rules.maxSeconds / 60}));
-          recorder.stop();
+          stop();
           return;
         }
-        if (remaining > 0 && remaining <= rules.warningSeconds && !job.warned && recorder.state === 'recording') {
-          job.warned = true;
-          notice(t('voice.remaining', {seconds:remaining}));
-        }
-        showStatus(t('voice.elapsed', {elapsed:clockLabel(elapsed), limit:clockLabel(rules.maxSeconds)}));
+        const hint = remaining <= rules.warningSeconds ? t('voice.remaining', {seconds:remaining}) : '';
+        show(t('voice.elapsed', {elapsed:clockLabel(elapsed), limit:clockLabel(rules.maxSeconds)}),
+          {hint, actionText:t('voice.stopRecording'), action:stop, timer:true});
       };
       tick();
       job.timer = browser.setInterval(tick, 1000);
     }
 
     voiceBtn.onclick = async () => {
-      if (session.archived()) return;
-      if (capture) { if (capture.recorder.state === 'recording') capture.recorder.stop(); return; }
-      if (working) return;
-      working = true;
-      const job = {revision, sessionId:session.id()};
+      if (active || session.archived()) return;
+      const job = active = {sessionId:session.id(), controller:new AbortController()};
+      show(t('voice.starting'));
       try {
         if (!navigator.mediaDevices?.getUserMedia || !MediaRecorder) throw requestError('voice.needSecureContext');
         if (!(await prepare(job))) return;
-        try { job.stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+        show(t('voice.waitingForMicrophone'));
+        let stream;
+        try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
         catch (error) { throw new VoiceRequestError(rules.errorText(error, 'voice.notStarted')); }
-        if (!current(job) || document.hidden) { job.stream.getTracks().forEach(track => track.stop()); return; }
-        job.recorder = new MediaRecorder(job.stream);
+        if (!current(job) || document.hidden) {
+          stream.getTracks().forEach(track => track.stop());
+          if (active === job) cancel();
+          return;
+        }
+        job.stream = stream;
+        job.recorder = new MediaRecorder(stream);
         startCapture(job);
       } catch (error) {
-        if (job.stream) releaseCapture(job);
-        if (current(job)) notice(error instanceof VoiceRequestError ? error.message : t('voice.recordFailed'), 'error');
-      } finally { working = false; settle(); }
+        if (!current(job)) return;
+        releaseCapture(job);
+        show(error instanceof VoiceRequestError ? error.message : t('voice.recordFailed'));
+      }
     };
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') cancelCapture(); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelCapture(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && active?.stream) cancel(); });
     browser.addEventListener('pagehide', cancel);
     return {cancel};
   },
