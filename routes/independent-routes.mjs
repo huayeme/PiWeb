@@ -1,4 +1,4 @@
-import { PiVoiceRules as voiceRules } from '../public/chat/voice-rules.js';
+import { PiVoiceRules as voiceRules, voiceJobId } from '../public/chat/voice-rules.js';
 
 import { sendSiteJson } from '../features/settings/site-access.mjs';
 import { moduleFailure } from '../core/module-health.mjs';
@@ -18,7 +18,8 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
   const voiceStatus = health.pick("voice", voiceModule, 'voiceStatus');
   const prepareVoice = health.pick("voice", voiceModule, 'prepareVoice');
-  const transcribeVoice = health.pick("voice", voiceModule, 'transcribeVoice');
+  const startVoiceJob = health.pick("voice", voiceModule, 'startVoiceJob');
+  const watchVoiceJob = health.pick("voice", voiceModule, 'watchVoiceJob');
 
   const respondFailure = (res, module, error) => {
     if (res.headersSent) { res.end(); return true; }
@@ -32,7 +33,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
     }
   };
 
-  return async function handle(req, res, url) {
+  return async function handle(req, res, url, site) {
     if (url.pathname === '/api/updates' || url.pathname === '/api/updates/check') {
       const check = url.pathname.endsWith('/check');
       try {
@@ -86,6 +87,33 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
         if (req.method === 'POST') { void prepareVoice(); return json(res, await voiceStatus()); }
       });
     }
+    if (req.method === 'GET' && url.pathname.startsWith('/api/voice/jobs/')) {
+      return use('voice', res, () => {
+        const id = url.pathname.slice('/api/voice/jobs/'.length);
+        const owner = () => site.getUser(req)?.id;
+        const user = owner();
+        const send = state => {
+          if (res.writableEnded || res.destroyed) return;
+          if (owner() !== user) return res.end();
+          const frame = `data: ${JSON.stringify(state)}\n\n`;
+          if (state.phase === 'succeeded' || state.phase === 'failed') return res.end(frame);
+          if (!res.write(frame)) res.destroy();
+        };
+        const job = voiceJobId.test(id) && watchVoiceJob(user, id, send);
+        if (!job) return sendSiteJson(res, 404, {error:t('voice.unavailable')});
+        res.writeHead(200, {
+          'content-type':'text/event-stream; charset=utf-8', 'cache-control':'no-store',
+          'x-content-type-options':'nosniff', 'x-accel-buffering':'no',
+        });
+        const heartbeat = setInterval(() => {
+          if (owner() !== user) return res.end();
+          if (!res.write('event: heartbeat\ndata: {}\n\n')) res.destroy();
+        }, 15_000).unref();
+        res.once('close', () => { clearInterval(heartbeat); job.unsubscribe(); });
+        site.watchSession(req, res);
+        send(job.state);
+      });
+    }
     if (req.method === 'POST' && url.pathname === '/api/voice/transcribe') {
       return use("voice", res, async () => {
         const tooLong = () => {
@@ -100,7 +128,8 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
           if (size > voiceRules.maxWavBytes) return tooLong();
           chunks.push(chunk);
         }
-        return json(res, { text: await transcribeVoice(Buffer.concat(chunks)) });
+        if (!req.complete || res.destroyed) return;
+        return sendSiteJson(res, 202, startVoiceJob(site.getUser(req)?.id, Buffer.concat(chunks, size)));
       });
     }
     return false;

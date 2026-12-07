@@ -315,7 +315,7 @@ async function bootstrap() {
   const archivedWritePaths = new Set(['/api/chat-management', '/api/prompt', '/api/fork', '/api/tree', '/api/model', '/api/thinking', '/api/upload']);
 
   const routeGroups = [
-    ['independentRoutes', independentRequest],
+    ['independentRoutes', (req, res, url) => independentRequest(req, res, url, site)],
     ['globalRoutes', globalRequest],
   ];
 

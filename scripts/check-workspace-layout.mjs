@@ -231,19 +231,29 @@ test('voice keeps recording, recognition errors and retry in one compact popup',
   await loadWorkspace(page, 'dark');
   await page.evaluate(async () => {
     const {PiVoiceInput} = await import('/chat/voice-input.js');
-    const result = new Promise(resolve => {
-      window.failRecognition = () => resolve(Response.json({}, {status:504}));
-    });
+    const jobId = '12345678-1234-1234-1234-123456789abc';
     let uploads = 0;
     PiVoiceInput.create({
       input:document.querySelector('#input'), session:{id:() => 'fixture', archived:() => false},
       async request(path, options) {
         if (path === '/api/voice') return Response.json({ready:options.method === 'POST'});
-        return ++uploads === 1 ? result : Response.json({text:'重试成功'});
+        uploads++;
+        return Response.json({jobId}, {status:202});
       },
       browser:{
         document, performance, setInterval:window.setInterval.bind(window), clearInterval:window.clearInterval.bind(window),
         addEventListener:window.addEventListener.bind(window),
+        setTimeout:window.setTimeout.bind(window), clearTimeout:window.clearTimeout.bind(window),
+        EventSource:class extends EventTarget {
+          constructor(url) {
+            super();
+            if (url !== '/api/voice/jobs/' + jobId) throw new Error(url);
+            queueMicrotask(() => this.emit(uploads === 1 ? {phase:'running', percent:35} : {phase:'succeeded', text:'重试成功'}));
+            window.failRecognition = () => this.emit({phase:'failed', error:'语音识别超时'});
+          }
+          emit(state) { this.onmessage({data:JSON.stringify(state)}); }
+          close() {}
+        },
         navigator:{mediaDevices:{getUserMedia:async () => ({getTracks:() => []})}},
         MediaRecorder:class {
           start() { this.state = 'recording'; }
@@ -264,7 +274,7 @@ test('voice keeps recording, recognition errors and retry in one compact popup',
   await popup.getByText(/正在录音 0:0\d \/ 5:00/).waitFor();
   assert.equal(await popup.evaluate(el => el.clientWidth < innerWidth && el.clientHeight < innerHeight / 2), true);
   await popup.getByRole('button', {name:'停止录音'}).click();
-  await popup.getByText('正在识别…', {exact:true}).waitFor();
+  await popup.getByText('正在识别…已处理 35%', {exact:true}).waitFor();
   await page.evaluate(() => window.failRecognition());
   await popup.getByText('语音识别超时', {exact:true}).waitFor();
   assert.equal(await page.locator('.composer').getByText(/重试识别|语音识别超时/).count(), 0);

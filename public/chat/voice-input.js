@@ -1,7 +1,7 @@
 import { readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
-import { PiVoiceRules as rules } from './voice-rules.js';
+import { PiVoiceRules as rules, voiceJobId } from './voice-rules.js';
 
 class VoiceRequestError extends Error {}
 const requestError = key => new VoiceRequestError(t(key));
@@ -123,19 +123,71 @@ export const PiVoiceInput = {
     const transcribing = job => job.limitReached
       ? t('voice.limitReached', {minutes:rules.maxSeconds / 60}) : t('voice.transcribing');
 
+    function watchRecognition(job) {
+      const signal = job.controller.signal;
+      return new Promise((resolve, reject) => {
+        const source = new browser.EventSource(`/api/voice/jobs/${job.remoteId}`);
+        let timer, settled = false;
+        const finish = (error, state) => {
+          if (settled) return;
+          settled = true;
+          browser.clearTimeout(timer);
+          source.close();
+          signal.removeEventListener('abort', abort);
+          if (error) reject(error);
+          else resolve(state);
+        };
+        const abort = () => finish(signal.reason);
+        const touch = () => {
+          browser.clearTimeout(timer);
+          timer = browser.setTimeout(() => finish(requestError('voice.unavailable')), 45_000);
+        };
+        source.addEventListener('heartbeat', touch);
+        source.onmessage = ({data}) => {
+          if (!current(job)) return;
+          touch();
+          let state;
+          try { state = JSON.parse(data); } catch { /* Invalid status frame. */ }
+          if (state?.phase === 'preparing') show(t('voice.loadingModel'));
+          else if (state?.phase === 'running' && Number.isInteger(state.percent) && state.percent >= 0 && state.percent < 100) {
+            show(state.percent ? t('voice.recognitionProgress', {percent:state.percent}) : t('voice.transcribing'));
+          } else if ((state?.phase === 'succeeded' && typeof state.text === 'string') ||
+                     (state?.phase === 'failed' && typeof state.error === 'string')) finish(null, state);
+          else finish(requestError('voice.unavailable'));
+        };
+        source.onerror = () => {
+          if (!current(job)) return;
+          if (source.readyState === browser.EventSource.CLOSED) {
+            job.remoteId = null;
+            finish(requestError('voice.unavailable'));
+          } else show(t('voice.reconnecting'));
+        };
+        signal.addEventListener('abort', abort, {once:true});
+        if (signal.aborted) abort();
+        else touch();
+      });
+    }
+
     async function recognize(job) {
       if (!current(job)) return;
-      show(transcribing(job));
       try {
-        job.wav ??= await encodeVoice(job.blob);
-        job.blob = null;
+        if (!job.remoteId) {
+          job.wav ??= await encodeVoice(job.blob);
+          job.blob = null;
+          if (!current(job)) return;
+          show(t('voice.uploading'));
+          const accepted = await voiceJson(request, '/api/voice/transcribe', {
+            method:'POST', headers:{'Content-Type':'audio/wav'}, body:job.wav, signal:job.controller.signal,
+          }, 'voice.transcribeFailed');
+          if (!current(job)) return;
+          if (typeof accepted.jobId !== 'string' || !voiceJobId.test(accepted.jobId)) throw requestError('voice.unavailable');
+          job.remoteId = accepted.jobId;
+        }
+        show(t('voice.loadingModel'));
+        const result = await watchRecognition(job);
         if (!current(job)) return;
-        const result = await voiceJson(request, '/api/voice/transcribe', {
-          method:'POST', headers:{'Content-Type':'audio/wav'}, body:job.wav,
-          signal:timeout(job, rules.transcribeTimeoutMs + 5000),
-        }, 'voice.transcribeFailed');
-        if (!current(job)) return;
-        if (typeof result?.text !== 'string') throw requestError('voice.unavailable');
+        job.remoteId = null;
+        if (result.phase === 'failed') throw new VoiceRequestError(result.error);
         job.wav = null;
         if (!result.text) show(t('voice.emptyTranscript'));
         else { cancel(); appendTranscript(result.text); }

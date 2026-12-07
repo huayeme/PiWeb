@@ -3,7 +3,8 @@ import { PiVoiceRules as rules } from '../../public/chat/voice-rules.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { fork } from 'node:child_process';
+import { createVoiceWorker } from './worker-pool.mjs';
+import { createVoiceJobs } from './voice-jobs.mjs';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -16,7 +17,7 @@ async function voiceAssets() {
   assets = [manifest.models["int8"], manifest.tokens, manifest.vad];
   return assets;
 }
-let preparing = false, busy = false, error = '', progress = '', ready = false;
+let preparing = false, error = '', progress = '', ready = false;
 export async function voiceStatus() {
   let bytes = 0;
   if (!ready) {
@@ -27,7 +28,7 @@ export async function voiceStatus() {
       ready = (await Promise.all(list.map(a => fs.readFile(path.join(directory, a.name)).then(b => b.length === a.bytes && createHash('sha256').update(b).digest('hex') === a.sha256, () => false)))).every(Boolean);
     }
   }
-  return { ready, preparing, busy, error, progress, bytes };
+  return { ready, preparing, busy:voiceJobs.busy, error, progress, bytes };
 }
 export async function prepareVoice() {
   if (preparing) return;
@@ -68,24 +69,13 @@ const voiceError = (key, status, values) => Object.assign(new Error(t(key, value
 export function validateAudio(buffer) {
   if (buffer.length < rules.minWavBytes || buffer.length > rules.maxWavBytes || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE' || buffer.toString('ascii', 12, 16) !== 'fmt ' || buffer.readUInt32LE(16) !== 16 || buffer.readUInt16LE(20) !== 1 || buffer.readUInt16LE(22) !== rules.channels || buffer.readUInt32LE(24) !== rules.sampleRate || buffer.readUInt16LE(34) !== rules.bitsPerSample || buffer.toString('ascii', 36, 40) !== 'data' || buffer.readUInt32LE(40) !== buffer.length - rules.wavHeaderBytes || (buffer.length - rules.wavHeaderBytes) % rules.bytesPerSample) throw voiceError('voice.badRecording', 400, {minutes:rules.maxSeconds / 60});
 }
-export async function transcribeVoice(buffer) {
-  validateAudio(buffer);
-  if (!(await voiceStatus()).ready) throw voiceError('voice.notPrepared', 503);
-  if (busy) throw voiceError('voice.busy', 409);
-  busy = true;
-  try {
-    return await new Promise((resolve, reject) => {
-      const child = fork(path.join(here, "voice-worker.mjs"), [directory], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
-      let settled = false;
-      const finish = (err, text) => { if (settled) return; settled = true; clearTimeout(timer); child.kill('SIGKILL'); err ? reject(err) : resolve(text); };
-      const timer = setTimeout(() => finish(voiceError('voice.timeout', 504)), rules.transcribeTimeoutMs);
-      child.on('error', e => finish(e));
-      child.on('exit', (code, signal) => finish(new Error(t('voice.crashed') + ` (${code ?? '-'}/${signal ?? '-'})`)));
-      child.stderr.setEncoding('utf8').on('data', chunk => {
-        for (const line of chunk.split('\n')) if (line.trim()) console.error('[voice-worker] ' + line.trim());
-      });
-      child.on('message', message => message.error ? finish(new Error(message.error)) : finish(null, message.text));
-      child.send(buffer.toString('base64'));
-    });
-  } finally { busy = false; }
-}
+const recognize = createVoiceWorker(directory);
+const voiceJobs = createVoiceJobs({
+  validate:validateAudio,
+  async recognize(buffer, onProgress) {
+    if (!(await voiceStatus()).ready) throw voiceError('voice.notPrepared', 503);
+    return recognize(buffer, onProgress);
+  },
+});
+export const startVoiceJob = voiceJobs.start;
+export const watchVoiceJob = voiceJobs.watch;

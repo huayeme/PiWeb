@@ -30,7 +30,10 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     components:{button:() => action, modal(options) { onClose = options.onClose; return panel; }},
   };
   const transcript = Promise.withResolvers(), started = Promise.withResolvers();
-  const uploads = [], signals = [];
+  const id = '12345678-1234-1234-1234-123456789abc';
+  const accepted = () => Response.json({jobId:id}, {status:202});
+  const uploads = [], signals = [], sources = [], timers = new Set();
+  const connected = Promise.withResolvers();
   let tick, time = 0, microphoneRequests = 0, trackStops = 0;
   const browser = {
     document:{querySelector:selector => { assert.equal(selector, '#voice'); return button; }, addEventListener() {}},
@@ -45,6 +48,21 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
       createBufferSource() { return {connect() {}, start() {}}; }
       async startRendering() { return {getChannelData:() => new Float32Array(this.length)}; }
     },
+    EventSource:class extends EventTarget {
+      static CLOSED = 2;
+      constructor(url) {
+        super();
+        assert.equal(url, '/api/voice/jobs/' + id);
+        this.readyState = 1;
+        sources.push(this);
+        connected.resolve(this);
+        if (uploads.length > 1) queueMicrotask(() => this.push({phase:'succeeded', text:'重试成功'}));
+      }
+      push(state) { this.onmessage({data:JSON.stringify(state)}); }
+      close() { this.readyState = 2; }
+    },
+    setTimeout(callback) { timers.add(callback); return callback; },
+    clearTimeout(callback) { timers.delete(callback); },
     performance:{now:() => time},
     setInterval(callback) { tick = callback; return 1; },
     clearInterval() { tick = null; },
@@ -56,7 +74,7 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     uploads.push(options.body);
     signals.push(options.signal);
     started.resolve(true);
-    return uploads.length === 1 ? transcript.promise : Response.json({text:'重试成功'});
+    return uploads.length === 1 ? transcript.promise : accepted();
   }});
   await button.onclick();
   async function waitForRequest() {
@@ -67,12 +85,15 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     await waitForRequest();
   }
   return {
-    input, uploads, signals, detail, hint, action, foot, dialog, waitForRequest, cancel:controls.cancel,
+    input, uploads, signals, sources, detail, hint, action, foot, dialog, waitForRequest, cancel:controls.cancel,
     close:() => onClose(), microphoneRequests:() => microphoneRequests, trackStops:() => trackStops,
     elapse(seconds) { time = seconds * 1000; tick?.(); },
     changeSession() { sessionId = 'another-session'; },
     async respond(response) { transcript.resolve(response); await stopped; return inputEvents; },
-    async finish(text) { return this.respond(Response.json({text})); },
+    async accept() { transcript.resolve(accepted()); return connected.promise; },
+    async finished() { await stopped; return inputEvents; },
+    async finish(text) { (await this.accept()).push({phase:'succeeded', text}); return this.finished(); },
+    expireConnection() { for (const timer of [...timers]) timer(); },
   };
 }
 
@@ -97,8 +118,10 @@ for (const draft of ['', '草稿\n']) {
 
 test('voice leaves the draft alone if the user switches conversations', async () => {
   const voice = await recording('草稿');
+  const source = await voice.accept();
   voice.changeSession();
-  assert.equal(await voice.finish('语音文字'), 0);
+  source.push({phase:'succeeded', text:'语音文字'});
+  assert.equal(await voice.finished(), 0);
   assert.equal(voice.input.value, '草稿');
   assert.equal(voice.dialog.open, false);
 });
@@ -165,9 +188,34 @@ test('closing the popup during recording stops the microphone without uploading'
 
 test('closing the popup during recognition ignores even a late successful response', async () => {
   const voice = await recording('草稿');
+  const source = await voice.accept();
   voice.close();
   assert.ok(voice.signals[0].aborted);
-  assert.equal(await voice.finish('不应插入'), 0);
+  assert.equal(source.readyState, 2);
+  source.push({phase:'succeeded', text:'不应插入'});
+  assert.equal(await voice.finished(), 0);
   assert.equal(voice.input.value, '草稿');
   assert.equal(voice.dialog.open, false);
+});
+
+
+test('background progress appears in the popup and a reconnect uses the same upload', async () => {
+  const voice = await recording('');
+  const source = await voice.accept();
+  source.push({phase:'preparing'});
+  assert.equal(voice.detail.textContent, t('voice.loadingModel'));
+  source.push({phase:'running', percent:35});
+  assert.equal(voice.detail.textContent, t('voice.recognitionProgress', {percent:35}));
+  source.readyState = 0;
+  source.onerror();
+  assert.equal(voice.detail.textContent, t('voice.reconnecting'));
+  voice.expireConnection();
+  await voice.finished();
+  assert.equal(voice.action.textContent, t('voice.retry'));
+  const retry = voice.action.onclick();
+  assert.equal(voice.sources.length, 2);
+  assert.equal(voice.uploads.length, 1);
+  voice.sources.at(-1).push({phase:'succeeded', text:'恢复识别'});
+  await retry;
+  assert.equal(voice.input.value, '恢复识别');
 });

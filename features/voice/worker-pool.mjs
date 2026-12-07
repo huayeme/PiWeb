@@ -1,0 +1,71 @@
+import { fork } from 'node:child_process';
+import { t } from '../../core/i18n.mjs';
+
+const workerFile = new URL('./voice-worker.mjs', import.meta.url);
+const crashed = () => new Error(t('voice.crashed'));
+
+export function createVoiceWorker(directory, {
+  launch = () => fork(workerFile, [directory], {
+    execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced',
+  }),
+  idleMs = 10 * 60_000,
+  deadlineMs = 6 * 60_000,
+  log = console.error,
+} = {}) {
+  let worker;
+
+  function retire(slot, error, kill = true) {
+    if (worker !== slot) return;
+    worker = null;
+    clearTimeout(slot.idle);
+    const request = slot.request;
+    clearTimeout(request?.timer);
+    if (kill) slot.child.kill('SIGKILL');
+    request?.reject(error);
+  }
+
+  function start() {
+    const child = launch();
+    const slot = worker = { child };
+    child.stderr?.setEncoding('utf8').on('data', chunk => log('[voice-worker]', chunk.trimEnd()));
+    child.on('error', error => {
+      if (worker !== slot) return;
+      log('[voice-worker]', error.message);
+      retire(slot, crashed());
+    });
+    child.once('exit', () => retire(slot, crashed(), false));
+    child.on('message', message => {
+      const request = worker === slot && slot.request;
+      if (!request) return;
+      if (Number.isInteger(message?.percent) && message.percent >= 0 && message.percent < 100) {
+        request.onProgress(message.percent);
+        return;
+      }
+      if (typeof message?.text !== 'string') {
+        if (message?.error) log('[voice-worker]', message.error);
+        retire(slot, new Error(t('voice.transcribeFailed')));
+        return;
+      }
+      clearTimeout(request.timer);
+      slot.request = null;
+      slot.idle = setTimeout(() => retire(slot), idleMs).unref();
+      request.resolve(message.text);
+    });
+    return slot;
+  }
+
+  return function recognize(audio, onProgress = () => {}) {
+    const slot = worker ?? start();
+    if (slot.request) return Promise.reject(new Error(t('voice.busy')));
+    clearTimeout(slot.idle);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => retire(slot, new Error(t('voice.timeout'))), deadlineMs).unref();
+      slot.request = { resolve, reject, onProgress, timer };
+      try {
+        slot.child.send(audio, error => {
+          if (error && slot.request?.timer === timer) retire(slot, crashed());
+        });
+      } catch { retire(slot, crashed()); }
+    });
+  };
+}
