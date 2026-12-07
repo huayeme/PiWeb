@@ -14,7 +14,7 @@ sudo bash deploy.sh
 
 脚本创建专用账号，安装到 `/opt/piweb`，安装依赖，启动并验证 `piweb.service`。如果 `/usr/bin` 没有兼容的 Node.js（≥ 22.19）和 npm，脚本会在 x86-64 或 arm64 上下载并校验 PiWeb 专用的 Node.js，不修改系统 Node。服务器需要能访问 npm 仓库；下载 Node 时也需访问 nodejs.org。若缺少 `curl`、`rsync` 等系统工具，脚本会在安装前报出缺项。
 
-脚本也会安装浏览器扩展的 Playwright、下载 Chromium 并试启动，服务器需能访问 Playwright 的浏览器下载源。若试启动提示缺系统库，按 [Playwright 的系统依赖说明](https://playwright.dev/docs/browsers#install-system-dependencies)补齐后重试；脚本不会更改系统软件包。
+脚本也会安装浏览器扩展的 Playwright、下载 Chromium 并试启动，服务器需能访问 Playwright 的浏览器下载源。若试启动提示缺系统库，按 [Playwright 的系统依赖说明](https://playwright.dev/docs/browsers#install-system-dependencies)补齐后重试；脚本不会更改系统软件包。升级时，主程序和浏览器扩展分别复用当前发行版中未变且兼容的依赖，不必重新下载。
 
 `piweb` 的家目录是私有可写的 `/opt/piweb/home/`，与工作区 `/opt/piweb/workspace/` 和程序目录 `/opt/piweb/current/` 分开；安装根目录仍由 root 管理。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。站内更新无需登录 GitHub。
 

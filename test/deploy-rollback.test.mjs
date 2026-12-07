@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, existsSync, writeFileSync, symlinkSync, statSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, existsSync, writeFileSync, symlinkSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -15,8 +15,25 @@ case \${0##*/} in
   runuser) [[ ! -e /proc/$$/fd/3 ]]; shift 3; exec "$@" ;;
   install) args=(); while (($#)); do case $1 in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done; exec /usr/bin/install "\${args[@]}" ;;
   rsync) from=\${@: -2:1}; to=\${@: -1}; cp -a -- "$from/." "$to/" ;;
-  npm) mkdir -p node_modules; printf 'dependency\\n' >node_modules/fixture ;;
-  node) if [[ $1 == node_modules/playwright/cli.js ]]; then mkdir -p .browsers; fi ;;
+  find)
+    args=(); previous=''; for arg in "$@"; do
+      if [[ $previous == -uid && $arg == 0 ]]; then arg=$(/usr/bin/id -u); fi
+      args+=("$arg"); previous=$arg
+    done
+    exec /usr/bin/find "\${args[@]}" ;;
+  npm)
+    printf 'npm:%s\\n' "$1" >>"$STATE/installs"
+    mkdir -p node_modules/fixture
+    printf '{}\\n' >node_modules/fixture/package.json ;;
+  node)
+    if [[ $1 == - ]]; then exec "$REAL_NODE" "$@"; fi
+    if [[ $1 == node_modules/playwright/cli.js ]]; then
+      printf 'browser:%s\\n' "$3" >>"$STATE/installs"
+      mkdir -p .browsers
+      touch .browsers/fixture
+    elif [[ $1 == -e && $2 == *chromium.launch* ]]; then
+      [[ -f $PLAYWRIGHT_BROWSERS_PATH/fixture ]]
+    fi ;;
   systemctl)
     case $1 in
       show) if [[ $3 == Version ]]; then echo 255; elif [[ -f $UNIT ]]; then echo "$UNIT"; fi ;;
@@ -54,16 +71,26 @@ esac
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-deploy-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const root = join(dir, 'installed'), bin = join(dir, 'bin'), sbin = join(dir, 'sbin'), state = join(dir, 'state');
+  const root = join(dir, 'installed'), runtime = join(dir, 'runtime');
+  const bin = join(runtime, 'node-v22.22.0-linux-x64/bin'), sbin = join(dir, 'sbin'), state = join(dir, 'state');
   const unit = join(dir, 'piweb.service'), source = join(dir, 'source');
   for (const path of [bin, sbin, state, ...['core', 'features/updates', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
     mkdirSync(path, { recursive: true });
   }
   writeFileSync(join(bin, 'mock'), mock, { mode: 0o755 });
-  for (const name of ['stat', 'getent', 'id', 'install', 'rsync', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep']) symlinkSync('mock', join(bin, name));
+  for (const name of ['stat', 'getent', 'id', 'install', 'rsync', 'find', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep']) symlinkSync('mock', join(bin, name));
   for (const name of ['runuser', 'nologin', 'useradd', 'usermod']) symlinkSync(join(bin, 'mock'), join(sbin, name));
   for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'deploy/update.mjs', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
   for (const file of ['enable-updates.sh', 'start-managed.sh']) writeFileSync(join(source, 'deploy', file), ':\n');
+  const writeJson = (file, value) => writeFileSync(join(source, file), JSON.stringify(value));
+  const npmInputs = (version, transitive = '1.0.0') => {
+    const manifest = {name:'test', version, dependencies:{fixture:'1.0.0'}};
+    writeJson('package.json', manifest);
+    writeJson('package-lock.json', {...manifest, lockfileVersion:3, packages:{'':manifest, 'node_modules/fixture':{version:'1.0.0'}, 'node_modules/transitive':{version:transitive}}});
+  };
+  const browserInputs = (version, playwright = '1.0.0') => writeJson('agent/extensions/browser/package.json', {name:'browser', version, dependencies:{playwright}});
+  npmInputs('1.0.0');
+  browserInputs('1.0.0');
   let staged = script;
   for (const [before, after] of [
     ['root=/opt/piweb\n', `root='${root}'\n`], ['runtime=/opt/piweb-runtime', `runtime='${dir}/runtime'`],
@@ -85,11 +112,12 @@ function fixture(t) {
       encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
       // Match the old updater environment, where sbin is not inherited.
       env: { ...process.env, PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`, ROOT: root, UNIT: unit, STATE: state, FAIL_VERSION: failVersion,
-        PIWEB_OTA_BASE: baseline, PIWEB_OTA_RESTART_REPORT: baseline ? '1' : '' },
+        REAL_NODE: process.execPath, PIWEB_OTA_BASE: baseline, PIWEB_OTA_RESTART_REPORT: baseline ? '1' : '' },
     });
   };
   const check = () => spawnSync('bash', [join(source, 'deploy.sh'), '--check-package'], { encoding: 'utf8', timeout: 5000 });
-  return { root, state, unit, deploy, source, check };
+  const installs = () => readFileSync(join(state, 'installs'), 'utf8').trim().split('\n');
+  return { root, state, unit, deploy, source, check, npmInputs, browserInputs, installs, node:join(bin, 'mock') };
 }
 
 function success(result) {
@@ -168,6 +196,50 @@ test('the old updater PATH supports upgrading and rolling back without losing da
   assert.equal(readFileSync(gitConfig, 'utf8'), '[user]\n\tname = A User\n');
   assert.ok(!existsSync(join(state, 'home-changes')));
   assert.deepEqual(readdirSync(join(root, 'releases')).sort(), [first, second].map(path => path.split('/').at(-1)).sort());
+});
+
+test('upgrades reuse unchanged dependencies from a legacy release and rebuild each changed dependency set independently', t => {
+  const { root, deploy, source, npmInputs, browserInputs, installs } = fixture(t);
+  success(deploy('one'));
+  const old = join(root, readlinkSync(join(root, 'current')));
+  rmSync(join(old, '.dependency-runtime')); // Releases predating the reuse receipt.
+  const fresh = ['npm:ci', 'npm:install', 'browser:chromium'];
+  assert.deepEqual(installs(), fresh);
+
+  npmInputs('1.0.1');
+  browserInputs('1.0.1');
+  const reuse = deploy('two');
+  success(reuse);
+  assert.match(reuse.stdout, /reusing unchanged npm dependencies/);
+  assert.match(reuse.stdout, /reusing unchanged Playwright and Chromium/);
+  assert.deepEqual(installs(), fresh);
+  const path = 'node_modules/fixture/package.json';
+  assert.notEqual(statSync(join(old, path)).ino, statSync(join(root, 'current', path)).ino);
+
+  npmInputs('1.0.2', '2.0.0');
+  success(deploy('three'));
+  assert.deepEqual(installs(), [...fresh, 'npm:ci']);
+
+  browserInputs('1.0.2', '2.0.0');
+  success(deploy('four'));
+  assert.deepEqual(installs(), [...fresh, 'npm:ci', 'npm:install', 'browser:chromium']);
+
+  writeFileSync(join(source, 'vendor/node-signet-1.0.0.tgz'), 'different vendored package');
+  success(deploy('five'));
+  assert.deepEqual(installs(), [...fresh, 'npm:ci', 'npm:install', 'browser:chromium', 'npm:ci']);
+});
+
+test('does not reuse writable dependencies, a failed Chromium smoke test, or an obsolete Node receipt', t => {
+  const { root, deploy, installs, node } = fixture(t);
+  success(deploy('one'));
+  const fresh = ['npm:ci', 'npm:install', 'browser:chromium'];
+  chmodSync(join(root, 'current/node_modules/fixture/package.json'), 0o666);
+  rmSync(join(root, 'current/agent/extensions/browser/.browsers/fixture'));
+  success(deploy('two'));
+  assert.deepEqual(installs(), [...fresh, ...fresh]);
+  appendFileSync(node, '\n# in-place runtime update\n');
+  success(deploy('three'));
+  assert.deepEqual(installs(), [...fresh, ...fresh, ...fresh]);
 });
 
 function legacyHome({ root, state, unit }) {

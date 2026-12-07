@@ -208,33 +208,115 @@ previous_home=$(account_home)
   || fail "Existing $account account is not dedicated to $root."
 group=$(id -gn "$account")
 
-# Build dependencies without root and before interrupting the running service.
-install -d -m 0755 -o "$account" -g "$group" "$stage/build"
-install -d -m 0755 "$stage/build/vendor"
-install -m 0644 "$source_dir/"{package.json,package-lock.json} "$stage/build/"
-install -m 0644 "$source_dir/vendor/node-signet-1.0.0.tgz" "$stage/build/vendor/"
-(cd "$stage/build"; as_piweb env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" "$node_bin/npm" ci --omit=dev --no-audit --no-fund)
-
-# The browser extension has its own dependencies and expects Chromium in .browsers.
-browser_stage=$stage/browser
-install -d -m 0755 -o "$account" -g "$group" "$browser_stage"
-install -m 0644 "$source_dir/agent/extensions/browser/package.json" "$browser_stage/"
-browser_run() {
-  as_piweb env HOME="$stage/build" PATH="$node_bin:/usr/bin:/bin" \
-    PLAYWRIGHT_BROWSERS_PATH="$browser_stage/.browsers" "$@"
+# Only reuse artifacts from the root-owned, immutable installed release.
+trusted_path() {
+  local safe
+  [[ ! -L $1 && ( -d $1 || -f $1 ) ]] || return 1
+  safe=$(find "$1" -maxdepth 0 -uid 0 ! -perm /022 -printf yes) || return 1
+  [[ $safe == yes ]]
 }
-(
-  cd "$browser_stage"
-  browser_run "$node_bin/npm" install --no-package-lock --ignore-scripts --omit=dev --no-audit --no-fund
-  browser_run "$node_bin/node" node_modules/playwright/cli.js install chromium
+trusted_tree() {
+  local unsafe
+  [[ -d $1 && ! -L $1 ]] || return 1
+  unsafe=$(find "$1" \( ! -uid 0 -o \( ! -type l -a -perm /022 \) -o ! \( -type d -o -type f -o -type l \) \) -print -quit) || return 1
+  [[ -z $unsafe ]]
+}
+node_digest=$(sha256sum <"$node_bin/node")
+node_digest=${node_digest%% *}
+same_runtime() {
+  local receipt=$1/.dependency-runtime
+  [[ -L $1/node && $1/node -ef $node_bin/node ]] || return 1
+  if [[ -f $receipt ]] && trusted_path "$receipt"; then
+    [[ $(<"$receipt") == "$node_digest" ]]
+  else
+    # Legacy releases can reuse the installer's versioned Node, but not a
+    # system Node that may have been replaced in place since installation.
+    [[ ! -e $receipt && ! -L $receipt && $node_bin == "$runtime"/node-v*-linux-*/bin ]]
+  fi
+}
+same_package_inputs() {
+  "$node_bin/node" - "$@" <<'NODE'
+const { existsSync, readFileSync } = require('node:fs');
+const { isDeepStrictEqual } = require('node:util');
+const { join } = require('node:path');
+const [, , previous, source, browser] = process.argv;
+function inputs(dir) {
+  const read = name => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+  const manifest = read('package.json');
+  // A release version bump does not change its dependency graph.
+  delete manifest.version;
+  if (browser) return [manifest];
+  const lock = read('package-lock.json');
+  delete lock.version;
+  delete lock.packages[''].version;
+  return [manifest, lock];
+}
+try {
+  const installed = inputs(previous);
+  const complete = browser || Object.keys(installed[0].dependencies ?? {}).every(name =>
+    existsSync(join(previous, 'node_modules', name, 'package.json')));
+  process.exitCode = Number(!complete || !isDeepStrictEqual(installed, inputs(source)));
+} catch { process.exitCode = 1; }
+NODE
+}
+previous=
+if [[ -n $old_target ]] && trusted_path "$root/$old_target" && same_runtime "$root/$old_target"; then
+  previous=$root/$old_target
+fi
+
+# Prepare dependencies without root and before interrupting the running service.
+build=$stage/build
+install -d -m 0755 -o "$account" -g "$group" "$build"
+signet_archive=node-signet-1.0.0.tgz
+npm_tree=$build/node_modules
+if [[ -n $previous ]] && trusted_path "$previous/package.json" && trusted_path "$previous/package-lock.json" \
+    && trusted_path "$previous/vendor" && trusted_path "$previous/vendor/$signet_archive" \
+    && cmp -s "$previous/vendor/$signet_archive" "$source_dir/vendor/$signet_archive" \
+    && trusted_tree "$previous/node_modules" && same_package_inputs "$previous" "$source_dir"; then
+  npm_tree=$previous/node_modules
+  printf 'PiWeb: reusing unchanged npm dependencies.\n'
+else
+  install -d -m 0755 "$build/vendor"
+  install -m 0644 "$source_dir/"{package.json,package-lock.json} "$build/"
+  install -m 0644 "$source_dir/vendor/$signet_archive" "$build/vendor/"
+  (cd "$build"; as_piweb env HOME="$build" PATH="$node_bin:/usr/bin:/bin" "$node_bin/npm" ci --omit=dev --no-audit --no-fund)
+fi
+
+# The browser extension has a separate dependency set and Chromium build.
+browser_path=agent/extensions/browser
+browser_stage=$stage/browser
+browser_run() (
+  cd "$browser_stage" || exit 1
+  as_piweb env HOME="$build" PATH="$node_bin:/usr/bin:/bin" \
+    PLAYWRIGHT_BROWSERS_PATH="$browser_stage/.browsers" "$@"
+)
+check_browser() {
   browser_run "$node_bin/node" -e '
     const { chromium } = require("playwright");
     (async () => {
       const browser = await chromium.launch({ timeout: 15000 });
       await browser.close();
     })().catch(error => { console.error(error); process.exitCode = 1; });
-  ' || fail 'Chromium could not start. Check the Playwright system requirements and retry.'
-)
+  '
+}
+reuse_browser() {
+  [[ -n $previous ]] && trusted_path "$previous/agent" && trusted_path "$previous/agent/extensions" \
+    && trusted_path "$previous/$browser_path" && trusted_path "$previous/$browser_path/package.json" \
+    && same_package_inputs "$previous/$browser_path" "$source_dir/$browser_path" browser \
+    && trusted_tree "$previous/$browser_path/node_modules" && trusted_tree "$previous/$browser_path/.browsers" || return 1
+  browser_stage=$previous/$browser_path
+  check_browser
+}
+if reuse_browser; then
+  printf 'PiWeb: reusing unchanged Playwright and Chromium.\n'
+else
+  browser_stage=$stage/browser
+  install -d -m 0755 -o "$account" -g "$group" "$browser_stage"
+  install -m 0644 "$source_dir/$browser_path/package.json" "$browser_stage/"
+  browser_run "$node_bin/npm" install --no-package-lock --ignore-scripts --omit=dev --no-audit --no-fund
+  browser_run "$node_bin/node" node_modules/playwright/cli.js install chromium
+  check_browser || fail 'Chromium could not start. Check the Playwright system requirements and retry.'
+fi
 
 # Assemble a self-contained release before touching the active service. Copy dependencies
 # rather than moving service-account-owned build directories into the installed code.
@@ -251,9 +333,10 @@ install -d -m 0755 "$release/deploy"
 install -m 0644 "${deploy_paths[@]}" "$release/deploy/"
 install -m 0755 "$source_dir/deploy.sh" "$release/deploy.sh"
 ln -sT -- "$node_bin/node" "$release/node"
+printf '%s\n' "$node_digest" >"$release/.dependency-runtime"
 if [[ -f $source_dir/README.md ]]; then install -m 0644 "$source_dir/README.md" "$release/"; fi
 mkdir "$release/node_modules"
-rsync -rlt --safe-links "$stage/build/node_modules/" "$release/node_modules/"
+rsync -rlt --safe-links "$npm_tree/" "$release/node_modules/"
 for ext in "${bundled_extensions[@]}"; do
   install -d -m 0755 "$release/agent/extensions/$ext"
   install -m 0644 "$source_dir/agent/extensions/$ext/"{*.js,package.json} "$release/agent/extensions/$ext/"
