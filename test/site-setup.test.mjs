@@ -574,7 +574,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const check = settings.getByRole('button', {name:'检查更新', exact:true});
     const defaults = settings.getByText('默认服务商', {exact:true});
     const enter = settings.getByRole('switch', {name:'手机和平板上按回车换行', exact:true});
-    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '对话', '服务商与模型', '系统提示词', '工具与扩展', '网络与重试', '站点安全', '软件更新', '恢复默认']);
+    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['外观', '对话', '服务商与模型', '系统提示词', '工具与扩展', '网络与重试', '站点安全', '系统', '软件更新', '恢复默认']);
     assert.equal(await category('外观').getAttribute('aria-current'), 'page');
     assert.equal(await content.getByRole('heading').count(), 0);
     assert.equal(await enter.isVisible(), false);
