@@ -618,7 +618,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     el.className = "tool-call";
     el.dataset.toolName = call.name;
     el.dataset.stepStatus = streaming ? 'running' : 'done';
-    el.innerHTML = `<summary><span class="badge">${esc(call.name)}</span><span class="brief">${esc(brief(call.name, call.arguments))}</span></summary>
+    el.innerHTML = `<summary><span class="step-item-chevron" aria-hidden="true">${ICON.chevronRight}</span><span class="badge">${esc(call.name)}</span><span class="brief">${esc(brief(call.name, call.arguments))}</span></summary>
       <pre><code>${esc(JSON.stringify(call.arguments, null, 2))}</code></pre>`;
     group.querySelector(':scope > .step-group-items').appendChild(el);
     syncStepGroup(group);
@@ -635,7 +635,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
       b.think = document.createElement("details");
       b.think.className = "thinking";
       b.think.dataset.stepStatus = streaming ? 'running' : 'done';
-      b.think.innerHTML = `<summary>${esc(t('chat.thinking'))}</summary><div class="think-body"></div>`;
+      b.think.innerHTML = `<summary><span class="step-item-chevron" aria-hidden="true">${ICON.chevronRight}</span><span class="badge badge-think">${esc(t('chat.thinking'))}</span></summary><div class="think-body"></div>`;
       group.querySelector(':scope > .step-group-items').appendChild(b.think);
       syncStepGroup(group);
       b.el.hidden = false;
