@@ -436,7 +436,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     el.hidden = true;
     el.innerHTML = `<div class="col"><div class="line"><div class="who">${ICON.pi}</div><div class="body"></div></div></div>`;
     stream.appendChild(el);
-    const b = { el, body: el.querySelector(".body"), text: null, messageTextParts: [], think: null, time: Date.now(), usage: null };
+    const b = { el, body: el.querySelector(".body"), text: null, messageTextParts: [], think: null, stepGroup: null, time: Date.now(), usage: null };
     const { meta, stats } = addMeta(el, () => {
       const parts = [...b.body.querySelectorAll(".part")].map((p) => p.textContent.trim()).filter(Boolean);
       return (parts.length ? parts.join("\n\n") : b.body.textContent.trim());
@@ -454,6 +454,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
 
   function textPart(b) {
     if (!b.text) {
+      closeStepGroup(b);
       const node = document.createElement("div");
       node.className = "part";
       b.body.appendChild(node);
@@ -521,20 +522,106 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   };
   const closeText = (b) => { flushVisiblePaints(); b.text = null; updateStreamingCursor(); };
 
+  const showThinking = () => document.documentElement.dataset.showThinking !== 'false';
+
+  function ensureStepGroup(b) {
+    if (b.stepGroup?.isConnected) return b.stepGroup;
+    const group = document.createElement('details');
+    group.className = 'step-group';
+    group.dataset.mode = 'empty';
+    group.hidden = true;
+    group.innerHTML = `<summary class="step-group-summary"><span class="step-group-label"><span class="step-running-dot" aria-hidden="true"></span><span class="step-group-status"></span><span class="step-group-sep" aria-hidden="true" hidden> · </span><span class="step-group-errors" hidden><span class="step-error-dot" aria-hidden="true"></span><span class="step-error-text"></span></span></span><span class="step-group-chevron" aria-hidden="true">${ICON.chevronDown}</span></summary><div class="step-group-items"></div>`;
+    group.querySelector('.step-group-summary').addEventListener('click', () => { group._userToggled = true; });
+    b.body.appendChild(group);
+    b.stepGroup = group;
+    return group;
+  }
+
+  function syncStepGroup(group) {
+    if (!group) return;
+    const itemsBox = group.querySelector(':scope > .step-group-items');
+    if (!itemsBox) return;
+    const items = [...itemsBox.querySelectorAll(':scope > details')];
+    const visible = items.filter(item => !item.classList.contains('thinking') || showThinking());
+    const errors = visible.filter(item => item.dataset.stepError === 'true').length;
+    const running = [...visible].reverse().find(item => item.dataset.stepStatus === 'running') || null;
+    group.hidden = visible.length === 0;
+    if (visible.length === 0) {
+      group.dataset.mode = 'empty';
+    } else if (visible.length === 1) {
+      group.dataset.mode = 'single';
+      group.open = true;
+    } else {
+      const wasGroup = group.dataset.mode === 'group';
+      group.dataset.mode = 'group';
+      if (!wasGroup && !group._userToggled && !group._forceOpen) group.open = false;
+    }
+    group.dataset.running = running ? 'true' : 'false';
+    const statusEl = group.querySelector(':scope > .step-group-summary .step-group-status');
+    const sepEl = group.querySelector(':scope > .step-group-summary .step-group-sep');
+    const errWrap = group.querySelector(':scope > .step-group-summary .step-group-errors');
+    const errText = group.querySelector(':scope > .step-group-summary .step-error-text');
+    if (statusEl) {
+      if (running) {
+        statusEl.textContent = running.dataset.toolName
+          ? (visible.length > 1
+            ? t('chat.stepsRunningCount', { n: visible.length, name: running.dataset.toolName })
+            : t('chat.stepsRunning', { name: running.dataset.toolName }))
+          : t('chat.stepsThinking');
+      } else {
+        statusEl.textContent = t('chat.stepsDone', { n: visible.length });
+      }
+    }
+    if (sepEl) sepEl.hidden = errors === 0;
+    if (errWrap) errWrap.hidden = errors === 0;
+    if (errText) errText.textContent = errors ? t('chat.stepsErrors', { n: errors }) : '';
+  }
+
+  function finalizeStepGroup(group) {
+    if (!group) return;
+    for (const item of group.querySelectorAll(':scope > .step-group-items > details[data-step-status="running"]')) {
+      item.dataset.stepStatus = 'done';
+    }
+    syncStepGroup(group);
+  }
+
+  function closeStepGroup(b) {
+    if (!b?.stepGroup) return;
+    finalizeStepGroup(b.stepGroup);
+    b.stepGroup = null;
+  }
+
+  function syncAllStepGroups() {
+    for (const group of stream.querySelectorAll('details.step-group')) syncStepGroup(group);
+  }
+
+  new MutationObserver(() => syncAllStepGroups()).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-show-thinking'],
+  });
+
   function addToolCall(call) {
     const b = ensureTurn();
     closeText(b);
+    if (b.think && b.think.dataset.stepStatus === 'running') {
+      b.think.dataset.stepStatus = 'done';
+    }
     if (tools.has(call.id)) {
       const el = tools.get(call.id);
       el.querySelector('.brief').textContent = brief(call.name, call.arguments);
       el.querySelector('pre code').textContent = JSON.stringify(call.arguments || {}, null, 2);
+      syncStepGroup(el.closest('details.step-group'));
       return el;
     }
+    const group = ensureStepGroup(b);
     const el = document.createElement("details");
+    el.className = "tool-call";
     el.dataset.toolName = call.name;
+    el.dataset.stepStatus = streaming ? 'running' : 'done';
     el.innerHTML = `<summary><span class="badge">${esc(call.name)}</span><span class="brief">${esc(brief(call.name, call.arguments))}</span></summary>
       <pre><code>${esc(JSON.stringify(call.arguments, null, 2))}</code></pre>`;
-    b.body.appendChild(el);
+    group.querySelector(':scope > .step-group-items').appendChild(el);
+    syncStepGroup(group);
     b.el.hidden = false;
     tools.set(call.id, el);
     schedule();
@@ -544,10 +631,13 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   function addThinking(b, text) {
     if (!b.think) {
       closeText(b);
+      const group = ensureStepGroup(b);
       b.think = document.createElement("details");
       b.think.className = "thinking";
+      b.think.dataset.stepStatus = streaming ? 'running' : 'done';
       b.think.innerHTML = `<summary>${esc(t('chat.thinking'))}</summary><div class="think-body"></div>`;
-      b.body.appendChild(b.think);
+      group.querySelector(':scope > .step-group-items').appendChild(b.think);
+      syncStepGroup(group);
       b.el.hidden = false;
       b.thinkText = "";
     }
@@ -564,7 +654,14 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   function appendToCall(callId, text, isError, prefix, images = []) {
     const el = tools.get(callId);
     if (el) {
-      if (isError) el.querySelector("summary").insertAdjacentHTML("beforeend", ` <span class="err">${esc(t('chat.errorMark'))}</span>`);
+      el.dataset.stepStatus = isError ? 'error' : 'done';
+      if (isError) {
+        el.dataset.stepError = 'true';
+        const summary = el.querySelector("summary");
+        if (summary && !summary.querySelector('.err')) {
+          summary.insertAdjacentHTML("beforeend", ` <span class="err">${esc(t('chat.errorMark'))}</span>`);
+        }
+      }
       const pre = document.createElement("pre");
       const code = document.createElement("code");
       code.textContent = (prefix || "") + String(text || "");
@@ -572,8 +669,13 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
       el.appendChild(pre);
       if (images.length) {
         el.appendChild(attachmentStrip(images));
-        if (el.dataset.toolName === "image") el.open = true;
+        if (el.dataset.toolName === "image") {
+          el.open = true;
+          const group = el.closest('details.step-group');
+          if (group) { group._forceOpen = true; group.open = true; }
+        }
       }
+      syncStepGroup(el.closest('details.step-group'));
       schedule();
     }
   }
@@ -583,6 +685,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   function systemError(html) {
     actions.activity('error');
     const b = ensureTurn();
+    closeStepGroup(b);
     const el = document.createElement("div");
     el.className = "ui-error";
     el.setAttribute("role", "alert");
@@ -597,7 +700,12 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     if (e.type === "agent_start" && turn) { turn.replyStartedAt = Date.now(); turn.replyEndedAt = null; }
     if (e.type === "message_update") {
       const ev = e.assistantMessageEvent || {};
-      if (ev.type === "text_delta") { const p = textPart(ensureTurn()); p.text += ev.delta ?? ""; paint(p, true); }
+      if (ev.type === "text_delta") {
+        const b = ensureTurn();
+        const delta = ev.delta ?? "";
+        if (!b.text && !delta.trim()) return;
+        const p = textPart(b); p.text += delta; paint(p, true);
+      }
       else if (ev.type === "text_start") closeText(ensureTurn());
       else if (ev.type === "thinking_delta") addThinking(ensureTurn(), ev.delta ?? "");
       else if (ev.type === "toolcall_end" || ev.type === "tool_call_end") {
@@ -618,7 +726,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
         const parts = assistantParts(m);
         const texts = parts.filter((c) => c.type === "text");
         texts.forEach((c, i) => {
-          if (!c.text) return;
+          if (!c.text || !c.text.trim()) return;
           let p = b.messageTextParts[i];
           if (!p) { closeText(b); p = textPart(b); }
           p.text = c.text;
@@ -629,8 +737,12 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
           else if (c.type === "thinking") {
             if (!b.think) addThinking(b, c.text);
             else { b.thinkText = c.text; pendingThinking.set(b.think.querySelector(".think-body"), c.text); queuePaint(); }
+            if (b.think && b.think.dataset.stepStatus === 'running') {
+              b.think.dataset.stepStatus = 'done';
+              syncStepGroup(b.think.closest('details.step-group'));
+            }
           } else if (c.type === "error") systemError(c.text);
-          else if (c.type === "image") { b.body.appendChild(attachmentStrip([c])); b.el.hidden = false; }
+          else if (c.type === "image") { closeStepGroup(b); b.body.appendChild(attachmentStrip([c])); b.el.hidden = false; }
         }
         addUsage(b, m);
       }
@@ -643,7 +755,10 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   }
 
   function setStreaming(v) {
-    if (!v) flushVisiblePaints();
+    if (!v) {
+      flushVisiblePaints();
+      finalizeStepGroup(turn?.stepGroup);
+    }
     const wasStreaming = streaming;
     streaming = v;
     if (wasStreaming && !v && turn?.replyStartedAt) {
@@ -669,11 +784,11 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
         b.messageTextParts = [];
         b.think = null;
         for (const c of assistantParts(m)) {
-          if (c.type === "text") { const p = textPart(b); p.text = c.text || ""; paint(p); }
+          if (c.type === "text") { if (!c.text || !c.text.trim()) continue; const p = textPart(b); p.text = c.text; paint(p); }
           else if (c.type === "thinking") addThinking(b, c.text);
           else if (c.type === "tool") addToolCall(c);
           else if (c.type === "error") systemError(c.text);
-          else if (c.type === "image") { b.body.appendChild(attachmentStrip([c])); b.el.hidden = false; }
+          else if (c.type === "image") { closeStepGroup(b); b.body.appendChild(attachmentStrip([c])); b.el.hidden = false; }
         }
         addUsage(b, m);
         if(m.standalone){b.el.classList.remove('streaming');turn=null;}

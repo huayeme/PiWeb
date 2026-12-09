@@ -15,6 +15,7 @@ const ICON = {
   search: iconSVG('M17 17l4 4M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0'),
   chevronLeft: iconSVG('m14 5-7 7 7 7'),
   chevronRight: iconSVG('m10 5 7 7-7 7'),
+  chevronDown: iconSVG('m6 9 6 6 6-6'),
   download: iconSVG('M12 5v10M8 11l4 4 4-4M5 16v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1'),
   upload: iconSVG('M12 15V5M8 9l4-4 4 4M5 16v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1'),
   check: iconSVG('m5 12 4 4L19 6'),

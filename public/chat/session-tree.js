@@ -91,6 +91,8 @@ function treeBranchStyles(nodes) {
       const target = [...stream.querySelectorAll('[data-entry-id], [data-tree-entry]')].find(el => el.dataset.treeEntry === id || el.dataset.entryId === id);
       if (target) {
         follow(false);
+        const parentGroup = target.closest?.('details.step-group');
+        if (parentGroup) parentGroup.open = true;
         const location = target.classList.contains('tree-message-anchor') ? target.nextElementSibling || target.parentElement : target;
         const top = location.getBoundingClientRect().top - chat.getBoundingClientRect().top + chat.scrollTop;
         chat.scrollTop = Math.max(0, top - 40);
