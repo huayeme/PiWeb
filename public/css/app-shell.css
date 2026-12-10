@@ -65,9 +65,9 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-4) var(--sidebar-gutter) var(--space-4)}
 .sidebar-controls button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
 .sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-surface);transition:background .16s var(--ease),border-color .16s var(--ease)}
-.sidebar-controls #newChat:hover{border-color:var(--line-strong)}
-.sidebar-controls button:hover{background:var(--fill)}
-.sidebar-controls button:active{background:var(--hover)}
+.sidebar-controls #newChat:not(:disabled):hover{border-color:var(--line-strong)}
+.sidebar-controls button:not(:disabled):hover{background:var(--fill)}
+.sidebar-controls button:not(:disabled):active{background:var(--hover)}
 .sidebar-controls svg{display:block;width:var(--action-icon);height:var(--action-icon);flex:none}
 @media(pointer:coarse){.sidebar-controls button{min-height:max(2.75rem,44px)}}
 #sessions,.sidebar-loading{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sidebar-gutter) var(--space-6)}
@@ -211,8 +211,8 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .meta .stats{-webkit-user-select:text;user-select:text;flex:1 1 auto;min-width:0;line-height:1.5;overflow-wrap:normal;font-variant-numeric:tabular-nums}
 .meta .copy{flex:0 0 auto;width:var(--action-size);height:var(--action-size);margin-left:0;padding:0;display:grid;place-items:center;touch-action:manipulation;border-radius:var(--radius-control);color:var(--faint);transition:background .18s var(--ease),color .18s var(--ease)}
 .meta .copy svg{width:var(--action-icon);height:var(--action-icon);display:block}
-.meta .copy:hover{background:var(--fill);color:var(--fg)}
-.meta .copy:active{background:var(--hover)}
+.meta .copy:not(:disabled):hover{background:var(--fill);color:var(--fg)}
+.meta .copy:not(:disabled):active{background:var(--hover)}
 .meta .copy.done{color:var(--green)}
 .meta .fork{margin-left:0;padding:0}
 .meta .fork:disabled{opacity:.35;cursor:default}

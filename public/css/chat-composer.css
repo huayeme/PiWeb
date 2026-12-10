@@ -34,8 +34,8 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .tool.on{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
 .bar .right{margin-left:auto;display:flex;align-items:center;gap:var(--space-4);min-width:0;max-width:100%}
 #send{flex:0 0 auto;height:31px;padding:0 var(--space-8);border-radius:var(--radius-control);background:var(--blue);color:var(--on-accent);font-size:var(--control-fs);font-weight:600;transition:background .18s var(--ease)}
-#send:hover{background:var(--blue-hi)}
-#send:not(.stop):active{background:var(--blue-press)}
+#send:not(:disabled):hover{background:var(--blue-hi)}
+#send:not(.stop,:disabled):active{background:var(--blue-press)}
 #send.stop{background:var(--red)}
 .atts{display:flex;flex-wrap:wrap;gap:var(--space-4)}
 .atts:not(:empty){padding:var(--space-1) 0 var(--space-2)}
@@ -78,7 +78,7 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 
 /* Model picker */
 #model{display:flex;align-items:center;gap:var(--space-3);height:30px;padding:0 var(--space-4) 0 var(--space-6);border-radius:var(--radius-pill);background:var(--fill);color:var(--fg);font-size:var(--fs-control);font-weight:500;transition:background .18s var(--ease);max-width:100%}
-#model:hover{background:var(--hover)}
+#model:not(:disabled):hover{background:var(--hover)}
 #model .name{max-width:230px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #model .caret{width:13px;height:13px;flex:0 0 auto;display:block;color:var(--faint);transition:transform .22s var(--ease)}
 #model .caret svg{display:block;width:100%;height:100%}

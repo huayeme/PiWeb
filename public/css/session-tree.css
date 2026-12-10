@@ -20,7 +20,7 @@
 .tree-tone-slate{--branch-color:var(--branch-slate)}
 .tree-tone-rose{--branch-color:var(--branch-rose)}
 .tree-disclosure{flex:0 0 22px;width:22px;height:28px;display:grid;place-items:center;padding:0;background:transparent;color:var(--dim);border:0;border-radius:var(--radius-xs);cursor:pointer;transition:background .16s var(--ease),color .16s var(--ease)}
-.tree-disclosure:hover{background:var(--fill);color:var(--fg)}
+.tree-disclosure:not(:disabled):hover{background:var(--fill);color:var(--fg)}
 .tree-disclosure svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
 .tree-disclosure[aria-expanded="true"] svg{transform:rotate(90deg)}
 .tree-disclosure:focus-visible{outline:2px solid var(--blue)}
@@ -29,9 +29,9 @@
 .tree-marker-empty:after{display:none}
 .tree-branch-entry:after{width:6px;height:6px;opacity:1}
 .tree-message{min-width:0;flex:1;display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);text-align:left;padding:var(--space-2) var(--space-5);background:transparent;border:0;border-radius:var(--radius-control);color:var(--fg);font:inherit;cursor:pointer;box-shadow:none;outline:none;transition:background .16s var(--ease)}
-.tree-message:hover{background:var(--fill)}
+.tree-message:not(:disabled):hover{background:var(--fill)}
 .tree-message[aria-pressed="true"]{color:var(--fg);background:var(--fill);border-radius:var(--radius-control)}
-.tree-message[aria-pressed="true"]:hover{background:var(--hover)}
+.tree-message[aria-pressed="true"]:not(:disabled):hover{background:var(--hover)}
 .tree-message:focus-visible{box-shadow:var(--ring)}
 .tree-role{display:inline-grid;place-items:center;min-width:24px;height:20px;padding:0 var(--space-3);box-sizing:border-box;border-radius:var(--radius-xs);background:var(--fill);color:var(--dim);font-size:var(--fs-micro);font-weight:500;flex:none}
 .tree-role-ai{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent);font-weight:600}

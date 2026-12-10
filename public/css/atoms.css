@@ -26,17 +26,17 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
   background:var(--fill);color:var(--fg);font:500 var(--control-fs)/var(--lh-control) var(--font);text-decoration:none;
   cursor:pointer;box-sizing:border-box;transition:background .18s var(--ease),opacity .18s var(--ease);
 }
-.ui-button:hover{background:var(--hover)}
+.ui-button:not(:disabled,[aria-disabled="true"]):hover{background:var(--hover)}
 .ui-button svg{display:block;flex:none;width:var(--action-icon);height:var(--action-icon)}
 .ui-button.ui-primary{background:var(--blue);color:var(--on-accent);font-weight:600}
-.ui-button.ui-primary:hover{background:var(--blue-hi)}
+.ui-button.ui-primary:not(:disabled,[aria-disabled="true"]):hover{background:var(--blue-hi)}
 .ui-button.ui-danger{color:var(--red)}
 .ui-button:disabled,.ui-button[aria-disabled="true"]{opacity:.5;cursor:default}
 .ui-button:focus-visible,.ui-icon:focus-visible,button.ghost:focus-visible,.tool:focus-visible{outline:none;box-shadow:var(--ring)}
 /* One icon button: ui-icon, the legacy .ghost alias and the composer .tool all share it. */
 .ui-icon,button.ghost,.tool{display:inline-grid;place-items:center;flex-shrink:0;width:var(--action-size);height:var(--action-size);padding:0;border:0;background:none;border-radius:var(--radius-control);color:var(--dim);text-decoration:none;transition:background .16s var(--ease),color .16s var(--ease)}
 .ui-icon svg,button.ghost svg,.tool svg{display:block;width:var(--action-icon);height:var(--action-icon)}
-.ui-icon:hover,.ui-icon:active,button.ghost:hover,button.ghost:active,.tool:hover,.tool:active{background:var(--fill);color:var(--fg)}
+:is(.ui-icon,button.ghost,.tool):not(:disabled,[aria-disabled="true"]):is(:hover,:active){background:var(--fill);color:var(--fg)}
 .ui-icon:disabled,button.ghost:disabled,.tool:disabled{opacity:.5;cursor:default}
 .ui-avatar{display:grid;place-items:center;flex:none;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);color:var(--dim);font-weight:600;font-size:var(--fs-body)}
 .ui-avatar-image,.ui-avatar-fallback{grid-area:1/1;width:100%;height:100%}
@@ -57,7 +57,7 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .ui-search-field>input,.ui-search-clear{grid-area:1/1}
 .ui-search-field>input[type="search"]{width:100%;min-width:0;height:var(--control-height);padding-inline:calc(var(--space-10) + var(--action-icon)) calc(var(--action-size) + var(--space-4));border-radius:var(--radius-control);border:1px solid transparent;outline:0;background:var(--fill);color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);-webkit-appearance:none;appearance:none;transition:background .16s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease)}
 .ui-search-field>input[type="search"]::-webkit-search-cancel-button{display:none}
-.ui-search-field>input[type="search"]:hover{background:var(--hover)}
+.ui-search-field>input[type="search"]:not(:disabled):hover{background:var(--hover)}
 .ui-search-field>input[type="search"]:focus{background:var(--card);box-shadow:var(--ring)}
 .ui-search-clear{place-self:center end;margin-inline-end:var(--space-1)}
 .ui-search-glyph{position:absolute;inset-inline-start:var(--space-6);display:grid;place-items:center;pointer-events:none;color:var(--dim)}
@@ -117,7 +117,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 
 .step{display:flex;align-items:center;border-radius:var(--radius-control);background:var(--fill);overflow:hidden}
 .step button{width:var(--control-height);height:var(--control-height);display:grid;place-items:center;font-size:var(--fs-body);color:var(--dim);transition:background .16s var(--ease),color .16s var(--ease)}
-.step button:hover{background:var(--hover);color:var(--fg)}
+.step button:not(:disabled):hover{background:var(--hover);color:var(--fg)}
 .step input{
   width:92px;height:var(--control-height);border:0;outline:0;text-align:center;background:none;
   color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);font-variant-numeric:tabular-nums;-moz-appearance:textfield;
@@ -136,7 +136,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 
 .chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
 .chip{min-height:var(--control-height);box-sizing:border-box;padding:var(--space-3) var(--space-6);border-radius:var(--radius-bubble);font-size:var(--fs-caption);background:var(--fill);color:var(--dim);font-family:var(--font);transition:background .16s var(--ease),color .16s var(--ease)}
-.chip:hover{background:var(--hover);color:var(--fg)}
+.chip:not(:disabled):hover{background:var(--hover);color:var(--fg)}
 .chip.on,.chip[aria-pressed="true"]{background:var(--blue);color:var(--on-accent)}
 
 .ui-segmented{
@@ -246,7 +246,7 @@ body.sheet-open{overflow:hidden}
 .sheet-page-instant{transition:none;box-shadow:none}
 .sheet-page .sheet-head{padding-inline-start:var(--space-6)}
 .sheet-page .sheet-head .back{display:grid;place-items:center;width:30px;height:30px;border-radius:var(--radius-circle);background:var(--fill);color:var(--dim);transition:background .16s var(--ease),color .16s var(--ease)}
-.sheet-page .sheet-head .back:hover{background:var(--hover);color:var(--fg)}
+.sheet-page .sheet-head .back:not(:disabled):hover{background:var(--hover);color:var(--fg)}
 .sheet-page .sheet-head .back svg{width:16px;height:16px}
 .sheet-head,.sheet-search,.sheet-foot{flex-shrink:0;min-width:0}
 .sheet-head{display:flex;align-items:center;gap:var(--space-5);padding:var(--space-3) var(--space-8);border-bottom:1px solid var(--hair);-webkit-user-select:none;user-select:none}
