@@ -334,7 +334,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-browse-list::-webkit-scrollbar{display:none}
 .workspace-browse-item{display:flex;align-items:center;justify-content:flex-start;gap:var(--space-4);width:100%;min-height:var(--action-size);padding:var(--space-2) var(--space-4);font-size:var(--fs-control);text-align:start;background:transparent}
 .workspace-browse-item .ui-icon{flex:none;width:var(--action-icon);height:var(--action-icon);color:var(--dim);pointer-events:none}
-.workspace-browse-name{font-family:var(--mono);font-size:var(--fs-control);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.workspace-browse-name{font-size:var(--fs-control);line-height:var(--lh-control);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .workspace-browse-empty{padding:var(--space-3) var(--space-4);font-size:var(--fs-caption);color:var(--dim)}
 
 @media (hover:hover){
