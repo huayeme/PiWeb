@@ -79,7 +79,7 @@ export const PiChatManagement = (() => {
  }
  button.onclick=()=>open();
  form.oninput=form.onchange=()=>{note.textContent='';lock();};
- form.onsubmit=e=>{e.preventDefault();if(!dirty())return;void run(async()=>{await call(draft());baseline=JSON.stringify(draft());PiUI.showNotice(t('manage.saved'));await changed();});};
+ form.onsubmit=e=>{e.preventDefault();if(!dirty())return;let saved=false;void run(async()=>{await call(draft());baseline=JSON.stringify(draft());PiUI.showNotice(t('manage.saved'));await changed();saved=true;}).then(()=>{if(saved)void close();});};
  $('pick-member-avatar').onclick=()=>$('member-avatar-file').click();$('clear-member-avatar').onclick=()=>{avatar='';paintAvatar();note.textContent='';lock();};$('member-name').oninput=paintAvatar;
  $('member-avatar-file').onchange=async()=>{const file=$('member-avatar-file').files[0];$('member-avatar-file').value='';if(!file)return;try{if(!avatarTypes.includes(file.type)||file.size>avatarRules.maxMiB*1024*1024)throw new Error(invalidAvatar());const bitmap=await createImageBitmap(file),canvas=document.createElement('canvas'),side=Math.min(bitmap.width,bitmap.height);canvas.width=canvas.height=avatarRules.outputSide;canvas.getContext('2d').drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,avatarRules.outputSide,avatarRules.outputSide);bitmap.close();avatar=canvas.toDataURL(avatarRules.outputMime);paintAvatar();note.textContent='';lock();}catch(e){note.textContent=e.message;}};
  window.addEventListener('beforeunload',e=>{if(dirty()){e.preventDefault();e.returnValue='';}});
