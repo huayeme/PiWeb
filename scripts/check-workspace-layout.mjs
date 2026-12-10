@@ -725,8 +725,8 @@ test('desktop light overlays share visual treatment and size to their task', {ti
         for (const key of ['radius', 'surface', 'shadow', 'headPadding']) assert.equal(panel[key], frames.reference[key]);
       }
     }
-    assert.equal(frames.reference.width, 1024);
-    assert.equal(frames.reference.height, Math.min(height - 24, 800));
+    assert.equal(frames.reference.width, 896);
+    assert.equal(frames.reference.height, Math.min(height - 24, 736));
   }
   await page.evaluate(async () => {
     const { PiUI } = await import('/core/ui-common.js');
