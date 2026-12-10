@@ -333,6 +333,7 @@ export const PiI18n = (() => {
       'workspace.expandAllCount': "展开全部（{n}）",
       'workspace.copyManually': "请使用长按菜单或快捷键复制所选路径",
       'common.cancel': "取消",
+      'common.remove': "移除",
       'common.open': "打开",
       'common.copied': "已复制",
       'common.copyFailed': "复制失败",

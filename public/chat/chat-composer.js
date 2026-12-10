@@ -21,7 +21,33 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   const {addUser, captureReplyStop} = messages;
 
   const sessionDrafts = new Map();
-  let messageQuote = null;
+  let messageQuote = null, pendingMentions = [];
+  const composerMentions = PiUI.element('div', 'composer-mentions');
+  composerMentions.hidden = true;
+  input.before(composerMentions);
+  function renderMentions() {
+    composerMentions.replaceChildren();
+    composerMentions.hidden = !pendingMentions.length;
+    for (const [index, item] of pendingMentions.entries()) {
+      const chip = PiUI.element('span', 'mention-chip composer-mention-chip');
+      chip.title = PiUI.shortPath(item.path);
+      const icon = PiUI.element('span', 'ui-icon');
+      icon.innerHTML = item.directory ? ICON.folder : ICON.file;
+      const name = PiUI.element('span', 'mention-chip-name', item.relative || item.name);
+      const remove = PiUI.element('button', 'mention-chip-remove');
+      remove.type = 'button';
+      remove.innerHTML = ICON.close;
+      remove.title = remove.ariaLabel = t('common.remove');
+      remove.onclick = () => {
+        pendingMentions.splice(index, 1);
+        renderMentions();
+        input.focus();
+      };
+      chip.append(icon, name, remove);
+      composerMentions.append(chip);
+    }
+    placeMentions();
+  }
   const quoteDrafts = new Map();
   // The pending quote keeps the original markdown for the message it becomes; the strip above the
   // composer is a one-line preview, so it shows the words instead of **markers**.
@@ -57,15 +83,16 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     closeMentions();
     if (session.id()) {
       if (messageQuote) quoteDrafts.set(session.id(), messageQuote); else quoteDrafts.delete(session.id());
-      if (input.value || pending.length) sessionDrafts.set(session.id(), { text: input.value, images: [...pending], mentions: [...mentionTokens.entries()] });
+      if (input.value || pending.length || pendingMentions.length) sessionDrafts.set(session.id(), { text: input.value, images: [...pending], mentions: [...pendingMentions] });
       else sessionDrafts.delete(session.id());
     }
     const draft = sessionDrafts.get(sessionId);
     input.value = draft?.text || "";
     pending = [...(draft?.images || [])];
-    mentionTokens = new Map(draft?.mentions || []);
+    pendingMentions = [...(draft?.mentions || [])];
     setMessageQuote(quoteDrafts.get(sessionId) || null);
     renderAtts();
+    renderMentions();
     closeCmds();
     resizeInput();
   }
@@ -373,13 +400,12 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     if (session.streaming()) { setStatus('notice', t('chat.stopBeforeSend')); return; }
     let text = (typeof text0 === "string" ? text0 : input.value).trim();
 
-    if (!text && !pending.length) return;
+    if (!text && !pending.length && !pendingMentions.length) return;
 
-    if (!messageQuote && !pending.length && text.startsWith("/")) {
+    if (!messageQuote && !pending.length && !pendingMentions.length && text.startsWith("/")) {
       const route = routeCommand(text);
       if (route === "builtin" || route === "server") {
         input.value = "";
-        mentionTokens.clear();
         input.style.height = "auto";
         closeCmds();
         return runBuiltin(text);
@@ -387,13 +413,16 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     }
     const quoteImages = messageQuote?.images || [];
     if (!session.model()) { setStatus('error', t('error.noModel')); return; }
-    text = expandMentions(text);
+    if (pendingMentions.length) {
+      const prefix = pendingMentions.map(item => item.markdown).join(' ');
+      text = text ? `${prefix} ${text}` : prefix;
+    }
     if (messageQuote) text = PiChatQuote.format(messageQuote.text, quoteImages.length, text);
     const item = { id:randomId(), text, images:[...quoteImages, ...pending].map(({ data, mimeType }) => ({ data, mimeType })), sessionId:session.id(), branchLeafId:session.browsing() ? session.leaf() : null, timestamp:Date.now(), state:'sending' };
     outgoingMessages.track(item);
     paintOutgoing(item);
     setMessageQuote(null); quoteDrafts.delete(session.id());
-    pending = []; mentionTokens.clear(); renderAtts(); input.value = ''; resizeInput(); closeCmds();
+    pending = []; pendingMentions = []; renderAtts(); renderMentions(); input.value = ''; resizeInput(); closeCmds();
     await deliverOutgoing(item);
 
   }
@@ -438,26 +467,12 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
 
   const mentionMenu = $('#mentionMenu');
   let mentionVersion = 0, mentionItems = [], mentionSelected = 0, mentionTimer, mentionEmptyTimer;
-  let mentionTokens = new Map();
-  function expandMentions(text) {
-    if (!mentionTokens.size || !text) return text;
-    let out = text;
-    for (const token of [...mentionTokens.keys()].sort((a, b) => b.length - a.length)) {
-      if (out.includes(token)) out = out.replaceAll(token, mentionTokens.get(token));
-    }
-    return out;
-  }
   function mentionQuery() {
     const end = input.selectionStart;
     if (end !== input.selectionEnd) return null;
     const before = input.value.slice(0, end);
     const match = /(?:^|\s)@([^\n@]*)$/.exec(before);
-    if (!match) return null;
-    const matched = match[0].trimStart();
-    for (const token of mentionTokens.keys()) {
-      if (matched.startsWith(token + ' ')) return null;
-    }
-    return {start:end - match[1].length - 1, end, query:match[1]};
+    return match ? {start:end - match[1].length - 1, end, query:match[1]} : null;
   }
   function closeMentions() { ++mentionVersion; clearTimeout(mentionTimer); clearTimeout(mentionEmptyTimer); mentionMenu.hidden = true; mentionItems = []; }
   function placeMentions() { if (!mentionMenu.hidden) placePanel(mentionMenu, $('.composer'), {above:true, matchWidth:true}); }
@@ -470,9 +485,12 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     }
     const label = t(entry.directory ? 'mention.folderLabel' : 'mention.fileLabel', { path: entry.relative }).replace(/[\[\]\n]/g, '');
     const target = entry.path.replace(/%/g, '%25').replace(/</g, '%3C').replace(/>/g, '%3E');
-    const token = '@' + entry.relative;
-    mentionTokens.set(token, `[${label}](<${target}>)`);
-    input.setRangeText(token + ' ', q.start, q.end, 'end');
+    const markdown = `[${label}](<${target}>)`;
+    if (!pendingMentions.some(item => item.path === entry.path)) {
+      pendingMentions.push({ name: entry.name, path: entry.path, relative: entry.relative, directory: !!entry.directory, markdown });
+    }
+    input.setRangeText('', q.start, q.end, 'end');
+    renderMentions();
     closeMentions(); input.focus(); resizeInput();
   }
   async function updateMentions() {
@@ -520,6 +538,11 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   input.addEventListener('input', () => { clearTimeout(mentionTimer); if (!mentionQuery()) closeMentions(); else { ++mentionVersion; mentionTimer = setTimeout(updateMentions, 100); } });
   input.addEventListener('click', () => { if (mentionQuery()) updateMentions(); else closeMentions(); });
   input.addEventListener('keydown', event => {
+    if (event.key === 'Backspace' && !composingInput(event) && mentionMenu.hidden && pendingMentions.length && input.selectionStart === 0 && input.selectionEnd === 0) {
+      pendingMentions.pop();
+      renderMentions();
+      return;
+    }
     if (composingInput(event) || (event.key === 'Enter' && enterCreatesNewline())) return;
     if (mentionMenu.hidden) return;
     if (!['ArrowDown','ArrowUp','ArrowRight','Enter','Tab','Escape'].includes(event.key) || event.shiftKey) return;
@@ -576,7 +599,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     updateInputDeviceSetting: inputKeyboard.update,
     busy: outgoingMessages.busy,
     confirm: outgoingMessages.confirm,
-    hasDraft: () => Boolean(input.value.trim() || pending.length),
+    hasDraft: () => Boolean(input.value.trim() || pending.length || pendingMentions.length),
     quote(value) { setMessageQuote(value); input.focus(); },
   });
 }

@@ -90,6 +90,12 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .bar .right .picker{min-width:0}
 
 /* Quote and mention */
+.composer-mentions{display:flex;flex-wrap:wrap;gap:var(--space-3);padding:var(--space-1) 0}
+.composer-mentions[hidden]{display:none}
+.composer-mention-chip{padding-inline-end:var(--space-2)}
+.mention-chip-remove{display:inline-grid;place-items:center;flex:none;width:var(--space-7);height:var(--space-7);padding:0;border-radius:var(--radius-circle);color:var(--dim);background:transparent;transition:background .16s var(--ease),color .16s var(--ease)}
+.mention-chip-remove svg{display:block;width:100%;height:100%}
+.mention-chip-remove:not(:disabled):hover{background:var(--hover);color:var(--fg)}
 .composer-quote,.message-quote{padding:var(--space-4) var(--space-6);background:var(--fill);border-inline-start:2px solid var(--line);border-radius:var(--radius-control);font-size:var(--fs-control)}
 .composer-quote{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:center;margin-bottom:var(--space-4)}
 .composer-quote[hidden]{display:none}
