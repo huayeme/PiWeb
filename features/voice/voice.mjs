@@ -8,7 +8,7 @@ import { createVoiceJobs } from './voice-jobs.mjs';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const directory = path.join(root, ...[".cache", "sensevoice"]);
+const directory = path.join(process.env.PIWEB_DATA_DIR || root, '.cache', 'sensevoice');
 
 let assets = null;
 async function voiceAssets() {

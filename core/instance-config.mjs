@@ -105,3 +105,25 @@ export function acquireInstanceLock(dataDir, meta = {}) {
   }
   throw new Error(`无法锁定数据目录 ${dataDir}，请稍后重试。`);
 }
+
+export function scopeIncomingCookies(cookieHeader, instanceId) {
+  if (!cookieHeader) return '';
+  const sidKey = `sid_${instanceId}=`;
+  const csrfKey = `csrf_${instanceId}=`;
+  const kept = [];
+  for (const part of String(cookieHeader).split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith(sidKey)) kept.push('sid=' + trimmed.slice(sidKey.length));
+    else if (trimmed.startsWith(csrfKey)) kept.push('csrf=' + trimmed.slice(csrfKey.length));
+    else if (!/^(?:sid|csrf)(?:_[0-9a-f]{8})?=/.test(trimmed)) kept.push(trimmed);
+  }
+  return kept.join('; ');
+}
+
+export function scopeOutgoingCookies(value, instanceId) {
+  const list = Array.isArray(value) ? value : [value];
+  return list.map(cookie => String(cookie)
+    .replace(/^sid=/, `sid_${instanceId}=`)
+    .replace(/^csrf=/, `csrf_${instanceId}=`));
+}

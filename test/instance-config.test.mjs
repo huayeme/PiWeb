@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { acquireInstanceLock, loadInstanceConfig } from '../core/instance-config.mjs';
+import { acquireInstanceLock, loadInstanceConfig, scopeIncomingCookies, scopeOutgoingCookies } from '../core/instance-config.mjs';
 
 function makeTempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-config-test-'));
@@ -67,4 +67,20 @@ test('instance lock blocks live duplicate processes and cleans up stale locks', 
     assert.throws(() => acquireInstanceLock(dir), /正被另一个 PiWeb 实例占用/);
     fs.rmSync(lockFile, { force: true });
   }
+});
+
+test('scopes session and CSRF cookies per instance without cross-instance leakage', () => {
+  const out = scopeOutgoingCookies([
+    'sid=tokenA; Path=/; HttpOnly',
+    'csrf=csrfA; Path=/; SameSite=Lax',
+  ], 'a1b2c3d4');
+  assert.deepEqual(out, [
+    'sid_a1b2c3d4=tokenA; Path=/; HttpOnly',
+    'csrf_a1b2c3d4=csrfA; Path=/; SameSite=Lax',
+  ]);
+
+  const incoming = 'sid=legacy; sid_a1b2c3d4=tokenA; csrf_a1b2c3d4=csrfA; sid_e5f67890=tokenB; csrf_e5f67890=csrfB; other=1';
+  assert.equal(scopeIncomingCookies(incoming, 'a1b2c3d4'), 'sid=tokenA; csrf=csrfA; other=1');
+  assert.equal(scopeIncomingCookies(incoming, 'e5f67890'), 'sid=tokenB; csrf=csrfB; other=1');
+  assert.equal(scopeIncomingCookies(incoming, 'deadbeef'), 'other=1');
 });

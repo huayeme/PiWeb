@@ -17,7 +17,7 @@ import { pipeline } from 'node:stream/promises';
 import { outputFileChunks } from './core/output-files.mjs';
 import { createSiteAccess, sendSiteJson } from './features/settings/site-access.mjs';
 import { createCustomProviders, isManagedProvider } from './features/settings/custom-providers.mjs';
-import { acquireInstanceLock, loadInstanceConfig } from './core/instance-config.mjs';
+import { acquireInstanceLock, loadInstanceConfig, scopeIncomingCookies, scopeOutgoingCookies } from './core/instance-config.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 let instanceConfig;
@@ -29,6 +29,7 @@ try {
 }
 const DATA_DIR = instanceConfig.dataDir;
 const INSTANCE_ID = instanceConfig.instanceId;
+process.env.PIWEB_DATA_DIR = DATA_DIR;
 
 // One process serves both the browser shell and the API, so PiWeb listens on a single port.
 const PUBLIC = path.join(DIR, 'public');
@@ -189,7 +190,7 @@ const sessionRegistry = health.create("sessionRegistry", () => createSessionRegi
   recentUnarchived, getCurrentCwd: defaultCwd,
   loadSession: (...args) => sessionFiles.load(...args), reopenSession: manager => sessionFiles.reopen(manager),
   archivedSessions: isArchivedSession,
-  managers: SessionManager, directory: SESSIONS, attachmentDir: path.join(os.tmpdir(), `PiWeb-uploads-${INSTANCE_ID}`),
+  managers: SessionManager, directory: SESSIONS, attachmentDir: path.join(DATA_DIR, '.tmp', 'uploads'),
   canReopen: canReopenSession,
   onRecoveryError: error => console.error("[session-recovery]",error.message),
   onReady: record => {
@@ -343,14 +344,20 @@ async function bootstrap() {
       const requestId = crypto.randomUUID();
       let sessionMs = 0;
       res.setHeader('x-pi-request-id', requestId);
+      res.setHeader('x-pi-csrf-cookie', `csrf_${INSTANCE_ID}`);
+      if (req.headers.cookie) req.headers.cookie = scopeIncomingCookies(req.headers.cookie, INSTANCE_ID);
       // A TLS-terminating proxy speaks plain HTTP to us, yet the browser's cookie must still be
       // marked Secure; the proxy reports the browser scheme in X-Forwarded-Proto.
       const secureRequest = req.socket.encrypted === true ||
         String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
-      if (secureRequest) {
-        const setHeader = res.setHeader.bind(res);
-        res.setHeader = (name, value) => setHeader(name, String(name).toLowerCase() === 'set-cookie' ? secureCookies(value) : value);
-      }
+      const setHeader = res.setHeader.bind(res);
+      res.setHeader = (name, value) => {
+        if (String(name).toLowerCase() === 'set-cookie') {
+          const scoped = scopeOutgoingCookies(value, INSTANCE_ID);
+          return setHeader(name, secureRequest ? secureCookies(scoped) : scoped);
+        }
+        return setHeader(name, value);
+      };
       if (!url.pathname.startsWith('/api/') && await serveStatic(req, res, url, site)) return;
       if (await site.handle(req, res, url.pathname)) return;
 
