@@ -131,7 +131,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
   box-shadow:var(--shadow-thumb);transition:transform .24s var(--ease);
 }
 .sw:disabled{opacity:.5;cursor:default}
-.sw[aria-checked="true"]{background:var(--blue)}
+.sw[aria-checked="true"]{background:var(--green)}
 .sw[aria-checked="true"] i{transform:translateX(16px)}
 
 .chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}

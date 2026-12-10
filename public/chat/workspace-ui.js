@@ -451,7 +451,7 @@ export const PiWorkspaceUI = (() => {
       browseHead.append(browseBase, browseUp);
       const browseList = ui.element('div','workspace-browse-list');
       browse.append(browseHead, browseList);
-      manual.append(c.group(form, browse));
+      manual.append(form, browse);
       form.addEventListener('submit',event => {event.preventDefault();void openWorkspace(input.value,open);});
       view.body.classList.add('ui-preferences');
       view.body.append(history,manual);

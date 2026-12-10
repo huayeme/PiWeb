@@ -464,7 +464,7 @@ export const PiSettingsUI = (() => {
         .catch(() => {});
     }
 
-    function appendMemoryLimit(group) {
+    function appendMemoryLimit(group, onVisibilityChange) {
       const title = t('memoryLimit.title');
       const input = ui.components.input({label:title});
       input.classList.add('memory-limit-input');
@@ -472,16 +472,16 @@ export const PiSettingsUI = (() => {
       input.maxLength = 6;
       input.disabled = true;
       const save = ui.components.button(t('common.save'), {kind:'primary', disabled:true});
-      const status = ui.element('p', 'set-desc', t('common.loading'));
+      const status = ui.element('p', 'set-desc', '');
       status.setAttribute('role', 'status');
       const bar = ui.components.toolbar(input, save);
       bar.classList.add('memory-limit-bar');
       const {item} = ui.components.field(title, {inline:true, control:bar});
       item.classList.add('settings-inline-row');
       item.dataset.text = title;
+      item.hidden = true;
       item.append(status);
       group.append(item);
-      const section = group.closest('.set-sec');
 
       let state, savingLimit = false;
       const get = async options => expectApiJson(await chatFetch('/api/memory-limit', {cache:'no-store', ...options}), {
@@ -491,7 +491,8 @@ export const PiSettingsUI = (() => {
       });
       const render = next => {
         state = next;
-        if (section) section.hidden = !state.available;
+        item.hidden = !state.available;
+        onVisibilityChange?.();
         if (!state.available) return;
         input.disabled = false;
         input.value = String(state.limitMiB);
@@ -518,7 +519,7 @@ export const PiSettingsUI = (() => {
           input.oninput();
         }
       };
-      void get().then(render).catch(err => { status.textContent = err.message; });
+      void get().then(render).catch(() => { item.hidden = true; onVisibilityChange?.(); });
     }
 
     function appendUpdates(group) {
@@ -906,7 +907,7 @@ export const PiSettingsUI = (() => {
       PiCustomProviders.append(rowGroups.get('customProviders'), {ui, request:chatFetch, onListChange:applySearch, reloadModels:async () => { await loadModels(); if (sheet === back) rebuildAllSettings?.(); }});
       rowGroups.get('prompts').append(PiPromptSettings.systemRow({request:chatFetch}));
       appendSite(rowGroups.get('security'));
-      appendMemoryLimit(rowGroups.get('system'));
+      appendMemoryLimit(rowGroups.get('system'), applySearch);
       appendUpdates(rowGroups.get('updates'));
       const {item:resetRow} = ui.components.field(t('settings.resetScope'), {
         inline:true, control:reset,
