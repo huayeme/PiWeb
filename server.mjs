@@ -17,9 +17,18 @@ import { pipeline } from 'node:stream/promises';
 import { outputFileChunks } from './core/output-files.mjs';
 import { createSiteAccess, sendSiteJson } from './features/settings/site-access.mjs';
 import { createCustomProviders, isManagedProvider } from './features/settings/custom-providers.mjs';
+import { acquireInstanceLock, loadInstanceConfig } from './core/instance-config.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(process.env.PIWEB_DATA_DIR || DIR);
+let instanceConfig;
+try {
+  instanceConfig = loadInstanceConfig(DIR);
+} catch (error) {
+  console.error(`[PiWeb] 配置错误：${error.message}`);
+  process.exit(1);
+}
+const DATA_DIR = instanceConfig.dataDir;
+const INSTANCE_ID = instanceConfig.instanceId;
 
 // One process serves both the browser shell and the API, so PiWeb listens on a single port.
 const PUBLIC = path.join(DIR, 'public');
@@ -79,9 +88,9 @@ const pi = createPiAdapter(health);
 const { createAgentSession, sessionEntryToContextMessages, ModelRuntime, SessionManager, findExactModelReferenceMatch } = pi;
 const { resourceLoader, promptContext } = health.create("promptLoader", () => createPromptLoader(pi));
 const clientDiagnostics = health.create("clientDiagnostics", () => createClientDiagnostics(process.env.PIWEB_DIAGNOSTICS_LOG || path.join(DATA_DIR, 'client-diagnostics.log')));
-const PORT = Number(process.env.PORT || 5599);
-const HOST = process.env.HOST || "127.0.0.1";
-const DEFAULT_WORKSPACE = path.resolve(process.env.PIWEB_CWD || path.join(DATA_DIR, "workspace"));
+const PORT = instanceConfig.port;
+const HOST = instanceConfig.host;
+const DEFAULT_WORKSPACE = instanceConfig.workspaceDir;
 const SESSIONS = path.join(DATA_DIR, "sessions");
 const CONFIG = path.join(DATA_DIR, "config");
 
@@ -180,7 +189,7 @@ const sessionRegistry = health.create("sessionRegistry", () => createSessionRegi
   recentUnarchived, getCurrentCwd: defaultCwd,
   loadSession: (...args) => sessionFiles.load(...args), reopenSession: manager => sessionFiles.reopen(manager),
   archivedSessions: isArchivedSession,
-  managers: SessionManager, directory: SESSIONS, attachmentDir: path.join(os.tmpdir(), "PiWeb-uploads"),
+  managers: SessionManager, directory: SESSIONS, attachmentDir: path.join(os.tmpdir(), `PiWeb-uploads-${INSTANCE_ID}`),
   canReopen: canReopenSession,
   onRecoveryError: error => console.error("[session-recovery]",error.message),
   onReady: record => {
@@ -257,6 +266,14 @@ async function buildSession(manager, cwd = defaultCwd()) {
 }
 
 async function bootstrap() {
+  let releaseInstanceLock = () => {};
+  try {
+    releaseInstanceLock = acquireInstanceLock(DATA_DIR, { host: HOST, port: PORT, dir: DIR });
+  } catch (error) {
+    console.error(`[PiWeb] 启动失败：${error.message}`);
+    process.exit(1);
+  }
+  process.once('exit', () => releaseInstanceLock());
   // The socket peer is the real client; a proxy in front must be declared with SIGNET_TRUSTED_PROXIES.
   const { createSignet } = await import('node-signet');
   const schedule = await load('schedule', './agent/extensions/schedule/index.js');
@@ -400,8 +417,12 @@ async function bootstrap() {
   });
 
   server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error(`[PiWeb] 端口 ${HOST}:${PORT} 已被占用，请在 ${instanceConfig.configPath} 中修改 port 后重试。`);
+      releaseInstanceLock();
+      process.exit(1);
+    }
     console.error("[PiWeb] listen failed:", error.message);
-    if (error.code === 'EADDRINUSE') process.exit(1);
   });
   let scheduler, idleSweep;
   server.listen(PORT, HOST, () => {
@@ -423,6 +444,7 @@ async function bootstrap() {
     clearInterval(idleSweep);
     scheduler?.stop();
     server.close();
+    releaseInstanceLock();
     process.exit(0);
   };
   process.once('SIGTERM', shutdown);

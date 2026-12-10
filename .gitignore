@@ -23,3 +23,5 @@ agent/*
 !agent/extensions/
 agent/extensions/browser/.browsers/
 agent/extensions/schedule/data/
+piweb.config.json
+.piweb.lock

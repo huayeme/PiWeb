@@ -4,6 +4,22 @@
 
 在 PiWeb 目录执行 `npm ci`，再运行 `npm start`（启动 `node server.mjs`，支持 Windows / macOS / Linux，需 Node.js ≥ 22.19）。打开 <http://127.0.0.1:5599>，从服务端终端获取一次性安装码，然后按下文「首次进入」完成设置。
 
+### 配置文件与多实例运行
+
+将项目放到不同目录即可运行多个完全独立的 PiWeb 实例。复制根目录下的 `piweb.config.example.json` 为 `piweb.config.json` 并修改配置即可（无需设置环境变量）：
+
+```json
+{
+  "host": "127.0.0.1",
+  "port": 5599,
+  "dataDir": ".",
+  "workspaceDir": "./workspace"
+}
+```
+
+- 未创建 `piweb.config.json` 时按上述默认值启动；若端口或数据目录已被另一个实例占用，启动会直接给出明确报错并退出，不会互相覆盖数据。
+- 若在同一浏览器同时打开多个实例，建议为不同实例设置不同的 `port` 和本地回环 `host`（例如 `127.0.0.1:5599`、`127.0.0.2:5600`），避免浏览器共享登录 Cookie。
+
 ## 生产部署
 
 在运行 systemd 的 Linux 服务器上，从 PiWeb **发布包**目录执行：
