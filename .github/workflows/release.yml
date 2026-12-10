@@ -35,14 +35,7 @@ jobs:
           npm install --no-package-lock --ignore-scripts --omit=dev --no-audit --no-fund
           node node_modules/playwright/cli.js install --with-deps chromium
       - name: Run tests
-        run: |
-          bash -n deploy.sh
-          bash -n deploy/enable-updates.sh
-          bash -n deploy/start-managed.sh
-          bash -n start.sh
-          node --test test/*.test.mjs
-          npm run check:css
-          npm run check:layout
+        run: npm run verify
 
   release:
     needs: test

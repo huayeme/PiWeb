@@ -167,7 +167,8 @@ Nginx 不在同一台服务器上时，将 [deploy/nginx.conf](deploy/nginx.conf
 ## 开发验证
 
 ```sh
-npm run check:css
-node --test test/instance-config.test.mjs
-node --test test/site-setup.test.mjs
+npm run verify        # 完整校验（版本同步、脚本语法、CSS、全量测试、布局测试，与 CI 一致）
+npm test              # 运行 test/ 下全量单测与集成测试
+npm run check:css     # CSS 规范检查
+npm run check:layout  # 浏览器布局回归测试
 ```

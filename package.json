@@ -6,8 +6,10 @@
   "description": "Pi Web",
   "scripts": {
     "start": "node server.mjs",
+    "test": "node --test test",
     "check:css": "node scripts/check-css.mjs",
-    "check:layout": "node --test scripts/check-workspace-layout.mjs"
+    "check:layout": "node --test scripts/check-workspace-layout.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "engines": {
     "node": ">=22.19.0"
