@@ -51,6 +51,6 @@ html[data-style="bare"] :is(.msg,.ui-result) .code-block{border:1px solid var(--
 @container(max-width:560px){.ui-detail-line{grid-template-columns:64px minmax(0,1fr);gap:var(--space-6)}}
 
 .atts .att img,.output-image{cursor:zoom-in}
-.mention-chip{display:inline-flex;align-items:center;gap:var(--space-2);max-width:100%;padding:0 var(--space-3);border-radius:var(--radius-sm);background:var(--fill);color:var(--fg);font-size:var(--fs-control);line-height:1.65;vertical-align:baseline}
-.mention-chip .ui-icon{width:var(--space-7);height:var(--space-7);color:var(--dim);pointer-events:none}
+.mention-chip{display:inline-flex;align-items:center;gap:var(--space-2);max-width:100%;padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm);background:var(--fill);color:var(--fg);font-size:var(--fs-control);line-height:1.35;vertical-align:middle}
+.mention-chip .ui-icon{flex:none;width:var(--space-7);height:var(--space-7);color:var(--dim);pointer-events:none}
 .mention-chip-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

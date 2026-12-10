@@ -57,12 +57,13 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     closeMentions();
     if (session.id()) {
       if (messageQuote) quoteDrafts.set(session.id(), messageQuote); else quoteDrafts.delete(session.id());
-      if (input.value || pending.length) sessionDrafts.set(session.id(), { text: input.value, images: [...pending] });
+      if (input.value || pending.length) sessionDrafts.set(session.id(), { text: input.value, images: [...pending], mentions: [...mentionTokens.entries()] });
       else sessionDrafts.delete(session.id());
     }
     const draft = sessionDrafts.get(sessionId);
     input.value = draft?.text || "";
     pending = [...(draft?.images || [])];
+    mentionTokens = new Map(draft?.mentions || []);
     setMessageQuote(quoteDrafts.get(sessionId) || null);
     renderAtts();
     closeCmds();
@@ -378,6 +379,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
       const route = routeCommand(text);
       if (route === "builtin" || route === "server") {
         input.value = "";
+        mentionTokens.clear();
         input.style.height = "auto";
         closeCmds();
         return runBuiltin(text);
@@ -385,12 +387,13 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     }
     const quoteImages = messageQuote?.images || [];
     if (!session.model()) { setStatus('error', t('error.noModel')); return; }
+    text = expandMentions(text);
     if (messageQuote) text = PiChatQuote.format(messageQuote.text, quoteImages.length, text);
     const item = { id:randomId(), text, images:[...quoteImages, ...pending].map(({ data, mimeType }) => ({ data, mimeType })), sessionId:session.id(), branchLeafId:session.browsing() ? session.leaf() : null, timestamp:Date.now(), state:'sending' };
     outgoingMessages.track(item);
     paintOutgoing(item);
     setMessageQuote(null); quoteDrafts.delete(session.id());
-    pending = []; renderAtts(); input.value = ''; resizeInput(); closeCmds();
+    pending = []; mentionTokens.clear(); renderAtts(); input.value = ''; resizeInput(); closeCmds();
     await deliverOutgoing(item);
 
   }
@@ -435,12 +438,26 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
 
   const mentionMenu = $('#mentionMenu');
   let mentionVersion = 0, mentionItems = [], mentionSelected = 0, mentionTimer, mentionEmptyTimer;
+  let mentionTokens = new Map();
+  function expandMentions(text) {
+    if (!mentionTokens.size || !text) return text;
+    let out = text;
+    for (const token of [...mentionTokens.keys()].sort((a, b) => b.length - a.length)) {
+      if (out.includes(token)) out = out.replaceAll(token, mentionTokens.get(token));
+    }
+    return out;
+  }
   function mentionQuery() {
     const end = input.selectionStart;
     if (end !== input.selectionEnd) return null;
     const before = input.value.slice(0, end);
     const match = /(?:^|\s)@([^\n@]*)$/.exec(before);
-    return match ? {start:end - match[1].length - 1, end, query:match[1]} : null;
+    if (!match) return null;
+    const matched = match[0].trimStart();
+    for (const token of mentionTokens.keys()) {
+      if (matched.startsWith(token + ' ')) return null;
+    }
+    return {start:end - match[1].length - 1, end, query:match[1]};
   }
   function closeMentions() { ++mentionVersion; clearTimeout(mentionTimer); clearTimeout(mentionEmptyTimer); mentionMenu.hidden = true; mentionItems = []; }
   function placeMentions() { if (!mentionMenu.hidden) placePanel(mentionMenu, $('.composer'), {above:true, matchWidth:true}); }
@@ -452,9 +469,10 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
       input.focus(); updateMentions(); return;
     }
     const label = t(entry.directory ? 'mention.folderLabel' : 'mention.fileLabel', { path: entry.relative }).replace(/[\[\]\n]/g, '');
-
     const target = entry.path.replace(/%/g, '%25').replace(/</g, '%3C').replace(/>/g, '%3E');
-    input.setRangeText(`[${label}](<${target}>) `, q.start, q.end, 'end');
+    const token = '@' + entry.relative;
+    mentionTokens.set(token, `[${label}](<${target}>)`);
+    input.setRangeText(token + ' ', q.start, q.end, 'end');
     closeMentions(); input.focus(); resizeInput();
   }
   async function updateMentions() {
