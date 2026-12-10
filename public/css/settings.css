@@ -68,7 +68,7 @@
 .update-status[data-tone="error"] .update-status-icon{color:var(--red)}
 .update-status-text{min-width:0;overflow-wrap:anywhere}
 .update-status-target{margin-inline-start:auto;color:var(--dim);font-size:var(--fs-caption);white-space:nowrap}
-.settings-sheet .set-item>.acc-list{padding:0;border-radius:0;background:transparent}
+.settings-sheet .set-item>.acc-list{margin-top:var(--space-5);padding:0;border-radius:0;background:transparent}
 .settings-sheet .acc-list>:is(.acc-row,.acc-empty){padding-block:var(--space-4)}
 
 .chat-management-avatar{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-6)}
@@ -76,7 +76,8 @@
 .chat-management-avatar #member-avatar-preview,.chat-management-avatar .account-avatar-preview{width:32px;height:32px;display:grid;place-items:center;flex:none;border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);font-size:var(--fs-body)}
 .chat-management-avatar #member-avatar-preview img,.chat-management-avatar .account-avatar-preview img{width:100%;height:100%;object-fit:cover}
 .account-name-input{width:min(100%,15rem)}
-.account-save-bar{justify-content:flex-end}
+.memory-limit-bar{flex-wrap:nowrap}
+.memory-limit-bar>.memory-limit-input{flex:0 1 7.5rem;width:7.5rem}
 
 #member-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);padding:0}
 #member-list:focus-visible{outline:none;box-shadow:var(--ring);border-radius:var(--radius-control)}

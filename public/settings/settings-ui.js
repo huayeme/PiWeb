@@ -372,35 +372,33 @@ export const PiSettingsUI = (() => {
       nameRow.item.classList.add('settings-inline-row');
       nameRow.item.dataset.text = [t('settings.page.account'), t('account.profile'), t('account.name')].join(' ');
 
-      const showAvatarToggle = ui.components.toggle({label:t('account.showAvatar'), checked:!saved.hidden, onChange:() => syncState()});
+      const showAvatarToggle = ui.components.toggle({label:t('account.showAvatar'), checked:!saved.hidden, onChange:() => void persistAccount()});
       const showAvatarRow = ui.components.field(t('account.showAvatar'), {inline:true, control:showAvatarToggle});
       showAvatarRow.item.classList.add('settings-inline-row');
       showAvatarRow.item.dataset.text = [t('settings.page.account'), t('account.profile'), t('account.showAvatar')].join(' ');
 
-      const saveBtn = ui.components.button(t('common.save'), {kind:'primary', disabled:true});
-      const status = ui.element('span', 'foot-note');
+      const status = ui.element('p', 'set-err');
       status.setAttribute('role', 'status');
-      const saveRow = ui.element('div', 'set-item');
-      const saveBar = ui.components.toolbar(status, saveBtn);
-      saveBar.classList.add('account-save-bar');
-      saveRow.append(saveBar);
-      saveRow.dataset.text = [t('settings.page.account'), t('account.profile'), saveBtn.textContent].join(' ');
+      status.hidden = true;
+      nameRow.item.append(status);
 
-      group.append(avatarRow.item, nameRow.item, showAvatarRow.item, saveRow);
+      group.append(avatarRow.item, nameRow.item, showAvatarRow.item);
 
       const currentDraft = () => ({name:nameInput.value.trim(), avatar, hidden:!showAvatarToggle.checked});
       const isDirty = () => {
         const next = currentDraft();
         return next.name !== saved.name || next.avatar !== saved.avatar || next.hidden !== saved.hidden;
       };
+      const showError = message => {
+        status.textContent = message || '';
+        status.hidden = !message;
+      };
       const paintPreview = () => avatarWidget.set({name:nameInput.value.trim() || t('chat.userName'), src:avatar});
       const syncState = () => {
         paintPreview();
         const busy = savingAccount;
-        pickBtn.disabled = clearBtn.disabled = nameInput.disabled = showAvatarToggle.disabled = busy;
+        pickBtn.disabled = nameInput.disabled = showAvatarToggle.disabled = busy;
         clearBtn.disabled = busy || !avatar;
-        const next = currentDraft();
-        saveBtn.disabled = busy || !next.name || !isDirty();
       };
       const applyProfile = profile => {
         saved = {name:profile.name || t('chat.userName'), avatar:profile.avatar || '', hidden:profile.hidden === true};
@@ -410,10 +408,37 @@ export const PiSettingsUI = (() => {
         PiUserMember.set(saved);
         syncState();
       };
+      async function persistAccount() {
+        if (savingAccount || !isDirty()) return;
+        const next = currentDraft();
+        if (!next.name) {
+          nameInput.value = saved.name;
+          syncState();
+          return;
+        }
+        savingAccount = true;
+        showError('');
+        syncState();
+        try {
+          const response = await chatFetch('/api/account', {
+            method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(next),
+          });
+          const updated = await expectApiJson(response, {fallback:'account.saveFailed', validate:data => typeof data?.name === 'string'});
+          applyProfile(updated);
+          ui.showNotice(t('manage.saved'));
+        } catch (error) {
+          applyProfile(saved);
+          showError(error.message);
+        } finally {
+          savingAccount = false;
+          syncState();
+        }
+      }
 
       pickBtn.onclick = () => fileInput.click();
-      clearBtn.onclick = () => { avatar = ''; status.textContent = ''; syncState(); };
-      nameInput.oninput = () => { status.textContent = ''; syncState(); };
+      clearBtn.onclick = () => { avatar = ''; showError(''); void persistAccount(); };
+      nameInput.oninput = () => { showError(''); paintPreview(); };
+      nameInput.onchange = () => void persistAccount();
       fileInput.onchange = async () => {
         const file = fileInput.files[0];
         fileInput.value = '';
@@ -427,26 +452,9 @@ export const PiSettingsUI = (() => {
           canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, avatarRules.outputSide, avatarRules.outputSide);
           bitmap.close();
           avatar = canvas.toDataURL(avatarRules.outputMime);
-          status.textContent = '';
-          syncState();
-        } catch (error) { status.textContent = error.message; }
-      };
-      saveBtn.onclick = async () => {
-        if (savingAccount || !isDirty()) return;
-        const next = currentDraft();
-        if (!next.name) return;
-        savingAccount = true;
-        status.textContent = '';
-        syncState();
-        try {
-          const response = await chatFetch('/api/account', {
-            method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(next),
-          });
-          const updated = await expectApiJson(response, {fallback:'account.saveFailed', validate:data => typeof data?.name === 'string'});
-          applyProfile(updated);
-          ui.showNotice(t('manage.saved'));
-        } catch (error) { status.textContent = error.message; }
-        finally { savingAccount = false; syncState(); }
+          showError('');
+          await persistAccount();
+        } catch (error) { showError(error.message); }
       };
 
       syncState();
@@ -459,16 +467,21 @@ export const PiSettingsUI = (() => {
     function appendMemoryLimit(group) {
       const title = t('memoryLimit.title');
       const input = ui.components.input({label:title});
+      input.classList.add('memory-limit-input');
       input.inputMode = 'numeric';
       input.maxLength = 6;
       input.disabled = true;
       const save = ui.components.button(t('common.save'), {kind:'primary', disabled:true});
       const status = ui.element('p', 'set-desc', t('common.loading'));
       status.setAttribute('role', 'status');
-      const {item} = ui.components.field(title, {control:ui.components.toolbar(input, save)});
+      const bar = ui.components.toolbar(input, save);
+      bar.classList.add('memory-limit-bar');
+      const {item} = ui.components.field(title, {inline:true, control:bar});
+      item.classList.add('settings-inline-row');
       item.dataset.text = title;
       item.append(status);
       group.append(item);
+      const section = group.closest('.set-sec');
 
       let state, savingLimit = false;
       const get = async options => expectApiJson(await chatFetch('/api/memory-limit', {cache:'no-store', ...options}), {
@@ -478,10 +491,11 @@ export const PiSettingsUI = (() => {
       });
       const render = next => {
         state = next;
-        input.disabled = !state.available;
-        input.value = state.available ? String(state.limitMiB) : '';
-        status.textContent = !state.available ? t('memoryLimit.unavailable')
-          : state.activeMiB !== state.limitMiB ? t('memoryLimit.pending')
+        if (section) section.hidden = !state.available;
+        if (!state.available) return;
+        input.disabled = false;
+        input.value = String(state.limitMiB);
+        status.textContent = state.activeMiB !== state.limitMiB ? t('memoryLimit.pending')
           : state.activeMiB === 0 ? t('memoryLimit.unlimited') : t('memoryLimit.active', {limitMiB:state.activeMiB});
       };
       input.oninput = () => { save.disabled = !state?.available || savingLimit || input.value.trim() === String(state.limitMiB); };
