@@ -23,7 +23,7 @@ test('custom provider saves preserve existing entries and do not return keys', t
   assert.equal(provider.hasKey, true);
   assert.equal('apiKey' in provider, false);
   assert.equal(JSON.stringify(store.list()).includes('secret'), false);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
   const add = {...provider, models:[...provider.models, {id:'second'}]};
   assert.equal(store.save(add).id, id);
   assert.throws(() => store.save(add), {status:409});

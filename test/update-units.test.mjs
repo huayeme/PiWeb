@@ -72,7 +72,10 @@ const fails = (result, reason) => {
   if (reason) assert.match(result.stderr, reason);
 };
 
-test('legacy units migrate; later changes use the receipt and only restart a changed socket', t => {
+const linuxOnly = process.platform === 'win32' ? { skip: 'Linux systemd only' } : {};
+const linuxTest = (name, fn) => test(name, linuxOnly, fn);
+
+linuxTest('legacy units migrate; later changes use the receipt and only restart a changed socket', t => {
   const { units, active, enabled, log, receipt, run, legacy } = fixture(t);
   legacy('socket one', 'service one');
   ok(run('socket two', 'service two'));
@@ -89,7 +92,7 @@ test('legacy units migrate; later changes use the receipt and only restart a cha
   assert.equal(read(log), 'reload\nrestart socket two\nreload\n');
 });
 
-test('unknown, overridden and locally edited units are never replaced', t => {
+linuxTest('unknown, overridden and locally edited units are never replaced', t => {
   const { units, run, receipt } = fixture(t);
   const path = join(units, socket);
   writeFileSync(path, '# Managed by PiWeb\ncustom', { mode: 0o644 });
@@ -106,7 +109,7 @@ test('unknown, overridden and locally edited units are never replaced', t => {
   assert.equal(read(join(units, service)), 'service one');
 });
 
-test('failed activation restores the previous files, socket and receipt', t => {
+linuxTest('failed activation restores the previous files, socket and receipt', t => {
   const { units, active, enabled, log, receipt, run } = fixture(t);
   ok(run('socket one', 'service one'));
   const previousReceipt = read(receipt);
@@ -121,7 +124,7 @@ test('failed activation restores the previous files, socket and receipt', t => {
   assert.equal(read(active), 'socket two');
 });
 
-test('a template that fails to load is rolled back without restarting the socket', t => {
+linuxTest('a template that fails to load is rolled back without restarting the socket', t => {
   const { units, active, log, receipt, run } = fixture(t);
   ok(run('socket one', 'service one'));
   const previousReceipt = read(receipt);
@@ -132,7 +135,7 @@ test('a template that fails to load is rolled back without restarting the socket
   assert.equal(read(log), 'reload\nstart socket one\nreload\nreload\n');
 });
 
-test('failed first installation removes the new units and leaves no receipt', t => {
+linuxTest('failed first installation removes the new units and leaves no receipt', t => {
   const { units, active, enabled, receipt, run } = fixture(t);
   fails(run('broken', 'service one'));
   for (const path of [active, enabled, receipt, join(units, socket), join(units, service)]) assert.ok(!existsSync(path));

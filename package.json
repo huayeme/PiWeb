@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Pi Web",
   "scripts": {
-    "start": "bash start.sh",
+    "start": "node server.mjs",
     "check:css": "node scripts/check-css.mjs",
     "check:layout": "node --test scripts/check-workspace-layout.mjs"
   },

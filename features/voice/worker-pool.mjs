@@ -20,7 +20,7 @@ export function createVoiceWorker(directory, {
     clearTimeout(slot.idle);
     const request = slot.request;
     clearTimeout(request?.timer);
-    if (kill) slot.child.kill('SIGKILL');
+    if (kill) slot.child.kill(process.platform === 'win32' ? undefined : 'SIGKILL');
     request?.reject(error);
   }
 

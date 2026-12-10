@@ -124,7 +124,10 @@ function success(result) {
   assert.equal(result.status, 0, result.stderr || String(result.error));
 }
 
-test('package check fails before deployment if a required updater file is missing', t => {
+const linuxOnly = process.platform === 'win32' ? { skip: 'Linux deploy only' } : {};
+const linuxTest = (name, fn) => test(name, linuxOnly, fn);
+
+linuxTest('package check fails before deployment if a required updater file is missing', t => {
   const { root, source, check } = fixture(t);
   for (const file of ['server.mjs', 'agent/extensions/browser/index.js', 'agent/extensions/schedule/index.js']) writeFileSync(join(source, file), '');
   success(check());
@@ -139,7 +142,7 @@ test('package check fails before deployment if a required updater file is missin
   assert.ok(!existsSync(root));
 });
 
-test('deployment sets a private writable account and service home without opening the install root', t => {
+linuxTest('deployment sets a private writable account and service home without opening the install root', t => {
   const { root, unit, state, deploy } = fixture(t);
   success(deploy('one'));
   const home = join(root, 'home');
@@ -162,7 +165,7 @@ test('deployment sets a private writable account and service home without openin
   assert.match(readFileSync(join(home, '.gitconfig'), 'utf8'), /helper = !gh auth git-credential/);
 });
 
-test('the old updater PATH supports upgrading and rolling back without losing data', t => {
+linuxTest('the old updater PATH supports upgrading and rolling back without losing data', t => {
   const { root, state, unit, deploy } = fixture(t);
   success(deploy('one'));
   const first = readlinkSync(join(root, 'current'));
@@ -198,7 +201,7 @@ test('the old updater PATH supports upgrading and rolling back without losing da
   assert.deepEqual(readdirSync(join(root, 'releases')).sort(), [first, second].map(path => path.split('/').at(-1)).sort());
 });
 
-test('upgrades reuse unchanged dependencies from a legacy release and rebuild each changed dependency set independently', t => {
+linuxTest('upgrades reuse unchanged dependencies from a legacy release and rebuild each changed dependency set independently', t => {
   const { root, deploy, source, npmInputs, browserInputs, installs } = fixture(t);
   success(deploy('one'));
   const old = join(root, readlinkSync(join(root, 'current')));
@@ -229,7 +232,7 @@ test('upgrades reuse unchanged dependencies from a legacy release and rebuild ea
   assert.deepEqual(installs(), [...fresh, 'npm:ci', 'npm:install', 'browser:chromium', 'npm:ci']);
 });
 
-test('does not reuse writable dependencies, a failed Chromium smoke test, or an obsolete Node receipt', t => {
+linuxTest('does not reuse writable dependencies, a failed Chromium smoke test, or an obsolete Node receipt', t => {
   const { root, deploy, installs, node } = fixture(t);
   success(deploy('one'));
   const fresh = ['npm:ci', 'npm:install', 'browser:chromium'];
@@ -247,7 +250,7 @@ function legacyHome({ root, state, unit }) {
   writeFileSync(unit, readFileSync(unit, 'utf8').replace(`Environment=HOME=${root}/home\n`, `Environment=HOME=${root}\n`));
 }
 
-test('upgrade switches home without copying old configuration or moving projects', t => {
+linuxTest('upgrade switches home without copying old configuration or moving projects', t => {
   const setup = fixture(t);
   const { root, unit, state, deploy } = setup;
   success(deploy('one'));
@@ -271,7 +274,7 @@ test('upgrade switches home without copying old configuration or moving projects
   assert.ok(!existsSync(join(home, '.cache')));
 });
 
-test('a busy service account prevents the home switch and the previous release restarts', t => {
+linuxTest('a busy service account prevents the home switch and the previous release restarts', t => {
   const setup = fixture(t);
   const { root, unit, state, deploy } = setup;
   success(deploy('one'));
@@ -289,7 +292,7 @@ test('a busy service account prevents the home switch and the previous release r
   assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\none\n');
 });
 
-test('deployment rejects a symlinked home without touching the running release', t => {
+linuxTest('deployment rejects a symlinked home without touching the running release', t => {
   const { root, state, deploy } = fixture(t);
   success(deploy('one'));
   const current = readlinkSync(join(root, 'current'));
@@ -304,7 +307,7 @@ test('deployment rejects a symlinked home without touching the running release',
   assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\n');
 });
 
-test('failed migration restores the flat installation', t => {
+linuxTest('failed migration restores the flat installation', t => {
   const { root, state, unit, deploy } = fixture(t);
   mkdirSync(root, { mode: 0o755 });
   mkdirSync(join(root, 'deploy'), { mode: 0o755 });
@@ -334,7 +337,7 @@ test('failed migration restores the flat installation', t => {
   assert.equal(readFileSync(join(root, 'agent/extensions/browser/node_modules/keep'), 'utf8'), 'legacy dependency');
 });
 
-test('failed first install removes the failed service and selector', t => {
+linuxTest('failed first install removes the failed service and selector', t => {
   const { root, state, unit, deploy } = fixture(t);
   const failed = deploy('broken', 'broken');
   assert.equal(failed.status, 1, failed.stderr || String(failed.error));

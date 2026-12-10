@@ -38,7 +38,7 @@ test('memory limit rejects invalid values and does not save on unsupported insta
   assert.equal(supported.state().limitMiB, 0);
 });
 
-test('managed start uses the saved limit before exec, including after switching back to unlimited', t => {
+test('managed start uses the saved limit before exec, including after switching back to unlimited', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
   const dir = temporary(t);
   const groups = join(dir, 'cgroup'), unit = join(groups, 'system.slice/piweb.service');
   const membership = join(dir, 'membership'), wrapper = join(dir, 'wrapper');

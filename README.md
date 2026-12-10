@@ -2,7 +2,7 @@
 
 ## 本机开发
 
-在 PiWeb 目录执行 `npm ci`，再运行 `npm start`（启动 `node server.mjs`）。打开 <http://127.0.0.1:5599>，从服务端终端获取一次性安装码，然后按下文「首次进入」完成设置。
+在 PiWeb 目录执行 `npm ci`，再运行 `npm start`（启动 `node server.mjs`，支持 Windows / macOS / Linux，需 Node.js ≥ 22.19）。打开 <http://127.0.0.1:5599>，从服务端终端获取一次性安装码，然后按下文「首次进入」完成设置。
 
 ## 生产部署
 

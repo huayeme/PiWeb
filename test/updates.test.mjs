@@ -39,7 +39,9 @@ test('only newer stable versions and official paired release assets are eligible
   }), sha);
 });
 
-test('update check is explicit and installation queues only the selected newer version', async t => {
+const linuxOnly = process.platform === 'win32' ? { skip: 'Linux systemd only' } : {};
+
+test('update check is explicit and installation queues only the selected newer version', linuxOnly, async t => {
   const dir = await scratch(t), socket = join(dir, 'control.sock'), statusFile = join(dir, 'status.json');
   const received = [];
   const listener = createServer(client => client.once('data', data => {
@@ -75,7 +77,7 @@ test('update check is explicit and installation queues only the selected newer v
   assert.deepEqual((await updates.state()).job, { phase: 'failed', version: '0.1.2' });
 });
 
-test('the updater acknowledges the request and records failure independently of the web connection', async t => {
+test('the updater acknowledges the request and records failure independently of the web connection', linuxOnly, async t => {
   const root = await scratch(t);
   const baseline = 'releases/release.abc12345';
   await mkdir(join(root, 'updates'), { mode: 0o755 });
@@ -114,7 +116,7 @@ test('the updater acknowledges the request and records failure independently of 
   assert.equal((await status()).step, 'installing');
 });
 
-test('privileged updater never extracts an unsigned archive or runs a mismatched package', async t => {
+test('privileged updater never extracts an unsigned archive or runs a mismatched package', linuxOnly, async t => {
   const stage = await scratch(t);
   const input = { tag, current: '0.1.1', baseline: 'releases/release.abc12345', stage };
   const calls = [];

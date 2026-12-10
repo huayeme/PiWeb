@@ -129,7 +129,7 @@ function workspaceForRequest(url, panel) {
 
 function directoryToRegister(dir) {
   if (typeof dir !== 'string' || !dir.trim()) throw Object.assign(new Error(t('workspace.emptyPath')), {status:400});
-  const cwd = path.resolve(dir.trim().replace(/^~(?=\/|$)/, os.homedir()));
+  const cwd = path.resolve(dir.trim().replace(/^~(?=$|[\\/])/, os.homedir()));
   if (!isWorkspaceDirectory(cwd)) throw Object.assign(new Error(t('workspace.missingPath', {path:cwd})), {status:400});
   return cwd;
 }

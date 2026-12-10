@@ -5,11 +5,15 @@ import { t } from '../../core/i18n.mjs';
 
 export async function workspaceFiles(cwd, query = '') {
   const root = await fs.realpath(cwd);
-  const within = file => file === root || file.startsWith(root + path.sep);
-  if (query.includes('\0') || path.isAbsolute(query)) throw new Error(t('mention.onlyCurrentWorkspace'));
-  const slash = query.lastIndexOf('/');
-  const relative = slash < 0 ? '' : query.slice(0, slash + 1);
-  const search = query.slice(slash + 1).toLowerCase();
+  const within = file => {
+    const rel = path.relative(root, file);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  const normalizedQuery = String(query || '').replaceAll('\\', '/');
+  if (normalizedQuery.includes('\0') || path.isAbsolute(query) || normalizedQuery.startsWith('/')) throw new Error(t('mention.onlyCurrentWorkspace'));
+  const slash = normalizedQuery.lastIndexOf('/');
+  const relative = slash < 0 ? '' : normalizedQuery.slice(0, slash + 1);
+  const search = normalizedQuery.slice(slash + 1).toLowerCase();
   const lexical = path.resolve(root, relative);
   if (!within(lexical)) throw new Error(t('mention.outsideDirectory'));
   const directory = await fs.realpath(lexical);
