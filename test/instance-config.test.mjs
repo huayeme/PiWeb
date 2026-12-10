@@ -48,7 +48,7 @@ test('rejects invalid JSON or invalid port in piweb.config.json', t => {
   assert.throws(() => loadInstanceConfig(dir, {}), /JSON/);
 
   fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 99999 }));
-  assert.throws(() => loadInstanceConfig(dir, {}), /端口/);
+  assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/);
 });
 
 test('instance lock blocks live duplicate processes and cleans up stale locks', t => {
@@ -64,7 +64,7 @@ test('instance lock blocks live duplicate processes and cleans up stale locks', 
   // Simulate another live process (use parent PID if different, otherwise skip live conflict check)
   if (process.ppid && process.ppid !== process.pid) {
     fs.writeFileSync(lockFile, JSON.stringify({ pid: process.ppid }) + '\n');
-    assert.throws(() => acquireInstanceLock(dir), /正被另一个 PiWeb 实例占用/);
+    assert.throws(() => acquireInstanceLock(dir), /already in use by another PiWeb instance/);
     fs.rmSync(lockFile, { force: true });
   }
 });

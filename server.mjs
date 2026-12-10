@@ -24,7 +24,7 @@ let instanceConfig;
 try {
   instanceConfig = loadInstanceConfig(DIR);
 } catch (error) {
-  console.error(`[PiWeb] 配置错误：${error.message}`);
+  console.error(`[PiWeb] Invalid configuration: ${error.message}`);
   process.exit(1);
 }
 const DATA_DIR = instanceConfig.dataDir;
@@ -271,7 +271,7 @@ async function bootstrap() {
   try {
     releaseInstanceLock = acquireInstanceLock(DATA_DIR, { host: HOST, port: PORT, dir: DIR });
   } catch (error) {
-    console.error(`[PiWeb] 启动失败：${error.message}`);
+    console.error(`[PiWeb] Startup failed: ${error.message}`);
     process.exit(1);
   }
   process.once('exit', () => releaseInstanceLock());
@@ -425,7 +425,7 @@ async function bootstrap() {
 
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {
-      console.error(`[PiWeb] 端口 ${HOST}:${PORT} 已被占用，请在 ${instanceConfig.configPath} 中修改 port 后重试。`);
+      console.error(`[PiWeb] Port ${HOST}:${PORT} is already in use. Update "port" in ${instanceConfig.configPath} and try again.`);
       releaseInstanceLock();
       process.exit(1);
     }

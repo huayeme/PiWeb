@@ -10,13 +10,13 @@ function readConfigFile(configPath) {
   try { raw = fs.readFileSync(configPath, 'utf8'); }
   catch (error) {
     if (error.code === 'ENOENT') return { exists: false, data: {} };
-    throw new Error(`无法读取配置文件 ${configPath}：${error.message}`);
+    throw new Error(`Failed to read config file ${configPath}: ${error.message}`);
   }
   let parsed;
   try { parsed = JSON.parse(raw); }
-  catch (error) { throw new Error(`配置文件 ${configPath} 不是合法的 JSON：${error.message}`); }
+  catch (error) { throw new Error(`Invalid JSON in config file ${configPath}: ${error.message}`); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`配置文件 ${configPath} 顶层必须是 JSON 对象。`);
+    throw new Error(`Config file ${configPath} must contain a top-level JSON object.`);
   }
   return { exists: true, data: parsed };
 }
@@ -24,21 +24,21 @@ function readConfigFile(configPath) {
 function parsePort(value, source) {
   const num = Number(value);
   if (!Number.isInteger(num) || num < 1 || num > 65535) {
-    throw new Error(`无效的端口配置（${source}）：${value}，请填写 1-65535 之间的整数。`);
+    throw new Error(`Invalid port (${source}): ${value}. Expected an integer between 1 and 65535.`);
   }
   return num;
 }
 
 function parseHost(value, source) {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`无效的监听地址（${source}）：请填写非空字符串，例如 "127.0.0.1"。`);
+    throw new Error(`Invalid host (${source}): expected a non-empty string such as "127.0.0.1".`);
   }
   return value.trim();
 }
 
 function parseDir(value, baseDir, source) {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`无效的目录配置（${source}）：请填写非空路径。`);
+    throw new Error(`Invalid directory (${source}): expected a non-empty path.`);
   }
   return path.resolve(baseDir, expandHome(value.trim()));
 }
@@ -98,12 +98,12 @@ export function acquireInstanceLock(dataDir, meta = {}) {
       let existing = null;
       try { existing = JSON.parse(fs.readFileSync(lockFile, 'utf8')); } catch {}
       if (existing && existing.pid !== process.pid && isProcessAlive(existing.pid)) {
-        throw new Error(`数据目录 ${dataDir} 正被另一个 PiWeb 实例占用（PID ${existing.pid}），请修改 piweb.config.json 中的 dataDir 或先停止原实例。`);
+        throw new Error(`Data directory ${dataDir} is already in use by another PiWeb instance (PID ${existing.pid}). Change dataDir in piweb.config.json or stop the other instance.`);
       }
       fs.rmSync(lockFile, { force: true });
     }
   }
-  throw new Error(`无法锁定数据目录 ${dataDir}，请稍后重试。`);
+  throw new Error(`Failed to acquire lock for data directory ${dataDir}. Please try again.`);
 }
 
 export function scopeIncomingCookies(cookieHeader, instanceId) {
