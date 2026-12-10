@@ -39,11 +39,13 @@ export function browseWorkspaceDirectories(rawInput, fallbackDir = os.homedir(),
   const parentDir = path.dirname(base);
   const parent = parentDir !== base ? parentDir : null;
   const showHidden = prefix.startsWith('.');
+  const showSystem = prefix.startsWith('$');
   const needle = prefix.toLowerCase();
   const entries = [];
   try {
     for (const dirent of fs.readdirSync(base, { withFileTypes: true })) {
       if (!showHidden && dirent.name.startsWith('.')) continue;
+      if (process.platform === 'win32' && !showSystem && dirent.name.startsWith('$')) continue;
       const fullPath = path.join(base, dirent.name);
       const isDir = dirent.isDirectory() || (dirent.isSymbolicLink() && isWorkspaceDirectory(fullPath));
       if (!isDir) continue;
