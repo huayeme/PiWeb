@@ -8,7 +8,7 @@ import { PiUserMember } from '../core/member-identity.js';
 import { PiChatRules } from '../chat/chat-rules.js';
 
 export const PiSettingsUI = (() => {
-  function create({ui, appearanceRows = () => [], request:chatFetch, data:appData, accounts, getModels, status:setStatus, reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility}) {
+  function create({ui, appearanceRows = () => [], request:chatFetch, data:appData, accounts, getModels, status:setStatus, reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility, updateToolPanelDefault = () => {}}) {
     const $ = selector => document.querySelector(selector);
     const {icons:ICON,confirm:askConfirm} = ui;
     const pretty = model=>model.name || model.id;
@@ -954,6 +954,7 @@ export const PiSettingsUI = (() => {
     function fillSettings(data, {rowGroups, reset, resetStatus, resetList, foot, note:footNote, save:okBtn, applySearch}) {
       updateInputDeviceSetting(data.flat?.detectInputDevice ?? data.values?.detectInputDevice);
       updateThinkingVisibility(data.flat?.showThinking ?? data.values?.showThinking);
+      updateToolPanelDefault(data.flat?.toolPanelDefault ?? data.values?.toolPanelDefault);
       SET = data;
       SET.saved = JSON.parse(JSON.stringify(data.flat || {}));
       draft = JSON.parse(JSON.stringify(SET.saved));
@@ -1042,6 +1043,7 @@ export const PiSettingsUI = (() => {
         }
         updateInputDeviceSetting(r.values?.detectInputDevice);
         updateThinkingVisibility(r.values?.showThinking);
+        updateToolPanelDefault(r.values?.toolPanelDefault);
         Object.assign(SET.saved, patch);
         for (const key of remove) delete SET.saved[key];
         if (pendingSettings().length) refreshFoot();

@@ -216,6 +216,14 @@ export const PiSettingsPresentation = (() => {
     "group": "display",
     "label": "i18n:settings.showThinking.label"
   },
+  "toolPanelDefault": {
+    "group": "display",
+    "label": "i18n:settings.toolPanelDefault.label",
+    "labels": {
+      "collapsed": "i18n:settings.toolPanelDefault.labels.collapsed",
+      "expanded": "i18n:settings.toolPanelDefault.labels.expanded"
+    }
+  },
   "readParentAgents": {
     "group": "prompts",
     "label": "i18n:settings.readParentAgents.label"

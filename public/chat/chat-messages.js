@@ -523,6 +523,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   const closeText = (b) => { flushVisiblePaints(); b.text = null; updateStreamingCursor(); };
 
   const showThinking = () => document.documentElement.dataset.showThinking !== 'false';
+  const expandTools = () => document.documentElement.dataset.toolPanelDefault === 'expanded';
 
   function ensureStepGroup(b) {
     if (b.stepGroup?.isConnected) return b.stepGroup;
@@ -554,7 +555,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     } else {
       const wasGroup = group.dataset.mode === 'group';
       group.dataset.mode = 'group';
-      if (!wasGroup && !group._userToggled && !group._forceOpen) group.open = false;
+      if (!wasGroup && !group._userToggled && !group._forceOpen) group.open = expandTools();
     }
     group.dataset.running = running ? 'true' : 'false';
     const statusEl = group.querySelector(':scope > .step-group-summary .step-group-status');
@@ -592,12 +593,19 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   }
 
   function syncAllStepGroups() {
-    for (const group of stream.querySelectorAll('details.step-group')) syncStepGroup(group);
+    const expanded = expandTools();
+    for (const group of stream.querySelectorAll('details.step-group')) {
+      syncStepGroup(group);
+      if (group.dataset.mode === 'group' && !group._userToggled && !group._forceOpen) group.open = expanded;
+      for (const item of group.querySelectorAll(':scope > .step-group-items > details.tool-call')) {
+        if (!item._userToggled && item.dataset.toolName !== 'image') item.open = expanded;
+      }
+    }
   }
 
   new MutationObserver(() => syncAllStepGroups()).observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-show-thinking'],
+    attributeFilter: ['data-show-thinking', 'data-tool-panel-default'],
   });
 
   function addToolCall(call) {
@@ -616,10 +624,12 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     const group = ensureStepGroup(b);
     const el = document.createElement("details");
     el.className = "tool-call";
+    el.open = expandTools();
     el.dataset.toolName = call.name;
     el.dataset.stepStatus = streaming ? 'running' : 'done';
     el.innerHTML = `<summary><span class="step-item-chevron" aria-hidden="true">${ICON.chevronRight}</span><span class="badge">${esc(call.name)}</span><span class="brief">${esc(brief(call.name, call.arguments))}</span></summary>
       <pre><code>${esc(JSON.stringify(call.arguments, null, 2))}</code></pre>`;
+    el.querySelector('summary').addEventListener('click', () => { el._userToggled = true; });
     group.querySelector(':scope > .step-group-items').appendChild(el);
     syncStepGroup(group);
     b.el.hidden = false;

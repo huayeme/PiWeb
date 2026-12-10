@@ -45,8 +45,16 @@ function updateThinkingVisibility(value) {
 }
 updateThinkingVisibility(localStorage.getItem("pi-show-thinking") !== 'false');
 
+function updateToolPanelDefault(value) {
+  const mode = value === 'expanded' ? 'expanded' : 'collapsed';
+  document.documentElement.dataset.toolPanelDefault = mode;
+  localStorage.setItem("pi-tool-panel-default", mode);
+}
+updateToolPanelDefault(localStorage.getItem("pi-tool-panel-default"));
+
 window.addEventListener('storage', event => {
   if (event.key === "pi-show-thinking") document.documentElement.dataset.showThinking = String(event.newValue !== 'false');
+  if (event.key === "pi-tool-panel-default") document.documentElement.dataset.toolPanelDefault = event.newValue === 'expanded' ? 'expanded' : 'collapsed';
 });
 
 const appearance = PiAppearance.create();
@@ -192,6 +200,7 @@ appData.read('settings').then(data => {
   if (!data.error) {
     updateInputDeviceSetting(data.flat?.detectInputDevice ?? data.values?.detectInputDevice);
     updateThinkingVisibility(data.flat?.showThinking ?? data.values?.showThinking);
+    updateToolPanelDefault(data.flat?.toolPanelDefault ?? data.values?.toolPanelDefault);
   }
 }).catch(() => {});
 
@@ -611,7 +620,7 @@ const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setSt
 });
 const settingsUI = PiSettingsUI.create({ui:PiUI, appearanceRows:appearance.settingsRows, request:chatFetch, data:appData, accounts:accountsUI,
   getModels:()=>models, status:setStatus,
-  reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility,
+  reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility, updateToolPanelDefault,
 });
 
 PiGlobalSearch.mount({request:chatFetch, readSettings:() => appData.read('settings', {fresh:false}),

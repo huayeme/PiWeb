@@ -215,6 +215,16 @@ export const SETTINGS = [
     "local": true
   },
   {
+    "key": "toolPanelDefault",
+    "type": "select",
+    "options": [
+      "collapsed",
+      "expanded"
+    ],
+    "default": "collapsed",
+    "local": true
+  },
+  {
     "key": "detectInputDevice",
     "type": "switch",
     "default": true,
