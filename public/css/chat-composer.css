@@ -22,9 +22,12 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .composer.drop{border-color:var(--focus-border);border-style:dashed;box-shadow:var(--shadow-surface),var(--ring)}
 #input{width:100%;min-height:24px;max-height:var(--input-max-height,200px);padding:var(--space-2) var(--space-2) 0 0;border:0;outline:0;resize:none;background:none;color:var(--fg);font:max(var(--fs),var(--input-fs))/1.55 var(--font)}
 .sheet-back:has(>.voice-dialog){padding:var(--space-6)}
-.ui-dialog.voice-dialog{width:min(100%,26rem);height:auto;border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-modal)}
-.voice-detail{margin:0;font-size:var(--fs-control);line-height:var(--lh-note)}
-.voice-dialog .sheet-foot{justify-content:flex-end}
+.ui-dialog.voice-dialog{width:min(100%,22rem);height:auto;border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-modal)}
+.voice-dialog .sheet-head{border-bottom:0;padding:var(--space-6) var(--space-8) var(--space-2)}
+.voice-dialog .sheet-body{padding:var(--space-4) var(--space-8) var(--space-6)}
+.voice-detail{display:flex;align-items:center;gap:var(--space-4);margin:0;font-size:var(--fs-body);line-height:var(--lh);font-variant-numeric:tabular-nums}
+.voice-dialog[data-recording="true"] .voice-detail::before{content:"";width:8px;height:8px;border-radius:var(--radius-circle);flex:none;background:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 18%,transparent);animation:pulse 1.4s var(--ease) infinite}
+.voice-dialog .sheet-foot{border-top:0;padding:0 var(--space-8) var(--space-8);justify-content:flex-end}
 .voice-dialog .sheet-foot[hidden]{display:none}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);-webkit-user-select:none;user-select:none}
 .tools{display:flex;align-items:center;gap:var(--space-1)}

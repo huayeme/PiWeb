@@ -48,6 +48,7 @@ export const PiVoiceInput = {
       const {panel, detail, note, button} = view;
       const focused = document.activeElement === button;
       detail.setAttribute('aria-live', timer ? 'off' : 'polite');
+      panel.dialog.dataset.recording = String(timer);
       detail.textContent = text;
       note.textContent = hint;
       note.hidden = !hint;

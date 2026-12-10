@@ -1,6 +1,6 @@
 /* Session branch preview panel. */
 #treePreview[hidden]{display:none}
-#treePreview{position:relative;flex:0 0 var(--tree-width,32%);min-width:0;display:flex;flex-direction:column;box-sizing:border-box;padding-bottom:var(--space-7);background:var(--side);border-left:1px solid color-mix(in srgb,var(--hair) 65%,transparent);border-radius:var(--radius-card) 0 0 var(--radius-card);color:var(--fg)}
+#treePreview{position:relative;flex:0 0 var(--tree-width,clamp(18rem,22vw,22.5rem));min-width:0;display:flex;flex-direction:column;box-sizing:border-box;padding-bottom:var(--space-7);background:var(--side);border-left:0;border-radius:var(--radius-card) 0 0 var(--radius-card);color:var(--fg)}
 .tree-head{display:flex;align-items:center;justify-content:space-between;padding:var(--space-12) var(--space-10) var(--space-9);gap:var(--space-6)}
 .tree-close{flex-shrink:0}
 .tree-search{padding:0 var(--space-10) var(--space-12)}
@@ -39,7 +39,7 @@
 .tree-fold-hint{font-size:var(--fs-micro);color:var(--faint);flex:none;white-space:nowrap}
 .tree-branch{margin-top:var(--space-6)}
 .tree-width-handle{position:absolute;left:-4px;top:0;bottom:0;width:8px;z-index:3;cursor:col-resize;touch-action:none;outline:none}
-.tree-width-handle:hover:after,.tree-width-handle:focus-visible:after{content:"";position:absolute;inset:0 3px;background:var(--line-strong)}
+.tree-width-handle:focus-visible:after{content:"";position:absolute;inset:0 3px;background:var(--hair)}
 .tree-no-results{padding:var(--space-10);color:var(--dim);font-size:var(--fs-control);text-align:center}
 #treePreviewToggle[aria-expanded="true"]{color:var(--blue);background:var(--fill)}
 body.tree-resizing{user-select:none}

@@ -280,7 +280,6 @@ function treeBranchStyles(nodes) {
   let treeWidthInitialized = false;
   const open = (value, restoreFocus = true) => {
     if (value && !treeWidthInitialized) {
-      panel.style.setProperty('--tree-width', `${.32 * 100}%`);
       treeWidthInitialized = true;
     }
     if (!value) ++browseVersion;
