@@ -384,6 +384,39 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     meta.insertBefore(fork, stats);
   }
 
+  const mentionFilePrefix = t('mention.fileLabel', { path: '' });
+  const mentionFolderPrefix = t('mention.folderLabel', { path: '' });
+  function renderUserText(text) {
+    const fragment = document.createDocumentFragment();
+    const source = String(text || '');
+    const pattern = /\[([^\[\]\n]+)\]\(<([^>\n]+)>\)/g;
+    let lastIndex = 0, match;
+    while ((match = pattern.exec(source))) {
+      const [raw, label, target] = match;
+      const isFolder = Boolean(mentionFolderPrefix && label.startsWith(mentionFolderPrefix));
+      const isFile = !isFolder && Boolean(mentionFilePrefix && label.startsWith(mentionFilePrefix));
+      if (!isFolder && !isFile) continue;
+      if (match.index > lastIndex) fragment.append(document.createTextNode(source.slice(lastIndex, match.index)));
+      const prefix = isFolder ? mentionFolderPrefix : mentionFilePrefix;
+      const name = label.slice(prefix.length).trim() || label;
+      const decoded = target.replace(/%3E/gi, '>').replace(/%3C/gi, '<').replace(/%25/g, '%');
+      const chip = document.createElement('span');
+      chip.className = 'mention-chip';
+      chip.title = PiUI.shortPath(decoded);
+      const icon = document.createElement('span');
+      icon.className = 'ui-icon';
+      icon.innerHTML = isFolder ? PiUI.icons.folder : PiUI.icons.file;
+      const textNode = document.createElement('span');
+      textNode.className = 'mention-chip-name';
+      textNode.textContent = name;
+      chip.append(icon, textNode);
+      fragment.append(chip);
+      lastIndex = match.index + raw.length;
+    }
+    if (lastIndex < source.length) fragment.append(document.createTextNode(source.slice(lastIndex)));
+    return fragment;
+  }
+
   function addUser(text, images = [], ts = 0, entryId = null) {
     const el = document.createElement("div");
     el.className = "msg user";
@@ -392,7 +425,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     const quoted = splitQuotedMessage(text);
     el.dataset.messageText = quoted.text;
     el.quoteContent = { text: text || "", images };
-    body.textContent = quoted.text;
+    body.append(renderUserText(quoted.text));
     if (quoted.quote) {
       const card = document.createElement('blockquote'); card.className = 'message-quote';
       const content = document.createElement('div'); content.innerHTML = md(quoted.quote.text);
@@ -658,7 +691,9 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
 
   const brief = (name, args) => {
     const a = args || {};
-    return String(a.command || a.path || a.file_path || a.pattern || a.url || "").slice(0, 120);
+    const value = a.command || a.path || a.file_path || a.pattern || a.url || "";
+    const formatted = !a.command && (a.path || a.file_path) ? PiUI.shortPath(value) : String(value);
+    return formatted.slice(0, 120);
   };
 
   function appendToCall(callId, text, isError, prefix, images = []) {

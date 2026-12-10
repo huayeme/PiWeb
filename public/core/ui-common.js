@@ -66,7 +66,7 @@ const ICON = {
 };
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const attribute = value => esc(value).replace(/"/g, '&quot;');
-const shortPath = (p) => String(p || "").replace(/^(?:\/(?:home|Users)\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/i, "~");
+const shortPath = (p) => String(p || "").replace(/^(?:\/(?:home|Users)\/[^/]+|[A-Za-z]:[\\/]+Users[\\/][^\\/]+)/i, "~");
 
 // Overlays share background isolation and focus restoration without native dialogs.
 const FOCUSABLE='a[href],button,input,select,textarea,summary,[tabindex]';

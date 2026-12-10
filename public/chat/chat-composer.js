@@ -477,11 +477,20 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
       clearTimeout(mentionEmptyTimer);
       mentionMenu.hidden = false;
       mentionMenu.replaceChildren();
+      const setMentionSelected = index => {
+        if (index === mentionSelected) return;
+        mentionSelected = index;
+        mentionMenu.querySelectorAll('[role=option]').forEach((btn, idx) => btn.setAttribute('aria-selected', String(idx === mentionSelected)));
+      };
       for (const [i, entry] of mentionItems.entries()) {
         const row = document.createElement('div'); row.className = 'mention-row';
+        row.addEventListener('pointerenter', () => setMentionSelected(i));
         const button = document.createElement('button'); button.type = 'button'; button.className = 'item'; button.role = 'option';
-        button.textContent = entry.member ? entry.name : `${entry.directory ? t('mention.folder') : t('mention.file')} · ${entry.name}`;
-        button.title = entry.relative; button.onclick = () => selectMention(entry);
+        const icon = PiUI.element('span', 'ui-icon');
+        icon.innerHTML = entry.member ? PiUI.icons.user : (entry.directory ? PiUI.icons.folder : PiUI.icons.file);
+        const name = PiUI.element('span', 'mention-name', entry.name);
+        button.append(icon, name);
+        button.title = entry.relative || entry.name; button.onclick = () => selectMention(entry);
         button.setAttribute('aria-selected', String(i === mentionSelected)); row.append(button);
         if (entry.directory) { const browse = PiUI.element('button','ui-icon mention-browse'); browse.type = 'button'; browse.innerHTML = PiUI.icons.chevronRight; browse.title = browse.ariaLabel = t('mention.expand', { name: entry.name }); browse.onclick = () => selectMention(entry, true); row.append(browse); }
         mentionMenu.append(row);
