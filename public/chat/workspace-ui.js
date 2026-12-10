@@ -440,17 +440,9 @@ export const PiWorkspaceUI = (() => {
       open.append(openLabel);
       form.append(input,open);
       const browse = ui.element('div','workspace-browse');
-      const browseHead = ui.element('div','workspace-browse-head');
-      const browseBase = ui.element('span','workspace-browse-base');
-      const browseUp = ui.element('button','workspace-browse-up');
-      browseUp.type = 'button';
-      browseUp.hidden = true;
-      const upIcon = ui.element('span','ui-icon');
-      upIcon.innerHTML = ui.icons.chevronLeft;
-      browseUp.append(upIcon, ui.element('span','',t('workspace.parentDir')));
-      browseHead.append(browseBase, browseUp);
+      browse.hidden = true;
       const browseList = ui.element('div','workspace-browse-list');
-      browse.append(browseHead, browseList);
+      browse.append(browseList);
       manual.append(form, browse);
       form.addEventListener('submit',event => {event.preventDefault();void openWorkspace(input.value,open);});
       view.body.classList.add('ui-preferences');
@@ -462,20 +454,23 @@ export const PiWorkspaceUI = (() => {
       };
       const showError = text => ui.showNotice(text, {level:'error'});
       const clearPrepared = () => { prepared = null; openLabel.textContent = t('common.open'); };
-      let browseVersion = 0, browseTimer = 0, browseParent = null;
-      const renderBrowse = data => {
-        browseParent = data.parent || null;
-        browseBase.textContent = shortPath(data.base || '');
-        browseBase.title = data.base || '';
-        browseUp.hidden = !browseParent;
+      let browseVersion = 0, browseTimer = 0;
+      const clearBrowse = () => {
+        clearTimeout(browseTimer);
+        browseVersion++;
+        browse.hidden = true;
         browseList.replaceChildren();
-        for (const entry of data.entries || []) {
+      };
+      const renderBrowse = data => {
+        const items = data.entries || [];
+        browseList.replaceChildren();
+        for (const entry of items) {
           const item = ui.element('button','workspace-browse-item ui-nav-row');
           item.type = 'button';
           item.disabled = busy;
           const icon = ui.element('span','ui-icon');
           icon.innerHTML = ui.icons.folder;
-          const label = ui.element('span','workspace-browse-name',entry.name);
+          const label = ui.element('span','workspace-browse-name',shortPath(entry.path));
           item.append(icon, label);
           item.title = entry.path;
           item.onclick = () => {
@@ -487,34 +482,37 @@ export const PiWorkspaceUI = (() => {
           };
           browseList.append(item);
         }
-        if (!(data.entries || []).length) {
-          const emptyKey = !data.exists && input.value.trim() ? 'workspace.newDirHint' : 'workspace.noSubdirs';
-          browseList.append(ui.element('div','workspace-browse-empty',t(emptyKey)));
+        if (!items.length) {
+          if (!data.exists && input.value.trim()) {
+            browseList.append(ui.element('div','workspace-browse-empty',t('workspace.newDirHint')));
+            browse.hidden = false;
+          } else {
+            browse.hidden = true;
+          }
+          return;
         }
+        browse.hidden = false;
       };
       async function loadBrowse(rawPath) {
+        const query = String(rawPath || '').trim();
+        if (!query) { clearBrowse(); return; }
         const version = ++browseVersion;
         try {
-          const url = `/api/dirs/browse?path=${encodeURIComponent(rawPath || '')}`;
+          const url = `/api/dirs/browse?path=${encodeURIComponent(query)}`;
           const response = await chatFetch(url);
           const data = await expectApiJson(response, {fallback:'workspace.openFailed'});
           if (!dialog.open || version !== browseVersion) return;
           renderBrowse(data);
         } catch {
           if (!dialog.open || version !== browseVersion) return;
+          browse.hidden = true;
           browseList.replaceChildren();
         }
       }
       const scheduleBrowse = () => {
         clearTimeout(browseTimer);
-        browseTimer = setTimeout(() => { void loadBrowse(input.value); }, 120);
-      };
-      browseUp.onclick = () => {
-        if (busy || !browseParent) return;
-        clearPrepared();
-        input.value = browseParent;
-        input.focus();
-        void loadBrowse(browseParent);
+        if (!input.value.trim()) { clearBrowse(); return; }
+        browseTimer = setTimeout(() => { void loadBrowse(input.value); }, 100);
       };
       function openTab(entry, retry = false) {
         const target = window.open(workspacePage(entry.id), '_blank');
@@ -621,7 +619,6 @@ export const PiWorkspaceUI = (() => {
       input.addEventListener('input', () => { clearPrepared(); scheduleBrowse(); });
       dialog.addEventListener('close',() => {clearTimeout(browseTimer);browseVersion++;view.back.remove();trigger?.focus({preventScroll:true});},{once:true});
       view.open();
-      void loadBrowse('');
       const loading = ui.element('div','ui-loading',t('history.reading'));
       loading.setAttribute('role','status');
       list.append(loading);
