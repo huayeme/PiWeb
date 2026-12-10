@@ -4,9 +4,9 @@
  */
 :root{
   -webkit-tap-highlight-color:transparent;
-  --font-cjk:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","Source Han Sans SC";
-  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue",var(--font-cjk),system-ui,sans-serif;
-  --mono:"SF Mono",Menlo,"JetBrains Mono",Consolas,"DejaVu Sans Mono",var(--font-cjk),ui-monospace,monospace;
+  --font-cjk:"HarmonyOS Sans SC","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei UI","Microsoft YaHei";
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",var(--font-cjk),system-ui,sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono","SF Mono",Menlo,Consolas,var(--font-cjk),ui-monospace,monospace;
   --ease:cubic-bezier(.32,.72,0,1);
   --blur:saturate(180%) blur(20px);
 

@@ -92,10 +92,10 @@
 .acc-list{background:var(--card);border-radius:var(--radius-card);padding:0 var(--space-8)}
 .acc-row{position:relative;display:flex;align-items:center;gap:var(--space-5);padding:var(--space-8) 0}
 .acc-row .an{flex:1;font-size:var(--fs-control);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acc-row .src{font-size:var(--fs-micro);color:var(--faint)}
+.acc-row .src{font-size:var(--fs-caption);color:var(--dim)}
 .dlg-step .k{font-size:var(--fs-caption);color:var(--dim)}
 .dlg-step .v{margin-top:var(--space-3);font-size:var(--fs-control);line-height:1.55;word-break:break-word}
-.dlg-step .v.mono{font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);font-size:var(--fs-heading);letter-spacing:normal}
+.dlg-step .v.mono{font-family:var(--mono);font-size:var(--fs-heading);letter-spacing:normal}
 .dlg-step a{color:var(--blue);text-decoration:none;word-break:break-all}
 .dlg-step a:hover{text-decoration:underline}
 .dlg-step .hint{margin-top:var(--space-4);font-size:var(--fs-caption);color:var(--dim)}
