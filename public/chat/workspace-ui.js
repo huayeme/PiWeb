@@ -1,4 +1,4 @@
-import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
+import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiChatRules } from './chat-rules.js';
@@ -429,7 +429,7 @@ export const PiWorkspaceUI = (() => {
       search.root.classList.add('workspace-picker-search');
       history.append(search.root,list,more);
 
-      const input = c.input({label:t('workspace.pathLabel'),placeholder:'/home/…'});
+      const input = c.input({label:t('workspace.pathLabel'),placeholder:t('workspace.pathPlaceholder')});
       input.spellcheck = false;
       const manualTitle = t('workspace.openOther');
       const manual = c.section(manualTitle);
@@ -439,7 +439,19 @@ export const PiWorkspaceUI = (() => {
       const openLabel = ui.element('span','',t('common.open'));
       open.append(openLabel);
       form.append(input,open);
-      manual.append(c.group(form));
+      const browse = ui.element('div','workspace-browse');
+      const browseHead = ui.element('div','workspace-browse-head');
+      const browseBase = ui.element('span','workspace-browse-base');
+      const browseUp = ui.element('button','workspace-browse-up');
+      browseUp.type = 'button';
+      browseUp.hidden = true;
+      const upIcon = ui.element('span','ui-icon');
+      upIcon.innerHTML = ui.icons.chevronLeft;
+      browseUp.append(upIcon, ui.element('span','',t('workspace.parentDir')));
+      browseHead.append(browseBase, browseUp);
+      const browseList = ui.element('div','workspace-browse-list');
+      browse.append(browseHead, browseList);
+      manual.append(c.group(form, browse));
       form.addEventListener('submit',event => {event.preventDefault();void openWorkspace(input.value,open);});
       view.body.classList.add('ui-preferences');
       view.body.append(history,manual);
@@ -450,6 +462,60 @@ export const PiWorkspaceUI = (() => {
       };
       const showError = text => ui.showNotice(text, {level:'error'});
       const clearPrepared = () => { prepared = null; openLabel.textContent = t('common.open'); };
+      let browseVersion = 0, browseTimer = 0, browseParent = null;
+      const renderBrowse = data => {
+        browseParent = data.parent || null;
+        browseBase.textContent = shortPath(data.base || '');
+        browseBase.title = data.base || '';
+        browseUp.hidden = !browseParent;
+        browseList.replaceChildren();
+        for (const entry of data.entries || []) {
+          const item = ui.element('button','workspace-browse-item ui-nav-row');
+          item.type = 'button';
+          item.disabled = busy;
+          const icon = ui.element('span','ui-icon');
+          icon.innerHTML = ui.icons.folder;
+          const label = ui.element('span','workspace-browse-name',entry.name);
+          item.append(icon, label);
+          item.title = entry.path;
+          item.onclick = () => {
+            if (busy) return;
+            clearPrepared();
+            input.value = entry.path;
+            input.focus();
+            void loadBrowse(entry.path);
+          };
+          browseList.append(item);
+        }
+        if (!(data.entries || []).length) {
+          const emptyKey = !data.exists && input.value.trim() ? 'workspace.newDirHint' : 'workspace.noSubdirs';
+          browseList.append(ui.element('div','workspace-browse-empty',t(emptyKey)));
+        }
+      };
+      async function loadBrowse(rawPath) {
+        const version = ++browseVersion;
+        try {
+          const url = `/api/dirs/browse?path=${encodeURIComponent(rawPath || '')}`;
+          const response = await chatFetch(url);
+          const data = await expectApiJson(response, {fallback:'workspace.openFailed'});
+          if (!dialog.open || version !== browseVersion) return;
+          renderBrowse(data);
+        } catch {
+          if (!dialog.open || version !== browseVersion) return;
+          browseList.replaceChildren();
+        }
+      }
+      const scheduleBrowse = () => {
+        clearTimeout(browseTimer);
+        browseTimer = setTimeout(() => { void loadBrowse(input.value); }, 120);
+      };
+      browseUp.onclick = () => {
+        if (busy || !browseParent) return;
+        clearPrepared();
+        input.value = browseParent;
+        input.focus();
+        void loadBrowse(browseParent);
+      };
       function openTab(entry, retry = false) {
         const target = window.open(workspacePage(entry.id), '_blank');
         if (!target) {
@@ -467,24 +533,40 @@ export const PiWorkspaceUI = (() => {
           catch { showError(t('workspace.historySaveFailed')); }
         }
       }
-      async function openWorkspace(value, action) {
+      async function openWorkspace(value, action, { create = false } = {}) {
         if (busy) return;
         const dir = value.trim();
-        if (prepared?.action === action && prepared.dir === dir) { openTab(prepared,true); return; }
+        if (!create && prepared?.action === action && prepared.dir === dir) { openTab(prepared,true); return; }
         clearPrepared();
         if (!dir) { showError(t('workspace.needPath')); input.focus(); return; }
         setBusy(true);
-        if (action === open) openLabel.textContent = t('workspace.checking');
-        let result, error;
+        if (action === open) openLabel.textContent = t(create ? 'workspace.creating' : 'workspace.checking');
+        let result, error, missingPath = null;
         try {
           // History entries can disappear too. Registration validates the directory before returning its ID.
-          const response = await chatFetch('/api/dirs/add', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({dir})});
-          result = await expectApiJson(response, {fallback:'workspace.openFailed',
-            validate:data => apiAcknowledged(data) && typeof data.workspaceId === 'string' && !!data.workspaceId});
+          const response = await chatFetch('/api/dirs/add', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(create ? {dir, create:true} : {dir})});
+          if (!response.ok && action === open && !create) {
+            const data = await readApiJson(response, {fallback:'workspace.openFailed'});
+            if (data.code === 'DIR_NOT_FOUND') missingPath = data.path || dir;
+            else error = data.error || t('workspace.openFailed');
+          } else {
+            result = await expectApiJson(response, {fallback:'workspace.openFailed',
+              validate:data => apiAcknowledged(data) && typeof data.workspaceId === 'string' && !!data.workspaceId});
+          }
         } catch (failure) { error = failure.message; }
         if (!dialog.open) return;
         setBusy(false);
         clearPrepared();
+        if (missingPath) {
+          const confirmed = await ui.confirmText(
+            t('workspace.createConfirm', { path: shortPath(missingPath) }),
+            { title: t('workspace.createTitle'), okText: t('workspace.createOk') }
+          );
+          if (!dialog.open) return;
+          if (confirmed) return openWorkspace(dir, action, { create: true });
+          input.focus();
+          return;
+        }
         if (error) { showError(error); (action === open ? input : action).focus(); return; }
         openTab({dir, id:result.workspaceId, action});
       }
@@ -536,9 +618,10 @@ export const PiWorkspaceUI = (() => {
       }
       dialog.addEventListener('cancel',event => {if(busy)event.preventDefault();});
       view.close.onclick=() => {if(!busy)dialog.close();};
-      input.addEventListener('input', clearPrepared);
-      dialog.addEventListener('close',() => {view.back.remove();trigger?.focus({preventScroll:true});},{once:true});
+      input.addEventListener('input', () => { clearPrepared(); scheduleBrowse(); });
+      dialog.addEventListener('close',() => {clearTimeout(browseTimer);browseVersion++;view.back.remove();trigger?.focus({preventScroll:true});},{once:true});
       view.open();
+      void loadBrowse('');
       const loading = ui.element('div','ui-loading',t('history.reading'));
       loading.setAttribute('role','status');
       list.append(loading);

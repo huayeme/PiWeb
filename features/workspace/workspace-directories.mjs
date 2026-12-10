@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import { PiWorkspaceLink } from '../../public/core/workspace-link.js';
@@ -6,6 +7,60 @@ import { PiWorkspaceLink } from '../../public/core/workspace-link.js';
 export function isWorkspaceDirectory(dir) {
   try { return fs.statSync(dir).isDirectory(); }
   catch { return false; }
+}
+
+export function expandWorkspacePath(raw) {
+  const trimmed = String(raw || '').trim();
+  const expanded = trimmed.replace(/^~(?=$|[\\/])/, os.homedir());
+  const normalized = process.platform === 'win32' && /^[a-zA-Z]:$/.test(expanded) ? `${expanded}\\` : expanded;
+  return path.resolve(normalized);
+}
+
+export function browseWorkspaceDirectories(rawInput, fallbackDir = os.homedir(), { limit = 50 } = {}) {
+  const trimmed = typeof rawInput === 'string' ? rawInput.trim() : '';
+  let base, prefix = '', resolved, exists;
+  if (!trimmed) {
+    base = path.resolve(fallbackDir || os.homedir());
+    resolved = base;
+    exists = isWorkspaceDirectory(base);
+  } else {
+    const expanded = trimmed.replace(/^~(?=$|[\\/])/, os.homedir());
+    const normalized = process.platform === 'win32' && /^[a-zA-Z]:$/.test(expanded) ? `${expanded}\\` : expanded;
+    const endsWithSep = /[\\/]$/.test(normalized);
+    resolved = path.resolve(normalized);
+    exists = isWorkspaceDirectory(resolved);
+    if (endsWithSep || exists) {
+      base = resolved;
+    } else {
+      base = path.dirname(resolved);
+      prefix = path.basename(resolved);
+    }
+  }
+  const parentDir = path.dirname(base);
+  const parent = parentDir !== base ? parentDir : null;
+  const showHidden = prefix.startsWith('.');
+  const needle = prefix.toLowerCase();
+  const entries = [];
+  try {
+    for (const dirent of fs.readdirSync(base, { withFileTypes: true })) {
+      if (!showHidden && dirent.name.startsWith('.')) continue;
+      const fullPath = path.join(base, dirent.name);
+      const isDir = dirent.isDirectory() || (dirent.isSymbolicLink() && isWorkspaceDirectory(fullPath));
+      if (!isDir) continue;
+      const lower = dirent.name.toLowerCase();
+      if (needle && !lower.includes(needle)) continue;
+      entries.push({ name: dirent.name, path: fullPath, rank: needle && !lower.startsWith(needle) ? 1 : 0 });
+    }
+  } catch {}
+  entries.sort((a, b) => (a.rank - b.rank) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  return {
+    base,
+    parent,
+    sep: path.sep,
+    exists,
+    resolved,
+    entries: entries.slice(0, limit).map(({ name, path: entryPath }) => ({ name, path: entryPath })),
+  };
 }
 
 export function saveWorkspaceDirectories(file, state) {

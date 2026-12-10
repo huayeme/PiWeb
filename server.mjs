@@ -76,7 +76,7 @@ const { readJson } = deps["requestJson"];
 const { createGlobalRequestHandler } = deps["globalRoutes"];
 const { createIndependentRequestHandler } = deps["independentRoutes"];
 const { createClientDiagnostics } = deps["clientDiagnostics"];
-const { isWorkspaceDirectory, loadWorkspaceDirectories, saveWorkspaceDirectories, removeWorkspaceDirectory } = deps["workspaces"];
+const { isWorkspaceDirectory, expandWorkspacePath, browseWorkspaceDirectories, loadWorkspaceDirectories, saveWorkspaceDirectories, removeWorkspaceDirectory } = deps["workspaces"];
 const { createSessionArchive } = deps["sessionArchive"];
 const { createSessionIndex } = deps["sessionIndex"];
 const { workspaceFiles } = deps["workspaceFiles"];
@@ -134,13 +134,6 @@ function workspaceForRequest(url, panel) {
     : directoryForId(requested) || (dirState.dirs.includes(requested) ? requested : null);
   if (!cwd || !dirState.dirs.includes(cwd) || !isWorkspaceDirectory(cwd)) throw unavailableWorkspace();
   if (panel && bound && bound !== cwd) throw Object.assign(new Error(t('workspace.wrongTab')), {status:409});
-  return cwd;
-}
-
-function directoryToRegister(dir) {
-  if (typeof dir !== 'string' || !dir.trim()) throw Object.assign(new Error(t('workspace.emptyPath')), {status:400});
-  const cwd = path.resolve(dir.trim().replace(/^~(?=$|[\\/])/, os.homedir()));
-  if (!isWorkspaceDirectory(cwd)) throw Object.assign(new Error(t('workspace.missingPath', {path:cwd})), {status:400});
   return cwd;
 }
 
@@ -515,9 +508,24 @@ async function dirs(req, res, url) {
   json(res, { dirs: await dirList(panel, cwd, url.searchParams.get('archived') === '1'), current: workspaceIdFor(cwd), suggestions: dirSuggest() });
 }
 
+async function browseDirs(req, res, url) {
+  json(res, browseWorkspaceDirectories(url.searchParams.get('path') || '', os.homedir()));
+}
+
 async function addDir(req, res) {
-  const cwd = directoryToRegister((await readJson(req)).dir);
-  json(res, {ok:true, workspaceId:registerDirectory(cwd)});
+  const body = await readJson(req);
+  const raw = body?.dir;
+  const create = body?.create === true;
+  if (typeof raw !== 'string' || !raw.trim()) return json(res, { error: t('workspace.emptyPath') }, 400);
+  const cwd = expandWorkspacePath(raw);
+  if (!isWorkspaceDirectory(cwd)) {
+    if (fs.existsSync(cwd)) return json(res, { error: t('workspace.missingPath', { path: cwd }) }, 400);
+    if (!create) return json(res, { error: t('workspace.missingPath', { path: cwd }), code: 'DIR_NOT_FOUND', path: cwd }, 400);
+    try { fs.mkdirSync(cwd, { recursive: true }); }
+    catch (error) { return json(res, { error: t('workspace.createFailed', { message: error.message }) }, 400); }
+    if (!isWorkspaceDirectory(cwd)) return json(res, { error: t('workspace.missingPath', { path: cwd }) }, 400);
+  }
+  json(res, { ok: true, workspaceId: registerDirectory(cwd) });
 }
 
 async function pickDir(req, res, url) {
@@ -1009,7 +1017,7 @@ async function serveStatic(req, res, url, site) {
 const independentRequest = await health.createAsync("independentRoutes", () => createIndependentRequestHandler({configDirectory:CONFIG,
   clientDiagnostics,json,readJson,health}));
 
-const globalRequest = health.create("globalRoutes", () => createGlobalRequestHandler({json,readJson,promptSettings,requestWorkspace:(req,url) => workspaceForRequest(url,panelOf(req)),authProviders,authLogin,authLogout,authReply,authAbort,settingsGet,settingsPost,sessions,dirs,addDir,removeDir,renameDir,starSession,renameSession,archiveSession}));
+const globalRequest = health.create("globalRoutes", () => createGlobalRequestHandler({json,readJson,promptSettings,requestWorkspace:(req,url) => workspaceForRequest(url,panelOf(req)),authProviders,authLogin,authLogout,authReply,authAbort,settingsGet,settingsPost,sessions,dirs,browseDirs,addDir,removeDir,renameDir,starSession,renameSession,archiveSession}));
 
 function startFallback() {
   const server = http.createServer((_req, res) => {
