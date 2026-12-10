@@ -180,12 +180,12 @@ test('settings place format guidance and examples at the top left of the field',
       const group = dialog.getByRole('heading', {name:'思考设置', exact:true, level:3});
       await group.waitFor();
       assert.equal(await title.evaluate(el => getComputedStyle(el).fontSize), '17px');
-      assert.equal(await group.evaluate(el => getComputedStyle(el).fontSize), '13px');
+      assert.equal(await group.evaluate(el => getComputedStyle(el).fontSize), '15px');
       for (const [key, example] of examples) {
         const row = dialog.locator(`[data-key="${key}"]`);
         const input = row.locator('textarea');
         const guide = row.locator('.ui-guided-field > .ui-field-guide');
-        assert.equal(await row.locator('.set-label').evaluate(el => getComputedStyle(el).fontWeight), '500');
+        assert.equal(await row.locator('.set-label').evaluate(el => getComputedStyle(el).fontWeight), '400');
         assert.equal(await input.inputValue(), '');
         assert.equal(await input.evaluate(el => el.placeholder), '');
         assert.equal(await input.evaluate(el => getComputedStyle(el).fontSize), width < 760 ? '16px' : '13px');
@@ -1028,24 +1028,20 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
         }).open({page:'agent'});
       }, SETTINGS);
       const row = page.locator('[data-key="codemode.mode"]');
-      const details = row.locator('.settings-option-details');
-      assert.deepEqual(await details.locator('dt').allTextContents(), ['直接或脚本','仅脚本']);
-      assert.equal(await details.locator('dd').count(), 2);
-      assert.ok((await details.boundingBox()).y >= (await row.getByRole('radiogroup').boundingBox()).y);
+      assert.equal(await row.locator('.settings-option-details').count(), 0);
+      assert.equal(await row.getByRole('radiogroup').isVisible(), true);
       const tools = page.locator('[data-key="defaultTools"]');
       const chips = tools.locator('.chips');
-      const hint = tools.locator(':scope > .set-desc');
       assert.equal(await chips.locator('button').count(), 3);
       assert.equal(await chips.textContent(), 'readbashedit');
-      assert.equal(await hint.textContent(), '未选择时使用 Pi 的默认工具组合。');
-      assert.ok((await hint.boundingBox()).y >= (await chips.boundingBox()).y + (await chips.boundingBox()).height);
+      assert.equal(await tools.locator(':scope > .set-desc').count(), 0);
       await chips.getByRole('button', {name:'read', exact:true}).click();
       assert.equal(await chips.getByRole('button', {name:'read', exact:true}).getAttribute('aria-pressed'), 'true');
       const shell = page.locator('[data-key="shellPath"]');
       const input = shell.getByRole('textbox', {name:'Shell 路径'});
       assert.equal(await shell.locator('.ui-guided-field').count(), 0);
       assert.equal(await input.getAttribute('placeholder'), '/bin/zsh');
-      assert.ok((await shell.locator(':scope > .set-desc').boundingBox()).y >= (await input.boundingBox()).y + (await input.boundingBox()).height);
+      assert.equal(await shell.locator(':scope > .set-desc').count(), 0);
     } finally { await page.close(); }
   }
 });

@@ -5,7 +5,7 @@ import { PiChatRules } from './chat-rules.js';
 import { PiPromptSettings } from '../settings/prompt-settings.js';
 
 export const PiWorkspaceUI = (() => {
-  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, status:setStatus, error:systemError}) {
+  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, onSessionCompact, onSessionExport, status:setStatus, error:systemError}) {
     const $ = selector => document.querySelector(selector);
     const {escape:esc,shortPath} = ui;
     
@@ -166,7 +166,32 @@ export const PiWorkspaceUI = (() => {
         if (s.current) closeNav();
         if (s.current || await select()) onSessionSettings?.(s.id, trigger);
       };
-      for (const item of [settings, rename, star, action]) {
+      const compact = ui.element('button', 'session-compact-action');
+      compact.type = 'button'; compact.title = compact.ariaLabel = t('manage.compact');
+      compact.innerHTML = ui.icons.compact;
+      compact.onclick = async () => {
+        if (s.current) closeNav();
+        if (s.current || await select()) await onSessionCompact?.(s.id);
+      };
+      const makeExport = (format, labelKey) => {
+        const btn = ui.element('button', `session-export-${format}-action`);
+        btn.type = 'button'; btn.title = btn.ariaLabel = t(labelKey);
+        btn.innerHTML = ui.icons.download;
+        btn.onclick = async () => {
+          if (s.current) closeNav();
+          if (s.current || await select()) await onSessionExport?.(s.id, format, s.title || '');
+        };
+        return btn;
+      };
+      const exportMd = makeExport('md', 'manage.exportMd');
+      const exportJson = makeExport('json', 'manage.exportJson');
+      for (const item of [settings, rename, star, null, compact, exportMd, exportJson, null, action]) {
+        if (!item) {
+          const sep = ui.element('div', 'session-menu-sep');
+          sep.setAttribute('role', 'separator');
+          menu.append(sep);
+          continue;
+        }
         const label = ui.element('span', '', item.title);
         item.classList.remove('ui-icon');
         item.append(label);
@@ -186,7 +211,7 @@ export const PiWorkspaceUI = (() => {
       const gap = 6, margin = 8;
       const below = top + height - anchor.bottom - gap - margin;
       const above = anchor.top - top - gap - margin;
-      const openBelow = below >= 196 || below >= above;
+      const openBelow = below >= 280 || below >= above;
       const coords = {
         left: anchor.left,
         'view-left': left + margin,

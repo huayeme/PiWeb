@@ -57,16 +57,17 @@ export const PiCustomProviders = (() => {
     function editor(provider) {
       let current = provider, busy = false, closing = false, baseline, fields = new Map(), modelInputs = [];
       const title = t(provider ? 'custom.editProvider' : 'custom.addProvider');
-      const view = c.modal({title, className:'settings-detail-sheet', footer:true, onClose:close, dismissOnBackdrop:true});
-      const form = el('form', 'settings-content settings-form-content custom-provider-form');
+      const view = c.modal({title, className:'settings-detail-sheet custom-provider-dialog', footer:true, onClose:close, dismissOnBackdrop:true});
+      const form = el('form', 'ui-preferences ui-preferences-flat settings-content custom-provider-form');
       form.id = 'custom-provider-form';
       form.noValidate = true;
       const note = el('span', 'foot-note');
       note.setAttribute('role', 'status');
+      const cancel = c.button(t('common.cancel'), {onClick:close});
       const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
       save.setAttribute('form', form.id);
       view.body.append(form);
-      view.foot.append(note, save);
+      view.foot.append(note, cancel, save);
 
       function field(key, label, control, {hint, required = false, secret = false} = {}) {
         control.id = `custom-provider-${key}`;
@@ -85,10 +86,11 @@ export const PiCustomProviders = (() => {
         fields.set(key, {error, control:target});
         const input = secret ? c.passwordToggle(control) : control;
         if (hint) f.control.append(c.guidedField(control, {id:`${control.id}-hint`, hint, control:input}));
-        return f.item;
+        return {item:f.item, label:visibleLabel, error, target};
       }
-      function input(value, max) {
+      function input(value, max, {mono = false} = {}) {
         const node = c.input({value});
+        if (mono) node.classList.add('mono');
         node.maxLength = max;
         node.autocomplete = 'off';
         node.spellcheck = false;
@@ -101,6 +103,24 @@ export const PiCustomProviders = (() => {
         return part;
       }
       let name, api, baseUrl, apiKey, addModel;
+      function syncModelFields() {
+        for (const key of [...fields.keys()]) if (/^model(?:Id|Name)-\d+$/.test(key)) fields.delete(key);
+        modelInputs.forEach((entry, index) => {
+          const pairs = [
+            [`modelId-${index}`, entry.id, entry.idField],
+            [`modelName-${index}`, entry.name, entry.nameField],
+          ];
+          for (const [key, control, meta] of pairs) {
+            control.id = `custom-provider-${key}`;
+            meta.label.htmlFor = control.id;
+            meta.error.id = `${control.id}-error`;
+            control.setAttribute('aria-describedby', meta.error.id);
+            fields.set(key, {error:meta.error, control});
+          }
+          if (entry.remove) entry.remove.hidden = modelInputs.length <= 1;
+        });
+        addModel.disabled = busy || modelInputs.length >= 100;
+      }
       function render() {
         fields = new Map(); modelInputs = [];
         form.replaceChildren();
@@ -111,34 +131,54 @@ export const PiCustomProviders = (() => {
         baseUrl.placeholder = 'https://example.com/v1';
         apiKey = input('', 4096);
         apiKey.autocomplete = 'new-password';
+        const identityRow = el('div', 'set-item');
+        identityRow.append(c.formGrid(
+          field('name', t('custom.name'), name, {required:true}).item,
+          field('api', t('custom.api'), api, {required:true}).item));
         section(t('custom.connection'),
-          field('name', t('custom.name'), name, {required:true}),
-          field('api', t('custom.api'), api, {required:true}),
-          field('baseUrl', t('custom.baseUrl'), baseUrl, {required:true}),
-          field('apiKey', t(current?.hasKey ? 'site.apiKey' : 'custom.optionalApiKey'), apiKey, {secret:true, hint:current?.hasKey ? t('custom.keepKey') : undefined}));
+          identityRow,
+          field('baseUrl', t('custom.baseUrl'), baseUrl, {required:true}).item,
+          field('apiKey', t(current?.hasKey ? 'site.apiKey' : 'custom.optionalApiKey'), apiKey, {secret:true, hint:current?.hasKey ? t('custom.keepKey') : undefined}).item);
         const models = section(t('custom.models'));
         const rows = models.lastElementChild;
         const modelNote = el('p', 'set-err'); modelNote.hidden = true;
-        const addRow = el('div', 'set-item');
         addModel = c.button(t('custom.addModel'), {onClick:() => {
           appendModel().focus(); changed();
         }});
-        addRow.append(addModel, modelNote);
-        rows.append(addRow);
+        models.firstElementChild.append(c.toolbar(addModel));
+        models.insertBefore(modelNote, rows);
         fields.set('models', {error:modelNote, control:addModel});
         function appendModel(model) {
           const index = modelInputs.length;
-          const row = el('div', 'set-item');
-          const id = input(model?.id ?? '', 256);
+          const row = el('div', 'set-item custom-provider-model-row');
+          const id = input(model?.id ?? '', 256, {mono:true});
           id.readOnly = Boolean(model);
           const displayName = input(model?.name ?? '', 100);
-          const grid = c.formGrid(
-            field(`modelId-${index}`, t('custom.modelId'), id, {required:true}),
-            field(`modelName-${index}`, t('custom.modelName'), displayName));
+          const idField = field(`modelId-${index}`, t('custom.modelId'), id, {required:true});
+          const nameField = field(`modelName-${index}`, t('custom.modelName'), displayName);
+          const grid = c.formGrid(idField.item, nameField.item);
           row.append(grid);
-          rows.insertBefore(row, addRow);
-          modelInputs.push({id, name:displayName});
-          addModel.disabled = modelInputs.length >= 100;
+          let remove = null;
+          if (!model) {
+            remove = el('button', 'ui-icon custom-provider-model-remove');
+            remove.type = 'button';
+            remove.title = t('custom.removeModel');
+            remove.setAttribute('aria-label', remove.title);
+            remove.innerHTML = ui.icons.close;
+            remove.onclick = () => {
+              const at = modelInputs.findIndex(item => item.row === row);
+              if (at < 0 || modelInputs.length <= 1) return;
+              modelInputs.splice(at, 1);
+              row.remove();
+              syncModelFields();
+              onEdit();
+              (modelInputs[Math.min(at, modelInputs.length - 1)]?.id || addModel).focus();
+            };
+            row.append(remove);
+          }
+          rows.append(row);
+          modelInputs.push({id, name:displayName, idField, nameField, row, remove});
+          syncModelFields();
           return id;
         }
         for (const model of current?.models ?? [null]) appendModel(model);
@@ -163,6 +203,7 @@ export const PiCustomProviders = (() => {
         view.dialog.setAttribute('aria-busy', String(busy));
         for (const control of form.elements) control.disabled = busy;
         addModel.disabled = busy || modelInputs.length >= 100;
+        cancel.disabled = busy;
         view.close.disabled = busy;
         changed();
       }
@@ -208,7 +249,7 @@ export const PiCustomProviders = (() => {
       window.addEventListener('beforeunload', beforeUnload);
       view.dialog.addEventListener('close', () => {
         window.removeEventListener('beforeunload', beforeUnload);
-        view.dialog.remove();
+        view.back.remove();
         const row = current && [...group.children].find(node => node.dataset.providerId === current.id);
         (row && !row.hasAttribute('data-search-hidden') ? row : newProvider).focus({preventScroll:true});
       }, {once:true});

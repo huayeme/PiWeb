@@ -523,11 +523,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await workspaceName.textContent(), '测试工作区名称');
     await category('项目提示词').click();
     assert.equal(await savePrompt.isEnabled(), false);
-    assert.equal(await dialog.locator('.prompt-status-badge').textContent(), '当前工作区已覆盖');
     await editor.fill('工作区独立提示词');
     await savePrompt.click();
     await dialog.locator('.prompt-edit-pane').getByText('提示词已保存，将从下一条消息起生效', {exact:true}).waitFor();
-    assert.equal(await dialog.locator('.prompt-status-badge').textContent(), '当前工作区已覆盖');
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
     await dialog.getByRole('button', {name:'重置项目提示词'}).click();
     await left.locator('.modal-back').getByRole('button', {name:'重置项目提示词'}).click();
@@ -535,7 +533,6 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
     await savePrompt.click();
     await dialog.locator('.prompt-edit-pane').getByText('提示词已保存，将从下一条消息起生效', {exact:true}).waitFor();
-    assert.equal(await dialog.locator('.prompt-status-badge').textContent(), '继承自全局');
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '');
     await category('常规').click();
     await name.fill(originalName);
@@ -577,7 +574,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const check = settings.getByRole('button', {name:'检查更新', exact:true});
     const defaults = settings.getByText('默认服务商', {exact:true});
     const enter = settings.getByRole('switch', {name:'手机和平板上按回车换行', exact:true});
-    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['常规与外观', '模型与服务商', 'Agent 能力', '站点与安全', '高级']);
+    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['常规与外观', '账户', '模型与服务商', 'Agent 能力', '站点与安全', '高级']);
     assert.equal(await category('常规与外观').getAttribute('aria-current'), 'page');
     assert.deepEqual(await content.getByRole('heading', {level:3}).allTextContents(), ['外观', '消息输入', '图片', '上下文']);
     assert.equal(await enter.isVisible(), true);

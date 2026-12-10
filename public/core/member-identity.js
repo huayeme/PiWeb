@@ -19,7 +19,8 @@ export const PiUserMember = (() => {
   accountName.textContent=accountName.title=name;
   account?.set({name,src:member.avatar||''});
  }
- function set(value){member=value||{name:t('chat.userName'),avatar:''};paintAccount();document.querySelectorAll('.msg.user .who').forEach(paint);}
+ function get(){return {name:member.name||t('chat.userName'),avatar:member.avatar||'',hidden:member.hidden===true};}
+ function set(value){member=value?{name:value.name||t('chat.userName'),avatar:value.avatar||'',hidden:value.hidden===true}:{name:t('chat.userName'),avatar:'',hidden:false};paintAccount();document.querySelectorAll('.msg.user .who').forEach(paint);}
  new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node.nodeType!==1)continue;if(node.matches('.msg.user .who'))paint(node);node.querySelectorAll('.msg.user .who').forEach(paint);}}).observe(document.body,{childList:true,subtree:true});
- return {set};
+ return {get,set};
 })();

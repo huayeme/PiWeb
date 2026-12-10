@@ -17,6 +17,7 @@ const ICON = {
   chevronRight: iconSVG('m10 5 7 7-7 7'),
   chevronDown: iconSVG('m6 9 6 6 6-6'),
   download: iconSVG('M12 5v10M8 11l4 4 4-4M5 16v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1'),
+  compact: iconSVG('M4 12h16M12 4v5m-3-2 3 3 3-3M12 20v-5m-3 2 3-3 3 3'),
   upload: iconSVG('M12 15V5M8 9l4-4 4 4M5 16v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1'),
   check: iconSVG('m5 12 4 4L19 6'),
   info: iconSVG('M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v5M12 8h.01'),

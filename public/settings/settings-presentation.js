@@ -3,6 +3,7 @@ import { PiI18n } from '../../shared/i18n.js';
 export const PiSettingsPresentation = (() => {
   const pages = [
     {id:'appearance', title:'settings.page.general', icon:'systemTheme'},
+    {id:'account', title:'settings.page.account', icon:'user'},
     {id:'model', title:'settings.page.models', icon:'grid'},
     {id:'agent', title:'settings.page.agent', icon:'terminal'},
     {id:'security', startsGroup:true, title:'settings.page.siteSecurity', icon:'shieldCheck'},
@@ -13,6 +14,7 @@ export const PiSettingsPresentation = (() => {
     input: ['settings.section.input', 'appearance'],
     images: ['settings.section.images', 'appearance'],
     context: ['settings.section.context', 'appearance'],
+    account: ['account.profile', 'account'],
     accounts: [null, 'model'],
     customProviders: [null, 'model'],
     model: ['settings.section.modelSelection', 'model'],
@@ -95,16 +97,11 @@ export const PiSettingsPresentation = (() => {
   },
   "defaultTools": {
     "group": "tools",
-    "label": "i18n:settings.defaultTools.label",
-    "desc": "i18n:settings.defaultTools.desc"
+    "label": "i18n:settings.defaultTools.label"
   },
   "codemode.mode": {
     "group": "execution",
     "label": "i18n:settings.codemode.mode.label",
-    "optionDetails": {
-      "on": "i18n:settings.codemode.mode.details.on",
-      "only": "i18n:settings.codemode.mode.details.only"
-    },
     "labels": {
       "on": "i18n:settings.codemode.mode.labels.on",
       "only": "i18n:settings.codemode.mode.labels.only"
@@ -112,8 +109,7 @@ export const PiSettingsPresentation = (() => {
   },
   "codemode.inlineBudget": {
     "group": "execution",
-    "label": "i18n:settings.codemode.inlineBudget.label",
-    "desc": "i18n:settings.codemode.inlineBudget.desc"
+    "label": "i18n:settings.codemode.inlineBudget.label"
   },
   "compaction.enabled": {
     "group": "context",
@@ -135,13 +131,11 @@ export const PiSettingsPresentation = (() => {
   },
   "httpIdleTimeoutMs": {
     "group": "network",
-    "label": "i18n:settings.httpIdleTimeoutMs.label",
-    "desc": "i18n:settings.httpIdleTimeoutMs.desc"
+    "label": "i18n:settings.httpIdleTimeoutMs.label"
   },
   "websocketConnectTimeoutMs": {
     "group": "network",
-    "label": "i18n:settings.websocketConnectTimeoutMs.label",
-    "desc": "i18n:settings.websocketConnectTimeoutMs.desc"
+    "label": "i18n:settings.websocketConnectTimeoutMs.label"
   },
   "retry.enabled": {
     "group": "retry",
@@ -153,8 +147,7 @@ export const PiSettingsPresentation = (() => {
   },
   "retry.baseDelayMs": {
     "group": "retry",
-    "label": "i18n:settings.retry.baseDelayMs.label",
-    "desc": "i18n:settings.retry.baseDelayMs.desc"
+    "label": "i18n:settings.retry.baseDelayMs.label"
   },
   "retry.maxAgentDelayMs": {
     "group": "retry",
@@ -162,23 +155,19 @@ export const PiSettingsPresentation = (() => {
   },
   "retry.provider.timeoutMs": {
     "group": "network",
-    "label": "i18n:settings.retry.provider.timeoutMs.label",
-    "desc": "i18n:settings.retry.provider.timeoutMs.desc"
+    "label": "i18n:settings.retry.provider.timeoutMs.label"
   },
   "retry.provider.maxRetries": {
     "group": "retry",
-    "label": "i18n:settings.retry.provider.maxRetries.label",
-    "desc": "i18n:settings.retry.provider.maxRetries.desc"
+    "label": "i18n:settings.retry.provider.maxRetries.label"
   },
   "retry.provider.maxRetryDelayMs": {
     "group": "retry",
-    "label": "i18n:settings.retry.provider.maxRetryDelayMs.label",
-    "desc": "i18n:settings.retry.provider.maxRetryDelayMs.desc"
+    "label": "i18n:settings.retry.provider.maxRetryDelayMs.label"
   },
   "shellPath": {
     "group": "execution",
     "label": "i18n:settings.shellPath.label",
-    "desc": "i18n:settings.shellPath.desc",
     "example": "i18n:settings.shellPath.example"
   },
   "shellCommandPrefix": {

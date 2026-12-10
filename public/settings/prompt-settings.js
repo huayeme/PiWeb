@@ -50,20 +50,10 @@ export const PiPromptSettings = (() => {
     const save = c.button(saveLabel(), {kind:'primary', type:'submit', disabled:true});
     const editorHead = ui.element('div', 'prompt-editor-head');
     const heading = ui.element('h2','settings-heading',general ? title : t('prompt.content'));
-    const statusBadge = system ? null : ui.element('span', 'prompt-status-badge');
-    if (statusBadge) {
-      statusBadge.hidden = true;
-      const headingWrap = ui.element('div', 'prompt-heading-row');
-      headingWrap.append(heading, statusBadge);
-      editorHead.append(headingWrap, c.toolbar(reset, save));
-    } else {
-      editorHead.append(heading, c.toolbar(reset, save));
-    }
+    editorHead.append(heading, c.toolbar(reset, save));
     const retry = c.button(t('common.retry'), {onClick:load}); retry.hidden = true;
     text.hidden = true;
-    editorPane.append(editorHead);
-    if (system) editorPane.append(ui.element('p', 'set-note prompt-scope', t('prompt.systemScope')));
-    editorPane.append(state, retry, editorLoading, text, sourcesPane);
+    editorPane.append(editorHead, state, retry, editorLoading, text, sourcesPane);
     sourcesPane.append(sourceGroup);
     sourcesPane.hidden = true;
     form.append(editorPane);
@@ -89,12 +79,6 @@ export const PiPromptSettings = (() => {
     }
     function render(data) {
       saved = data; resetDraft = false; text.value = data.content; baseline = text.value;
-      if (statusBadge) {
-        const overridden = Boolean(data.exists && data.content.trim());
-        statusBadge.hidden = false;
-        statusBadge.dataset.state = overridden ? 'overridden' : 'inherited';
-        statusBadge.textContent = t(overridden ? 'prompt.statusOverridden' : 'prompt.statusInherited');
-      }
       sourceGroup.replaceChildren(
         sourceRow(t('prompt.workspace'), data.dir),
         sourceRow(t('settings.readParentAgents.label'), t(data.readParentAgents ? 'common.on' : 'common.off')),

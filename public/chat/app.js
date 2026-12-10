@@ -242,6 +242,8 @@ const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appDa
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus, error:messages.systemError,
   onArchive:(id,value)=>{if(id===currentSessionId)setArchivedView(value);},
   onSessionSettings:(id,trigger)=>{if(id===currentSessionId)void chatManagement.open(trigger);},
+  onSessionCompact:(id)=>{if(id===currentSessionId)return chatManagement.compact();},
+  onSessionExport:(id,format,title)=>{if(id===currentSessionId)return chatManagement.exportChat(format,title);},
 });
 const closeNav = workspaceUI.closeNav;
 function refreshSessions(){return workspaceUI.refresh();}
@@ -418,7 +420,6 @@ async function renderModels() {
 
 function observeSnapshot(s) {
   messages.setManagement(s.management);
-  PiUserMember.set(s.management?.userMember);
   if (!s.preview) {
     const page = new URL(location.href);
     if (s.workspaceId) page.searchParams.set('workspace', s.workspaceId);
@@ -623,6 +624,10 @@ PiGlobalSearch.mount({request:chatFetch, readSettings:() => appData.read('settin
   await events.ready;
   await panelBridge.ready;
   const modelsReady = loadModels();
+  const accountReady = chatFetch('/api/account', {cache:'no-store'})
+    .then(response => response.ok ? expectApiJson(response, {validate:data => typeof data?.name === 'string'}) : null)
+    .then(profile => { if (profile) PiUserMember.set(profile); })
+    .catch(() => {});
   if (chatPaintHidden()) {
     await historyView.waitForChatVisible();
   }
@@ -630,7 +635,7 @@ PiGlobalSearch.mount({request:chatFetch, readSettings:() => appData.read('settin
   historyView.startSnapshot();
 
   try { await loadState(); } catch (error) { stateLoadFailed(error); }
-  try { await Promise.allSettled([modelsReady, refreshSessions()]); }
+  try { await Promise.allSettled([modelsReady, accountReady, refreshSessions()]); }
   finally { document.body.classList.remove('app-booting'); }
 })();
 

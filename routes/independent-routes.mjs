@@ -12,6 +12,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
   };
 
   const appearance = await build("appearance", '../features/settings/appearance-store.mjs', m => m.createAppearanceStore(configDirectory));
+  const account = await build("account", '../features/settings/account-store.mjs', m => m.createAccountStore(configDirectory));
   const memoryLimit = await build('memoryLimit', '../features/settings/memory-limit.mjs', m => m.createMemoryLimit(configDirectory));
   const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates());
 
@@ -75,6 +76,18 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
         if (req.method === 'GET') return json(res, appearance.read());
         if (req.method === 'POST') return json(res, appearance.write(await readJson(req)));
         return json(res, { error: t('error.unsupportedAction') }, 405);
+      });
+    }
+    if (url.pathname === '/api/account') {
+      return use("account", res, async () => {
+        try {
+          if (req.method === 'GET') return json(res, account.read());
+          if (req.method === 'POST') return json(res, account.write(await readJson(req, { limit: 2 * 1024 * 1024 })));
+          return json(res, { error: t('error.unsupportedAction') }, 405);
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500) return json(res, { error: error.message }, error.status);
+          throw error;
+        }
       });
     }
     if (req.method === 'POST' && url.pathname === '/api/client-diagnostics') {

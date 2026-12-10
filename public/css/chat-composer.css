@@ -5,7 +5,8 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
   position:relative;container-type:inline-size;container-name:composerlayout;
   display:flex;flex-direction:column;gap:var(--space-3);padding:var(--composer-padding);
   border:1px solid var(--line);border-radius:var(--radius-composer);background:var(--card);
-  transition:box-shadow .22s var(--ease);
+  box-shadow:var(--shadow-surface);
+  transition:border-color .18s var(--ease),box-shadow .18s var(--ease);
 }
 .composer-input-skeleton{display:none;position:absolute;inset:0;padding:var(--composer-padding);flex-direction:column;justify-content:space-between;pointer-events:none}
 .app-booting .composer-input-skeleton{display:flex}
@@ -16,11 +17,12 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .composer-loading-row>.tools>.ui-skeleton-bar{flex:none;width:var(--action-icon);height:var(--action-icon);margin-inline:calc((var(--action-size) - var(--action-icon))/2)}
 .composer-loading-model{margin-inline-start:auto;width:min(25%,6rem);height:var(--action-icon)}
 .composer-loading-submit{flex:none;width:var(--action-size);height:var(--action-size)}
-.composer:focus-within{box-shadow:var(--ring)}
-.composer.drop{border-color:var(--blue);border-style:dashed}
+.composer:hover:not(:focus-within){border-color:var(--line-strong)}
+.composer:focus-within{border-color:var(--focus-border);box-shadow:var(--shadow-surface),var(--ring)}
+.composer.drop{border-color:var(--focus-border);border-style:dashed;box-shadow:var(--shadow-surface),var(--ring)}
 #input{width:100%;min-height:24px;max-height:var(--input-max-height,200px);padding:var(--space-2) var(--space-2) 0 0;border:0;outline:0;resize:none;background:none;color:var(--fg);font:max(var(--fs),var(--input-fs))/1.55 var(--font)}
 .sheet-back:has(>.voice-dialog){padding:var(--space-6)}
-.ui-dialog.voice-dialog{width:min(100%,26rem);height:auto;border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow)}
+.ui-dialog.voice-dialog{width:min(100%,26rem);height:auto;border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-modal)}
 .voice-detail{margin:0;font-size:var(--fs-control);line-height:var(--lh-note)}
 .voice-dialog .sheet-foot{justify-content:flex-end}
 .voice-dialog .sheet-foot[hidden]{display:none}

@@ -4,6 +4,8 @@ import { PiWorkspaceLink } from '../core/workspace-link.js';
 import { PiPromptSettings } from './prompt-settings.js';
 import { PiSettingsPresentation } from './settings-presentation.js';
 import { PiCustomProviders } from './custom-providers.js';
+import { PiUserMember } from '../core/member-identity.js';
+import { PiChatRules } from '../chat/chat-rules.js';
 
 export const PiSettingsUI = (() => {
   function create({ui, appearanceRows = () => [], request:chatFetch, data:appData, accounts, getModels, status:setStatus, reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility}) {
@@ -27,8 +29,8 @@ export const PiSettingsUI = (() => {
     const optLabel = (s, o) => s.labels?.[String(o)] ?? String(o);
 
     function buildRow(s, rebuildAll) {
-      const inline = ['switch', 'number', 'model', 'provider'].includes(s.type) || (s.type === 'select' && !s.optionDetails);
-      const description = s.key !== 'shellPath' && ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
+      const inline = ['switch', 'number', 'model', 'provider', 'select'].includes(s.type);
+      const description = ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
       const {item,head,control:ctl}=ui.components.field(s.label,{inline,description});
       if (inline) {
         const copy = ui.element('div', 'settings-row-copy');
@@ -50,16 +52,6 @@ export const PiSettingsUI = (() => {
       };
 
       ctl.appendChild(control(s, rebuild));
-      if (s.optionDetails) {
-        const details = ui.element('dl', 'set-desc settings-option-details');
-        for (const option of s.options) {
-          if (!s.optionDetails[option]) continue;
-          const entry = ui.element('div');
-          entry.append(ui.element('dt', '', optLabel(s, option)), ui.element('dd', '', s.optionDetails[option]));
-          details.append(entry);
-        }
-        item.append(details);
-      }
       return item;
     }
 
@@ -347,6 +339,123 @@ export const PiSettingsUI = (() => {
       return node;
     }
 
+    function appendAccount(group) {
+      const avatarRules = PiChatRules.avatar;
+      const avatarTypes = avatarRules.formats.map(format => format.mime);
+      const avatarFormats = avatarRules.formats.map(format => format.label).reduce((list, label, index, formats) =>
+        list + (index ? (index === formats.length - 1 ? t('common.or') : t('common.listSep')) : '') + label, '');
+      const invalidAvatar = () => t('manage.invalidAvatar', {maxMiB:avatarRules.maxMiB, formats:avatarFormats});
+
+      let saved = PiUserMember.get();
+      let avatar = saved.avatar || '';
+      let savingAccount = false;
+
+      const avatarWidget = ui.components.avatar({name:saved.name, src:avatar});
+      avatarWidget.root.classList.add('account-avatar-preview');
+      const fileInput = ui.element('input');
+      fileInput.type = 'file';
+      fileInput.accept = avatarTypes.join(',');
+      fileInput.hidden = true;
+      const pickBtn = ui.components.button(t('manage.pickAvatar'));
+      const clearBtn = ui.components.button(t('manage.clearAvatar'));
+      const avatarRow = ui.components.field(t('account.avatar'), {inline:true, control:ui.components.toolbar(pickBtn, clearBtn)});
+      avatarRow.label.before(avatarWidget.root);
+      avatarRow.head.classList.add('chat-management-avatar');
+      avatarRow.item.append(fileInput);
+      avatarRow.item.dataset.text = [t('settings.page.account'), t('account.profile'), t('account.avatar'), pickBtn.textContent, clearBtn.textContent].join(' ');
+
+      const nameInput = ui.components.input({label:t('account.name'), value:saved.name});
+      nameInput.classList.add('account-name-input');
+      nameInput.maxLength = PiChatRules.memberNameLength;
+      nameInput.autocomplete = 'off';
+      const nameRow = ui.components.field(t('account.name'), {inline:true, control:nameInput});
+      nameRow.item.classList.add('settings-inline-row');
+      nameRow.item.dataset.text = [t('settings.page.account'), t('account.profile'), t('account.name')].join(' ');
+
+      const showAvatarToggle = ui.components.toggle({label:t('account.showAvatar'), checked:!saved.hidden, onChange:() => syncState()});
+      const showAvatarRow = ui.components.field(t('account.showAvatar'), {inline:true, control:showAvatarToggle});
+      showAvatarRow.item.classList.add('settings-inline-row');
+      showAvatarRow.item.dataset.text = [t('settings.page.account'), t('account.profile'), t('account.showAvatar')].join(' ');
+
+      const saveBtn = ui.components.button(t('common.save'), {kind:'primary', disabled:true});
+      const status = ui.element('span', 'foot-note');
+      status.setAttribute('role', 'status');
+      const saveRow = ui.element('div', 'set-item');
+      const saveBar = ui.components.toolbar(status, saveBtn);
+      saveBar.classList.add('account-save-bar');
+      saveRow.append(saveBar);
+      saveRow.dataset.text = [t('settings.page.account'), t('account.profile'), saveBtn.textContent].join(' ');
+
+      group.append(avatarRow.item, nameRow.item, showAvatarRow.item, saveRow);
+
+      const currentDraft = () => ({name:nameInput.value.trim(), avatar, hidden:!showAvatarToggle.checked});
+      const isDirty = () => {
+        const next = currentDraft();
+        return next.name !== saved.name || next.avatar !== saved.avatar || next.hidden !== saved.hidden;
+      };
+      const paintPreview = () => avatarWidget.set({name:nameInput.value.trim() || t('chat.userName'), src:avatar});
+      const syncState = () => {
+        paintPreview();
+        const busy = savingAccount;
+        pickBtn.disabled = clearBtn.disabled = nameInput.disabled = showAvatarToggle.disabled = busy;
+        clearBtn.disabled = busy || !avatar;
+        const next = currentDraft();
+        saveBtn.disabled = busy || !next.name || !isDirty();
+      };
+      const applyProfile = profile => {
+        saved = {name:profile.name || t('chat.userName'), avatar:profile.avatar || '', hidden:profile.hidden === true};
+        avatar = saved.avatar;
+        nameInput.value = saved.name;
+        showAvatarToggle.checked = !saved.hidden;
+        PiUserMember.set(saved);
+        syncState();
+      };
+
+      pickBtn.onclick = () => fileInput.click();
+      clearBtn.onclick = () => { avatar = ''; status.textContent = ''; syncState(); };
+      nameInput.oninput = () => { status.textContent = ''; syncState(); };
+      fileInput.onchange = async () => {
+        const file = fileInput.files[0];
+        fileInput.value = '';
+        if (!file) return;
+        try {
+          if (!avatarTypes.includes(file.type) || file.size > avatarRules.maxMiB * 1024 * 1024) throw new Error(invalidAvatar());
+          const bitmap = await createImageBitmap(file);
+          const canvas = document.createElement('canvas');
+          const side = Math.min(bitmap.width, bitmap.height);
+          canvas.width = canvas.height = avatarRules.outputSide;
+          canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, avatarRules.outputSide, avatarRules.outputSide);
+          bitmap.close();
+          avatar = canvas.toDataURL(avatarRules.outputMime);
+          status.textContent = '';
+          syncState();
+        } catch (error) { status.textContent = error.message; }
+      };
+      saveBtn.onclick = async () => {
+        if (savingAccount || !isDirty()) return;
+        const next = currentDraft();
+        if (!next.name) return;
+        savingAccount = true;
+        status.textContent = '';
+        syncState();
+        try {
+          const response = await chatFetch('/api/account', {
+            method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(next),
+          });
+          const updated = await expectApiJson(response, {fallback:'account.saveFailed', validate:data => typeof data?.name === 'string'});
+          applyProfile(updated);
+          ui.showNotice(t('manage.saved'));
+        } catch (error) { status.textContent = error.message; }
+        finally { savingAccount = false; syncState(); }
+      };
+
+      syncState();
+      void chatFetch('/api/account', {cache:'no-store'})
+        .then(response => response.ok ? expectApiJson(response, {validate:data => typeof data?.name === 'string'}) : null)
+        .then(profile => { if (profile && group.isConnected && !isDirty()) applyProfile(profile); })
+        .catch(() => {});
+    }
+
     function appendMemoryLimit(group) {
       const title = t('memoryLimit.title');
       const input = ui.components.input({label:title});
@@ -356,9 +465,8 @@ export const PiSettingsUI = (() => {
       const save = ui.components.button(t('common.save'), {kind:'primary', disabled:true});
       const status = ui.element('p', 'set-desc', t('common.loading'));
       status.setAttribute('role', 'status');
-      const description = t('memoryLimit.hint');
-      const {item} = ui.components.field(title, {description, control:ui.components.toolbar(input, save)});
-      item.dataset.text = `${title} ${description}`;
+      const {item} = ui.components.field(title, {control:ui.components.toolbar(input, save)});
+      item.dataset.text = title;
       item.append(status);
       group.append(item);
 
@@ -779,6 +887,7 @@ export const PiSettingsUI = (() => {
       accounts.attachHost(pageHost);
 
       rowGroups.get('display').append(...appearanceRows());
+      appendAccount(rowGroups.get('account'));
       accounts.append(rowGroups.get('accounts'), {onListChange:applySearch});
       PiCustomProviders.append(rowGroups.get('customProviders'), {ui, request:chatFetch, onListChange:applySearch, reloadModels:async () => { await loadModels(); if (sheet === back) rebuildAllSettings?.(); }});
       rowGroups.get('prompts').append(PiPromptSettings.systemRow({request:chatFetch}));
