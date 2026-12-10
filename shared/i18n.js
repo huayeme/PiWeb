@@ -151,7 +151,7 @@ export const PiI18n = (() => {
       'chat.stopBeforeRetry': "请先停止当前回复，再重新生成",
       'chat.retryFailed': "重试失败",
       'chat.thinking': "思考",
-      'chat.errorMark': "✗ 错误",
+      'chat.errorMark': "错误",
       'chat.stepsDone': "已完成 {n} 个步骤",
       'chat.stepsRunning': "正在执行 · {name}",
       'chat.stepsRunningCount': "正在执行第 {n} 步 · {name}",

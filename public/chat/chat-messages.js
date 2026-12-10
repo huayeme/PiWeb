@@ -659,7 +659,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
         el.dataset.stepError = 'true';
         const summary = el.querySelector("summary");
         if (summary && !summary.querySelector('.err')) {
-          summary.insertAdjacentHTML("beforeend", ` <span class="err">${esc(t('chat.errorMark'))}</span>`);
+          summary.insertAdjacentHTML("beforeend", ` <span class="err">${PiUI.icons.alert}<span>${esc(t('chat.errorMark'))}</span></span>`);
         }
       }
       const pre = document.createElement("pre");
