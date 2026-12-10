@@ -1006,7 +1006,8 @@ async function serveStatic(req, res, url, site) {
     const allowed = asset ? await fs.promises.realpath(path.dirname(path.resolve(DIR, asset))) : await fs.promises.realpath(PUBLIC);
     if (!real.startsWith(allowed + path.sep)) { res.writeHead(403).end(); return true; }
     const data = await fs.promises.readFile(real);
-    res.writeHead(200, { 'content-type': mimeOf(file), 'content-length': data.length, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+    const cache = pathname.startsWith('/vendor/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    res.writeHead(200, { 'content-type': mimeOf(file), 'content-length': data.length, 'cache-control': cache, 'x-content-type-options': 'nosniff' });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (error) {
     res.writeHead(error instanceof URIError ? 400 : ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code) ? 404 : 500).end();

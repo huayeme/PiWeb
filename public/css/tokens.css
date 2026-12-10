@@ -4,9 +4,9 @@
  */
 :root{
   -webkit-tap-highlight-color:transparent;
-  --font-cjk:"HarmonyOS Sans SC","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei UI","Microsoft YaHei";
-  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",var(--font-cjk),system-ui,sans-serif;
-  --mono:"JetBrains Mono","Cascadia Mono","SF Mono",Menlo,Consolas,var(--font-cjk),ui-monospace,monospace;
+  --font-cjk:"HarmonyOS Sans SC","PingFang SC","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+  --font:"Inter","HarmonyOS Sans SC",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  --mono:"JetBrains Mono","HarmonyOS Sans SC","SF Mono",Menlo,Consolas,ui-monospace,monospace;
   --ease:cubic-bezier(.32,.72,0,1);
   --blur:saturate(180%) blur(20px);
 
@@ -22,14 +22,16 @@
 :root{
   --fs-micro:.6875rem;    /* 11: tags, tree roles */
   --fs-caption:.75rem;    /* 12: notes, timestamps, errors */
-  --fs-control:.8125rem;  /* 13: buttons, menus, fields, code */
-  --fs-body:.9375rem;     /* 15: body, list names, content headings */
+  --fs-control:.8125rem;  /* 13: buttons, menus, controls, code */
+  --fs-label:.875rem;     /* 14: setting item labels, list primary labels */
+  --fs-body:.9375rem;     /* 15: body, section headings */
   --fs-heading:1.0625rem; /* 17: page and panel titles */
   --fs-title:1.25rem;     /* 20: rich-text primary headings */
   --fs-glyph:1.5rem;      /* 24: oversized close glyph */
   --fs:var(--fs-body);
   --lh:1.6; --pad:10px;
   --lh-heading:1.4118;
+  --lh-label:1.45;
   --lh-control:1.5385;
   --lh-note:1.5;
   --control-fs:var(--fs-control);
