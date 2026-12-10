@@ -241,11 +241,23 @@ function syncViewport(){
   for(const [name,value] of Object.entries(view))style.setProperty(`--view-${name}`,`${value}px`);
   if(openSelect)placeSelect(openSelect,view);
 }
+function syncGuidedField(field, input) {
+  if (!field || !input || field.dataset.guidedBound) return;
+  field.dataset.guidedBound = '1';
+  const sync = () => { field.dataset.filled = input.value.length > 0 ? 'true' : 'false'; };
+  input.addEventListener('input', sync);
+  input.addEventListener('change', sync);
+  input.form?.addEventListener('reset', () => queueMicrotask(sync));
+  sync();
+}
 function initialize() {
   if (initialized) return;
   initialized = true;
   for (const button of document.querySelectorAll('[data-ui-icon]')) {
     button.innerHTML = ICON[button.dataset.uiIcon];
+  }
+  for (const field of document.querySelectorAll('.ui-guided-field')) {
+    syncGuidedField(field, field.querySelector('input,textarea'));
   }
   document.addEventListener('pointerdown',event=>{if(openSelect&&!openSelect.menu.contains(event.target)&&!openSelect.button.contains(event.target))closeSelect();},true);
   document.addEventListener('keydown',event=>{if(openSelect&&event.key==='Escape'){event.preventDefault();event.stopPropagation();const button=openSelect.button;closeSelect();button.focus();}},true);
@@ -413,6 +425,7 @@ const components = Object.freeze({
     }
     input.setAttribute('aria-describedby',[id,input.getAttribute('aria-describedby')].filter(Boolean).join(' '));
     field.append(guide,control);
+    syncGuidedField(field, input);
     return field;
   },
   passwordToggle(input) {

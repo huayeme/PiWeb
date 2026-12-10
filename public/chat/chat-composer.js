@@ -85,7 +85,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   $("#emoji").onclick = (e) => {
     e.stopPropagation();
     const on = $("#emojiPicker").classList.toggle("open");
-    if (on) { actions.closeModel(); placePanel($("#emojiMenu"), $("#emoji"), { above: true }); }
+    if (on) { actions.closeModel(); placePanel($("#emojiMenu"), $(".composer"), { above: true }); }
     else forgetPanel($("#emojiMenu"));
   };
 

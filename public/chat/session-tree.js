@@ -254,7 +254,7 @@ function treeBranchStyles(nodes) {
       }
       const message = document.createElement('button');
       message.className = 'tree-message'; message.dataset.id = n.id;
-      const role = document.createElement('span'); role.className = 'tree-role' + (n.who === 'π' ? ' tree-role-ai' : ''); role.textContent = n.who === 'ai' ? 'Pi' : n.who === 'you' ? t('tree.you') : '·';
+      const role = document.createElement('span'); role.className = 'tree-role' + (n.who === 'ai' ? ' tree-role-ai' : ''); role.textContent = n.who === 'ai' ? 'Pi' : n.who === 'you' ? t('tree.you') : '·';
       const title = document.createElement('span'); title.className = 'tree-summary'; title.textContent = n.text; title.title = n.text;
       message.append(role, title);
       if (n.current) { const badge = document.createElement('span'); badge.className = 'tree-current'; badge.textContent = t('tree.currentBadge'); badge.title = t('tree.currentBadgeTitle'); message.append(badge); }

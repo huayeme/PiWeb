@@ -8,8 +8,9 @@ export const PiGlobalSearch = (() => {
   const settingLinks = {
     appearance: ['appearance.theme', 'appearance.chatStyle'],
     model: ['custom.title'],
-    security: ['site.password', 'site.logout'],
-    updates: ['update.title'],
+    agent: ['prompt.system'],
+    security: ['site.password', 'update.title'],
+    advanced: ['memoryLimit.title', 'settings.resetDefault'],
   };
 
   function mount({request, readSettings, openSession, openSetting}) {

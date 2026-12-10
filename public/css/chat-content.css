@@ -21,6 +21,8 @@
 :is(.msg,.ui-result) .code-block:active .code-actions,
 :is(.msg,.ui-result) .code-block:has(.code-copy[data-copied]) .code-actions{opacity:1}
 @media (hover:hover){:is(.msg,.ui-result) .code-block:hover .code-actions{opacity:1}}
+@media (hover:none){:is(.msg,.ui-result) .code-actions{opacity:.75}}
+html[data-style="bare"] :is(.msg,.ui-result) .code-block{border:1px solid var(--hair)}
 :is(.msg,.ui-result,.workspace-details) .code-copy{display:grid;place-items:center;width:var(--action-size);height:var(--action-size);padding:0;border-radius:var(--radius-control);background:var(--code);color:var(--dim)}
 :is(.msg,.ui-result,.workspace-details) .code-copy svg{display:block;width:var(--action-icon);height:var(--action-icon)}
 :is(.msg,.ui-result,.workspace-details) .code-copy:hover{background:var(--fill);color:var(--fg)}

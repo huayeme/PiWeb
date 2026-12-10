@@ -54,8 +54,8 @@ const appearance = PiAppearance.create();
 const chatPaintHidden = () => isChatHidden(chat);
 
 const floatingPanels = new Map();
-function placePanel(panel, anchor, { above = false, matchWidth = false, exactWidth = false } = {}) {
-  floatingPanels.set(panel, { anchor, above, matchWidth, exactWidth });
+function placePanel(panel, anchor, { above = false, matchWidth = false, exactWidth = false, align = 'start' } = {}) {
+  floatingPanels.set(panel, { anchor, above, matchWidth, exactWidth, align });
   const v = window.visualViewport;
   const left = (v?.offsetLeft || 0) + 8, top = (v?.offsetTop || 0) + 8;
   const width = Math.max(1, (v?.width || document.documentElement.clientWidth) - 16);
@@ -71,7 +71,8 @@ function placePanel(panel, anchor, { above = false, matchWidth = false, exactWid
   const w = panel.offsetWidth, h = panel.offsetHeight;
   const below = a.bottom + 8, upper = a.top - h - 8;
   const y = above ? (upper >= top ? upper : below) : (below + h <= top + height ? below : upper);
-  panel.style.left = `${Math.max(left, Math.min(a.left, left + width - w))}px`;
+  const targetLeft = align === 'end' ? a.right - w : a.left;
+  panel.style.left = `${Math.max(left, Math.min(targetLeft, left + width - w))}px`;
   panel.style.top = `${Math.max(top, Math.min(y, top + height - h))}px`;
 }
 function repositionPanels() {
@@ -365,11 +366,11 @@ const openMenu = async (query) => {
   modelQuery = query || "";
   $("#picker").classList.add("open");
   renderModelMenu();
-  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true });
+  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
   $("#model").setAttribute("aria-expanded", "true");
 
   if (!models.length) await loadModels();
-  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true });
+  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
 };
 const closeMenu = () => {
   const menu = $("#modelMenu"), trigger = $("#model");

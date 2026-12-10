@@ -195,7 +195,6 @@ html[data-style="bare"] .msg.assistant + .msg.user{border-top:1px solid var(--li
 html[data-style="bare"] .who{display:none}
 html[data-style="bare"] .msg.assistant .col{width:100%}
 html[data-style="bare"] .msg.user .col{max-width:100%}
-html[data-style="bare"] .msg.user .meta{justify-content:flex-start}
 html[data-style="bare"] .msg.user .body{background:none;color:var(--fg);box-shadow:none;padding:0;border-radius:0;text-align:right}
 html[data-style="bare"] .msg.assistant .body{flex-grow:1;background:none;border:0;box-shadow:none;padding:0;border-radius:0}
 .msg .body:empty{padding:0;background:none;border:0;box-shadow:none}
@@ -205,7 +204,7 @@ html[data-style="bare"] .msg.assistant .body{flex-grow:1;background:none;border:
 .msg.assistant .meta{margin-left:calc(var(--avatar) + 11px)}
 .msg.user .meta{justify-content:flex-start;margin-right:calc(var(--avatar) + 12px)}
 .msg.user .meta .stats{flex:0 1 auto;text-align:left}
-html[data-style="bare"] .msg.user .meta{margin-right:0;justify-content:flex-start}
+html[data-style="bare"] .msg.user .meta{margin-right:0;justify-content:flex-end}
 html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .meta .stats{-webkit-user-select:text;user-select:text;flex:1 1 auto;min-width:0;line-height:1.5;overflow-wrap:normal;font-variant-numeric:tabular-nums}
 .meta .copy{flex:0 0 auto;width:var(--action-size);height:var(--action-size);margin-left:0;padding:0;display:grid;place-items:center;touch-action:manipulation;border-radius:var(--radius-control);color:var(--faint);transition:background .18s var(--ease),color .18s var(--ease)}
@@ -368,11 +367,11 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
   .wrap{padding:0 3%}
 }
 @media (max-width:560px){
-  header{padding:0 var(--space-5);gap:var(--space-3)}
+  header{padding:0 var(--space-5);gap:var(--space-2)}
+  header button.ghost{width:var(--action-size)}
   header>.header-actions{gap:var(--space-1)}
   .wrap{padding:0 var(--space-6)}
   #chat{padding:var(--space-9) 0 var(--space-12)}
   .msg{margin-bottom:var(--space-10)}
   .msg.assistant + .msg.assistant{margin-bottom:var(--space-7)}
 }
-@media (max-width: 560px){header{gap:var(--space-2)}header button.ghost{width:var(--action-size)}}

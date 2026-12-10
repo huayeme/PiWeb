@@ -14,6 +14,8 @@ import { PiUI } from '../core/ui-common.js';
   const passwordInput = $('install-password');
   let csrf, providers = [], stage, waiting = false;
   let providerValue = '', modelValue = '';
+  const savedTheme = (() => { try { return localStorage.getItem('pi-theme'); } catch { return null; } })();
+  if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
   PiUI.initialize();
   const mkSelect = PiUI.createSelectManager();
   PiI18n.apply();

@@ -163,7 +163,6 @@ html[data-theme="dark"]{
   --hairline:var(--pi-line);
   --hairline-2:var(--pi-line);
   --blue-hover:var(--pi-blue-hi);
-  --blue-press:var(--pi-blue-press);
   --orange:var(--pi-amber);
   --radius-ctl:var(--radius-control);
 }

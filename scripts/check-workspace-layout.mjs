@@ -202,22 +202,26 @@ test('settings place format guidance and examples at the top left of the field',
           const text = document.createRange();
           text.selectNodeContents(hint);
           return {
-            onTop: guide.top === field.getBoundingClientRect().top + field.clientTop,
-            beforeEditor: guide.bottom <= editor.top,
+            onTop: Math.abs(guide.top - (field.getBoundingClientRect().top + field.clientTop)) < 1,
+            inPlace: Math.abs(guide.top - editor.top) < 1 && Math.abs(guide.left - editor.left) < 1,
             leftAligned: Math.abs(text.getBoundingClientRect().left - editor.left - parseFloat(getComputedStyle(input).paddingLeft)) < 1,
           };
         });
-        assert.deepEqual(position, {onTop:true, beforeEditor:true, leftAligned:true});
+        assert.deepEqual(position, {onTop:true, inPlace:true, leftAligned:true});
         await input.fill(example);
         await input.blur();
         assert.equal(await input.inputValue(), example);
-        assert.equal(await guide.locator('code').isVisible(), true);
+        assert.equal(await guide.isVisible(), false);
+        await input.fill('');
+        assert.equal(await guide.isVisible(), true);
       }
       const budget = dialog.locator('[data-key="thinkingBudgets"]');
       await budget.locator('textarea').fill('low=invalid');
       await budget.locator('textarea').blur();
       assert.equal(await budget.locator('textarea').getAttribute('aria-invalid'), 'true');
       assert.equal(await budget.getByRole('alert').isVisible(), true);
+      assert.equal(await budget.locator('.ui-field-guide').isVisible(), false);
+      await budget.locator('textarea').fill('');
       assert.equal(await budget.locator('.ui-field-guide').isVisible(), true);
       assert.equal(await dialog.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth), true);
     } finally { await page.close(); }
@@ -303,7 +307,7 @@ test('system memory limit can be saved without restarting the app', {timeout:150
       data:{read:async () => ({settings:[], flat:{}, writable:true})},
       accounts:{attachHost() {}, append() {}, close() {}},
       getModels:() => [], updateInputDeviceSetting() {}, updateThinkingVisibility() {},
-    }).open({page:'system'});
+    }).open({page:'advanced'});
   });
   const dialog = page.getByRole('dialog', {name:'设置', exact:true});
   const input = dialog.getByRole('textbox', {name:'内存上限（MiB）'});
@@ -322,7 +326,7 @@ test('system memory limit can be saved without restarting the app', {timeout:150
 test('system and workspace settings keep matching navigation rows when only one list scrolls', {timeout:20000}, async t => {
   const browser = await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars']});
   t.after(() => browser.close());
-  for (const [viewport, isMobile] of [[{width:1024,height:340},false], [{width:390,height:420},true]]) {
+  for (const [viewport, isMobile] of [[{width:1024,height:280},false], [{width:390,height:260},true]]) {
     const page = await browser.newPage({viewport, isMobile, hasTouch:isMobile, reducedMotion:'reduce'});
     try {
       await loadWorkspace(page, isMobile ? 'dark' : 'light');
@@ -375,7 +379,7 @@ test('system and workspace settings keep matching navigation rows when only one 
         assert.equal(await focus(systemNav.locator('button').last()), true);
         await page.keyboard.press('Tab');
         assert.equal(await focus(system.locator('.sheet-head .x')), true);
-        const chat = systemNav.getByRole('button', {name:'对话', exact:true});
+        const chat = systemNav.getByRole('button', {name:'模型与服务商', exact:true});
         await chat.tap();
         assert.equal(await focus(system.locator('.settings-detail-title')), true);
         assert.equal(await systemNav.isVisible(), false);
@@ -383,7 +387,7 @@ test('system and workspace settings keep matching navigation rows when only one 
         assert.equal(await focus(chat), true);
         assert.equal(await current.count(), 0);
       } else {
-        assert.equal(await current.textContent(), '外观');
+        assert.equal(await current.textContent(), '常规与外观');
         assert.equal(await focus(current), true);
       }
     } finally {
@@ -1021,7 +1025,7 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
           data:{read:async () => ({settings, flat:{}, writable:true, toolChoices:['read','bash','edit']})},
           accounts:{attachHost() {}, append() {}, close() {}}, getModels:() => [],
           updateInputDeviceSetting() {}, updateThinkingVisibility() {},
-        }).open({page:'tools'});
+        }).open({page:'agent'});
       }, SETTINGS);
       const row = page.locator('[data-key="codemode.mode"]');
       const details = row.locator('.settings-option-details');

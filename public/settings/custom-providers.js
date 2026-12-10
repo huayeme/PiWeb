@@ -14,6 +14,7 @@ export const PiCustomProviders = (() => {
     const el = ui.element;
     const newProvider = c.button(t('custom.addProvider'), {onClick:() => editor(null)});
     const header = c.field(t('custom.title'), {inline:true, control:newProvider}).item;
+    header.classList.add('settings-block-head');
     header.dataset.text = [t('custom.title'), newProvider.textContent].join(' ');
     const summary = el('p', 'set-desc', t('common.loading'));
     summary.setAttribute('role', 'status');

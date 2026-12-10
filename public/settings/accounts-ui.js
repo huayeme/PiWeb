@@ -21,6 +21,7 @@ export const PiAccountsUI = (() => {
       const addBtn = ui.components.button(t('acc.add'));
       const reloadBtn = ui.components.button(t('acc.refresh'));
       const {item} = ui.components.field(title, {inline:true, control:ui.components.toolbar(addBtn, reloadBtn)});
+      item.classList.add('settings-block-head');
       item.dataset.text = [title, t('acc.title'), 'account', t('acc.login'), t('acc.logout'), t('acc.provider'), 'api key', t('acc.kind.oauth'), addBtn.textContent, reloadBtn.textContent].join(' ');
       item.append(list);
       group.append(item);

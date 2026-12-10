@@ -27,7 +27,7 @@ export const PiSettingsUI = (() => {
     const optLabel = (s, o) => s.labels?.[String(o)] ?? String(o);
 
     function buildRow(s, rebuildAll) {
-      const inline = ['switch', 'number', 'model', 'provider'].includes(s.type);
+      const inline = ['switch', 'number', 'model', 'provider'].includes(s.type) || (s.type === 'select' && !s.optionDetails);
       const description = s.key !== 'shellPath' && ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
       const {item,head,control:ctl}=ui.components.field(s.label,{inline,description});
       if (inline) {
@@ -564,11 +564,7 @@ export const PiSettingsUI = (() => {
       const password = ui.components.button(t('site.changePassword'));
       const {item} = ui.components.field(t('site.password'), {inline:true, control:password});
       item.dataset.text = [t('site.security'), t('site.password'), password.textContent].join(' ');
-      const logout = ui.components.button(t('site.logout'), {kind:'danger'});
-      const {item:logoutRow} = ui.components.field(t('site.loginStatus'), {inline:true, control:logout});
-      logoutRow.dataset.text = [t('site.loginStatus'), t('site.logout')].join(' ');
-      logout.onclick = () => logoutFromSite(logout);
-      group.append(item, logoutRow);
+      group.append(item);
 
       password.onclick = () => {
         const page = pageHost.push({ title: t('site.changePassword') });
@@ -799,7 +795,7 @@ export const PiSettingsUI = (() => {
       resetList.hidden = true;
       resetRow.append(resetStatus, resetList);
       rowGroups.get('reset').append(resetRow);
-      if (target?.page) select(pageById.get(target.page), {focus:false});
+      if (target?.page && pageById.has(target.page)) select(pageById.get(target.page), {focus:false});
       else applySearch();
       const initialFocus = compact.matches ? (target?.page ? detailTitle : windowTitle) : buttons.get(selected.id);
       dismissSettingsOverlay = open({focus:initialFocus, fallback:()=>$('#nav')});
