@@ -21,10 +21,14 @@ function readConfigFile(configPath) {
   return { exists: true, data: parsed };
 }
 
-function parsePort(value, source) {
+function parsePort(value, source, { allowZero = false } = {}) {
+  if (typeof value === 'string' && !value.trim()) {
+    throw new Error(`Invalid port (${source}): empty value. Expected an integer between ${allowZero ? 0 : 1} and 65535.`);
+  }
   const num = Number(value);
-  if (!Number.isInteger(num) || num < 1 || num > 65535) {
-    throw new Error(`Invalid port (${source}): ${value}. Expected an integer between 1 and 65535.`);
+  const min = allowZero ? 0 : 1;
+  if (typeof value === 'boolean' || value === null || !Number.isInteger(num) || num < min || num > 65535) {
+    throw new Error(`Invalid port (${source}): ${value}. Expected an integer between ${min} and 65535.`);
   }
   return num;
 }
@@ -53,7 +57,7 @@ export function loadInstanceConfig(projectDir, env = process.env) {
     : data.host !== undefined ? parseHost(data.host, 'piweb.config.json: host') : '127.0.0.1';
 
   const port = env.PORT !== undefined
-    ? parsePort(env.PORT, 'PORT')
+    ? parsePort(env.PORT, 'PORT', { allowZero: true })
     : data.port !== undefined ? parsePort(data.port, 'piweb.config.json: port') : 5599;
 
   const dataDir = env.PIWEB_DATA_DIR !== undefined

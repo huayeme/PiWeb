@@ -40,6 +40,9 @@ test('reads piweb.config.json and resolves relative directories, with env overri
   const overridden = loadInstanceConfig(dir, { PORT: '5700', HOST: '127.0.0.3' });
   assert.equal(overridden.port, 5700);
   assert.equal(overridden.host, '127.0.0.3');
+
+  const ephemeral = loadInstanceConfig(dir, { PORT: '0' });
+  assert.equal(ephemeral.port, 0);
 });
 
 test('rejects invalid JSON or invalid port in piweb.config.json', t => {
@@ -49,6 +52,10 @@ test('rejects invalid JSON or invalid port in piweb.config.json', t => {
 
   fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 99999 }));
   assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/);
+
+  fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 0 }));
+  assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/);
+  assert.throws(() => loadInstanceConfig(dir, { PORT: '' }), /Invalid port/);
 });
 
 test('instance lock blocks live duplicate processes and cleans up stale locks', t => {

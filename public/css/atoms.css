@@ -57,7 +57,7 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .ui-search-field>input,.ui-search-clear{grid-area:1/1}
 .ui-search-field>input[type="search"]{width:100%;min-width:0;height:var(--control-height);padding-inline:calc(var(--space-10) + var(--action-icon)) calc(var(--action-size) + var(--space-4));border-radius:var(--radius-control);border:1px solid transparent;outline:0;background:var(--fill);color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);-webkit-appearance:none;appearance:none;transition:background .16s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease)}
 .ui-search-field>input[type="search"]::-webkit-search-cancel-button{display:none}
-.ui-search-field>input[type="search"]:not(:disabled):hover{background:var(--hover)}
+.ui-search-field>input[type="search"]:not(:disabled,:focus):hover{background:var(--hover)}
 .ui-search-field>input[type="search"]:focus{background:var(--card);box-shadow:var(--ring)}
 .ui-search-clear{place-self:center end;margin-inline-end:var(--space-1)}
 .ui-search-glyph{position:absolute;inset-inline-start:var(--space-6);display:grid;place-items:center;pointer-events:none;color:var(--dim)}

@@ -25,15 +25,18 @@ async function listen(t, server) {
 
 function browser(origin) {
   const cookies = new Map();
+  let csrfCookie = 'csrf';
   return async (path, { data, csrf = true, headers = {} } = {}) => {
     const requestHeaders = new Headers(headers);
     requestHeaders.set('cookie', [...cookies].map(([name, value]) => `${name}=${value}`).join('; '));
     if (data !== undefined) requestHeaders.set('content-type', 'application/json');
-    if (data !== undefined && csrf && cookies.has('csrf')) requestHeaders.set('x-csrf-token', cookies.get('csrf'));
+    if (data !== undefined && csrf && cookies.has(csrfCookie)) requestHeaders.set('x-csrf-token', cookies.get(csrfCookie));
     const response = await fetch(origin + path, {
       method: data === undefined ? 'GET' : 'POST', headers: requestHeaders,
       body: JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
     });
+    const nextCsrfCookie = response.headers.get('x-pi-csrf-cookie');
+    if (nextCsrfCookie) csrfCookie = nextCsrfCookie;
     for (const header of response.headers.getSetCookie()) {
       const eq = header.indexOf('=');
       cookies.set(header.slice(0, eq), header.slice(eq + 1).split(';', 1)[0]);
@@ -318,7 +321,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const form = picker.getByRole('form', {name:'打开其他工作区'});
     const input = form.getByRole('textbox', {name:'工作区路径'});
     const open = form.getByRole('button', {name:'打开', exact:true});
-    assert.equal(await input.getAttribute('placeholder'), '/home/…');
+    assert.equal(await input.getAttribute('placeholder'), '输入或选择目录路径');
     assert.equal(await form.textContent(), '打开');
     const checkAlignment = async () => {
       const field = await input.boundingBox(), button = await open.boundingBox();
@@ -355,7 +358,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await notice.getByText('请输入工作区路径', {exact:true}).waitFor();
     await field.fill(missing);
     await field.press('Enter');
-    await notice.getByText(`目录不存在：${missing}`, {exact:true}).waitFor();
+    const confirm = left.getByRole('dialog', {name:'新建目录'});
+    await confirm.waitFor();
+    await confirm.getByRole('button', {name:'取消', exact:true}).click();
+    await confirm.waitFor({state:'detached'});
     assert.deepEqual(attempts, []);
     assert.equal(await field.inputValue(), missing);
     assert.equal(await field.evaluate(node => node === document.activeElement), true);
@@ -590,7 +596,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const group = button.closest('.set-group');
       const separator = getComputedStyle(group.querySelector('.set-item + .set-item'), '::before');
       return [style(sidebar).backgroundColor === style(body).backgroundColor, style(group).borderTopWidth,
-        getComputedStyle(body, '::-webkit-scrollbar-button').display, separator.content];
+        getComputedStyle(body, '::-webkit-scrollbar').display, separator.content];
     });
     assert.deepEqual(appearance, [true, '0px', 'none', 'none']);
     const [themeSaved] = await Promise.all([
@@ -617,7 +623,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await unsaved.getByRole('button', {name:'继续编辑'}).click();
     await save.waitFor();
     assert.equal(await category('常规与外观').getAttribute('aria-current'), 'page');
-    assert.equal(await content.locator('[data-key="images.blockImages"]').evaluate(row => getComputedStyle(row, '::before').content), '""');
+    assert.equal(await content.locator('[data-key="images.blockImages"]').evaluate(row => getComputedStyle(row, '::before').content), 'none');
     await category('模型与服务商').click();
     await add.waitFor();
     await defaults.waitFor();
@@ -834,54 +840,40 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     } finally { await left.setViewportSize(viewport); }
   });
 
-  await t.test('conversation settings separate member, model, and session controls on mobile', async () => {
+  await t.test('conversation settings expose AI and model controls and session menu exports JSON on mobile', async () => {
     const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
-    const sidebar = left.locator('#side');
-    const current = sidebar.locator('.session-row:has(.sess[aria-current="true"])');
-    const trigger = current.getByRole('button', {name:/^会话操作：/});
-    const dialog = left.getByRole('dialog', {name:'成员与会话设置', exact:true});
-    const nav = dialog.getByRole('navigation', {name:'设置分类'});
-    const category = name => nav.getByRole('button', {name, exact:true});
-    const goBack = dialog.getByRole('button', {name:'返回', exact:true});
-    await left.locator('#nav').click();
-    await trigger.click();
-    await current.getByRole('button', {name:'会话设置', exact:true}).click();
-    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['成员', '模型与权限', '会话操作']);
-    assert.equal(await nav.locator('[aria-current]').count(), 0);
-    assert.equal(await category('成员').evaluate(el => el.getBoundingClientRect().height), 36);
-    assert.equal(await dialog.locator('.sheet-title').evaluate(el => el === document.activeElement), true);
-    assert.ok(await dialog.locator('.set-group').evaluateAll(groups =>
-      groups.length > 0 && groups.every(group => getComputedStyle(group).borderTopWidth === '0px')));
-    const ai = dialog.locator('[data-member-id="ai"]');
-    const human = dialog.locator('[data-member-id="user"]');
-    const prompt = dialog.getByRole('textbox', {name:'角色提示词', exact:true});
-    const save = dialog.getByRole('button', {name:'保存成员、模型与权限设置', exact:true});
-    assert.equal(await save.isVisible(), false);
-    await category('成员').click();
-    await ai.waitFor();
-    assert.equal(await save.isVisible(), true);
-    assert.equal(await ai.getAttribute('aria-pressed'), 'true');
-    await human.click();
-    assert.equal(await human.getAttribute('aria-pressed'), 'true');
-    await dialog.getByRole('switch', {name:'显示头像', exact:true}).waitFor();
-    const body = dialog.locator('.settings-layout > .sheet-body');
-    assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    assert.equal(await prompt.isVisible(), false);
-    await goBack.click();
-    await category('模型与权限').click();
-    await prompt.waitFor();
-    assert.equal(await human.isVisible(), false);
-    assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    await left.keyboard.press('Escape');
-    await category('会话操作').click();
-    assert.equal(await save.isVisible(), false);
-    const exportJson = dialog.getByRole('button', {name:'导出 JSON', exact:true});
-    const [download] = await Promise.all([left.waitForEvent('download'), exportJson.click()]);
-    assert.match(download.suggestedFilename(), /\.json$/);
-    await dialog.getByRole('button', {name:'关闭', exact:true}).click();
-    await dialog.waitFor({state:'hidden'});
-    await left.setViewportSize(viewport);
+    try {
+      const sidebar = left.locator('#side');
+      const current = sidebar.locator('.session-row:has(.sess[aria-current="true"])');
+      const trigger = current.getByRole('button', {name:/^会话操作：/});
+      const dialog = left.getByRole('dialog', {name:'会话设置', exact:true});
+      await left.locator('#nav').click();
+      await trigger.click();
+      await current.getByRole('button', {name:'会话设置', exact:true}).click();
+      await dialog.waitFor();
+      assert.equal(await dialog.getByRole('navigation').count(), 0);
+      assert.equal(await dialog.locator('.sheet-title').evaluate(el => el === document.activeElement), true);
+      assert.ok(await dialog.locator('.set-group').evaluateAll(groups =>
+        groups.length > 0 && groups.every(group => getComputedStyle(group).borderTopWidth === '0px')));
+      assert.deepEqual(await dialog.getByRole('heading', {level:3}).allTextContents(), ['AI 设定', '模型与权限']);
+      const name = dialog.getByRole('textbox', {name:'名称', exact:true});
+      const prompt = dialog.getByRole('textbox', {name:'角色提示词', exact:true});
+      const save = dialog.getByRole('button', {name:'保存设置', exact:true});
+      await name.waitFor();
+      await prompt.waitFor();
+      assert.equal(await save.isVisible(), true);
+      assert.equal(await save.isDisabled(), true);
+      const body = dialog.locator(':scope > .sheet-body');
+      assert.equal(await body.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+      await dialog.getByRole('button', {name:'关闭', exact:true}).click();
+      await dialog.waitFor({state:'hidden'});
+      await left.locator('#nav').click();
+      await trigger.click();
+      const exportJson = current.getByRole('button', {name:'导出 JSON', exact:true});
+      const [download] = await Promise.all([left.waitForEvent('download'), exportJson.click()]);
+      assert.match(download.suggestedFilename(), /\.json$/);
+    } finally { await left.setViewportSize(viewport); }
   });
 
   await t.test('in-app update shows reported stages and recovers from temporary disconnection', async () => {

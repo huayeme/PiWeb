@@ -21,7 +21,7 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
   input.addEventListener('input', () => inputEvents++);
   const button = {setAttribute() {}, classList:{add() {}, remove() {}}};
   const detail = {setAttribute() {}}, hint = {}, action = {};
-  const dialog = {open:false, close() { this.open = false; }};
+  const dialog = {open:false, dataset:{}, close() { this.open = false; }};
   const foot = {append(node) { assert.equal(node, action); }};
   const panel = {dialog, foot, heading:{focus() {}}, body:{append() {}}, open() { dialog.open = true; }};
   let onClose;
