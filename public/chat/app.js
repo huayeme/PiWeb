@@ -69,7 +69,7 @@ function placePanel(panel, anchor, { above = false, matchWidth = false, exactWid
     panel.style.width = `${Math.min(width, Math.max(a.width, natural))}px`;
   }
   const w = panel.offsetWidth, h = panel.offsetHeight;
-  const below = a.bottom + 8, upper = a.top - h - 8;
+  const below = a.bottom + 6, upper = a.top - h - 6;
   const y = above ? (upper >= top ? upper : below) : (below + h <= top + height ? below : upper);
   const targetLeft = align === 'end' ? a.right - w : a.left;
   panel.style.left = `${Math.max(left, Math.min(targetLeft, left + width - w))}px`;
@@ -368,11 +368,11 @@ const openMenu = async (query) => {
   modelQuery = query || "";
   $("#picker").classList.add("open");
   renderModelMenu();
-  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
+  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true });
   $("#model").setAttribute("aria-expanded", "true");
 
   if (!models.length) await loadModels();
-  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
+  placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true });
 };
 const closeMenu = () => {
   const menu = $("#modelMenu"), trigger = $("#model");

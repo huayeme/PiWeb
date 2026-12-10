@@ -8,7 +8,7 @@ export const PiUserMember = (() => {
   let image=who.querySelector('img[data-member-avatar]');
   if(!member.avatar){image?.remove();who.classList.remove('avatar-ready');}
   else {if(!image){image=document.createElement('img');image.dataset.memberAvatar='true';image.alt=member.name;image.className='avatar-picture';image.onload=()=>who.classList.add('avatar-ready');image.onerror=()=>who.classList.remove('avatar-ready');who.prepend(image);}if(image.getAttribute('src')!==member.avatar)image.src=member.avatar;}
-  const body=who.parentElement?.querySelector('.body');if(body){let label=body.querySelector(':scope > .speaker-name[data-human-member]');if(member.name&&member.name!==t('chat.userName')){if(!label){label=document.createElement('div');label.className='speaker-name';label.dataset.humanMember='true';body.prepend(label);}if(label.textContent!==member.name)label.textContent=member.name;}else label?.remove();}
+  who.parentElement?.querySelector('.body > .speaker-name[data-human-member]')?.remove();
  }
  const accountName=document.getElementById('sidebarAccountName');
  const accountHost=document.querySelector('.sidebar-account-avatar');

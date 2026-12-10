@@ -302,7 +302,7 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     panel.append(stats);
     document.body.appendChild(panel);
     anchor.setAttribute("aria-expanded", "true");
-    placePanel(panel, anchor, { above: true, exactWidth: true });
+    placePanel(panel, anchor, { exactWidth: true });
     requestAnimationFrame(() => panel.classList.add("in"));
     metaTimePop = panel; metaTimeFor = anchor;
   }
