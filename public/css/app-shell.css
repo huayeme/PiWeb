@@ -253,7 +253,7 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 #chat details.step-group .step-group-chevron svg{width:16px;height:16px;display:block}
 #chat details.step-group[open]>.step-group-summary .step-group-chevron{transform:rotate(180deg)}
 #chat details.step-group>.step-group-summary:hover .step-group-chevron{color:var(--fg)}
-#chat details.step-group>.step-group-items{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3);background:transparent}
+#chat details.step-group>.step-group-items{display:flex;flex-direction:column;gap:var(--space-5);padding:var(--space-5);background:transparent}
 #chat details.step-group>.step-group-items>details{border:0;border-radius:var(--radius-control);background:transparent;transition:background .16s var(--ease)}
 #chat details.step-group>.step-group-items>details[open]{background:var(--code);padding-bottom:var(--space-1)}
 #chat details.step-group>.step-group-items>details[open] pre{background:var(--card)}
