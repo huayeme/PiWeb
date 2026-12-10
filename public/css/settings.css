@@ -211,9 +211,6 @@
 .settings-sheet .settings-searching .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:var(--space-8);padding-block-start:0;border-top:0}
 .settings-sheet .settings-content>.set-sec>.set-group{border:0;border-radius:0;background:transparent}
 .settings-sheet .settings-content>.set-sec>.set-group>.set-item{border-radius:0}
-@media(min-width:761px) and (pointer:fine){
- .settings-nav-icon svg{width:1rem;height:1rem}
-}
 @media(max-width:760px){
  .settings-sheet .settings-content{--preference-row-block:var(--space-4)}
  .settings-layout{display:flex;flex-direction:column}
