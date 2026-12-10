@@ -67,12 +67,12 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--status-color,var(--green)) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @media(prefers-reduced-motion:reduce){#status.busy::before{animation:none}}
 #status.notice{color:var(--fg)}
-#total{margin-left:auto;padding:var(--space-1) var(--space-4);border-radius:var(--radius-xs);font-size:var(--fs-micro);color:var(--dim);background:var(--fill);cursor:pointer;max-width:100%;overflow-wrap:anywhere;transition:color .16s var(--ease),background .16s var(--ease)}
+#total{display:inline-flex;align-items:center;height:26px;margin-left:auto;padding:0 var(--space-4);border-radius:var(--radius-sm);font-size:var(--fs-micro);color:var(--dim);background:var(--fill);cursor:pointer;max-width:100%;overflow-wrap:anywhere;transition:color .16s var(--ease),background .16s var(--ease)}
 #total[hidden]{display:none}
-#total:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 11%,transparent)}
-#statusbar .conversation-actions{display:flex;align-items:center;gap:var(--space-4);margin-left:auto;flex:none}
-#statusbar :is(#open-chat-management),#statusbar #treePreviewToggle{margin:calc(var(--space-3)*-1) 0;width:32px;height:32px;padding:var(--space-3);border-radius:var(--radius-xs);flex:none;color:var(--dim)}
-#statusbar :is(#open-chat-management) svg,#statusbar #treePreviewToggle svg{width:18px;height:18px}
+#total:hover{color:var(--fg);background:var(--hover)}
+#statusbar .conversation-actions{display:flex;align-items:center;gap:var(--space-3);margin-left:auto;flex:none}
+#statusbar :is(#open-chat-management),#statusbar #treePreviewToggle{margin:0;width:26px;height:26px;padding:0;border-radius:var(--radius-sm);flex:none;color:var(--dim)}
+#statusbar :is(#open-chat-management) svg,#statusbar #treePreviewToggle svg{width:16px;height:16px}
 #statusbar :is(#open-chat-management)[aria-expanded="true"],#statusbar #treePreviewToggle[aria-expanded="true"]{color:var(--blue);background:var(--fill)}
 #statusbar #total{margin-left:0}
 
