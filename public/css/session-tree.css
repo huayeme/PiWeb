@@ -33,11 +33,13 @@
 .tree-message[aria-pressed="true"]{color:var(--fg);background:var(--fill);border-radius:var(--radius-control)}
 .tree-message[aria-pressed="true"]:not(:disabled):hover{background:var(--hover)}
 .tree-message:focus-visible{box-shadow:var(--ring)}
-.tree-role{display:inline-grid;place-items:center;width:24px;height:24px;box-sizing:border-box;border-radius:var(--radius-circle);background:var(--fill);color:var(--dim);flex:none}
+.tree-role{display:inline-grid;place-items:center;width:18px;height:18px;box-sizing:border-box;color:var(--dim);flex:none}
 .tree-role svg{width:14px;height:14px}
-.tree-role-user{color:var(--dim);background:var(--fill)}
-.tree-role-ai{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}
-.tree-role-tool{color:var(--faint);background:transparent}
+.tree-role-user{color:var(--dim)}
+.tree-role-ai{color:color-mix(in srgb,var(--blue) 82%,var(--dim))}
+.tree-role-tool{color:var(--faint)}
+.tree-role-tool svg{width:12px;height:12px}
+.tree-role-tool + .tree-summary{color:var(--dim);font-size:var(--fs-caption)}
 .tree-summary{flex:1;min-width:0;font-size:var(--fs-control);line-height:var(--lh-control);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 .tree-current{flex:none;color:var(--blue);font-size:var(--fs-micro);font-weight:500;white-space:nowrap}
 .tree-fold-hint{font-size:var(--fs-micro);color:var(--faint);flex:none;white-space:nowrap}
