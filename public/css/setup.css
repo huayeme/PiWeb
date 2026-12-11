@@ -25,8 +25,8 @@ body.onboarding{padding:4rem var(--space-12);--radius-control:.875rem;--control-
 .onboard-step-actions{display:flex;align-items:center;gap:var(--space-4)}
 .onboard-step-actions>*{flex:1 1 0;min-width:0;height:var(--control-height);min-height:var(--control-height);margin:0}
 
-/* Keep the vendor hover border from overriding the shared text field. */
-.onboarding .txt:hover:not(:focus):not([aria-invalid="true"]){border-color:transparent}
+/* Keep the vendor hover border aligned with the shared text field hover. */
+.onboarding .txt:hover:not(:focus):not([aria-invalid="true"]){border-color:var(--line-strong)}
 .onboarding .ui-primary{position:relative;width:100%;height:var(--control-height)}
 /* Busy: the label steps aside for an in-place spinner, so the button keeps its size. */
 .onboarding .ui-primary[aria-busy='true']{opacity:1;color:transparent}

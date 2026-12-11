@@ -14,11 +14,12 @@ export const PiCustomProviders = (() => {
     const el = ui.element;
     const newProvider = c.button(t('custom.addProvider'), {onClick:() => editor(null)});
     const header = c.field(t('custom.title'), {inline:true, control:newProvider}).item;
-    header.classList.add('settings-block-head');
+    header.classList.add('settings-block-head', 'custom-provider-block');
     header.dataset.text = [t('custom.title'), newProvider.textContent].join(' ');
-    const summary = el('p', 'set-desc', t('common.loading'));
+    const listWrap = el('div', 'custom-provider-list');
+    const summary = el('p', 'set-note custom-provider-empty', t('common.loading'));
     summary.setAttribute('role', 'status');
-    header.append(summary);
+    header.append(summary, listWrap);
     group.append(header);
 
     async function call(data) {
@@ -32,24 +33,27 @@ export const PiCustomProviders = (() => {
     }
 
     function renderList(providers) {
-      for (const row of [...group.children]) if (row !== header) row.remove();
+      listWrap.replaceChildren();
       summary.hidden = !!providers.length;
+      listWrap.hidden = !providers.length;
       summary.textContent = providers.length ? '' : t('custom.empty');
+      const searchParts = [t('custom.title'), newProvider.textContent];
       for (const provider of providers) {
-        const row = el('button', 'set-item dlg-provider');
+        const row = el('button', 'dlg-provider');
         row.type = 'button';
         row.dataset.providerId = provider.id;
         const copy = el('span', 'dlg-provider-copy');
         const detail = [apiLabel(provider.api), t('custom.count', {count:provider.models.length})].join(' · ');
-        copy.append(el('span', 'set-label', provider.name), el('span', 'set-note', detail));
+        copy.append(el('span', 'dlg-provider-name', provider.name), el('span', 'dlg-provider-meta', detail));
         const arrow = el('span', 'dlg-provider-arrow');
         arrow.innerHTML = ui.icons.chevronRight;
         arrow.setAttribute('aria-hidden', 'true');
         row.append(copy, arrow);
-        row.dataset.text = [t('custom.title'), provider.name, detail, ...provider.models.flatMap(m => [m.id, m.name])].join(' ');
+        searchParts.push(provider.name, detail, ...provider.models.flatMap(m => [m.id, m.name]).filter(Boolean));
         row.onclick = () => editor(provider);
-        group.append(row);
+        listWrap.append(row);
       }
+      header.dataset.text = searchParts.join(' ');
       onListChange();
     }
     call().then(result => renderList(result.providers)).catch(error => { summary.textContent = error.message; });
@@ -104,11 +108,13 @@ export const PiCustomProviders = (() => {
       }
       let name, api, baseUrl, apiKey, addModel;
       function syncModelFields() {
-        for (const key of [...fields.keys()]) if (/^model(?:Id|Name)-\d+$/.test(key)) fields.delete(key);
+        for (const key of [...fields.keys()]) if (/^model(?:Id|Name|ContextWindow|MaxTokens|Input|Reasoning)-\d+$/.test(key)) fields.delete(key);
         modelInputs.forEach((entry, index) => {
           const pairs = [
             [`modelId-${index}`, entry.id, entry.idField],
             [`modelName-${index}`, entry.name, entry.nameField],
+            [`modelContextWindow-${index}`, entry.contextWindow, entry.contextField],
+            [`modelMaxTokens-${index}`, entry.maxTokens, entry.maxTokensField],
           ];
           for (const [key, control, meta] of pairs) {
             control.id = `custom-provider-${key}`;
@@ -117,6 +123,7 @@ export const PiCustomProviders = (() => {
             control.setAttribute('aria-describedby', meta.error.id);
             fields.set(key, {error:meta.error, control});
           }
+          if (entry.badge) entry.badge.textContent = `#${index + 1}`;
           if (entry.remove) entry.remove.hidden = modelInputs.length <= 1;
         });
         addModel.disabled = busy || modelInputs.length >= 100;
@@ -141,6 +148,7 @@ export const PiCustomProviders = (() => {
           field('apiKey', t(current?.hasKey ? 'site.apiKey' : 'custom.optionalApiKey'), apiKey, {secret:true, hint:current?.hasKey ? t('custom.keepKey') : undefined}).item);
         const models = section(t('custom.models'));
         const rows = models.lastElementChild;
+        rows.classList.add('custom-provider-model-list');
         const modelNote = el('p', 'set-err'); modelNote.hidden = true;
         addModel = c.button(t('custom.addModel'), {onClick:() => {
           appendModel().focus(); changed();
@@ -150,14 +158,10 @@ export const PiCustomProviders = (() => {
         fields.set('models', {error:modelNote, control:addModel});
         function appendModel(model) {
           const index = modelInputs.length;
-          const row = el('div', 'set-item custom-provider-model-row');
-          const id = input(model?.id ?? '', 256, {mono:true});
-          id.readOnly = Boolean(model);
-          const displayName = input(model?.name ?? '', 100);
-          const idField = field(`modelId-${index}`, t('custom.modelId'), id, {required:true});
-          const nameField = field(`modelName-${index}`, t('custom.modelName'), displayName);
-          const grid = c.formGrid(idField.item, nameField.item);
-          row.append(grid);
+          const row = el('div', 'custom-provider-model-card');
+          const cardHead = el('div', 'custom-provider-model-head');
+          const badge = el('span', 'custom-provider-model-index', `#${index + 1}`);
+          cardHead.append(badge);
           let remove = null;
           if (!model) {
             remove = el('button', 'ui-icon custom-provider-model-remove');
@@ -174,10 +178,60 @@ export const PiCustomProviders = (() => {
               onEdit();
               (modelInputs[Math.min(at, modelInputs.length - 1)]?.id || addModel).focus();
             };
-            row.append(remove);
+            cardHead.append(remove);
           }
+
+          const id = input(model?.id ?? '', 256, {mono:true});
+          id.readOnly = Boolean(model);
+          const displayName = input(model?.name ?? '', 100);
+          const idField = field(`modelId-${index}`, t('custom.modelId'), id, {required:true});
+          const nameField = field(`modelName-${index}`, t('custom.modelName'), displayName);
+          const grid = c.formGrid(idField.item, nameField.item);
+
+          const caps = el('div', 'custom-provider-caps');
+          caps.setAttribute('role', 'group');
+          caps.setAttribute('aria-label', t('custom.capabilities'));
+          const textCap = el('span', 'custom-provider-cap custom-provider-cap-fixed');
+          textCap.innerHTML = `<span class="custom-provider-cap-icon" aria-hidden="true">${ui.icons.check}</span><span>${ui.escape(t('custom.capText'))}</span>`;
+          textCap.setAttribute('aria-disabled', 'true');
+          const makeCap = (label, checked) => {
+            const btn = el('button', 'custom-provider-cap');
+            btn.type = 'button';
+            btn.innerHTML = `<span class="custom-provider-cap-icon" aria-hidden="true">${ui.icons.check}</span><span>${ui.escape(label)}</span>`;
+            const set = value => {
+              btn.classList.toggle('on', value);
+              btn.setAttribute('aria-pressed', String(value));
+            };
+            set(checked);
+            btn.onclick = () => {
+              if (busy) return;
+              set(btn.getAttribute('aria-pressed') !== 'true');
+              onEdit();
+            };
+            return btn;
+          };
+          const imageCap = makeCap(t('custom.capImage'), Array.isArray(model?.input) && model.input.includes('image'));
+          const reasoningCap = makeCap(t('custom.capReasoning'), model?.reasoning === true);
+          caps.append(textCap, imageCap, reasoningCap);
+          const capField = c.field(t('custom.capabilities'), {control:caps});
+          capField.item.classList.add('custom-provider-cap-field');
+
+          const contextWindow = input(model?.contextWindow ? String(model.contextWindow) : '', 9, {mono:true});
+          contextWindow.inputMode = 'numeric';
+          contextWindow.placeholder = t('custom.defaultContext');
+          const maxTokens = input(model?.maxTokens ? String(model.maxTokens) : '', 9, {mono:true});
+          maxTokens.inputMode = 'numeric';
+          maxTokens.placeholder = t('custom.defaultMaxTokens');
+          const contextField = field(`modelContextWindow-${index}`, t('custom.contextWindow'), contextWindow);
+          const maxTokensField = field(`modelMaxTokens-${index}`, t('custom.maxTokens'), maxTokens);
+          const limitsGrid = c.formGrid(contextField.item, maxTokensField.item);
+
+          row.append(cardHead, grid, capField.item, limitsGrid);
           rows.append(row);
-          modelInputs.push({id, name:displayName, idField, nameField, row, remove});
+          modelInputs.push({
+            id, name:displayName, image:imageCap, reasoning:reasoningCap, contextWindow, maxTokens,
+            idField, nameField, contextField, maxTokensField, row, badge, remove,
+          });
           syncModelFields();
           return id;
         }
@@ -185,9 +239,20 @@ export const PiCustomProviders = (() => {
         baseline = JSON.stringify(draft());
         changed();
       }
+      function parseIntInput(raw) {
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+      }
       function draft() {
         return {id:current?.id, revision:current?.revision, name:name.value, api:api.value,
-          baseUrl:baseUrl.value, apiKey:apiKey.value, models:modelInputs.map(m => ({id:m.id.value, name:m.name.value}))};
+          baseUrl:baseUrl.value, apiKey:apiKey.value, models:modelInputs.map(m => ({
+            id:m.id.value, name:m.name.value,
+            input:m.image.getAttribute('aria-pressed') === 'true' ? ['text', 'image'] : ['text'],
+            reasoning:m.reasoning.getAttribute('aria-pressed') === 'true',
+            contextWindow:parseIntInput(m.contextWindow.value),
+            maxTokens:parseIntInput(m.maxTokens.value),
+          }))};
       }
       const dirty = () => JSON.stringify(draft()) !== baseline;
       function changed() { save.disabled = busy || !dirty(); }
@@ -219,18 +284,18 @@ export const PiCustomProviders = (() => {
         clearErrors();
         const data = draft();
         // Empty new rows are placeholders and are not written.
-        while (data.models.length > 1 && !data.models.at(-1).id && !data.models.at(-1).name) data.models.pop();
+        const isEmptyDraftModel = m => !m.id && !m.name && !m.input.includes('image') && !m.reasoning && m.contextWindow === null && m.maxTokens === null;
+        while (data.models.length > 1 && isEmptyDraftModel(data.models.at(-1))) data.models.pop();
         lock(true); note.textContent = t('prompt.saving');
-        let invalidControl;
+        let invalidControl, saved = false;
         try {
           const result = await call(data);
           current = result.providers.find(p => p.id === result.id);
-          view.heading.textContent = t('custom.editProvider');
-          view.dialog.setAttribute('aria-label', view.heading.textContent);
           renderList(result.providers);
-          render();
-          note.textContent = t(result.pending ? 'custom.refreshPending' : 'custom.saved');
+          baseline = JSON.stringify(draft());
+          ui.showNotice(t(result.pending ? 'custom.refreshPending' : 'custom.saved'));
           void reloadModels();
+          saved = true;
         } catch (error) {
           const field = fields.get(error.field);
           if (field) {
@@ -242,7 +307,8 @@ export const PiCustomProviders = (() => {
           note.textContent = field ? t('custom.checkFields') : error.message;
         } finally {
           lock(false);
-          (invalidControl || view.heading).focus({preventScroll:!invalidControl});
+          if (saved) view.dialog.close();
+          else (invalidControl || view.heading).focus({preventScroll:!invalidControl});
         }
       };
       const beforeUnload = event => { if (dirty()) event.preventDefault(); };
@@ -250,8 +316,8 @@ export const PiCustomProviders = (() => {
       view.dialog.addEventListener('close', () => {
         window.removeEventListener('beforeunload', beforeUnload);
         view.back.remove();
-        const row = current && [...group.children].find(node => node.dataset.providerId === current.id);
-        (row && !row.hasAttribute('data-search-hidden') ? row : newProvider).focus({preventScroll:true});
+        const row = current && [...listWrap.children].find(node => node.dataset.providerId === current.id);
+        (row && !header.hasAttribute('data-search-hidden') ? row : newProvider).focus({preventScroll:true});
       }, {once:true});
       render(); view.open();
     }

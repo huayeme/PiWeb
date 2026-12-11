@@ -47,3 +47,65 @@ test('custom provider validation leaves existing configuration untouched', t => 
   assert.throws(() => store.save(input), {status:409});
   assert.equal(readFileSync(file, 'utf8'), '{broken');
 });
+
+test('custom provider model capabilities persist, clear, validate, and match Pi schema', async t => {
+  const {file, store} = fixture(t);
+  const {id, providers:[provider]} = store.save({
+    ...input,
+    models: [{
+      id: 'vision-reasoner',
+      name: 'Vision Reasoner',
+      input: ['text', 'image'],
+      reasoning: true,
+      contextWindow: 200000,
+      maxTokens: 32768,
+    }],
+  });
+  assert.deepEqual(provider.models, [{
+    id: 'vision-reasoner',
+    name: 'Vision Reasoner',
+    input: ['text', 'image'],
+    reasoning: true,
+    contextWindow: 200000,
+    maxTokens: 32768,
+  }]);
+
+  // Verify the written models.json loads cleanly through Pi's ModelRuntime with full capabilities.
+  const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
+  const rt = await ModelRuntime.create({ modelsPath: file, authPath: join(file, '..', 'auth.json') });
+  const piModel = rt.getModel(id, 'vision-reasoner');
+  assert.ok(piModel);
+  assert.deepEqual(piModel.input, ['text', 'image']);
+  assert.equal(piModel.reasoning, true);
+  assert.equal(piModel.contextWindow, 200000);
+  assert.equal(piModel.maxTokens, 32768);
+
+  // Validation rejects unsupported modalities, non-boolean reasoning, and non-positive token limits.
+  assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', input:['text', 'pdf']}]}), {field:'modelInput-0'});
+  assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', input:['image']}]}), {field:'modelInput-0'});
+  assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', reasoning:'yes'}]}), {field:'modelReasoning-0'});
+  assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', contextWindow:0}]}), {field:'modelContextWindow-0'});
+  assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', maxTokens:-10}]}), {field:'modelMaxTokens-0'});
+  assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', maxTokens:'abc'}]}), {field:'modelMaxTokens-0'});
+
+  // Toggling capabilities off and clearing limits removes them from models.json cleanly.
+  const {providers:[updated]} = store.save({
+    ...provider,
+    models: [{
+      id: 'vision-reasoner',
+      name: 'Vision Reasoner',
+      input: ['text'],
+      reasoning: false,
+      contextWindow: null,
+      maxTokens: '',
+    }],
+  });
+  assert.deepEqual(updated.models, [{
+    id: 'vision-reasoner',
+    name: 'Vision Reasoner',
+    input: ['text'],
+    reasoning: false,
+  }]);
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.providers[id].models, [{id:'vision-reasoner', name:'Vision Reasoner'}]);
+});

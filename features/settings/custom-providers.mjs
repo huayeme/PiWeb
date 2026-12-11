@@ -6,9 +6,13 @@ import { t } from '../../core/i18n.mjs';
 const prefix = 'piweb-custom-';
 export const isManagedProvider = id => /^piweb-custom-[0-9a-f-]{36}$/.test(id);
 const apis = new Set(['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']);
+const inputModalities = new Set(['text', 'image']);
+const maxTokenLimit = 100_000_000;
 const localKey = 'piweb-local';
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const text = (value, limit) => typeof value === 'string' && value.trim().length <= limit && !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : '';
+const positiveInt = value => Number.isSafeInteger(value) && value > 0 && value <= maxTokenLimit ? value : undefined;
+const normalizedInput = value => Array.isArray(value) && value.includes('image') ? ['text', 'image'] : ['text'];
 const invalid = (field, key = 'custom.invalid', status = 400) => { throw Object.assign(new Error(t(key)), {status, field}); };
 
 export function createCustomProviders(file) {
@@ -26,7 +30,11 @@ export function createCustomProviders(file) {
   function list(config = read()) {
     return Object.entries(config.providers).filter(([id, p]) => isManagedProvider(id) && object(p)).map(([id, p]) => ({
       id, revision:revision(p), name:p.name, api:p.api, baseUrl:p.baseUrl, hasKey:!!p.apiKey && p.apiKey !== localKey,
-      models:Array.isArray(p.models) ? p.models.filter(object).map(({id, name}) => ({id, name})) : [],
+      models:Array.isArray(p.models) ? p.models.filter(object).map(m => ({
+        id:m.id, name:m.name, input:normalizedInput(m.input), reasoning:m.reasoning === true,
+        ...(positiveInt(m.contextWindow) ? {contextWindow:m.contextWindow} : {}),
+        ...(positiveInt(m.maxTokens) ? {maxTokens:m.maxTokens} : {}),
+      })) : [],
     }));
   }
   function save(body) {
@@ -64,6 +72,26 @@ export function createCustomProviders(file) {
       const next = {...saved, id:modelId};
       if (displayName) next.name = displayName;
       else delete next.name;
+      if (model?.input !== undefined) {
+        if (!Array.isArray(model.input) || !model.input.length || !model.input.every(m => typeof m === 'string' && inputModalities.has(m)) || !model.input.includes('text')) {
+          invalid(`modelInput-${index}`);
+        }
+        if (model.input.includes('image')) next.input = ['text', 'image'];
+        else delete next.input;
+      }
+      if (model?.reasoning !== undefined) {
+        if (typeof model.reasoning !== 'boolean') invalid(`modelReasoning-${index}`);
+        if (model.reasoning) next.reasoning = true;
+        else delete next.reasoning;
+      }
+      for (const [prop, fieldPrefix] of [['contextWindow', 'modelContextWindow'], ['maxTokens', 'modelMaxTokens']]) {
+        if (model?.[prop] === undefined) continue;
+        if (model[prop] === null || model[prop] === '') { delete next[prop]; continue; }
+        const parsed = typeof model[prop] === 'number' ? model[prop]
+          : typeof model[prop] === 'string' && /^\d+$/.test(model[prop].trim()) ? Number(model[prop].trim()) : NaN;
+        if (!positiveInt(parsed)) invalid(`${fieldPrefix}-${index}`, 'custom.invalidPositiveInt');
+        next[prop] = parsed;
+      }
       return next;
     });
     if (priorModels.some(m => !ids.has(m.id))) invalid('models', 'custom.keepModels');

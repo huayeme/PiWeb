@@ -100,7 +100,6 @@ function treeBranchStyles(nodes) {
         highlight.classList.add('tree-location-highlight');
         setTimeout(() => highlight.classList.remove('tree-location-highlight'), 1400);
       }
-      setStatus('notice', t('tree.viewingRoute'));
       panel.querySelector('.tree-return').disabled = false;
     } catch (e) { if (current()) setStatus('error', e.message); }
   }
@@ -254,7 +253,12 @@ function treeBranchStyles(nodes) {
       }
       const message = document.createElement('button');
       message.className = 'tree-message'; message.dataset.id = n.id;
-      const role = document.createElement('span'); role.className = 'tree-role' + (n.who === 'ai' ? ' tree-role-ai' : ''); role.textContent = n.who === 'ai' ? 'Pi' : n.who === 'you' ? t('tree.you') : '·';
+      const role = document.createElement('span');
+      const roleKind = n.who === 'ai' ? 'ai' : n.who === 'you' ? 'user' : 'tool';
+      role.className = `tree-role tree-role-${roleKind}`;
+      role.innerHTML = PiUI.icons[roleKind];
+      role.title = roleKind === 'ai' ? 'AI' : roleKind === 'user' ? t('tree.you') : t('tree.tool');
+      role.setAttribute('aria-label', role.title);
       const title = document.createElement('span'); title.className = 'tree-summary'; title.textContent = n.text; title.title = n.text;
       message.append(role, title);
       if (n.current) { const badge = document.createElement('span'); badge.className = 'tree-current'; badge.textContent = t('tree.currentBadge'); badge.title = t('tree.currentBadgeTitle'); message.append(badge); }

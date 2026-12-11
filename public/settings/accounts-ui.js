@@ -124,15 +124,16 @@ export const PiAccountsUI = (() => {
           const providers = list.filter(p => Boolean(p.status.configured) === configured);
           if (!providers.length) continue;
           const section = ui.components.section(t(title));
-          const rows = ui.components.group();
+          const rows = accEl('div', 'dlg-provider-list');
           for (const p of providers) {
             const kinds = [p.oauth ? 'oauth' : null, p.apiKey ? 'api_key' : null].filter(Boolean);
-            const b = accEl('button', 'set-item dlg-provider');
+            const b = accEl('button', 'dlg-provider');
             b.type = 'button';
             const label = accEl('span', 'dlg-provider-copy');
-            label.append(accEl('span', 'set-label', p.name), accEl('span', 'set-note', kinds.map(k => ACC_KIND[k]).join(' / ')));
+            label.append(accEl('span', 'dlg-provider-name', p.name), accEl('span', 'dlg-provider-meta', kinds.map(k => ACC_KIND[k]).join(' / ')));
             const arrow = accEl('span', 'dlg-provider-arrow');
             arrow.innerHTML = ui.icons.chevronRight;
+            arrow.setAttribute('aria-hidden', 'true');
             b.append(label, arrow);
             b.onclick = () => startLogin(p, kinds[0]);
             rows.append(b);

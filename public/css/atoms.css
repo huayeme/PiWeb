@@ -57,7 +57,6 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .ui-search-field>input,.ui-search-clear{grid-area:1/1}
 .ui-search-field>input[type="search"]{width:100%;min-width:0;height:var(--control-height);padding-inline:calc(var(--space-10) + var(--action-icon)) calc(var(--action-size) + var(--space-4));border-radius:var(--radius-control);border:1px solid transparent;outline:0;background:var(--fill);color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);-webkit-appearance:none;appearance:none;transition:background .16s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease)}
 .ui-search-field>input[type="search"]::-webkit-search-cancel-button{display:none}
-.ui-search-field>input[type="search"]:not(:disabled,:focus):hover{background:var(--hover)}
 .ui-search-field>input[type="search"]:focus{background:var(--card);box-shadow:var(--ring)}
 .ui-search-clear{place-self:center end;margin-inline-end:var(--space-1)}
 .ui-search-glyph{position:absolute;inset-inline-start:var(--space-6);display:grid;place-items:center;pointer-events:none;color:var(--dim)}
@@ -125,14 +124,14 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .step input::-webkit-outer-spin-button,.step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .step button svg{width:18px;height:18px;display:block}
 
-.sw{position:relative;width:36px;height:20px;padding:0;border-radius:var(--radius-pill);background:var(--fill);flex:0 0 auto;transition:background .22s var(--ease)}
+.sw{position:relative;width:46px;height:26px;padding:0;border-radius:var(--radius-pill);background:var(--fill);flex:0 0 auto;transition:background .22s var(--ease)}
 .sw i{
-  position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:var(--radius-circle);background:var(--switch-thumb);
+  position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:var(--radius-circle);background:var(--switch-thumb);
   box-shadow:var(--shadow-thumb);transition:transform .24s var(--ease);
 }
 .sw:disabled{opacity:.5;cursor:default}
 .sw[aria-checked="true"]{background:var(--green)}
-.sw[aria-checked="true"] i{transform:translateX(16px)}
+.sw[aria-checked="true"] i{transform:translateX(20px)}
 
 .chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
 .chip{min-height:var(--control-height);box-sizing:border-box;padding:var(--space-3) var(--space-6);border-radius:var(--radius-bubble);font-size:var(--fs-caption);background:var(--fill);color:var(--dim);font-family:var(--font);transition:background .16s var(--ease),color .16s var(--ease)}
@@ -312,8 +311,8 @@ body.chat-only .toast-host{--toast-top:.75rem}
 .ui-search-field>input[type="search"]:focus{border-color:var(--focus-border)}
 :is(.txt,.ta):not(.ui-guided-field *,[aria-invalid="true"]):focus{background:var(--card)}
 @media (hover:hover){
-  :is(.txt,.ta,.ui-search-field>input[type="search"]):not(.ui-guided-field *,.prompt-editor textarea,:disabled):hover:not(:focus),
-  .ui-guided-field:has(:is(.txt,.ta):hover:not(:disabled)):not(:focus-within){background:var(--hover)}
+  :is(.txt,.ta,.ui-search-field>input[type="search"]):not(.ui-guided-field *,:disabled,[aria-invalid="true"],[readonly]):hover:not(:focus),
+  .ui-guided-field:has(:is(.txt,.ta):hover:not(:disabled,[aria-invalid="true"],[readonly])):not(:focus-within){border-color:var(--line-strong)}
   .sel:not(:disabled):hover{background-color:var(--hover)}
   :is(.menu .item:not(.mention-row>.item),.global-search-option):is([aria-checked="true"],[aria-selected="true"],.sel):hover:not(:disabled){background:var(--hover)}
 }

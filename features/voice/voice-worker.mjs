@@ -9,7 +9,16 @@ const sherpa = createRequire(import.meta.url)('sherpa-onnx-node');
 const directory = process.argv[2];
 const cpu = { numThreads: Math.min(2, availableParallelism()), provider:'cpu', debug:0 };
 const windowSize = 512;
+const maxChunkSamples = 30 * rules.sampleRate;
+const minSignalPeak = 0.001;
 let recognizer, detector;
+
+function decodeChunk(samples) {
+  const stream = recognizer.createStream();
+  stream.acceptWaveform({ sampleRate:rules.sampleRate, samples });
+  recognizer.decode(stream);
+  return recognizer.getResult(stream).text.trim();
+}
 
 process.on('message', wav => {
   try {
@@ -19,32 +28,46 @@ process.on('message', wav => {
     });
     detector ??= new sherpa.Vad({
       ...cpu, sampleRate:rules.sampleRate,
-      sileroVad: { model:path.join(directory, assets.vad.name), threshold:.5, minSilenceDuration:.5, minSpeechDuration:.25, maxSpeechDuration:30, windowSize },
+      sileroVad: { model:path.join(directory, assets.vad.name), threshold:.3, minSilenceDuration:.5, minSpeechDuration:.15, maxSpeechDuration:30, windowSize },
     }, 32);
     detector.reset();
     detector.clear();
     process.send({ percent:0 });
     const length = (wav.length - rules.wavHeaderBytes) / rules.bytesPerSample;
-    const samples = new Float32Array(windowSize);
+    const pcm = new Float32Array(length);
+    let peak = 0, energy = 0;
+    for (let i = 0; i < length; i++) {
+      const sample = wav.readInt16LE(rules.wavHeaderBytes + i * rules.bytesPerSample) / 32768;
+      pcm[i] = sample;
+      const abs = Math.abs(sample);
+      if (abs > peak) peak = abs;
+      energy += sample * sample;
+    }
+    const rms = length ? Math.sqrt(energy / length) : 0;
+
+    // Boost quiet microphone recordings before VAD/ASR without amplifying pure silence.
+    if (peak > minSignalPeak && peak < 0.25) {
+      const gain = Math.min(10, 0.5 / peak);
+      for (let i = 0; i < length; i++) pcm[i] = Math.max(-1, Math.min(1, pcm[i] * gain));
+    }
+
     const texts = [];
+    let vadSegments = 0;
     const drain = () => {
       while (!detector.isEmpty()) {
         const segment = detector.front(false);
-        const stream = recognizer.createStream();
-        stream.acceptWaveform({ sampleRate:rules.sampleRate, samples:segment.samples });
-        recognizer.decode(stream);
-        texts.push(recognizer.getResult(stream).text.trim());
+        vadSegments++;
+        const text = decodeChunk(segment.samples);
+        if (text) texts.push(text);
         detector.pop();
       }
     };
     let nextPercent = 5;
     for (let i = 0; i < length; i += windowSize) {
       const end = Math.min(length, i + windowSize);
-      const part = samples.subarray(0, end - i);
-      for (let j = i; j < end; j++) part[j - i] = wav.readInt16LE(rules.wavHeaderBytes + j * rules.bytesPerSample) / 32768;
-      detector.acceptWaveform(part);
+      detector.acceptWaveform(pcm.slice(i, end));
       drain();
-      const percent = Math.min(95, Math.floor(end * 100 / length / 5) * 5);
+      const percent = Math.min(90, Math.floor(end * 100 / length / 5) * 5);
       if (percent >= nextPercent) {
         process.send({ percent });
         nextPercent = percent + 5;
@@ -52,6 +75,20 @@ process.on('message', wav => {
     }
     detector.flush();
     drain();
-    process.send({ text:texts.filter(Boolean).join(' ') });
+
+    // Fall back to direct SenseVoice decoding when VAD yields no text despite audible signal.
+    if (!texts.length && peak > minSignalPeak) {
+      process.send({ percent:95 });
+      for (let i = 0; i < length; i += maxChunkSamples) {
+        const text = decodeChunk(pcm.slice(i, Math.min(length, i + maxChunkSamples)));
+        if (text) texts.push(text);
+      }
+    }
+
+    const result = texts.join(' ');
+    if (!result) {
+      console.error(`empty transcript (duration=${(length / rules.sampleRate).toFixed(2)}s, peak=${peak.toFixed(4)}, rms=${rms.toFixed(4)}, vadSegments=${vadSegments})`);
+    }
+    process.send({ text:result });
   } catch (error) { process.send({ error:error.message }); }
 });
