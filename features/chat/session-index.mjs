@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
+import { writeJsonFileAtomicAsync } from '../../core/json-store.mjs';
 
 const stamp = s => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 
@@ -65,7 +66,7 @@ export function createSessionIndex(directory, cacheFile = null) {
   async function save() {
     if (!cacheFile) return;
     const files = Object.fromEntries([...cache].filter(([,entry])=>entry.info).map(([name,entry])=>[name,{signature:entry.signature,info:entry.info}]));
-    try { await fs.writeFile(cacheFile, JSON.stringify({version:2, files})); } catch {}
+    try { await writeJsonFileAtomicAsync(cacheFile, {version:2, files}); } catch {}
   }
   async function scan() {
     if (!restored) { restored = true; await restore(); }

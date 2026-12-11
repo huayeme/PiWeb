@@ -300,9 +300,9 @@ function create({ request, session, changed }) {
       baseline = JSON.stringify(draft());
       await changed();
       saved = true;
-    }).then(() => {
+    }).then(async () => {
       if (!saved) return;
-      void close();
+      await close();
       PiUI.showNotice(t('manage.saved'));
     });
   };

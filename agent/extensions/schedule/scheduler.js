@@ -1,23 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { writeJsonFileAtomic } from '../../../core/json-store.mjs';
 import { config, normalizeSchedule, advanceSchedule, validateEvent } from './schedule.js';
 import { createRunStore } from './store.js';
 
 const scheduleFile = 'tasks.json';
 const runsDirectory = 'runs';
-const temporarySuffix = '.tmp';
 const fileMode = 0o600;
 
 export function createScheduler({ directory, execute, now = Date.now, interval = 1000, onRun = () => {} }) {
   const file = path.join(directory, scheduleFile);
   let state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { tasks: [], pending: [] };
   const records = createRunStore(path.join(directory, runsDirectory));
-  const save = () => {
-    fs.mkdirSync(directory, { recursive: true });
-    fs.writeFileSync(file + temporarySuffix, JSON.stringify(state), { mode: fileMode });
-    fs.renameSync(file + temporarySuffix, file);
-  };
+  const save = () => writeJsonFileAtomic(file, state, { mode: fileMode, trailingNewline: false });
   if (state.active && !records.has(state.active.id)) records.put(state.active);
   for (const run of records.all()) {
     if (config.activeStatuses.includes(run.status)) {

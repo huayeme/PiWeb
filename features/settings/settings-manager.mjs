@@ -50,9 +50,13 @@ function coerce(spec, raw) {
       return { value: hit };
     }
     case "number": {
-      const n = typeof raw === "number" ? raw : Number(raw);
+      const n = typeof raw === "number"
+        ? raw
+        : typeof raw === "string" && raw.trim() !== ""
+          ? Number(raw.trim())
+          : NaN;
       if (!Number.isFinite(n)) return { error: t('settings.error.number') };
-      if (!Number.isSafeInteger(n) && !Number.isInteger(n)) return { error: t('settings.error.integer') };
+      if (!Number.isSafeInteger(n)) return { error: t('settings.error.integer') };
       if (spec.min !== undefined && n < spec.min) return { error: t('settings.error.min', { min: spec.min }) };
       if (spec.max !== undefined && n > spec.max) return { error: t('settings.error.max', { max: spec.max }) };
       return { value: n };
@@ -104,34 +108,48 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   return out;
 }
 
- function persist(changes) {
-  const prepared=[],committed=[];
-  try {
-   for(const [file,value] of changes) {
-    io.mkdirSync(path.dirname(file),{recursive:true});
-    const original=io.existsSync(file)?io.readFileSync(file):null;
-    const tmp=file+".tmp-PiWeb";prepared.push({file,tmp,original});
-    io.writeFileSync(tmp,JSON.stringify(value,null,2)+'\n',{mode:0o600});
-   }
-   for(const item of prepared) {
-    if(item.file===piFile&&item.original!==null) {
-     try {io.writeFileSync(piFile+".bak-PiWeb",item.original,{mode:0o600});io.chmodSync(piFile+".bak-PiWeb",0o600);} catch {}
-    }
-    io.renameSync(item.tmp,item.file);committed.push(item);
-   }
-  } catch(error) {
-   const failures=[];
-   for(const item of committed.reverse()) {
+  function persist(changes) {
+    const prepared = [], committed = [];
     try {
-     if(item.original===null)io.unlinkSync(item.file);
-     else {io.writeFileSync(item.tmp,item.original,{mode:0o600});io.renameSync(item.tmp,item.file);}
-    } catch(rollback) {failures.push(rollback.message);}
-   }
-   throw fail(t('settings.error.writeFailed',{message:error.message,rollback:failures.length?t('settings.error.rollbackFailed',{items:failures.join(', ')}):''}),500);
-  } finally {
-   for(const item of prepared)try {io.unlinkSync(item.tmp);} catch {}
+      for (const [file, value] of changes) {
+        io.mkdirSync(path.dirname(file), { recursive: true });
+        const original = io.existsSync(file) ? io.readFileSync(file) : null;
+        const tmp = `${file}.${crypto.randomUUID()}.tmp-PiWeb`;
+        prepared.push({ file, tmp, original });
+        io.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      }
+      for (const item of prepared) {
+        if (item.file === piFile && item.original !== null) {
+          try {
+            io.writeFileSync(piFile + ".bak-PiWeb", item.original, { mode: 0o600 });
+            io.chmodSync(piFile + ".bak-PiWeb", 0o600);
+          } catch {}
+        }
+        io.renameSync(item.tmp, item.file);
+        committed.push(item);
+      }
+    } catch (error) {
+      const failures = [];
+      for (const item of committed.reverse()) {
+        try {
+          if (item.original === null) {
+            io.unlinkSync(item.file);
+          } else {
+            const rollbackTmp = `${item.file}.${crypto.randomUUID()}.tmp-PiWeb`;
+            try {
+              io.writeFileSync(rollbackTmp, item.original, { flag: 'wx', mode: 0o600 });
+              io.renameSync(rollbackTmp, item.file);
+            } finally {
+              try { io.unlinkSync(rollbackTmp); } catch {}
+            }
+          }
+        } catch (rollback) { failures.push(rollback.message); }
+      }
+      throw fail(t('settings.error.writeFailed', { message: error.message, rollback: failures.length ? t('settings.error.rollbackFailed', { items: failures.join(', ') }) : '' }), 500);
+    } finally {
+      for (const item of prepared) try { io.unlinkSync(item.tmp); } catch {}
+    }
   }
- }
  function exposedSettings(pi, local) {
   const flat=flattenPatch({...pi,...local}),values={};
   for(const [key,value] of Object.entries(flat)) {

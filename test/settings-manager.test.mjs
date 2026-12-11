@@ -31,3 +31,16 @@ test('PiWeb neither exposes nor changes Pi-only settings', t => {
   assert.deepEqual(unchanged.values, { retry: { enabled: false } });
   assert.deepEqual(JSON.parse(readFileSync(piFile, 'utf8')), { ...piOnly, retry: { enabled: false } });
 });
+
+test('number settings reject empty strings, booleans, null, arrays, floats, and unsafe integers', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-num-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const manager = createSettingsManager({ piFile: join(dir, 'settings.json'), localFile: join(dir, 'local.json') });
+
+  for (const invalid of ['', '   ', null, false, true, [], {}, 1.5, '1.5', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => manager.save({ patch: { 'retry.maxRetries': invalid } }), { status: 400 });
+  }
+
+  assert.deepEqual(manager.save({ patch: { 'retry.maxRetries': ' 5 ' } }).values, { retry: { maxRetries: 5 } });
+  assert.deepEqual(manager.save({ patch: { 'retry.maxRetries': 0 } }).values, { retry: { maxRetries: 0 } });
+});

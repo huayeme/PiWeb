@@ -2,7 +2,7 @@ import { t } from '../../core/i18n.mjs';
 import { PiVoiceRules as rules } from '../../shared/voice-rules.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createVoiceWorker } from './worker-pool.mjs';
 import { createVoiceJobs } from './voice-jobs.mjs';
 import { fileURLToPath } from 'node:url';
@@ -54,8 +54,13 @@ export async function prepareVoice() {
           }
           const buffer = Buffer.concat(chunks);
           if (!valid(buffer)) throw new Error(t('voice.checksumFailed'));
-          await fs.writeFile(destination + '.tmp', buffer);
-          await fs.rename(destination + '.tmp', destination);
+          const temporary = `${destination}.${randomUUID()}.tmp`;
+          try {
+            await fs.writeFile(temporary, buffer, { flag: 'wx' });
+            await fs.rename(temporary, destination);
+          } finally {
+            await fs.rm(temporary, { force: true });
+          }
           downloaded = true; break;
         } catch (e) { error = e.message; }
       }

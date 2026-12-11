@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeJsonFileAtomic } from '../../../core/json-store.mjs';
 
 const recordExtension = '.json';
-const temporarySuffix = '.tmp';
 const fileMode = 0o600;
 const runIdPattern = /^[a-zA-Z0-9_-]+$/;
 
@@ -17,8 +17,7 @@ export function createRunStore(directory) {
   function put(record) {
     if (typeof record.id !== 'string' || !runIdPattern.test(record.id)) throw new Error('Invalid run record id');
     const file = path.join(directory, record.id + recordExtension);
-    fs.writeFileSync(file + temporarySuffix, JSON.stringify(record), { mode: fileMode });
-    fs.renameSync(file + temporarySuffix, file);
+    writeJsonFileAtomic(file, record, { mode: fileMode, trailingNewline: false });
     records.set(record.id, structuredClone(record));
   }
   return {
