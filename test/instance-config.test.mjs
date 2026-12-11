@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import test from 'node:test';
-import { acquireInstanceLock, loadInstanceConfig, scopeIncomingCookies, scopeOutgoingCookies } from '../core/instance-config.mjs';
+import { fileURLToPath } from 'node:url';
+import { acquireInstanceLock, loadInstanceConfig } from '../core/instance-config.mjs';
+import { WRITABLE_SUBDIRS, resolveInstancePaths } from '../core/instance-paths.mjs';
+import { readJsonFile, writeJsonFileAtomic } from '../core/json-store.mjs';
 
 function makeTempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-config-test-'));
@@ -20,6 +25,8 @@ test('loads defaults when piweb.config.json is absent', t => {
   assert.equal(cfg.dataDir, path.resolve(dir));
   assert.equal(cfg.workspaceDir, path.join(path.resolve(dir), 'workspace'));
   assert.match(cfg.instanceId, /^[0-9a-f]{8}$/);
+  assert.equal(cfg.cookies.session, `sid_${cfg.instanceId}`);
+  assert.equal(cfg.cookies.csrf, `csrf_${cfg.instanceId}`);
 });
 
 test('reads piweb.config.json and resolves relative directories, with env overrides', t => {
@@ -58,19 +65,48 @@ test('rejects invalid JSON or invalid port in piweb.config.json', t => {
   assert.throws(() => loadInstanceConfig(dir, { PORT: '' }), /Invalid port/);
 });
 
+test('every default writable runtime path stays inside WRITABLE_SUBDIRS and matches deploy.sh', t => {
+  const dir = makeTempDir(t);
+  const paths = resolveInstancePaths(dir, { env: {} });
+  const allowedPrefixes = WRITABLE_SUBDIRS.map(name => path.join(paths.dataDir, name));
+  const allowedSet = new Set(allowedPrefixes);
+
+  for (const [key, value] of Object.entries(paths)) {
+    if (key === 'dataDir') continue;
+    const isTopSubdir = allowedSet.has(value);
+    const insideAllowed = isTopSubdir || allowedPrefixes.some(prefix => value.startsWith(prefix + path.sep));
+    assert.equal(insideAllowed, true, `Path ${key} (${value}) must reside inside one of ${WRITABLE_SUBDIRS.join(', ')}`);
+    if (!isTopSubdir) {
+      assert.notEqual(path.dirname(value), paths.dataDir, `Path ${key} (${value}) must not write directly under dataDir root`);
+    }
+  }
+
+  const deployScript = fs.readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8');
+  const match = deployScript.match(/^for dir in (config [^;]+); do$/m);
+  assert.ok(match, 'deploy.sh must declare writable data subdirectories');
+  assert.deepEqual(match[1].trim().split(/\s+/), [...WRITABLE_SUBDIRS]);
+});
+
+test('json-store reads fallback on ENOENT and writes atomically without leftover tmp files', t => {
+  const dir = makeTempDir(t);
+  const file = path.join(dir, 'nested', 'state.json');
+  assert.deepEqual(readJsonFile(file, () => ({ ok: false })), { ok: false });
+  writeJsonFileAtomic(file, { ok: true, count: 2 }, { indent: 2 });
+  assert.deepEqual(readJsonFile(file, null), { ok: true, count: 2 });
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['state.json']);
+});
+
 test('instance lock blocks live duplicate processes and cleans up stale locks', t => {
   const dir = makeTempDir(t);
   const configDir = path.join(dir, 'config');
   fs.mkdirSync(configDir, { recursive: true });
   const lockFile = path.join(configDir, '.piweb.lock');
-  // Simulate a stale lock from a non-existent PID
   fs.writeFileSync(lockFile, JSON.stringify({ pid: 99999999 }) + '\n');
   const release = acquireInstanceLock(dir, { host: '127.0.0.1', port: 5599 });
   assert.equal(fs.existsSync(lockFile), true);
   release();
   assert.equal(fs.existsSync(lockFile), false);
 
-  // Simulate another live process (use parent PID if different, otherwise skip live conflict check)
   if (process.ppid && process.ppid !== process.pid) {
     fs.writeFileSync(lockFile, JSON.stringify({ pid: process.ppid }) + '\n');
     assert.throws(() => acquireInstanceLock(dir), /already in use by another PiWeb instance/);
@@ -99,20 +135,31 @@ test('instance lock stays inside dataDir/config and works when dataDir root is r
   }
 });
 
-test('scopes session and CSRF cookies per instance without cross-instance leakage', () => {
-  const out = scopeOutgoingCookies([
-    'sid=tokenA; Path=/; HttpOnly',
-    'csrf=csrfA; Path=/; SameSite=Lax',
-  ], 'a1b2c3d4');
-  assert.deepEqual(out, [
-    'sid_a1b2c3d4=tokenA; Path=/; HttpOnly',
-    'csrf_a1b2c3d4=csrfA; Path=/; SameSite=Lax',
-  ]);
+test('node-signet natively isolates session and CSRF cookies per instance', async t => {
+  const { createSignet } = await import('node-signet');
+  const dir = makeTempDir(t);
+  const signetA = createSignet({ dbPath: path.join(dir, 'a.db'), mode: 'single', sessionCookie: 'sid_aaaaaaaa', csrfCookie: 'csrf_aaaaaaaa' });
+  const signetB = createSignet({ dbPath: path.join(dir, 'b.db'), mode: 'single', sessionCookie: 'sid_bbbbbbbb', csrfCookie: 'csrf_bbbbbbbb' });
 
-  const incoming = 'sid=legacy; sid_a1b2c3d4=tokenA; csrf_a1b2c3d4=csrfA; sid_e5f67890=tokenB; csrf_e5f67890=csrfB; other=1';
-  assert.equal(scopeIncomingCookies(incoming, 'a1b2c3d4'), 'sid=tokenA; csrf=csrfA; other=1');
-  assert.equal(scopeIncomingCookies(incoming, 'e5f67890'), 'sid=tokenB; csrf=csrfB; other=1');
-  assert.equal(scopeIncomingCookies(incoming, 'deadbeef'), 'other=1');
+  const callMe = async (signet, cookieHeader = '') => {
+    const headers = new Map();
+    let body = '';
+    const req = { method: 'GET', url: '/api/me', headers: { cookie: cookieHeader }, socket: { remoteAddress: '127.0.0.1' } };
+    const res = {
+      setHeader(name, value) { headers.set(name.toLowerCase(), value); },
+      writeHead(_code, h = {}) { for (const [k, v] of Object.entries(h)) headers.set(k.toLowerCase(), v); return this; },
+      end(chunk = '') { body += chunk; },
+    };
+    const handled = await signet.handle(req, res);
+    assert.equal(handled, true);
+    return { headers, data: JSON.parse(body) };
+  };
+
+  const resA = await callMe(signetA, 'csrf=legacy; csrf_bbbbbbbb=other');
+  assert.match(String(resA.headers.get('set-cookie')), /^csrf_aaaaaaaa=/);
+  const resB = await callMe(signetB, `csrf_aaaaaaaa=${resA.data.csrfToken}`);
+  assert.match(String(resB.headers.get('set-cookie')), /^csrf_bbbbbbbb=/);
+  assert.notEqual(resA.data.csrfToken, resB.data.csrfToken);
 });
 
 test('PiApi ignores legacy bare csrf cookie and discovers instance csrf cookie before POST', async t => {
@@ -138,4 +185,67 @@ test('PiApi ignores legacy bare csrf cookie and discovers instance csrf cookie b
     { url: 'http://127.0.0.1:5599/api/me', method: 'GET', csrf: null },
     { url: 'http://127.0.0.1:5599/api/account', method: 'POST', csrf: 'scoped-token' },
   ]);
+});
+
+test('server.mjs boots and serves requests with a read-only dataDir root and writable WRITABLE_SUBDIRS', {
+  skip: process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
+    ? 'POSIX non-root permission check only'
+    : false,
+  timeout: 15000,
+}, async t => {
+  const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-readonly-root-'));
+  for (const name of WRITABLE_SUBDIRS) fs.mkdirSync(path.join(dataDir, name), { mode: 0o700 });
+  fs.chmodSync(dataDir, 0o555);
+  let child = null;
+  t.after(async () => {
+    if (child && child.exitCode === null) {
+      const exited = new Promise(resolve => child.once('exit', resolve));
+      child.kill('SIGTERM');
+      await exited;
+    }
+    try { fs.chmodSync(dataDir, 0o755); } catch {}
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:PI_|PIWEB_|SIGNET_)/i.test(name)));
+  child = spawn(process.execPath, [path.join(projectRoot, 'server.mjs')], {
+    cwd: projectRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...baseEnv,
+      HOST: '127.0.0.1',
+      PORT: '0',
+      PIWEB_DATA_DIR: dataDir,
+      SIGNET_BCRYPT_ROUNDS: '4',
+      SIGNET_COOKIE_SECURE: '0',
+    },
+  });
+
+  const origin = await new Promise((resolve, reject) => {
+    let output = '';
+    const timer = setTimeout(() => reject(new Error(`PiWeb did not start: ${output}`)), 10000);
+    child.once('error', error => { clearTimeout(timer); reject(error); });
+    child.once('exit', code => { clearTimeout(timer); reject(new Error(`PiWeb exited (${code}): ${output}`)); });
+    readline.createInterface({ input: child.stderr }).on('line', line => { output += line + '\n'; });
+    readline.createInterface({ input: child.stdout }).on('line', line => {
+      output += line + '\n';
+      const match = line.match(/\[PiWeb\] (http:\/\/127\.0\.0\.1:\d+)/);
+      if (match) { clearTimeout(timer); resolve(match[1]); }
+    });
+  });
+
+  const setup = await fetch(`${origin}/setup.html`);
+  assert.equal(setup.status, 200);
+  await setup.text();
+
+  const me = await fetch(`${origin}/api/me`);
+  assert.equal(me.status, 200);
+  const csrfCookie = me.headers.get('x-pi-csrf-cookie');
+  assert.match(csrfCookie, /^csrf_[0-9a-f]{8}$/);
+  assert.ok(me.headers.getSetCookie().some(value => value.startsWith(`${csrfCookie}=`)));
+  await me.json();
+
+  // Only the declared writable subdirs exist under the read-only dataDir root.
+  assert.deepEqual(fs.readdirSync(dataDir).sort(), [...WRITABLE_SUBDIRS].sort());
 });

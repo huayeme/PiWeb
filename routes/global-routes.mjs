@@ -1,30 +1,49 @@
 import { t } from '../core/i18n.mjs';
 
-export function createGlobalRequestHandler({json,readJson,promptSettings,requestWorkspace,authProviders,authLogin,authLogout,authReply,authAbort,settingsGet,settingsPost,sessions,dirs,browseDirs,addDir,removeDir,renameDir,starSession,renameSession,archiveSession}) {
-  return async function handle(req,res,url) {
-    if (req.method === "GET" && url.pathname === "/api/auth") return authProviders(res);
-    if (req.method === "POST" && url.pathname === "/api/auth/login") return authLogin(req, res);
-    if (req.method === "POST" && url.pathname === "/api/auth/logout") return authLogout(req, res);
-    if (req.method === "POST" && url.pathname === "/api/auth/reply") return authReply(req, res);
-    if (req.method === "POST" && url.pathname === "/api/auth/abort") return authAbort(req, res);
+export function createGlobalRequestHandler({
+  json,
+  readJson,
+  promptSettings,
+  workspaces,
+  providerAuth,
+  sessionApi,
+  settingsGet,
+  settingsPost,
+  panelOf,
+}) {
+  const routes = new Map([
+    ['GET /api/auth', (_req, res) => providerAuth.authProviders(res)],
+    ['POST /api/auth/login', (req, res) => providerAuth.authLogin(req, res)],
+    ['POST /api/auth/logout', (req, res) => providerAuth.authLogout(req, res)],
+    ['POST /api/auth/reply', (req, res) => providerAuth.authReply(req, res)],
+    ['POST /api/auth/abort', (req, res) => providerAuth.authAbort(req, res)],
+    ['* /api/custom-providers', (req, res) => providerAuth.customProviderRequest(req, res)],
+    ['GET /api/settings', settingsGet],
+    ['POST /api/settings', settingsPost],
+    ['GET /api/sessions', (req, res, url) => sessionApi.sessions(req, res, url)],
+    ['GET /api/dirs', (req, res, url) => sessionApi.dirs(req, res, url)],
+    ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
+    ['POST /api/dirs/add', (req, res) => workspaces.addDir(req, res)],
+    ['POST /api/dirs/rename', (req, res) => workspaces.renameDir(req, res)],
+    ['POST /api/dirs/remove', (req, res) => workspaces.removeDir(req, res)],
+    ['POST /api/session/star', (req, res) => sessionApi.starSession(req, res)],
+    ['POST /api/session/rename', (req, res) => sessionApi.renameSession(req, res)],
+    ['POST /api/session/archive', (req, res) => sessionApi.archiveSession(req, res)],
+  ]);
+
+  return async function handle(req, res, url) {
     if (url.pathname === '/api/prompt-settings') {
       try {
-        if (req.method === 'GET') return json(res, promptSettings.read(url.searchParams.get('scope'), requestWorkspace(req,url)));
-        if (req.method === 'POST') return json(res, promptSettings.save({...await readJson(req), dir:requestWorkspace(req,url)}));
-        return json(res, {error:t('error.unsupportedAction')}, 405);
-      } catch (error) { return json(res, {error:error.message}, error.status || 500); }
+        const dir = workspaces.workspaceForRequest(url, panelOf(req));
+        if (req.method === 'GET') return json(res, promptSettings.read(url.searchParams.get('scope'), dir));
+        if (req.method === 'POST') return json(res, promptSettings.save({ ...await readJson(req), dir }));
+        return json(res, { error: t('error.unsupportedAction') }, 405);
+      } catch (error) {
+        return json(res, { error: error.message }, error.status || 500);
+      }
     }
-    if (req.method === "GET" && url.pathname === "/api/settings") return settingsGet(req, res);
-    if (req.method === "POST" && url.pathname === "/api/settings") return settingsPost(req, res);
-    if (req.method === 'GET' && url.pathname === '/api/sessions') return sessions(req,res,url);
-    if (req.method === 'GET' && url.pathname === '/api/dirs') return dirs(req,res,url);
-    if (req.method === 'GET' && url.pathname === '/api/dirs/browse') return browseDirs(req,res,url);
-    if (req.method === 'POST' && url.pathname === '/api/dirs/add') return addDir(req,res);
-    if (req.method === 'POST' && url.pathname === '/api/dirs/rename') return renameDir(req,res);
-    if (req.method === 'POST' && url.pathname === '/api/dirs/remove') return removeDir(req,res);
-    if (req.method === 'POST' && url.pathname === '/api/session/star') return starSession(req,res);
-    if (req.method === 'POST' && url.pathname === '/api/session/rename') return renameSession(req,res);
-    if (req.method === 'POST' && url.pathname === '/api/session/archive') return archiveSession(req,res);
-    return false;
+    const handler = routes.get(`${req.method} ${url.pathname}`) ?? routes.get(`* ${url.pathname}`);
+    if (!handler) return false;
+    return handler(req, res, url);
   };
 }

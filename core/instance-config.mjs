@@ -1,9 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-
-const expandHome = value => value.replace(/^~(?=$|[\\/])/, os.homedir());
+import { expandHome, resolveInstancePaths } from './instance-paths.mjs';
 
 function readConfigFile(configPath) {
   let raw;
@@ -71,7 +69,12 @@ export function loadInstanceConfig(projectDir, env = process.env) {
       : path.join(dataDir, 'workspace');
 
   const instanceId = crypto.createHash('sha256').update(dataDir).digest('hex').slice(0, 8);
-  return { configPath, configExists: exists, host, port, dataDir, workspaceDir, instanceId };
+  const paths = resolveInstancePaths(dataDir, { workspaceDir, env });
+  const cookies = Object.freeze({
+    session: `sid_${instanceId}`,
+    csrf: `csrf_${instanceId}`,
+  });
+  return { configPath, configExists: exists, host, port, dataDir, workspaceDir, instanceId, paths, cookies };
 }
 
 function isProcessAlive(pid) {
@@ -81,9 +84,8 @@ function isProcessAlive(pid) {
 }
 
 export function acquireInstanceLock(dataDir, meta = {}) {
-  const lockDir = path.join(dataDir, 'config');
-  fs.mkdirSync(lockDir, { recursive: true });
-  const lockFile = path.join(lockDir, '.piweb.lock');
+  const lockFile = resolveInstancePaths(dataDir).lockFile;
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
   const payload = JSON.stringify({ pid: process.pid, ...meta, startedAt: new Date().toISOString() }) + '\n';
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -109,26 +111,4 @@ export function acquireInstanceLock(dataDir, meta = {}) {
     }
   }
   throw new Error(`Failed to acquire lock for data directory ${dataDir}. Please try again.`);
-}
-
-export function scopeIncomingCookies(cookieHeader, instanceId) {
-  if (!cookieHeader) return '';
-  const sidKey = `sid_${instanceId}=`;
-  const csrfKey = `csrf_${instanceId}=`;
-  const kept = [];
-  for (const part of String(cookieHeader).split(';')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    if (trimmed.startsWith(sidKey)) kept.push('sid=' + trimmed.slice(sidKey.length));
-    else if (trimmed.startsWith(csrfKey)) kept.push('csrf=' + trimmed.slice(csrfKey.length));
-    else if (!/^(?:sid|csrf)(?:_[0-9a-f]{8})?=/.test(trimmed)) kept.push(trimmed);
-  }
-  return kept.join('; ');
-}
-
-export function scopeOutgoingCookies(value, instanceId) {
-  const list = Array.isArray(value) ? value : [value];
-  return list.map(cookie => String(cookie)
-    .replace(/^sid=/, `sid_${instanceId}=`)
-    .replace(/^csrf=/, `csrf_${instanceId}=`));
 }

@@ -8,6 +8,7 @@ import { PiChatConnection } from '../core/chat-connection.js';
 import { PiData } from '../core/app-data.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiAppearance } from '../core/appearance.js';
+import { PiLocalPrefs } from '../core/local-prefs.js';
 import { PiUserMember } from '../core/member-identity.js';
 import { PiWorkspaceUI } from './workspace-ui.js';
 import { PiSessionTree } from './session-tree.js';
@@ -41,20 +42,22 @@ const sendBtn = $("#send"), statusEl = $("#status"), totalEl = $("#total");
 function updateThinkingVisibility(value) {
   const visible = value !== false;
   document.documentElement.dataset.showThinking = String(visible);
-  localStorage.setItem("pi-show-thinking", String(visible));
+  PiLocalPrefs.set("pi-show-thinking", String(visible));
 }
-updateThinkingVisibility(localStorage.getItem("pi-show-thinking") !== 'false');
+updateThinkingVisibility(PiLocalPrefs.get("pi-show-thinking") !== 'false');
 
 function updateToolPanelDefault(value) {
   const mode = value === 'expanded' ? 'expanded' : 'collapsed';
   document.documentElement.dataset.toolPanelDefault = mode;
-  localStorage.setItem("pi-tool-panel-default", mode);
+  PiLocalPrefs.set("pi-tool-panel-default", mode);
 }
-updateToolPanelDefault(localStorage.getItem("pi-tool-panel-default"));
+updateToolPanelDefault(PiLocalPrefs.get("pi-tool-panel-default"));
 
-window.addEventListener('storage', event => {
-  if (event.key === "pi-show-thinking") document.documentElement.dataset.showThinking = String(event.newValue !== 'false');
-  if (event.key === "pi-tool-panel-default") document.documentElement.dataset.toolPanelDefault = event.newValue === 'expanded' ? 'expanded' : 'collapsed';
+PiLocalPrefs.subscribe("pi-show-thinking", next => {
+  document.documentElement.dataset.showThinking = String(next !== 'false');
+});
+PiLocalPrefs.subscribe("pi-tool-panel-default", next => {
+  document.documentElement.dataset.toolPanelDefault = next === 'expanded' ? 'expanded' : 'collapsed';
 });
 
 const appearance = PiAppearance.create();

@@ -1,6 +1,7 @@
 import { expectApiJson } from './api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiApi } from './api-base.js';
+import { PiLocalPrefs } from './local-prefs.js';
 import { PiUI } from './ui-common.js';
 
 export const PiAppearance = (() => {
@@ -8,7 +9,7 @@ export const PiAppearance = (() => {
     const prefersDark = matchMedia("(prefers-color-scheme: dark)");
     const modes = ["light","dark","system"];
     const labels = {light:t('appearance.light'), dark:t('appearance.dark'), system:t('appearance.system')};
-    let theme = localStorage.getItem('pi-theme') || 'system';
+    let theme = PiLocalPrefs.get('pi-theme', 'system');
     if (!modes.includes(theme)) theme = 'system';
     const themeOptions = modes.map(value => ({value,text:labels[value]}));
     const themeSeg = PiUI.components.segmented({label:t('appearance.theme'),options:themeOptions,value:theme,onChange:setTheme});
@@ -27,33 +28,32 @@ export const PiAppearance = (() => {
     themeRequest().then(saved => {
       if (themeRevision || !modes.includes(saved.theme)) return;
       theme = saved.theme;
-      localStorage.setItem('pi-theme', theme);
+      PiLocalPrefs.set('pi-theme', theme);
       applyTheme();
     }).catch(() => {});
     applyTheme();
     function setTheme(value) {
       if (value === theme) return;
       theme = value;
-      localStorage.setItem('pi-theme', theme);
+      PiLocalPrefs.set('pi-theme', theme);
       themeRevision++;
       applyTheme();
       saveQueue = saveQueue.then(() => themeRequest({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({theme:value})})).catch(() => {});
     }
     prefersDark.addEventListener("change", applyTheme);
 
-    window.addEventListener('storage', event => {
-      if (event.storageArea !== localStorage || (event.key !== 'pi-theme' && event.key !== null)) return;
+    PiLocalPrefs.subscribe('pi-theme', () => {
       themeRevision++;
-      theme = localStorage.getItem('pi-theme') || 'system';
+      theme = PiLocalPrefs.get('pi-theme', 'system');
       if (!modes.includes(theme)) theme = 'system';
       applyTheme();
     });
 
-    let styleMode = localStorage.getItem('pi-style') === 'bare' ? 'bare' : 'bubble';
+    let styleMode = PiLocalPrefs.get('pi-style') === 'bare' ? 'bare' : 'bubble';
     const styleSeg = PiUI.components.segmented({
       label:t('appearance.displayStyle'),options:[{value:'bare',text:t('appearance.bare')},{value:'bubble',text:t('appearance.bubble')}],
       value:styleMode,onChange:value=>{
-        styleMode=value;localStorage.setItem('pi-style',styleMode);applyStyle();
+        styleMode=value;PiLocalPrefs.set('pi-style',styleMode);applyStyle();
       }
     });
     styleSeg.id='styleSeg';
@@ -62,9 +62,8 @@ export const PiAppearance = (() => {
       styleSeg.value=styleMode;
     }
     applyStyle();
-    window.addEventListener('storage', event => {
-      if (event.storageArea !== localStorage || (event.key !== 'pi-style' && event.key !== null)) return;
-      styleMode = localStorage.getItem('pi-style') === 'bare' ? 'bare' : 'bubble';
+    PiLocalPrefs.subscribe('pi-style', () => {
+      styleMode = PiLocalPrefs.get('pi-style') === 'bare' ? 'bare' : 'bubble';
       applyStyle();
     });
 

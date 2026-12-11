@@ -10,16 +10,17 @@ export function sendSiteJson(res, status, value, headers = {}) {
   }).end(JSON.stringify(value));
 }
 
-function validCsrf(req) {
+function validCsrf(req, csrfCookie) {
   const header = req.headers['x-csrf-token'];
+  const prefix = `${csrfCookie}=`;
   const token = req.headers.cookie?.split(';').map(part => part.trim())
-    .find(part => part.startsWith('csrf='))?.slice(5);
+    .find(part => part.startsWith(prefix))?.slice(prefix.length);
   if (typeof header !== 'string' || !token) return false;
   const left = Buffer.from(header), right = Buffer.from(token);
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDefault, refreshModels }) {
+export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDefault, refreshModels, csrfCookie = 'csrf' }) {
   // Persist completion independently of the password, so reloading resumes step two.
   let complete;
   try { complete = fs.statSync(setupFile).isFile(); }
@@ -123,7 +124,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
         return true;
       }
       if (!signet.getUser(req)) { unauthorized(res); return true; }
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !validCsrf(req)) {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !validCsrf(req, csrfCookie)) {
         sendSiteJson(res, 403, { error: t('site.csrfInvalid') });
         return true;
       }

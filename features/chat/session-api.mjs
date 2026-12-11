@@ -1,0 +1,341 @@
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { t } from '../../core/i18n.mjs';
+import { outputFileChunks } from '../../core/output-files.mjs';
+import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
+import { isWorkspaceDirectory } from '../workspace/workspace-directories.mjs';
+import { workspaceFiles } from '../workspace/workspace-files.mjs';
+import { manageChat } from './chat-management.mjs';
+import { createSavedChat } from './new-chat.mjs';
+import { findMessageSnippet, searchText } from './session-search.mjs';
+import { createSlashCommandHandler } from './slash-commands.mjs';
+
+export function createSessionApi({
+  sessionRegistry,
+  sessionIndex,
+  sessionArchive,
+  sessionStars,
+  recentUnarchived,
+  SessionManager,
+  sessionsDir,
+  defaultWorkspace,
+  workspaces,
+  readJson,
+  json,
+  broadcast,
+  health,
+  serverEpoch,
+  log,
+  syncModels,
+}) {
+  const panelOf = req => req.headers['x-chat-panel'];
+  const { newSession, openLiveSession, switchSession } = sessionRegistry;
+  const runCommand = createSlashCommandHandler({ sessionRegistry, readJson, json, syncModels });
+
+  async function sessionList(panel, files) {
+    const all = files ?? await sessionIndex.list();
+    const stars = await sessionStars.list();
+    const archived = await sessionArchive.list();
+    const sessionId = sessionRegistry.currentSessionId(panel);
+    const allowedDirs = workspaces.dirs();
+    return all
+      .filter(s => allowedDirs.includes(path.resolve(s.cwd || defaultWorkspace)))
+      .map(s => ({
+        id: s.id,
+        archived: archived.has(s.id),
+        starred: stars.has(s.id),
+        current: s.id === sessionId,
+        running: sessionRegistry.status(s.id)?.streaming || false,
+        workspaceId: workspaces.workspaceIdFor(path.resolve(s.cwd || defaultWorkspace)),
+        title: (s.name || (s.messageCount ? s.firstMessage : t('session.untitled')) || '').replace(/\s+/g, ' ').trim().slice(0, chatRules.sessionTitleLength) || t('session.untitled'),
+        modified: new Date(s.modified).getTime(),
+        messageCount: s.messageCount,
+      }))
+      .sort((a, b) => b.modified - a.modified);
+  }
+
+  async function dirList(panel, cwd, archived) {
+    const matches = (await sessionList(panel)).filter(s => s.archived === archived);
+    const list = archived ? matches.slice(0, chatRules.sessionListLimit) : matches;
+    const labels = workspaces.labels();
+    return workspaces.dirs().map(dir => ({
+      id: workspaces.workspaceIdFor(dir),
+      dir,
+      label: labels[dir] || path.basename(dir) || dir,
+      current: dir === cwd,
+      sessions: list.filter(s => s.workspaceId === workspaces.workspaceIdFor(dir)).slice(0, chatRules.sessionListLimit),
+    }));
+  }
+
+  async function dirs(req, res, url) {
+    const panel = panelOf(req);
+    const cwd = workspaces.workspaceForRequest(url, panel);
+    json(res, {
+      dirs: await dirList(panel, cwd, url.searchParams.get('archived') === '1'),
+      current: workspaces.workspaceIdFor(cwd),
+      suggestions: workspaces.suggest(),
+    });
+  }
+
+  async function pickDir(req, res, url) {
+    const { workspaceId } = await readJson(req);
+    const cwd = workspaces.directoryForId(workspaceId);
+    if (!cwd || !isWorkspaceDirectory(cwd)) throw workspaces.unavailableWorkspace();
+    if ((panelOf(req) || url.searchParams.has('workspace')) && cwd !== sessionRegistry.readRequestContext().cwd) {
+      return json(res, { error: t('workspace.wrongTab') }, 409);
+    }
+    switchSession(await openLiveSession(await recentUnarchived(cwd), cwd));
+    json(res, { ok: true, workspaceId });
+  }
+
+  async function starSession(req, res) {
+    const { id, starred } = await readJson(req);
+    if (typeof id !== 'string' || typeof starred !== 'boolean') return json(res, { error: t('session.invalidStar') }, 400);
+    const target = await sessionIndex.find(id);
+    if (!target) return json(res, { error: t('error.sessionMissing') }, 404);
+    await sessionStars.set(id, starred);
+    broadcast({ kind: 'star', starSessionId: id, starred });
+    return json(res, { ok: true, starred });
+  }
+
+  async function renameSession(req, res) {
+    const { id, name } = await readJson(req);
+    if (typeof id !== 'string' || typeof name !== 'string' || !name.trim() || name.trim().length > chatRules.sessionNameLength) {
+      return json(res, { error: t('common.nameError', { limit: chatRules.sessionNameLength }) }, 400);
+    }
+    const target = await sessionIndex.find(id);
+    if (!target || !workspaces.dirs().includes(path.resolve(target.cwd || defaultWorkspace))) {
+      return json(res, { error: t('error.sessionMissing') }, 404);
+    }
+    if (!sessionRegistry.renameLoaded(id, name.trim())) {
+      SessionManager.open(target.path, sessionsDir, target.cwd).appendSessionInfo(name.trim());
+    }
+    broadcast({ kind: 'session' });
+    return json(res, { ok: true });
+  }
+
+  async function archiveSession(req, res) {
+    const { id, archived } = await readJson(req);
+    if (typeof id !== 'string' || typeof archived !== 'boolean') return json(res, { error: t('session.invalidArchive') }, 400);
+    const target = await sessionIndex.find(id);
+    if (!target || !workspaces.dirs().includes(path.resolve(target.cwd || defaultWorkspace))) {
+      return json(res, { error: t('error.sessionMissing') }, 404);
+    }
+    const identity = sessionRegistry.status(id);
+    if (identity?.busy) return json(res, { error: t('session.waitBeforeArchive') }, 409);
+    await sessionArchive.set(id, archived);
+    broadcast({ kind: 'archive', archiveSessionId: id, archived });
+    json(res, { ok: true, archived });
+  }
+
+  async function sessions(req, res, url) {
+    const rawQuery = url.searchParams.get('q');
+    if (rawQuery === null) return json(res, { sessions: await sessionList(panelOf(req)) });
+    const panel = panelOf(req);
+    const workspaceId = workspaces.workspaceIdFor(workspaces.workspaceForRequest(url, panel));
+    const query = searchText(rawQuery.slice(0, 160));
+    if (!query) return json(res, { titles: [], messages: [] });
+    const abort = new AbortController();
+    const onClose = () => abort.abort();
+    res.once('close', onClose);
+    try {
+      const files = await sessionIndex.list();
+      const paths = new Map(files.map(file => [file.id, file.path]));
+      const visible = (await sessionList(panel, files))
+        .filter(session => session.workspaceId === workspaceId && !session.archived);
+      const titles = visible.filter(session => searchText(session.title).includes(query)).slice(0, 6);
+      const messages = [];
+      for (const session of visible) {
+        if (abort.signal.aborted || messages.length === 6) break;
+        if (!session.messageCount) continue;
+        const snippet = await findMessageSnippet(paths.get(session.id), query, abort.signal);
+        if (snippet) messages.push({ ...session, snippet });
+      }
+      if (!abort.signal.aborted) json(res, { titles, messages });
+    } catch (error) {
+      if (!abort.signal.aborted) throw error;
+    } finally { res.off('close', onClose); }
+  }
+
+  async function pickSession(req, res) {
+    const { id } = await readJson(req);
+    const target = await sessionIndex.find(id);
+    if (!target || !workspaces.dirs().includes(path.resolve(target.cwd || defaultWorkspace))) {
+      return json(res, { error: t('error.sessionMissing') }, 404);
+    }
+    target.cwd = path.resolve(target.cwd || defaultWorkspace);
+    if (target.cwd !== sessionRegistry.readRequestContext().cwd) return json(res, { error: t('workspace.wrongTab') }, 409);
+    if (!await sessionRegistry.selectLoaded(id)) {
+      const fresh = await openLiveSession(SessionManager.open(target.path, sessionsDir, target.cwd), target.cwd);
+      switchSession(fresh);
+    }
+    json(res, { ok: true, id });
+  }
+
+  async function state(res, url) {
+    const input = Object.fromEntries(['entryId', 'sessionId', 'rounds', 'before', 'from']
+      .map(key => [key, url?.searchParams.get(key)]));
+    try {
+      const snapshot = await sessionRegistry.readState(input);
+      json(res, { ...snapshot, serverEpoch, log: [...log] });
+    } catch (error) {
+      if (error.code === 'STATE_PREVIEW') return json(res, { error: error.message }, error.statusCode);
+      throw error;
+    }
+  }
+
+  async function navigateSessionTree(req, res) {
+    try { json(res, await sessionRegistry.navigateRequest(() => readJson(req))); }
+    catch (error) { json(res, { error: error.message || t('session.switchFailed') }, error.status || 500); }
+  }
+
+  async function forkSession(req, res) {
+    const started = performance.now();
+    try {
+      const result = await sessionRegistry.forkRequest(() => readJson(req));
+      json(res, { ...result, timings: { ...result.timings, totalMs: Math.round(performance.now() - started) } });
+    } catch (error) { json(res, { error: error.message || t('chat.forkFailed') }, error.status || 500); }
+  }
+
+  async function pickModel(req, res) {
+    const { id, provider } = await readJson(req);
+    const result = await sessionRegistry.configureRequest({
+      kind: 'model',
+      value: id,
+      match: (modelId, list) => list.find(m => m.id === modelId && (provider === undefined || m.provider === provider)),
+    });
+    if (!result) return json(res, { error: t('error.modelUnavailable') }, 404);
+    const split = result.model.indexOf('/');
+    json(res, { ok: true, model: result.model.slice(split + 1), provider: result.model.slice(0, split) });
+  }
+
+  async function pickThinking(req, res) {
+    const { level } = await readJson(req);
+    const result = await sessionRegistry.configureRequest({ kind: 'thinking', value: level });
+    if (result.invalid) return json(res, { error: t('chat.thinkingUnavailable'), levels: result.levels }, 400);
+    json(res, { ok: true, thinkingLevel: result.thinking });
+  }
+
+  async function prompt(req, res) {
+    try { await sessionRegistry.promptRequest(() => readJson(req), body => json(res, body)); }
+    catch (error) { json(res, { error: error.message || t('error.sendFailed') }, error.status || 500); }
+  }
+
+  async function upload(req, res, url) {
+    const name = path.basename(url.searchParams.get('name') || 'file') || 'file';
+    try {
+      const result = await sessionRegistry.uploadInput({ name, req });
+      if (!res.destroyed) return json(res, result);
+    } catch (error) {
+      if (error.code !== 'ECONNRESET' || req.complete) throw error;
+    }
+  }
+
+  async function deliveredFile(req, res, url) {
+    let file;
+    try {
+      file = await sessionRegistry.openDeliveredFile({ sessionId: url.searchParams.get('sessionId'), target: url.searchParams.get('path') });
+    } catch (error) {
+      if (error.statusCode === 404 || error.statusCode === 403) return json(res, { error: error.message }, error.statusCode);
+      throw error;
+    }
+    try {
+      if (res.destroyed) return;
+      const inline = url.searchParams.get('inline') === '1' && /^image\/(png|jpeg|gif|webp)$/.test(file.mimeType);
+      res.writeHead(200, {
+        'content-type': file.mimeType,
+        'content-length': file.size,
+        'cache-control': 'no-store',
+        'x-accel-buffering': 'no',
+        'x-content-type-options': 'nosniff',
+        'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      });
+      try { await pipeline(outputFileChunks(file), res); }
+      catch (error) { if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error; }
+    } finally { await file.handle.close(); }
+  }
+
+  async function listWorkspaceFiles(req, res, url) {
+    try { return json(res, await workspaceFiles(sessionRegistry.readRequestContext().cwd, url.searchParams.get('q') || '')); }
+    catch (error) { return json(res, { error: error.code === 'ENOENT' ? t('workspace.missing') : error.message }, 400); }
+  }
+
+  async function abortReply(req, res) {
+    await sessionRegistry.abortRequest();
+    return json(res, { ok: true });
+  }
+
+  async function startSession(req, res) {
+    const { workspaceId } = await readJson(req);
+    const cwd = sessionRegistry.readRequestContext().cwd;
+    const id = workspaces.workspaceIdFor(cwd);
+    if (workspaceId != null && workspaceId !== id) return json(res, { error: t('workspace.wrongTab') }, 409);
+    switchSession(await newSession(createSavedChat(SessionManager, cwd, sessionsDir), cwd));
+    return json(res, { ok: true, workspaceId: id });
+  }
+
+  function eventStream(req, res, url, site) {
+    const panel = url.searchParams.get('panel') ?? panelOf(req);
+    workspaces.workspaceForRequest(url, panel);
+    res.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache, no-transform',
+      'x-accel-buffering': 'no',
+      connection: 'keep-alive',
+    });
+    res.write(':ok\n\n');
+    site.watchSession(req, res);
+    // Opening or reconnecting the event stream must not select a conversation for the page.
+    const disconnect = sessionRegistry.subscribe(res, panel);
+    const { sessionId, streaming, sequence } = sessionRegistry.readPanelContext(panel);
+    sessionRegistry.write(res, `data: ${JSON.stringify({ kind: 'connection-state', sessionId, value: streaming, serverEpoch, sequence })}\n\n`);
+    const heartbeat = setInterval(() => {
+      if (!site.getUser(req)) { res.end(); return; }
+      sessionRegistry.write(res, ':heartbeat\n\n');
+    }, 15000);
+    heartbeat.unref();
+    res.once('close', () => { clearInterval(heartbeat); disconnect(); });
+    try {
+      for (const entry of health.status().modules) {
+        sessionRegistry.write(res, `data: ${JSON.stringify({ kind: 'module-error', ...entry })}\n\n`);
+      }
+    } catch {}
+  }
+
+  const chatRoutes = new Map([
+    ['GET /api/file', deliveredFile],
+    ['GET /api/workspace-files', listWorkspaceFiles],
+    ['* /api/chat-management', (req, res) => manageChat(req, res, { json, readJson, management: sessionRegistry.managementOperations() })],
+    ['* /api/state', (req, res, url) => state(res, url)],
+    ['GET /api/targets', (req, res) => json(res, sessionRegistry.readTargets())],
+    ['* /api/models', async (req, res) => json(res, await sessionRegistry.readModels())],
+    ['* /api/commands', (req, res) => json(res, sessionRegistry.readCommands())],
+    ['POST /api/dir', pickDir],
+    ['POST /api/session', pickSession],
+    ['GET /api/tree', (req, res) => json(res, sessionRegistry.readTree())],
+    ['POST /api/tree', navigateSessionTree],
+    ['POST /api/fork', forkSession],
+    ['POST /api/model', pickModel],
+    ['POST /api/thinking', pickThinking],
+    ['POST /api/prompt', prompt],
+    ['POST /api/command', runCommand],
+    ['POST /api/upload', upload],
+    ['POST /api/abort', abortReply],
+    ['POST /api/new', startSession],
+  ]);
+
+  const chatPaths = new Set([...chatRoutes.keys()].map(key => key.slice(key.indexOf(' ') + 1)));
+  const archivedWritePaths = new Set(['/api/chat-management', '/api/prompt', '/api/fork', '/api/tree', '/api/model', '/api/thinking', '/api/upload']);
+
+  return {
+    dirs,
+    sessions,
+    starSession,
+    renameSession,
+    archiveSession,
+    eventStream,
+    chatRoutes,
+    chatPaths,
+    archivedWritePaths,
+  };
+}

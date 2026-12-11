@@ -14,3 +14,12 @@ export function sendText(res, body, headers = {}, code = 200) {
     res.writeHead(code, {...output, 'content-encoding': 'gzip', 'content-length': compressed.length}).end(compressed);
   });
 }
+
+export function sendJson(res, obj, code = 200, headers = {}) {
+  return sendText(res, JSON.stringify(obj), {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    ...headers,
+  }, code);
+}

@@ -1,8 +1,10 @@
 import { t } from '../../shared/i18n.js';
 import { PiMessageContent } from '../../shared/message-content.js';
 import { PiUI } from '../core/ui-common.js';
+import { PiUserMember } from '../core/member-identity.js';
 import { PiChatRules } from './chat-rules.js';
 import { PiChatQuote } from './chat-quote.js';
+import { renderMentionText } from './message-mentions.js';
 
 export function attachmentStrip(list, onRemove) {
   const box = document.createElement("div");
@@ -384,48 +386,16 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
     meta.insertBefore(fork, stats);
   }
 
-  const mentionFilePrefix = t('mention.fileLabel', { path: '' });
-  const mentionFolderPrefix = t('mention.folderLabel', { path: '' });
-  function renderUserText(text) {
-    const fragment = document.createDocumentFragment();
-    const source = String(text || '');
-    const pattern = /\[([^\[\]\n]+)\]\(<([^>\n]+)>\)/g;
-    let lastIndex = 0, match;
-    while ((match = pattern.exec(source))) {
-      const [raw, label, target] = match;
-      const isFolder = Boolean(mentionFolderPrefix && label.startsWith(mentionFolderPrefix));
-      const isFile = !isFolder && Boolean(mentionFilePrefix && label.startsWith(mentionFilePrefix));
-      if (!isFolder && !isFile) continue;
-      if (match.index > lastIndex) fragment.append(document.createTextNode(source.slice(lastIndex, match.index)));
-      const prefix = isFolder ? mentionFolderPrefix : mentionFilePrefix;
-      const name = label.slice(prefix.length).trim() || label;
-      const decoded = target.replace(/%3E/gi, '>').replace(/%3C/gi, '<').replace(/%25/g, '%');
-      const chip = document.createElement('span');
-      chip.className = 'mention-chip';
-      chip.title = PiUI.shortPath(decoded);
-      const icon = document.createElement('span');
-      icon.className = 'ui-icon';
-      icon.innerHTML = isFolder ? PiUI.icons.folder : PiUI.icons.file;
-      const textNode = document.createElement('span');
-      textNode.className = 'mention-chip-name';
-      textNode.textContent = name;
-      chip.append(icon, textNode);
-      fragment.append(chip);
-      lastIndex = match.index + raw.length;
-    }
-    if (lastIndex < source.length) fragment.append(document.createTextNode(source.slice(lastIndex)));
-    return fragment;
-  }
-
   function addUser(text, images = [], ts = 0, entryId = null) {
     const el = document.createElement("div");
     el.className = "msg user";
     el.innerHTML = `<div class="col"><div class="line"><div class="who">${USER_ICON}</div><div class="body"></div></div></div>`;
+    PiUserMember.paint(el.querySelector(".who"));
     const body = el.querySelector(".body");
     const quoted = splitQuotedMessage(text);
     el.dataset.messageText = quoted.text;
     el.quoteContent = { text: text || "", images };
-    body.append(renderUserText(quoted.text));
+    body.append(renderMentionText(quoted.text));
     if (quoted.quote) {
       const card = document.createElement('blockquote'); card.className = 'message-quote';
       const content = document.createElement('div'); content.innerHTML = md(quoted.quote.text);

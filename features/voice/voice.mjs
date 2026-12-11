@@ -6,9 +6,10 @@ import { createHash } from 'node:crypto';
 import { createVoiceWorker } from './worker-pool.mjs';
 import { createVoiceJobs } from './voice-jobs.mjs';
 import { fileURLToPath } from 'node:url';
+import { resolveInstancePaths } from '../../core/instance-paths.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const directory = path.join(process.env.PIWEB_DATA_DIR || root, '.cache', 'sensevoice');
+const directory = resolveInstancePaths(process.env.PIWEB_DATA_DIR || root).voiceCacheDir;
 
 let assets = null;
 async function voiceAssets() {

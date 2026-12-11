@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
 import { PiWorkspaceLink } from '../../public/core/workspace-link.js';
 
 export function isWorkspaceDirectory(dir) {
@@ -66,18 +67,11 @@ export function browseWorkspaceDirectories(rawInput, fallbackDir = os.homedir(),
 }
 
 export function saveWorkspaceDirectories(file, state) {
-  fs.mkdirSync(path.dirname(file), {recursive:true});
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(temporary, JSON.stringify(state, null, 2) + '\n', {flag:'wx', mode:0o600});
-    fs.renameSync(temporary, file);
-  } finally { fs.rmSync(temporary, {force:true}); }
+  writeJsonFileAtomic(file, state, { indent: 2 });
 }
 
 export function loadWorkspaceDirectories(file, defaultWorkspace) {
-  let saved;
-  try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; saved = {}; }
+  const saved = readJsonFile(file, () => ({}));
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid workspace registry');
   const dirs = [...new Set((Array.isArray(saved.dirs) ? saved.dirs : [defaultWorkspace])
     .filter(dir => typeof dir === 'string' && dir).map(dir => path.resolve(dir)))];

@@ -1,7 +1,6 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
+import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
 import { validUserMember } from '../../core/member-identity.mjs';
 
 export function createAccountStore(directory) {
@@ -14,13 +13,10 @@ export function createAccountStore(directory) {
   });
   return {
     read() {
-      try {
-        const saved = normalize(JSON.parse(fs.readFileSync(file, 'utf8')));
-        return validUserMember(saved) ? saved : defaults();
-      } catch (error) {
-        if (error.code === 'ENOENT') return defaults();
-        throw error;
-      }
+      const raw = readJsonFile(file, null);
+      if (raw === null) return defaults();
+      const saved = normalize(raw);
+      return validUserMember(saved) ? saved : defaults();
     },
     write(input) {
       const next = {
@@ -33,14 +29,7 @@ export function createAccountStore(directory) {
         error.status = 400;
         throw error;
       }
-      fs.mkdirSync(directory, { recursive: true });
-      const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-      try {
-        fs.writeFileSync(temporary, JSON.stringify(next) + '\n', { flag: 'wx', mode: 0o600 });
-        fs.renameSync(temporary, file);
-      } finally {
-        fs.rmSync(temporary, { force: true });
-      }
+      writeJsonFileAtomic(file, next);
       return next;
     },
   };

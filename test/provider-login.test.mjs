@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { createProviderAuthService } from '../features/auth/provider-auth.mjs';
 
-const source = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
-const start = source.indexOf('let AUTH = null');
-const end = source.indexOf('async function authLogout(', start);
-assert.ok(start >= 0 && end > start);
-
-function fixture() {
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-provider-login-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const events = [];
   let loginStarted;
   const modelRuntime = {
@@ -22,11 +20,24 @@ function fixture() {
       await finish.promise;
     },
   };
-  const handlers = runInNewContext(`${source.slice(start, end)}\n({authLogin, authAbort, authReply, authProviders})`, {
-    AbortController, AbortSignal, crypto: { randomUUID }, runtime: async () => modelRuntime,
-    readJson: async body => body, json: (res, data, status = 200) => Object.assign(res, { data, status }),
-    send: ({ event }) => events.push(event), t: key => key, settingsManager: { deviceId: () => 'fixture' },
+  const handlers = createProviderAuthService({
+    agentDir: path.join(dir, 'agent'),
+    configDir: path.join(dir, 'config'),
+    modelsFile: path.join(dir, 'agent', 'models.json'),
+    ModelRuntime: { create: async () => modelRuntime },
+    getSessionRegistry: () => ({
+      listStatus: () => [],
+      hasBusySessions: () => false,
+      clearCommandCaches() {},
+      rebuildSession: async () => {},
+    }),
+    deviceId: () => 'fixture',
+    send: ({ event }) => { if (event) events.push(event); },
+    broadcast: () => {},
+    readJson: async body => body,
+    json: (res, data, status = 200) => Object.assign(res, { data, status }),
   });
+
   async function begin(provider) {
     const response = {};
     loginStarted = Promise.withResolvers();
@@ -39,8 +50,8 @@ function fixture() {
   return { handlers, events, begin };
 }
 
-test('a cancelled provider login settling late cannot unlock the replacement login', async () => {
-  const { handlers, events, begin } = fixture();
+test('a cancelled provider login settling late cannot unlock the replacement login', async t => {
+  const { handlers, events, begin } = fixture(t);
   const first = await begin('first');
   await handlers.authAbort({ id: first.id }, {});
   assert.equal(first.signal.aborted, true);
@@ -62,8 +73,8 @@ test('a cancelled provider login settling late cannot unlock the replacement log
   assert.equal(providers.data.running, false);
 });
 
-test('cancelled provider callbacks cannot take over the replacement login prompt', async () => {
-  const { handlers, events, begin } = fixture();
+test('cancelled provider callbacks cannot take over the replacement login prompt', async t => {
+  const { handlers, events, begin } = fixture(t);
   const first = await begin('first');
   const cancelledPrompt = first.prompt({ type: 'text' });
   await handlers.authAbort({ id: first.id }, {});
@@ -84,22 +95,22 @@ test('cancelled provider callbacks cannot take over the replacement login prompt
   await Promise.all([first.done, second.done]);
 });
 
-test('a stale or missing flow ID cannot cancel or answer a newer authorization', async () => {
-  const { handlers, events, begin } = fixture();
+test('a stale or missing flow ID cannot cancel or answer a newer authorization', async t => {
+  const { handlers, events, begin } = fixture(t);
   const first = await begin('first');
   await handlers.authAbort({ id: first.id }, {});
   const second = await begin('second');
   const answer = second.prompt({ type: 'secret' });
   const count = events.length;
-  for (const body of [{id:first.id}, {}]) {
+  for (const body of [{ id: first.id }, {}]) {
     await handlers.authAbort(body, {});
     const response = {};
-    await handlers.authReply({...body, value:'stale'}, response);
+    await handlers.authReply({ ...body, value: 'stale' }, response);
     assert.equal(response.status, 409);
   }
   assert.equal(second.signal.aborted, false);
   assert.equal(events.length, count);
-  await handlers.authReply({id:second.id, value:'current'}, {});
+  await handlers.authReply({ id: second.id, value: 'current' }, {});
   assert.equal(await answer, 'current');
   first.finish.resolve();
   second.finish.resolve();
