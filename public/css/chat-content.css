@@ -46,7 +46,7 @@ html[data-style="bare"] :is(.msg,.ui-result) .code-block{border:1px solid var(--
 .ui-detail-line>span:first-child{color:var(--dim)}
 .ui-detail-line>span:last-child{white-space:pre-wrap;overflow-wrap:anywhere}
 .ui-result{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--fs-control)/1.6 var(--font);color:var(--fg)}
-.ui-meta{font-size:var(--fs-caption);color:var(--dim);white-space:nowrap}
+.ui-meta{display:inline-flex;align-items:center;font-size:var(--fs-caption);line-height:1;color:var(--dim);white-space:nowrap}
 .ui-result-label{margin:var(--space-8) 0 var(--space-4);font-size:var(--fs-control);font-weight:500}
 @container(max-width:560px){.ui-detail-line{grid-template-columns:64px minmax(0,1fr);gap:var(--space-6)}}
 

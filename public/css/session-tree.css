@@ -6,7 +6,7 @@
 .tree-search{padding:0 var(--space-7) var(--space-6)}
 .tree-scroll{flex:1;min-height:80px;overflow:auto;padding:0 var(--space-7) var(--space-6)}
 .tree-origin{font-size:var(--fs-caption);font-weight:500;color:var(--dim);padding:var(--space-2) var(--space-2) var(--space-4);display:flex;justify-content:space-between;align-items:center}
-.tree-origin>span{font-size:var(--fs-micro);font-weight:400;color:var(--faint)}
+.tree-origin>span{display:inline-flex;align-items:center;font-size:var(--fs-micro);line-height:1;font-weight:400;color:var(--faint)}
 .tree-nodes{position:relative;isolation:isolate;display:flex;flex-direction:column;gap:var(--space-1)}
 .tree-node{--branch-color:var(--dim);position:relative;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:var(--space-2);min-height:var(--control-height);padding:0 0 0 calc(var(--depth)*14px);margin:0;background:transparent;border:0;border-radius:0;text-align:left;color:var(--fg);font:inherit;cursor:default;outline:none;box-shadow:none}
 .tree-node[hidden]{display:none}
@@ -41,8 +41,8 @@
 .tree-role-tool svg{width:12px;height:12px}
 .tree-role-tool + .tree-summary{color:var(--dim);font-size:var(--fs-caption)}
 .tree-summary{flex:1;min-width:0;font-size:var(--fs-control);line-height:var(--lh-control);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
-.tree-current{flex:none;color:var(--blue);font-size:var(--fs-micro);font-weight:500;white-space:nowrap}
-.tree-fold-hint{font-size:var(--fs-micro);color:var(--faint);flex:none;white-space:nowrap}
+.tree-current{flex:none;display:inline-flex;align-items:center;color:var(--blue);font-size:var(--fs-micro);line-height:1;font-weight:500;white-space:nowrap}
+.tree-fold-hint{display:inline-flex;align-items:center;font-size:var(--fs-micro);line-height:1;color:var(--faint);flex:none;white-space:nowrap}
 .tree-branch{margin-top:var(--space-4)}
 .tree-width-handle{position:absolute;left:-4px;top:0;bottom:0;width:8px;z-index:3;cursor:col-resize;touch-action:none;outline:none}
 .tree-width-handle:focus-visible:after{content:"";position:absolute;inset:0 3px;background:var(--hair)}

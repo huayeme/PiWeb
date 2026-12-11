@@ -221,10 +221,10 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 #chat details summary{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-5) var(--space-6);cursor:pointer;list-style:none;font-size:var(--fs-control);line-height:var(--lh-control);transition:background .16s var(--ease)}
 #chat details summary::-webkit-details-marker{display:none}
 #chat details summary:hover{background:var(--fill)}
-#chat details summary .badge{flex:0 0 auto;padding:var(--space-1) var(--space-4);border-radius:var(--radius-xs);font-size:var(--fs-caption);font-weight:500;font-family:var(--mono);background:var(--fill);color:var(--fg)}
+#chat details summary .badge{display:inline-flex;align-items:center;flex:0 0 auto;padding:var(--space-2) var(--space-4);border-radius:var(--radius-xs);font-size:var(--fs-caption);line-height:1;font-weight:500;font-family:var(--mono);background:var(--fill);color:var(--fg)}
 #chat details summary .badge.badge-think{font-family:var(--font);color:var(--dim);background:color-mix(in srgb,var(--status-thinking) 10%,transparent)}
 #chat details summary .brief{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:var(--fs-caption);color:var(--dim)}
-#chat details summary .err{display:inline-flex;align-items:center;gap:var(--space-2);flex:0 0 auto;color:var(--red);font-size:var(--fs-caption);font-weight:500}
+#chat details summary .err{display:inline-flex;align-items:center;gap:var(--space-2);flex:0 0 auto;color:var(--red);font-size:var(--fs-caption);line-height:1;font-weight:500}
 #chat details summary .err svg{width:14px;height:14px;display:block;flex:none}
 #chat details pre{margin:0 var(--space-4) var(--space-4);padding:var(--space-5) var(--space-6);border:1px solid var(--hair);border-radius:var(--radius-sm);background:var(--code);max-height:300px;font-size:var(--fs-caption);line-height:var(--lh-note);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #chat details pre code{color:var(--dim)}
