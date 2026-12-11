@@ -332,39 +332,63 @@ function treeBranchStyles(nodes) {
     const active = list.querySelector(`[data-id="${selected}"]`);
     active?.focus({preventScroll:true}); active?.scrollIntoView({block:'nearest'});
   });
-  let width = chatPane.getBoundingClientRect().width * .32;
-  function resize(axis, value) {
-    if (axis === 'width') {
-      const available = chatPane.getBoundingClientRect().width;
-      width = Math.max(available * .22, Math.min(available * .4, value));
-      panel.style.setProperty('--tree-width', `${width / available * 100}%`);
+  let width = null;
+  const handle = panel.querySelector('.tree-width-handle');
+  const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const bounds = () => {
+    const available = chatPane.getBoundingClientRect().width;
+    if (!available) return null;
+    const cap = available * 0.4;
+    const min = Math.min(18 * rem(), cap);
+    const max = Math.max(min, Math.min(32 * rem(), cap));
+    return { min, max };
+  };
+  function applyWidth() {
+    const b = bounds();
+    if (!b) return;
+    const { min, max } = b;
+    if (width != null) {
+      panel.style.setProperty('--tree-width', `${Math.max(min, Math.min(max, width))}px`);
+    } else {
+      panel.style.removeProperty('--tree-width');
     }
-    const handle = panel.querySelector('.tree-width-handle');
-    handle.setAttribute('aria-valuenow', Math.round(width));
+    handle.setAttribute('aria-valuemin', String(Math.round(min)));
+    handle.setAttribute('aria-valuemax', String(Math.round(max)));
+    handle.setAttribute('aria-valuenow', String(Math.round(panel.getBoundingClientRect().width)));
   }
-  for (const axis of ['width']) {
-    const handle = panel.querySelector('.tree-width-handle');
-    handle.addEventListener('pointerdown', e => {
-      if (e.button !== 0) return;
-      e.preventDefault(); handle.setPointerCapture(e.pointerId);
-      const start = e.clientX;
-      const initial = panel.getBoundingClientRect().width;
-      const move = ev => resize(axis, initial + start - ev.clientX);
-      const finish = () => {
-        handle.removeEventListener('pointermove', move);
-        document.body.classList.remove('tree-resizing');
-      };
-      document.body.classList.add('tree-resizing');
-      handle.addEventListener('pointermove', move);
-      handle.addEventListener('pointerup', finish, {once:true});
-      handle.addEventListener('lostpointercapture', finish, {once:true});
-    });
-    handle.addEventListener('keydown', e => {
-      const keys = ['ArrowLeft', 'ArrowRight'];
-      if (!keys.includes(e.key)) return;
-      e.preventDefault(); resize(axis, panel.offsetWidth + (e.key === keys[0] ? 20 : -20));
-    });
+  function setWidth(value) {
+    const b = bounds();
+    if (!b) return;
+    width = Math.max(b.min, Math.min(b.max, value));
+    applyWidth();
   }
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); handle.setPointerCapture(e.pointerId);
+    const start = e.clientX;
+    const initial = panel.getBoundingClientRect().width;
+    const move = ev => setWidth(initial + start - ev.clientX);
+    const finish = () => {
+      handle.removeEventListener('pointermove', move);
+      document.body.classList.remove('tree-resizing');
+    };
+    document.body.classList.add('tree-resizing');
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', finish, {once:true});
+    handle.addEventListener('lostpointercapture', finish, {once:true});
+  });
+  handle.addEventListener('dblclick', () => { width = null; applyWidth(); });
+  handle.addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const b = bounds();
+    if (!b) return;
+    if (e.key === 'Home') setWidth(b.min);
+    else if (e.key === 'End') setWidth(b.max);
+    else setWidth(panel.offsetWidth + (e.key === 'ArrowLeft' ? 16 : -16));
+  });
+  addEventListener('resize', applyWidth);
+  addEventListener('workbenchresize', applyWidth);
   render();
 
     return {open:()=>open(true),syncReturn,refresh};

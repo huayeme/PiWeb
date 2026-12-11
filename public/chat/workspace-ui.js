@@ -465,23 +465,22 @@ export const PiWorkspaceUI = (() => {
       handle.setAttribute("aria-orientation", "vertical");
       handle.title = t('sidebar.resizeHint');
       side.append(handle);
-      let width = Number(PiLocalPrefs.get('pi-sidebar-ratio')) || null, drag = null;
+      let width = null, drag = null;
       const desktop = matchMedia('(min-width:821px)');
       const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const minimum = () => 18 * rem();
-      const maximum = () => 22.5 * rem();
+      const minimum = () => 16 * rem();
+      const maximum = () => Math.max(minimum(), Math.min(26 * rem(), innerWidth * 0.35));
       const clampWidth = value => Math.max(minimum(), Math.min(maximum(), value));
       function apply() {
-        if (width) document.documentElement.style.setProperty("--sidebar-width", `${clampWidth(width * innerWidth)}px`);
+        if (width) document.documentElement.style.setProperty("--sidebar-width", `${clampWidth(width)}px`);
         else document.documentElement.style.removeProperty("--sidebar-width");
         handle.setAttribute("aria-valuemin", String(Math.round(minimum())));
-        handle.setAttribute("aria-valuemax", String(maximum()));
+        handle.setAttribute("aria-valuemax", String(Math.round(maximum())));
         handle.setAttribute("aria-valuenow", String(Math.round(side.getBoundingClientRect().width)));
         dispatchEvent(new Event("workbenchresize"));
       }
-      function save(value) {
-        width = clampWidth(value) / innerWidth; apply();
-        PiLocalPrefs.set('pi-sidebar-ratio', String(width));
+      function setWidth(value) {
+        width = clampWidth(value); apply();
       }
       syncRailHandle();
       handle.addEventListener("pointerdown", event => {
@@ -492,16 +491,16 @@ export const PiWorkspaceUI = (() => {
         handle.setPointerCapture(event.pointerId); document.body.classList.add("side-dragging");
       });
       handle.addEventListener("pointermove", event => {
-        if (drag?.id === event.pointerId) save(drag.width + event.clientX - drag.x);
+        if (drag?.id === event.pointerId) setWidth(drag.width + event.clientX - drag.x);
       });
       const finish = () => { drag = null; document.body.classList.remove("side-dragging"); };
       for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(name, finish);
-      handle.addEventListener("dblclick", () => { width = null; PiLocalPrefs.set('pi-sidebar-ratio', null); apply(); });
+      handle.addEventListener("dblclick", () => { width = null; apply(); });
       handle.addEventListener("keydown", event => {
         if (document.body.classList.contains("rail")) { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setRail(false); } return; }
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
-        save(event.key === "Home" ? minimum() : event.key === "End" ? maximum() : side.getBoundingClientRect().width + (event.key === "ArrowLeft" ? -16 : 16));
+        setWidth(event.key === "Home" ? minimum() : event.key === "End" ? maximum() : side.getBoundingClientRect().width + (event.key === "ArrowLeft" ? -16 : 16));
       });
       addEventListener("resize", () => { if (!desktop.matches) finish(); apply(); });
       apply();
