@@ -1,6 +1,6 @@
 import { apiNetworkError } from './api-json.js';
 import { t } from '../../shared/i18n.js';
-import { PiWorkspaceLink } from './workspace-link.js';
+import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 
 export const PiApi = (() => {
   const origin = location.origin;

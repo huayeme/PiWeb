@@ -28,7 +28,7 @@ import { createSettingsManager } from './features/settings/settings-manager.mjs'
 import { createSiteAccess } from './features/settings/site-access.mjs';
 import { createWorkspaceService } from './features/workspace/workspace-service.mjs';
 
-import { PiChatRules as chatRules } from './public/chat/chat-rules.js';
+import { PiChatRules as chatRules } from './shared/chat-rules.js';
 import { dispatchRouteGroups } from './routes/dispatch-route-groups.mjs';
 import { createGlobalRequestHandler } from './routes/global-routes.mjs';
 import { createIndependentRequestHandler } from './routes/independent-routes.mjs';

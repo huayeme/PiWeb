@@ -2,7 +2,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { t } from '../../core/i18n.mjs';
 import { outputFileChunks } from '../../core/output-files.mjs';
-import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
+import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { isWorkspaceDirectory } from '../workspace/workspace-directories.mjs';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
 import { manageChat } from './chat-management.mjs';

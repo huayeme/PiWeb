@@ -1,4 +1,4 @@
-import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
+import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';

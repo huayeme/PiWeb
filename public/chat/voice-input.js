@@ -1,7 +1,7 @@
 import { readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
-import { PiVoiceRules as rules, voiceJobId } from './voice-rules.js';
+import { PiVoiceRules as rules, voiceJobId } from '../../shared/voice-rules.js';
 
 class VoiceRequestError extends Error {}
 const requestError = key => new VoiceRequestError(t(key));

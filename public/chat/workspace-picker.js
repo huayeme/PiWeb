@@ -1,7 +1,7 @@
 import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiLocalPrefs } from '../core/local-prefs.js';
-import { PiChatRules } from './chat-rules.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 
 const HIDDEN_HISTORY_KEY = 'pi-workspace-hidden-history';
 

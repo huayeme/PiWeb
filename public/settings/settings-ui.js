@@ -1,6 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
-import { PiWorkspaceLink } from '../core/workspace-link.js';
+import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 import { PiPromptSettings } from './prompt-settings.js';
 import { PiSettingsPresentation } from './settings-presentation.js';
 import { PiCustomProviders } from './custom-providers.js';

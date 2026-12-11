@@ -46,6 +46,7 @@ if (process.platform !== 'win32') {
 }
 
 run('Checking CSS rules', process.execPath, ['scripts/check-css.mjs']);
+run('Checking architecture boundaries', process.execPath, ['scripts/check-architecture.mjs']);
 
 const testFiles = readdirSync(join(root, 'test'))
   .filter(name => name.endsWith('.test.mjs'))

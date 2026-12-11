@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PiVoiceInput } from '../public/chat/voice-input.js';
 import { t } from '../shared/i18n.js';
-import { PiVoiceRules as rules } from '../public/chat/voice-rules.js';
+import { PiVoiceRules as rules } from '../shared/voice-rules.js';
 import { validateAudio } from '../features/voice/voice.mjs';
 
 async function recording(draft, {duration = 1, autoStop = true} = {}) {

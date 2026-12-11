@@ -17,7 +17,7 @@ const publicDir = new URL('../public/', import.meta.url);
 const katexModule = new URL(import.meta.resolve('katex'));
 function scriptFile(path) {
   if (path === '/vendor/katex/katex.mjs') return katexModule;
-  if (/^\/shared\/(?:i18n|message-content)\.js$/.test(path)) return new URL('..' + path, import.meta.url);
+  if (/^\/shared\/[\w-]+\.js$/.test(path)) return new URL('..' + path, import.meta.url);
   if (/^\/(?:core|chat|settings)\/[\w-]+\.js$/.test(path)) return new URL(path.slice(1), publicDir);
 }
 const html = (await readFile(new URL('index.html', publicDir), 'utf8'))

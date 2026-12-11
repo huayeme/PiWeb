@@ -1,7 +1,7 @@
 import { expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
-import { PiPromptRules } from './prompt-rules.js';
+import { PiPromptRules } from '../../shared/prompt-rules.js';
 
 export const PiPromptSettings = (() => {
   let active = null;

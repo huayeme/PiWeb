@@ -1,4 +1,4 @@
-import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
+import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 
 export const SETTINGS = [
   {

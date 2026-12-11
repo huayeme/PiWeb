@@ -1,7 +1,7 @@
 import { expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUserMember } from '../core/member-identity.js';
-import { PiChatRules } from '../chat/chat-rules.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 
 export function appendAccountSettings(group, { ui, request: chatFetch }) {
   const avatarRules = PiChatRules.avatar;

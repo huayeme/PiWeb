@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const browserScripts = ['public/chat/chat-rules.js', 'public/chat/voice-rules.js', 'public/core/workspace-link.js', 'public/settings/prompt-rules.js', 'shared/i18n.js', 'shared/message-content.js'];
+const browserScripts = ['shared/chat-rules.js', 'shared/voice-rules.js', 'shared/workspace-link.js', 'shared/prompt-rules.js', 'shared/i18n.js', 'shared/message-content.js'];
 
 // Shared modules and their server consumers must import without a DOM or globals.
 function importers() {

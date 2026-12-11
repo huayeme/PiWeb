@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { SETTINGS } from '../features/settings/settings-schema.mjs';
+import { t as i18n } from '../shared/i18n.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const password = 'PiWebFixture!23';
@@ -372,7 +373,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await open.click();
     const fallback = picker.getByRole('button', {name:'在新标签页打开', exact:true});
     await fallback.waitFor();
-    await notice.getByText('浏览器阻止了自动打开。请选择「在新标签页打开」。', {exact:true}).waitFor();
+    await notice.getByText(i18n('workspace.popupRetry'), {exact:true}).waitFor();
     const [tab] = await Promise.all([context.waitForEvent('page'), fallback.click()]);
     await tab.waitForURL(url => url.searchParams.has('workspace'));
     assert.deepEqual(attempts, [tab.url(), tab.url()]);
@@ -383,7 +384,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const historyRow = historyPicker.locator('.workspace-picker-open').filter({has:left.getByText(b.split(/[\\/]/).at(-1), {exact:true})});
     await left.evaluate(() => { window.blockWorkspacePopup = true; });
     await historyRow.click();
-    await notice.getByText('浏览器阻止了自动打开。请重新选择该工作区。', {exact:true}).waitFor();
+    await notice.getByText(i18n('workspace.popupRetryHistory'), {exact:true}).waitFor();
     assert.ok(await historyPicker.getByRole('form').getByRole('button', {name:'打开', exact:true}).isVisible());
     const [historyTab] = await Promise.all([context.waitForEvent('page'), historyRow.click()]);
     await historyTab.waitForURL(url => url.searchParams.has('workspace'));
@@ -436,7 +437,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await t.test('an empty branch panel stays empty after returning to the app', async () => {
       const branchResponse = () => page.waitForResponse(res => new URL(res.url()).pathname === '/api/tree' && res.ok());
       const [initial] = await Promise.all([branchResponse(), page.locator('#treePreviewToggle').tap()]);
-      const empty = page.locator('#treePreview').getByText('发送消息后可查看分支', {exact:true});
+      const empty = page.locator('#treePreview').getByText(i18n('tree.empty'), {exact:true});
       await empty.waitFor();
       const [resumed] = await Promise.all([branchResponse(), page.evaluate(() => {
         Object.defineProperty(document, 'hidden', {configurable:true, value:true});
@@ -463,7 +464,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const name = b.split(/[\\/]/).at(-1);
     const pages = context.pages().length;
     await picker.locator('.workspace-picker-open').filter({has:left.getByText(name, {exact:true})}).click({timeout:5000});
-    await left.locator('.toast-host .toast[data-level="error"]').getByText(`目录不存在：${b}`, {exact:true}).waitFor();
+    await left.locator('.toast-host .toast[data-level="error"]').getByText(i18n('workspace.missingPath', {path:b}), {exact:true}).waitFor();
     assert.equal(context.pages().length, pages);
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
@@ -531,14 +532,14 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await savePrompt.isEnabled(), false);
     await editor.fill('工作区独立提示词');
     await savePrompt.click();
-    await dialog.locator('.prompt-edit-pane').getByText('提示词已保存，将从下一条消息起生效', {exact:true}).waitFor();
+    await dialog.locator('.prompt-edit-pane').getByText(i18n('prompt.saved'), {exact:true}).waitFor();
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
     await dialog.getByRole('button', {name:'重置项目提示词'}).click();
     await left.locator('.modal-back').getByRole('button', {name:'重置项目提示词'}).click();
     assert.equal(await editor.inputValue(), '');
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
     await savePrompt.click();
-    await dialog.locator('.prompt-edit-pane').getByText('提示词已保存，将从下一条消息起生效', {exact:true}).waitFor();
+    await dialog.locator('.prompt-edit-pane').getByText(i18n('prompt.saved'), {exact:true}).waitFor();
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '');
     await category('常规').click();
     await name.fill(originalName);
@@ -672,7 +673,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     ]);
     assert.equal(promptSaved.ok(), true);
     assert.equal((await promptSaved.json()).content, 'Fixture system prompt');
-    const savedNote = '提示词已保存，将从下一条消息起生效';
+    const savedNote = i18n('prompt.saved');
     await prompt.waitFor({state:'detached'});
     const toast = left.locator('.toast').getByText(savedNote);
     await toast.waitFor();
@@ -807,7 +808,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.equal(await body.evaluate(el => el.scrollWidth <= el.clientWidth), true);
       await save.click();
       await dialog.waitFor({state:'detached'});
-      await left.locator('.toast').getByText('已保存', {exact:true}).waitFor();
+      await left.locator('.toast').getByText(i18n('custom.saved'), {exact:true}).waitFor();
       const row = settings.getByRole('button', {name:/测试模型服务商.*1 个模型/});
       await row.click();
       assert.equal(await dialog.getByLabel('API 密钥', {exact:true}).inputValue(), '');

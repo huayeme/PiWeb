@@ -2,7 +2,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
 import { PiLocalPrefs } from '../core/local-prefs.js';
 import { PiUI } from '../core/ui-common.js';
-import { PiChatRules } from './chat-rules.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 import { PiPromptSettings } from '../settings/prompt-settings.js';
 import { openWorkspacePicker } from './workspace-picker.js';
 

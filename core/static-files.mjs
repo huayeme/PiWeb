@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PiWorkspaceLink } from '../public/core/workspace-link.js';
+import { PiWorkspaceLink } from '../shared/workspace-link.js';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -28,8 +28,12 @@ export function createStaticFileHandler({ dir, publicDir }) {
     catch { return null; }
   })();
   const assets = new Map([
-    ['/shared/message-content.js', 'shared/message-content.js'],
+    ['/shared/chat-rules.js', 'shared/chat-rules.js'],
     ['/shared/i18n.js', 'shared/i18n.js'],
+    ['/shared/message-content.js', 'shared/message-content.js'],
+    ['/shared/prompt-rules.js', 'shared/prompt-rules.js'],
+    ['/shared/voice-rules.js', 'shared/voice-rules.js'],
+    ['/shared/workspace-link.js', 'shared/workspace-link.js'],
     ...(signetStyle ? [['/signet/style.css', signetStyle]] : []),
   ]);
 

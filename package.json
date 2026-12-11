@@ -8,7 +8,9 @@
     "start": "node server.mjs",
     "test": "node --test test",
     "check:css": "node scripts/check-css.mjs",
+    "check:arch": "node scripts/check-architecture.mjs",
     "check:layout": "node --test scripts/check-workspace-layout.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
     "verify": "node scripts/verify.mjs"
   },
   "engines": {

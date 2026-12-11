@@ -1,4 +1,4 @@
-import { PiVoiceRules as voiceRules, voiceJobId } from '../public/chat/voice-rules.js';
+import { PiVoiceRules as voiceRules, voiceJobId } from '../shared/voice-rules.js';
 
 import { sendSiteJson } from '../features/settings/site-access.mjs';
 import { moduleFailure } from '../core/module-health.mjs';

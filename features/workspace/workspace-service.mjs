@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
-import { PiChatRules as chatRules } from '../../public/chat/chat-rules.js';
+import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import {
   browseWorkspaceDirectories,
   expandWorkspacePath,

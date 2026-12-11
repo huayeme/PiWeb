@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
 import test from 'node:test';
-import { PiVoiceRules as rules, voiceJobId } from '../public/chat/voice-rules.js';
+import { PiVoiceRules as rules, voiceJobId } from '../shared/voice-rules.js';
 import { createIndependentRequestHandler } from '../routes/independent-routes.mjs';
 import { createVoiceJobs } from '../features/voice/voice-jobs.mjs';
 import { t } from '../shared/i18n.js';

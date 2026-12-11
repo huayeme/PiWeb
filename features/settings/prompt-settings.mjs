@@ -2,7 +2,7 @@ import { t } from '../../core/i18n.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
-import { PiPromptRules } from '../../public/settings/prompt-rules.js';
+import { PiPromptRules } from '../../shared/prompt-rules.js';
 const {maxLength} = PiPromptRules;
 const fail = (message, status=400) => Object.assign(new Error(message), {status});
 

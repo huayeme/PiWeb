@@ -2,7 +2,7 @@ import { t } from '../../shared/i18n.js';
 import { PiChatHistorySync } from '../core/chat-history-sync.js';
 import { PiData } from '../core/app-data.js';
 import { PiUI } from '../core/ui-common.js';
-import { PiChatRules } from './chat-rules.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 
 export function isChatHidden(chat) {
   return document.hidden || !!chat.closest('[hidden]') || !!window.frameElement?.closest('[hidden]');

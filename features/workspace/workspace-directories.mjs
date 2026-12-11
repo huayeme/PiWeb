@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
-import { PiWorkspaceLink } from '../../public/core/workspace-link.js';
+import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 
 export function isWorkspaceDirectory(dir) {
   try { return fs.statSync(dir).isDirectory(); }

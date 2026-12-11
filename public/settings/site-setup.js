@@ -1,6 +1,6 @@
 import { readApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
-import { PiWorkspaceLink } from '../core/workspace-link.js';
+import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 import { PiToast } from '../core/toast.js';
 import { PiUI } from '../core/ui-common.js';
 

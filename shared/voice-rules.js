@@ -1,4 +1,4 @@
-import { t } from '../../shared/i18n.js';
+import { t } from './i18n.js';
 
 export const voiceJobId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 

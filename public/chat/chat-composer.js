@@ -3,7 +3,7 @@ import { t } from '../../shared/i18n.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiInputKeyboard } from '../core/input-keyboard.js';
-import { PiChatRules } from './chat-rules.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 import { PiChatQuote } from './chat-quote.js';
 import { PiVoiceInput } from './voice-input.js';
 

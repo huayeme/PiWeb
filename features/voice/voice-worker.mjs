@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { PiVoiceRules as rules } from '../../public/chat/voice-rules.js';
+import { PiVoiceRules as rules } from '../../shared/voice-rules.js';
 
 const assets = JSON.parse(fs.readFileSync(new URL('voice-assets.json', import.meta.url), 'utf8'));
 const sherpa = createRequire(import.meta.url)('sherpa-onnx-node');
