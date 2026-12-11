@@ -27,7 +27,11 @@ export const PiToast = (() => {
   const popoverOpen = node => typeof node?.hidePopover === 'function' && node.matches(':popover-open');
   function place() {
     const node = mount();
-    const overlay = [...document.querySelectorAll('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer')].at(-1);
+    const overlay = [...document.querySelectorAll('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer')]
+      .filter(el => {
+        const d = el.matches('[role="dialog"]') ? el : el.querySelector(':scope > [role="dialog"]');
+        return !d || d.open !== false;
+      }).at(-1);
     const modal = overlay ? (overlay.matches('[role="dialog"]') ? overlay : overlay.querySelector(':scope > [role="dialog"]')) : null;
     const target = modal ?? document.body;
     if (node.parentNode !== target) {
