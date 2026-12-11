@@ -256,7 +256,7 @@ function treeBranchStyles(nodes) {
       const role = document.createElement('span');
       const roleKind = n.who === 'ai' ? 'ai' : n.who === 'you' ? 'user' : 'tool';
       role.className = `tree-role tree-role-${roleKind}`;
-      role.innerHTML = PiUI.icons[roleKind];
+      role.innerHTML = PiUI.icons[roleKind === 'user' ? 'treeUser' : roleKind];
       role.title = roleKind === 'ai' ? 'AI' : roleKind === 'user' ? t('tree.you') : t('tree.tool');
       role.setAttribute('aria-label', role.title);
       const title = document.createElement('span'); title.className = 'tree-summary'; title.textContent = n.text; title.title = n.text;
