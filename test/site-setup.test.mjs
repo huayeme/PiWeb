@@ -380,7 +380,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await tab.close();
 
     const historyPicker = await openWorkspacePicker(left);
-    const historyRow = historyPicker.locator('.workspace-picker-open').filter({has:left.getByText(b.split('/').at(-1), {exact:true})});
+    const historyRow = historyPicker.locator('.workspace-picker-open').filter({has:left.getByText(b.split(/[\\/]/).at(-1), {exact:true})});
     await left.evaluate(() => { window.blockWorkspacePopup = true; });
     await historyRow.click();
     await notice.getByText('浏览器阻止了自动打开。请重新选择该工作区。', {exact:true}).waitFor();
@@ -436,7 +436,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await t.test('an empty branch panel stays empty after returning to the app', async () => {
       const branchResponse = () => page.waitForResponse(res => new URL(res.url()).pathname === '/api/tree' && res.ok());
       const [initial] = await Promise.all([branchResponse(), page.locator('#treePreviewToggle').tap()]);
-      const empty = page.locator('#treePreview').getByText('开始对话后，就能在这里查看分支。', {exact:true});
+      const empty = page.locator('#treePreview').getByText('发送消息后可查看分支', {exact:true});
       await empty.waitFor();
       const [resumed] = await Promise.all([branchResponse(), page.evaluate(() => {
         Object.defineProperty(document, 'hidden', {configurable:true, value:true});
@@ -460,7 +460,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
 
   await t.test('a missing history directory is validated and shown in a toast', async () => {
     const picker = await openWorkspacePicker(left);
-    const name = b.split('/').at(-1);
+    const name = b.split(/[\\/]/).at(-1);
     const pages = context.pages().length;
     await picker.locator('.workspace-picker-open').filter({has:left.getByText(name, {exact:true})}).click({timeout:5000});
     await left.locator('.toast-host .toast[data-level="error"]').getByText(`目录不存在：${b}`, {exact:true}).waitFor();
@@ -959,7 +959,7 @@ for (const skip of [false, true]) {
     });
     await copyFile(join(root, 'server.mjs'), join(dir, 'server.mjs'));
     for (const name of ['node_modules', 'shared', 'public', 'features', 'routes', 'core']) {
-      await symlink(join(root, name), join(dir, name), 'dir');
+      await symlink(join(root, name), join(dir, name), process.platform === 'win32' ? 'junction' : 'dir');
     }
     const agent = join(dir, 'agent');
     const schedule = join(agent, 'extensions', 'schedule');
