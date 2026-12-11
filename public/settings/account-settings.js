@@ -92,7 +92,7 @@ export function appendAccountSettings(group, { ui, request: chatFetch }) {
       });
       const updated = await expectApiJson(response, { fallback: 'account.saveFailed', validate: data => typeof data?.name === 'string' });
       applyProfile(updated);
-      ui.showNotice(t('manage.saved'));
+      ui.showNotice(t('manage.saved'), { level: 'success' });
     } catch (error) {
       applyProfile(saved);
       showError(error.message);

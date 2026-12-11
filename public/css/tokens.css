@@ -131,10 +131,10 @@ html[data-theme="dark"]{
   --on-accent:#fff;
   --switch-thumb:#fff;
   --star:#ffcc00;
-  --scrim:rgba(0,0,0,.42);
-  --scrim-soft:rgba(0,0,0,.28);
-  --scrim-medium:rgba(0,0,0,.3);
-  --scrim-strong:rgba(0,0,0,.32);
+  --scrim-soft:rgba(0,0,0,.24);
+  --scrim-medium:rgba(0,0,0,.32);
+  --scrim:rgba(0,0,0,.40);
+  --scrim-strong:rgba(0,0,0,.48);
   --scrim-image:#0009;
   --scrim-control:rgba(0,0,0,.55);
   --scrim-control-hover:rgba(0,0,0,.75);

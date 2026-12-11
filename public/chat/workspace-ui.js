@@ -377,7 +377,7 @@ export const PiWorkspaceUI = (() => {
       copy.onclick = async () => {
         try {
           await navigator.clipboard.writeText(d.dir);
-          ui.showNotice(t('common.copied'));
+          ui.showNotice(t('common.copied'), { level: 'success' });
         } catch {
           const range = document.createRange(); range.selectNodeContents(directory);
           const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);

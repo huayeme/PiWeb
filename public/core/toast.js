@@ -1,9 +1,18 @@
 import { PiCoreRules } from './core-rules.js';
+import { ICON } from './icons.js';
 
 /* Global notices: one at a time; a newer notice replaces the current one and restarts its timer. Embedded panels forward them to the host. */
 export const PiToast = (() => {
   const rules = PiCoreRules.notice;
-  const defaultMs = rules.durationMs ?? 2000;
+  const defaultMs = rules.durationMs ?? 2200;
+  const levelDurations = rules.durations || {};
+  const exitMs = 180;
+  const levelIcon = {
+    notice: ICON.info,
+    success: ICON.check,
+    warning: ICON.alert,
+    error: ICON.alert,
+  };
 
   let host = null, polite = null, assertive = null, current = null;
 
@@ -55,21 +64,51 @@ export const PiToast = (() => {
   }
 
   const region = level => (level === 'error' ? assertive : polite);
+  const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function remove(row) {
+  function remove(row, { immediate = true } = {}) {
+    clearTimeout(row.timer);
+    clearTimeout(row.exitTimer);
+    row.timer = null;
+    row.exitTimer = null;
+    const finalize = () => {
+      row.element?.remove();
+      row.element = null;
+      row.textEl = null;
+      if (current === row) {
+        current = null;
+        if (popoverOpen(host)) host.hidePopover();
+      }
+    };
+    if (immediate || !row.element || reducedMotion()) {
+      finalize();
+      return;
+    }
+    row.closing = true;
+    row.element.classList.remove('on');
+    row.exitTimer = setTimeout(finalize, exitMs);
+  }
+
+  function arm(row, ms = row.duration) {
     clearTimeout(row.timer);
     row.timer = null;
-    row.element?.remove();
-    row.element = null;
-    if (current === row) {
-      current = null;
-      if (popoverOpen(host)) host.hidePopover();
+    row.remaining = ms;
+    if (ms > 0) {
+      row.startedAt = Date.now();
+      row.timer = setTimeout(() => remove(row, { immediate: false }), ms);
     }
   }
 
-  function arm(row) {
+  function pause(row) {
+    if (!row.timer || row.closing) return;
     clearTimeout(row.timer);
-    row.timer = row.duration > 0 ? setTimeout(() => remove(row), row.duration) : null;
+    row.timer = null;
+    row.remaining = Math.max(800, row.remaining - (Date.now() - row.startedAt));
+  }
+
+  function resume(row) {
+    if (row.timer || row.closing || !(row.remaining > 0)) return;
+    arm(row, row.remaining);
   }
 
   function paint(row) {
@@ -77,11 +116,22 @@ export const PiToast = (() => {
     const element = document.createElement('div');
     element.className = 'toast';
     element.dataset.level = row.level;
-    element.textContent = row.text;
-    element.addEventListener('click', () => remove(row));
+    const iconHtml = levelIcon[row.level] || ICON.info;
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = iconHtml;
+    const label = document.createElement('span');
+    label.className = 'toast-text';
+    label.textContent = row.text;
+    element.append(icon, label);
+    element.addEventListener('click', () => remove(row, { immediate: true }));
+    element.addEventListener('pointerenter', () => pause(row));
+    element.addEventListener('pointerleave', () => resume(row));
     region(row.level).append(element);
     row.element = element;
-    requestAnimationFrame(() => element.classList.add('on'));
+    row.textEl = label;
+    requestAnimationFrame(() => { if (!row.closing) element.classList.add('on'); });
   }
 
   let bridge;
@@ -99,22 +149,22 @@ export const PiToast = (() => {
       } catch {}
     }
     const key = id ? `id:${id}` : value;
-    const ms = duration ?? defaultMs;
+    const ms = duration ?? levelDurations[level] ?? defaultMs;
     if (current) {
-      if (current.key === key && current.level === level) {
+      if (!current.closing && current.key === key && current.level === level) {
         place();
         current.text = value;
         current.duration = ms;
-        current.element.textContent = value;
-        arm(current);
+        if (current.textEl) current.textEl.textContent = value;
+        arm(current, ms);
         return true;
       }
-      remove(current);
+      remove(current, { immediate: true });
     }
-    const row = { key, level, text: value, duration: ms, element: null, timer: null };
+    const row = { key, level, text: value, duration: ms, remaining: ms, startedAt: 0, closing: false, element: null, textEl: null, timer: null, exitTimer: null };
     current = row;
     paint(row);
-    arm(row);
+    arm(row, ms);
     return true;
   }
 
@@ -125,11 +175,11 @@ export const PiToast = (() => {
         return true;
       } catch {}
     }
-    if (current?.key === `id:${id}`) remove(current);
+    if (current?.key === `id:${id}`) remove(current, { immediate: true });
   }
 
   function clear() {
-    if (current) remove(current);
+    if (current) remove(current, { immediate: true });
   }
 
   // The host window receives forwarded notices from panels and shows them here.

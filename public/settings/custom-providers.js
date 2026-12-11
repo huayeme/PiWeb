@@ -287,13 +287,14 @@ export const PiCustomProviders = (() => {
         const isEmptyDraftModel = m => !m.id && !m.name && !m.input.includes('image') && !m.reasoning && m.contextWindow === null && m.maxTokens === null;
         while (data.models.length > 1 && isEmptyDraftModel(data.models.at(-1))) data.models.pop();
         lock(true); note.textContent = t('prompt.saving');
-        let invalidControl, savedMessage = '';
+        let invalidControl, savedMessage = '', savedLevel = 'success';
         try {
           const result = await call(data);
           current = result.providers.find(p => p.id === result.id);
           renderList(result.providers);
           baseline = JSON.stringify(draft());
           savedMessage = t(result.pending ? 'custom.refreshPending' : 'custom.saved');
+          savedLevel = result.pending ? 'notice' : 'success';
           void reloadModels();
         } catch (error) {
           const field = fields.get(error.field);
@@ -308,7 +309,7 @@ export const PiCustomProviders = (() => {
           lock(false);
           if (savedMessage) {
             view.dialog.close();
-            ui.showNotice(savedMessage);
+            ui.showNotice(savedMessage, { level: savedLevel });
           } else (invalidControl || view.heading).focus({preventScroll:!invalidControl});
         }
       };

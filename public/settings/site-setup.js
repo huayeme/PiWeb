@@ -34,7 +34,7 @@ import { PiUI } from '../core/ui-common.js';
       status.textContent = '';
       const marked = fields.map(id => $(id)).filter(Boolean);
       for (const input of marked) input.setAttribute('aria-invalid', 'true');
-      PiToast.show(text, { level: 'error', duration: 2000 });
+      PiToast.show(text, { level: 'error' });
       // Put the caret back where the error is, so fixing it needs no extra click.
       (marked[0] || form?.querySelector('input'))?.focus();
       return;

@@ -262,7 +262,7 @@ function create({ request, session, changed }) {
     PiUI.showNotice(t('manage.compacting'));
     try {
       await call({ action: 'compact' });
-      PiUI.showNotice(t('manage.compacted'));
+      PiUI.showNotice(t('manage.compacted'), { level: 'success' });
       await changed();
     } catch (e) {
       PiUI.showNotice(e.message, { level: 'error' });
@@ -303,7 +303,7 @@ function create({ request, session, changed }) {
     }).then(async () => {
       if (!saved) return;
       await close();
-      PiUI.showNotice(t('manage.saved'));
+      PiUI.showNotice(t('manage.saved'), { level: 'success' });
     });
   };
 

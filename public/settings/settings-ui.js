@@ -623,7 +623,7 @@ export const PiSettingsUI = (() => {
         for (const key of remove) delete SET.saved[key];
         if (pendingSettings().length) refreshFoot();
         else closeSettings();
-        ui.showNotice(t('settings.saved'));
+        ui.showNotice(t('settings.saved'), { level: 'success' });
         await loadModels();
         await loadCommands();
       };

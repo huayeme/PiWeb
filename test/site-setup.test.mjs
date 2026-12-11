@@ -675,7 +675,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal((await promptSaved.json()).content, 'Fixture system prompt');
     const savedNote = i18n('prompt.saved');
     await prompt.waitFor({state:'detached'});
-    const toast = left.locator('.toast').getByText(savedNote);
+    const toast = left.locator('.toast', { hasText: savedNote });
     await toast.waitFor();
     const toastPosition = await toast.evaluate(node => {
       const box = node.getBoundingClientRect(), {offsetLeft,width} = visualViewport;

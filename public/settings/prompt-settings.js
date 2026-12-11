@@ -120,14 +120,18 @@ export const PiPromptSettings = (() => {
           scope, revision:saved.revision, action:resetDraft ? 'reset' : 'save', content:text.value,
         })});
         render(result);
-        state.textContent = savedMessage = t('prompt.saved');
+        savedMessage = t('prompt.saved');
       } catch (error) { state.textContent = error.message; }
       finally {
         save.textContent = saveLabel();
         lock(false);
         if (savedMessage) {
-          if (system && !extraDirty()) dialog.close();
-          ui.showNotice(savedMessage);
+          if (system && !extraDirty()) {
+            dialog.close();
+            ui.showNotice(savedMessage, { level: 'success' });
+          } else {
+            state.textContent = savedMessage;
+          }
         }
       }
     };

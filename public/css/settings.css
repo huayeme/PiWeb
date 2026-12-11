@@ -139,7 +139,7 @@
 .settings-nav::-webkit-scrollbar{display:none}
 .settings-sidebar>.settings-nav:first-child{padding-block-start:var(--space-8)}
 .settings-nav-item{display:flex;align-items:center;gap:var(--space-4);width:100%;min-height:2.25rem;padding:var(--space-2) var(--space-4);font-size:var(--fs-control);font-weight:400;line-height:var(--lh-control)}
-.settings-nav-item:focus-visible,.settings-back:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;box-shadow:none}
+.settings-nav-item:focus-visible,.settings-back:focus-visible{outline:none;box-shadow:var(--ring)}
 .settings-nav-icon,.settings-nav-arrow{display:grid;place-items:center;flex:none}
 .settings-nav-icon svg,.settings-nav-arrow svg{width:var(--action-icon);height:var(--action-icon)}
 .settings-nav-arrow{display:none;margin-inline-start:auto;color:var(--dim)}
@@ -166,7 +166,7 @@
 .custom-provider-list[hidden]{display:none}
 .dlg-provider{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-6);padding:var(--space-5) var(--space-6);border-radius:var(--radius-control);background:var(--fill);text-align:start;cursor:pointer;transition:background .16s var(--ease)}
 .dlg-provider:not(:disabled):hover{background:var(--hover)}
-.dlg-provider:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.dlg-provider:focus-visible{outline:none;box-shadow:var(--ring)}
 .dlg-provider-copy{display:grid;gap:var(--space-1);min-width:0}
 .dlg-provider-name{font-size:var(--fs-label);font-weight:500;line-height:var(--lh-label);color:var(--fg);overflow-wrap:anywhere}
 .dlg-provider-meta{font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim);overflow-wrap:anywhere}

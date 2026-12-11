@@ -48,7 +48,7 @@ export function appendMemoryLimitSettings(group, { ui, request: chatFetch, onVis
     savingLimit = input.disabled = save.disabled = true;
     try {
       render(await get({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limitMiB }) }));
-      if (state.activeMiB === state.limitMiB) ui.showNotice(t('memoryLimit.saved'));
+      if (state.activeMiB === state.limitMiB) ui.showNotice(t('memoryLimit.saved'), { level: 'success' });
     } catch (err) { status.textContent = err.message; }
     finally {
       savingLimit = false;
@@ -293,7 +293,7 @@ export function appendSiteSecuritySettings(group, { ui, request: chatFetch, getP
         const result = await chatFetch('/api/password', {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ currentPassword, newPassword }),
         });
-        if (result.ok) { form.reset(); ui.showNotice(t('site.changed')); }
+        if (result.ok) { form.reset(); ui.showNotice(t('site.changed'), { level: 'success' }); }
         else if (result.status === 401) say(t('site.badPassword'), true);
         else if (result.status === 400) say(t('site.passwordRules'), true);
         else if (result.status === 429) say(t('site.rateLimited', { seconds: result.headers.get('retry-after') || '60' }), true);

@@ -214,7 +214,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
           }
           hidden = next;
           render();
-          ui.showNotice(t('workspace.removed'));
+          ui.showNotice(t('workspace.removed'), { level: 'success' });
           search.input.focus();
         };
         row.append(remove);
