@@ -1,5 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
+import { formatUserError } from '../../shared/error-format.js';
 
 export const PiAccountsUI = (() => {
   function create({ui, request:chatFetch, status:setStatus, reload:loadState, reloadModels:loadModels}) {
@@ -269,7 +270,7 @@ export const PiAccountsUI = (() => {
           setStatus('notice', t(d.logout ? 'acc.loggedOut' : 'acc.loggedIn', { provider: d.providerName || provider.name }));
           rebuildAccounts();   
         },
-        onError(msg) { setWait(null); addStep(t('acc.failed'), msg || t('acc.loginFailed')); },
+        onError(msg) { setWait(null); addStep(t('acc.failed'), msg ? formatUserError(msg, 'acc.loginFailed') : t('acc.loginFailed')); },
         onAborted() { setWait(null); },
       };
       for (const event of step.early.splice(0)) if (event.id === step.id) deliverAuthEvent(step, event);

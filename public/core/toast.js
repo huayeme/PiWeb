@@ -1,5 +1,6 @@
 import { PiCoreRules } from './core-rules.js';
 import { ICON } from './icons.js';
+import { formatUserError } from '../../shared/error-format.js';
 
 /* Global notices: one at a time; a newer notice replaces the current one and restarts its timer. Embedded panels forward them to the host. */
 export const PiToast = (() => {
@@ -140,7 +141,9 @@ export const PiToast = (() => {
   }
 
   function show(text, { level = 'notice', duration, id = null } = {}) {
-    const value = String(text ?? '').trim();
+    const raw = String(text ?? '').trim();
+    if (!raw) return false;
+    const value = level === 'error' || level === 'warning' ? formatUserError(raw, null) : raw;
     if (!value) return false;
     if (embedded()) {
       try {

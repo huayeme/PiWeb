@@ -120,7 +120,7 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 #emojiPicker{position:static}
 #emojiPicker .menu{right:auto;left:14px;width:min(308px,calc(100dvw - 16px));max-height:min(240px,40dvh);grid-template-columns:repeat(8,minmax(0,1fr))}
 .menu.cmd-menu{left:0;right:auto;top:auto;bottom:calc(100% + 6px);width:100%;min-width:0;max-height:min(320px,46vh)}
-.menu.cmd-menu:not([hidden]){opacity:1;pointer-events:auto}
+.menu.cmd-menu:not([hidden]){display:flex;flex-direction:column;gap:var(--space-2);opacity:1;pointer-events:auto}
 .menu.cmd-menu .item .cmd{font-family:var(--mono);font-size:var(--fs-control);flex:0 0 auto}
 .menu.cmd-menu .item .hint{color:var(--dim);font-weight:400}
 .menu.cmd-menu .item .label{flex:1;text-align:right;font-size:var(--fs-control);color:var(--dim);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

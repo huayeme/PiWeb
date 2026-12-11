@@ -41,7 +41,7 @@ test('custom provider validation leaves existing configuration untouched', t => 
   assert.throws(() => store.save({...input, baseUrl:'file:///tmp/example'}), {field:'baseUrl'});
   assert.throws(() => store.save({...input, baseUrl:'https://user:pass@example.com/v1'}), {field:'baseUrl'});
   assert.throws(() => store.save({...input, models:[input.models[0], input.models[0]]}), {field:'modelId-1'});
-  assert.throws(() => store.save({...provider, models:[{id:'replacement'}]}), {field:'models'});
+  assert.throws(() => store.save({...provider, models:[]}), {field:'models'});
   assert.equal(readFileSync(file, 'utf8'), original);
   writeFileSync(file, '{broken');
   assert.throws(() => store.save(input), {status:409});
@@ -108,4 +108,29 @@ test('custom provider model capabilities persist, clear, validate, and match Pi 
   }]);
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   assert.deepEqual(saved.providers[id].models, [{id:'vision-reasoner', name:'Vision Reasoner'}]);
+});
+
+test('custom provider models and providers can be removed safely with revision checks', t => {
+  const {file, store} = fixture(t);
+  const manual = {apiKey:'from-config', models:[{id:'manual-model'}]};
+  writeFileSync(file, JSON.stringify({providers:{manual}}));
+  const created = store.save({...input, models:[{id:'first'}, {id:'second'}]});
+  const provider = created.providers[0];
+
+  // Removing a saved model leaves the remaining model intact.
+  const trimmed = store.save({...provider, models:[{id:'second'}]});
+  assert.deepEqual(trimmed.providers[0].models.map(m => m.id), ['second']);
+
+  // Deleting with a stale revision or non-managed id is rejected.
+  assert.throws(() => store.remove({id:provider.id, revision:provider.revision}), {status:409});
+  assert.throws(() => store.remove({id:'manual', revision:'any'}), {status:404});
+
+  // Deleting with the current revision removes only the managed provider.
+  const latest = trimmed.providers[0];
+  const removed = store.remove({id:latest.id, revision:latest.revision});
+  assert.deepEqual(removed.providers, []);
+  assert.equal(removed.deleted, latest.id);
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(onDisk.providers, {manual});
+  assert.throws(() => store.remove({id:latest.id, revision:latest.revision}), {status:404});
 });

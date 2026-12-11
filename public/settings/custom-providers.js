@@ -22,9 +22,9 @@ export const PiCustomProviders = (() => {
     header.append(summary, listWrap);
     group.append(header);
 
-    async function call(data) {
+    async function call(data, method = 'POST') {
       const response = await request(endpoint, data ? {
-        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data),
+        method, headers:{'content-type':'application/json'}, body:JSON.stringify(data),
       } : undefined);
       const options = {fallback:'custom.failed'};
       if (response.ok) return expectApiJson(response, {...options, validate:value => Array.isArray(value.providers)});
@@ -67,10 +67,35 @@ export const PiCustomProviders = (() => {
       form.noValidate = true;
       const note = el('span', 'foot-note');
       note.setAttribute('role', 'status');
+      const deleteBtn = provider ? c.button(t('custom.deleteProvider'), {kind:'danger', onClick:async () => {
+        if (busy || !current) return;
+        const confirmed = await ui.confirmText(t('custom.deleteConfirm', {name:current.name, count:current.models.length}), {
+          title:t('custom.deleteProvider'), okText:t('custom.deleteProvider'), danger:true,
+        });
+        if (!confirmed || !view.dialog.open) return;
+        lock(true);
+        let deleted = false;
+        try {
+          const result = await call({id:current.id, revision:current.revision}, 'DELETE');
+          current = null;
+          renderList(result.providers);
+          void reloadModels();
+          deleted = true;
+        } catch (error) {
+          ui.showNotice(error.message, { level: 'error' });
+        } finally {
+          lock(false);
+          if (deleted) {
+            view.dialog.close();
+            ui.showNotice(t('custom.deleted'), { level: 'success' });
+          }
+        }
+      }}) : null;
       const cancel = c.button(t('common.cancel'), {onClick:close});
       const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
       save.setAttribute('form', form.id);
       view.body.append(form);
+      if (deleteBtn) view.foot.append(deleteBtn);
       view.foot.append(note, cancel, save);
 
       function field(key, label, control, {hint, required = false, secret = false} = {}) {
@@ -162,24 +187,21 @@ export const PiCustomProviders = (() => {
           const cardHead = el('div', 'custom-provider-model-head');
           const badge = el('span', 'custom-provider-model-index', `#${index + 1}`);
           cardHead.append(badge);
-          let remove = null;
-          if (!model) {
-            remove = el('button', 'ui-icon custom-provider-model-remove');
-            remove.type = 'button';
-            remove.title = t('custom.removeModel');
-            remove.setAttribute('aria-label', remove.title);
-            remove.innerHTML = ui.icons.close;
-            remove.onclick = () => {
-              const at = modelInputs.findIndex(item => item.row === row);
-              if (at < 0 || modelInputs.length <= 1) return;
-              modelInputs.splice(at, 1);
-              row.remove();
-              syncModelFields();
-              onEdit();
-              (modelInputs[Math.min(at, modelInputs.length - 1)]?.id || addModel).focus();
-            };
-            cardHead.append(remove);
-          }
+          const remove = el('button', 'ui-icon custom-provider-model-remove');
+          remove.type = 'button';
+          remove.title = t('custom.removeModel');
+          remove.setAttribute('aria-label', remove.title);
+          remove.innerHTML = ui.icons.close;
+          remove.onclick = () => {
+            const at = modelInputs.findIndex(item => item.row === row);
+            if (at < 0 || modelInputs.length <= 1) return;
+            modelInputs.splice(at, 1);
+            row.remove();
+            syncModelFields();
+            onEdit();
+            (modelInputs[Math.min(at, modelInputs.length - 1)]?.id || addModel).focus();
+          };
+          cardHead.append(remove);
 
           const id = input(model?.id ?? '', 256, {mono:true});
           id.readOnly = Boolean(model);
@@ -191,13 +213,10 @@ export const PiCustomProviders = (() => {
           const caps = el('div', 'custom-provider-caps');
           caps.setAttribute('role', 'group');
           caps.setAttribute('aria-label', t('custom.capabilities'));
-          const textCap = el('span', 'custom-provider-cap custom-provider-cap-fixed');
-          textCap.innerHTML = `<span class="custom-provider-cap-icon" aria-hidden="true">${ui.icons.check}</span><span>${ui.escape(t('custom.capText'))}</span>`;
-          textCap.setAttribute('aria-disabled', 'true');
-          const makeCap = (label, checked) => {
+          const makeCap = (label, iconHtml, checked) => {
             const btn = el('button', 'custom-provider-cap');
             btn.type = 'button';
-            btn.innerHTML = `<span class="custom-provider-cap-icon" aria-hidden="true">${ui.icons.check}</span><span>${ui.escape(label)}</span>`;
+            btn.innerHTML = `<span class="custom-provider-cap-icon" aria-hidden="true">${iconHtml}</span><span>${ui.escape(label)}</span>`;
             const set = value => {
               btn.classList.toggle('on', value);
               btn.setAttribute('aria-pressed', String(value));
@@ -210,11 +229,12 @@ export const PiCustomProviders = (() => {
             };
             return btn;
           };
-          const imageCap = makeCap(t('custom.capImage'), Array.isArray(model?.input) && model.input.includes('image'));
-          const reasoningCap = makeCap(t('custom.capReasoning'), model?.reasoning === true);
-          caps.append(textCap, imageCap, reasoningCap);
+          const imageCap = makeCap(t('custom.capImage'), ui.icons.image, Array.isArray(model?.input) && model.input.includes('image'));
+          const reasoningCap = makeCap(t('custom.capReasoning'), ui.icons.ai, model?.reasoning === true);
+          caps.append(imageCap, reasoningCap);
           const capField = c.field(t('custom.capabilities'), {control:caps});
           capField.item.classList.add('custom-provider-cap-field');
+          capField.label.append(el('span', 'custom-provider-cap-hint', t('custom.capDefaultHint')));
 
           const contextWindow = input(model?.contextWindow ? String(model.contextWindow) : '', 9, {mono:true});
           contextWindow.inputMode = 'numeric';
@@ -268,6 +288,7 @@ export const PiCustomProviders = (() => {
         view.dialog.setAttribute('aria-busy', String(busy));
         for (const control of form.elements) control.disabled = busy;
         addModel.disabled = busy || modelInputs.length >= 100;
+        if (deleteBtn) deleteBtn.disabled = busy;
         cancel.disabled = busy;
         view.close.disabled = busy;
         changed();

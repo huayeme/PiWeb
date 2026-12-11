@@ -199,7 +199,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .picker:not(.open) .menu{display:none}
 .picker.open .menu{opacity:1;pointer-events:auto}
 .picker .menu,.menu.dd,.pop{position:fixed;min-width:0;max-width:calc(100dvw - 16px);overflow:auto;overflow-wrap:anywhere}
-.menu.dd{box-sizing:border-box;right:auto;width:280px;overscroll-behavior:contain;touch-action:pan-y}
+.menu.dd{box-sizing:border-box;right:auto;width:280px;display:flex;flex-direction:column;gap:var(--space-2);overscroll-behavior:contain;touch-action:pan-y}
 .menu.dd[popover]{margin:0;inset:auto;color:inherit}
 .menu.dd.on{opacity:1;pointer-events:auto}
 .pop{
@@ -214,15 +214,16 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .pop-r span{color:var(--dim)}
 .pop-r b{font-weight:600;font-variant-numeric:tabular-nums}
 .pop-r > *{min-width:0;overflow-wrap:anywhere}
-.menu .group{padding:var(--space-5) var(--space-5) var(--space-3);font-size:var(--fs-micro);font-weight:600;color:var(--dim)}
+.menu .group{padding:var(--space-4) var(--space-5) var(--space-1);font-size:var(--fs-micro);font-weight:600;color:var(--dim)}
+.menu .group:first-child{padding-top:var(--space-2)}
 .menu .item{display:flex;align-items:center;gap:var(--space-4);width:100%;transition:background .14s var(--ease)}
 .menu .item .tick{width:15px;height:15px;flex:0 0 auto;color:var(--blue);opacity:0}
 .menu .item[aria-checked="true"] .tick{opacity:1}
-.menu .item .label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu .item .label{flex:1;line-height:var(--lh-control);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .menu .item .meta{display:inline-flex;align-items:center;font-size:var(--fs-caption);line-height:1;color:var(--dim);font-variant-numeric:tabular-nums}
 .menu:has(.model-search){overflow:hidden;display:flex;flex-direction:column}
 .menu .model-search{flex:none;margin:var(--space-1) var(--space-1) var(--space-3)}
-.menu .list{flex:1 1 auto;min-height:0;overflow:auto}
+.menu .list{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--space-2)}
 .menu .list .none,.menu .none{padding:var(--space-5);font-size:var(--fs-control);color:var(--dim)}
 .menu.emoji-menu{display:grid;grid-template-columns:repeat(8,1fr);gap:var(--space-1);width:308px;min-width:0;max-height:240px;padding:var(--space-4)}
 .menu.emoji-menu button{font-size:var(--fs-title);line-height:1;padding:var(--space-2) 0;border-radius:var(--radius-sm);transition:background .14s var(--ease)}

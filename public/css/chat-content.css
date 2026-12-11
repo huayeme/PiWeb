@@ -2,8 +2,8 @@
 .output-image{display:block;max-width:100%;max-height:640px;width:auto;height:auto;object-fit:contain;border-radius:var(--radius-control);margin:.625rem 0}
 .delivery-status{display:none;align-items:center;gap:var(--space-4);white-space:nowrap;color:var(--dim);font-size:var(--fs-caption)}
 /* While a message is still being delivered, its send state takes the meta row; the actions stay out of the way. */
-.meta[data-pending]>.delivery-status{display:inline-flex}
-.meta[data-pending]>:not(.delivery-status){display:none}
+.msg .meta[data-pending]>.delivery-status{display:inline-flex}
+.msg .meta[data-pending]>:not(.delivery-status){display:none}
 
 :is(.msg,.ui-result) ul,:is(.msg,.ui-result) ol{margin:0 0 var(--space-6);padding-left:var(--space-12)}
 :is(.msg,.ui-result) :is(h1,h2,h3,h4,h5,h6){margin:var(--space-12) 0 var(--space-6);font-weight:600;color:var(--fg)}

@@ -1,4 +1,5 @@
 import { t } from '../../core/i18n.mjs';
+import { formatUserError } from '../../shared/error-format.js';
 
 export function treeView(manager, home = '') {
   const entries = manager.getEntries();
@@ -46,7 +47,7 @@ export function treeView(manager, home = '') {
     const content = plain(m?.content ?? e.content) || e.summary
       // A stopped reply leaves the kernel's "Request was aborted" in errorMessage; the branch
       // list says that in the reader's language instead of echoing an internal message.
-      || (m?.stopReason === 'aborted' ? '' : m?.errorMessage) || '';
+      || (m?.stopReason === 'aborted' ? '' : (m?.errorMessage ? formatUserError(m.errorMessage) : '')) || '';
     let summary = normalize(content).slice(0, 200);
     if (m?.role === 'toolResult') {
       const call = calls.get(m.toolCallId);

@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n.js';
+import { formatUserError } from '../../shared/error-format.js';
 
 export const apiAcknowledged = value => value.ok === true;
 
@@ -6,7 +7,8 @@ function responseError(response, fallback, detail) {
   const status = response.status;
   const key = status === 413 ? 'error.tooLarge'
     : status === 408 || status === 504 ? 'data.requestTimeout' : fallback;
-  const message = typeof detail === 'string' && detail.trim() ? detail : t(key);
+  const cleaned = typeof detail === 'string' && detail.trim() ? formatUserError(detail, key) : '';
+  const message = cleaned || t(key);
   return Object.assign(new Error(message), {status, retryAfter:response.headers.get('retry-after')});
 }
 

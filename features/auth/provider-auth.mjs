@@ -93,14 +93,14 @@ export function createProviderAuthService({
     const registry = getSessionRegistry();
     try {
       if (req.method === 'GET') return json(res, { providers: customProviders.list() }, 200);
-      if (req.method !== 'POST') return json(res, { error: t('error.noEndpoint') }, 405, { allow: 'GET, POST' });
+      if (req.method !== 'POST' && req.method !== 'DELETE') return json(res, { error: t('error.noEndpoint') }, 405, { allow: 'GET, POST, DELETE' });
       const body = await readJson(req, { limit: 128 * 1024 });
       if (savingCustomProviders || registry.hasBusySessions()) return json(res, { error: t('settings.error.busy') }, 409);
       savingCustomProviders = true;
       try {
         const rt = await runtime();
         if (registry.hasBusySessions()) return json(res, { error: t('settings.error.busy') }, 409);
-        const saved = customProviders.save(body);
+        const saved = req.method === 'DELETE' ? customProviders.remove(body) : customProviders.save(body);
         modelsStamp = modelsMtime();
         let pending = false;
         try { await rt.refresh({ allowNetwork: false }); }

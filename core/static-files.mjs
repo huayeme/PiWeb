@@ -29,6 +29,7 @@ export function createStaticFileHandler({ dir, publicDir }) {
   })();
   const assets = new Map([
     ['/shared/chat-rules.js', 'shared/chat-rules.js'],
+    ['/shared/error-format.js', 'shared/error-format.js'],
     ['/shared/i18n.js', 'shared/i18n.js'],
     ['/shared/message-content.js', 'shared/message-content.js'],
     ['/shared/prompt-rules.js', 'shared/prompt-rules.js'],

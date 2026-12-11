@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n.js';
+import { formatUserError } from '../../shared/error-format.js';
 import { PiMessageContent } from '../../shared/message-content.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiUserMember } from '../core/member-identity.js';
@@ -625,14 +626,14 @@ export function createChatMessages({stream, totalEl, katex, session, viewport, p
   const resultText = (result) => resultParts(result).filter((c) => c.type === "text").map((c) => c.text).join("\n");
   const resultImages = (result) => resultParts(result).filter((c) => c.type === "image");
 
-  function systemError(html) {
+  function systemError(message) {
     actions.activity('error');
     const b = ensureTurn();
     closeStepGroup(b);
     const el = document.createElement("div");
     el.className = "ui-error";
     el.setAttribute("role", "alert");
-    el.textContent = html;
+    el.textContent = formatUserError(message);
     b.body.appendChild(el);
     b.el.hidden = false;
   }

@@ -193,15 +193,15 @@
 .custom-provider-model-index{font-size:var(--fs-caption);font-weight:600;color:var(--dim);font-family:var(--mono)}
 .custom-provider-model-remove{margin-inline-start:auto}
 .custom-provider-cap-field{padding:0;background:none}
+.custom-provider-cap-field>.set-label{display:inline-flex;align-items:center;gap:var(--space-3)}
+.custom-provider-cap-hint{font-size:var(--fs-micro);font-weight:400;color:var(--faint)}
 .custom-provider-caps{display:flex;flex-wrap:wrap;gap:var(--space-3)}
-.custom-provider-cap{display:inline-flex;align-items:center;gap:var(--space-2);min-height:2rem;padding:var(--space-2) var(--space-5);border-radius:var(--radius-sm);border:1px solid var(--line);background:var(--card);color:var(--dim);font-size:var(--fs-caption);line-height:1;font-weight:500;font-family:var(--font);cursor:pointer;transition:background .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease)}
-.custom-provider-cap:not(:disabled,.on):hover{background:var(--hover);color:var(--fg)}
-.custom-provider-cap.on{background:var(--blue);border-color:var(--blue);color:var(--on-accent)}
-.custom-provider-cap.on:not(:disabled):hover{background:var(--blue-hi);border-color:var(--blue-hi);color:var(--on-accent)}
-.custom-provider-cap-icon{display:none;place-items:center;width:14px;height:14px;margin-inline-start:calc(var(--space-1) * -1)}
-.custom-provider-cap.on .custom-provider-cap-icon,.custom-provider-cap-fixed .custom-provider-cap-icon{display:grid}
-.custom-provider-cap-icon svg{width:14px;height:14px}
-.custom-provider-cap-fixed{cursor:default;background:var(--card);border-color:var(--line);color:var(--dim);opacity:.78}
+.custom-provider-cap{box-sizing:border-box;display:inline-flex;align-items:center;gap:var(--space-3);height:2rem;padding:0 var(--space-5);border-radius:var(--radius-control);border:1px solid var(--line);background:var(--card);color:var(--dim);font-size:var(--fs-caption);line-height:1;font-weight:500;font-family:var(--font);cursor:pointer;transition:background .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease)}
+.custom-provider-cap:not(:disabled,.on):hover{background:var(--hover);border-color:var(--line-strong);color:var(--fg)}
+.custom-provider-cap.on{background:color-mix(in srgb,var(--blue) 12%,var(--card));border-color:color-mix(in srgb,var(--blue) 45%,var(--line));color:var(--blue)}
+.custom-provider-cap.on:not(:disabled):hover{background:color-mix(in srgb,var(--blue) 18%,var(--card));border-color:color-mix(in srgb,var(--blue) 58%,var(--line));color:var(--blue)}
+.custom-provider-cap-icon{display:inline-grid;place-items:center;width:14px;height:14px;flex:none}
+.custom-provider-cap-icon svg{width:14px;height:14px;display:block}
 @media (min-width:761px){
   .custom-provider-dialog{width:min(100%,40rem);height:auto;max-height:min(100%,50rem)}
 }

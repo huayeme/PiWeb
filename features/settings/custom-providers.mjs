@@ -37,6 +37,14 @@ export function createCustomProviders(file) {
       })) : [],
     }));
   }
+  function writeConfig(config) {
+    fs.mkdirSync(path.dirname(file), {recursive:true, mode:0o700});
+    const temp = path.join(path.dirname(file), `.models-${randomUUID()}.tmp`);
+    try {
+      fs.writeFileSync(temp, JSON.stringify(config, null, 2) + '\n', {mode:0o600, flag:'wx'});
+      fs.renameSync(temp, file);
+    } finally { fs.rmSync(temp, {force:true}); }
+  }
   function save(body) {
     const config = read();
     const id = body.id === undefined ? prefix + randomUUID() : body.id;
@@ -94,15 +102,19 @@ export function createCustomProviders(file) {
       }
       return next;
     });
-    if (priorModels.some(m => !ids.has(m.id))) invalid('models', 'custom.keepModels');
     config.providers[id] = {...previous, name, api:body.api, baseUrl, apiKey, models};
-    fs.mkdirSync(path.dirname(file), {recursive:true, mode:0o700});
-    const temp = path.join(path.dirname(file), `.models-${randomUUID()}.tmp`);
-    try {
-      fs.writeFileSync(temp, JSON.stringify(config, null, 2) + '\n', {mode:0o600, flag:'wx'});
-      fs.renameSync(temp, file);
-    } finally { fs.rmSync(temp, {force:true}); }
+    writeConfig(config);
     return {providers:list(config), id};
   }
-  return {list, save};
+  function remove(body) {
+    const config = read();
+    const id = body?.id;
+    const previous = isManagedProvider(id) && Object.hasOwn(config.providers, id) ? config.providers[id] : null;
+    if (!object(previous)) invalid(null, 'custom.missing', 404);
+    if (body.revision !== revision(previous)) invalid(null, 'custom.changed', 409);
+    delete config.providers[id];
+    writeConfig(config);
+    return {providers:list(config), deleted:id};
+  }
+  return {list, save, remove};
 }
