@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
@@ -33,9 +34,13 @@ export function createAccountStore(directory) {
         throw error;
       }
       fs.mkdirSync(directory, { recursive: true });
-      const temporary = file + '.tmp';
-      fs.writeFileSync(temporary, JSON.stringify(next) + '\n', { mode: 0o600 });
-      fs.renameSync(temporary, file);
+      const temporary = `${file}.${crypto.randomUUID()}.tmp`;
+      try {
+        fs.writeFileSync(temporary, JSON.stringify(next) + '\n', { flag: 'wx', mode: 0o600 });
+        fs.renameSync(temporary, file);
+      } finally {
+        fs.rmSync(temporary, { force: true });
+      }
       return next;
     },
   };

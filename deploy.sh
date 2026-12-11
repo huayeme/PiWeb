@@ -346,7 +346,7 @@ for dir in node_modules .browsers; do
   rsync -rlt --safe-links "$browser_stage/$dir/" "$release/agent/extensions/browser/$dir/"
 done
 
-for dir in config sessions workspace agent .cache; do
+for dir in config sessions workspace agent .cache .tmp; do
   if [[ ! -e $root/$dir && ! -L $root/$dir ]]; then
     install -d -m 0700 -o "$account" -g "$group" "$root/$dir"
   fi

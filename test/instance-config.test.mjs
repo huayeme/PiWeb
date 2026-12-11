@@ -60,7 +60,9 @@ test('rejects invalid JSON or invalid port in piweb.config.json', t => {
 
 test('instance lock blocks live duplicate processes and cleans up stale locks', t => {
   const dir = makeTempDir(t);
-  const lockFile = path.join(dir, '.piweb.lock');
+  const configDir = path.join(dir, 'config');
+  fs.mkdirSync(configDir, { recursive: true });
+  const lockFile = path.join(configDir, '.piweb.lock');
   // Simulate a stale lock from a non-existent PID
   fs.writeFileSync(lockFile, JSON.stringify({ pid: 99999999 }) + '\n');
   const release = acquireInstanceLock(dir, { host: '127.0.0.1', port: 5599 });
@@ -73,6 +75,27 @@ test('instance lock blocks live duplicate processes and cleans up stale locks', 
     fs.writeFileSync(lockFile, JSON.stringify({ pid: process.ppid }) + '\n');
     assert.throws(() => acquireInstanceLock(dir), /already in use by another PiWeb instance/);
     fs.rmSync(lockFile, { force: true });
+  }
+});
+
+test('instance lock stays inside dataDir/config and works when dataDir root is read-only', {
+  skip: process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
+    ? 'POSIX non-root permission check only'
+    : false,
+}, t => {
+  const dir = makeTempDir(t);
+  const configDir = path.join(dir, 'config');
+  fs.mkdirSync(configDir, { mode: 0o700 });
+  fs.chmodSync(dir, 0o555);
+  try {
+    const lockFile = path.join(configDir, '.piweb.lock');
+    const release = acquireInstanceLock(dir, { host: '127.0.0.1', port: 5599 });
+    assert.equal(fs.existsSync(lockFile), true);
+    assert.equal(fs.existsSync(path.join(dir, '.piweb.lock')), false);
+    release();
+    assert.equal(fs.existsSync(lockFile), false);
+  } finally {
+    fs.chmodSync(dir, 0o755);
   }
 });
 
@@ -90,4 +113,29 @@ test('scopes session and CSRF cookies per instance without cross-instance leakag
   assert.equal(scopeIncomingCookies(incoming, 'a1b2c3d4'), 'sid=tokenA; csrf=csrfA; other=1');
   assert.equal(scopeIncomingCookies(incoming, 'e5f67890'), 'sid=tokenB; csrf=csrfB; other=1');
   assert.equal(scopeIncomingCookies(incoming, 'deadbeef'), 'other=1');
+});
+
+test('PiApi ignores legacy bare csrf cookie and discovers instance csrf cookie before POST', async t => {
+  const prev = { location: globalThis.location, document: globalThis.document, window: globalThis.window };
+  t.after(() => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  });
+  const calls = [];
+  globalThis.location = { origin: 'http://127.0.0.1:5599', href: 'http://127.0.0.1:5599/', search: '', replace() {} };
+  globalThis.document = { cookie: 'csrf=stale-legacy-token; csrf_a1b2c3d4=scoped-token' };
+  globalThis.window = {
+    async fetch(url, init) {
+      calls.push({ url, method: init?.method || 'GET', csrf: init?.headers?.get('x-csrf-token') ?? null });
+      return new Response('{}', { status: 200, headers: { 'x-pi-csrf-cookie': 'csrf_a1b2c3d4' } });
+    },
+  };
+  const { PiApi } = await import(`../public/core/api-base.js?test=${Date.now()}`);
+  await PiApi.fetch('/api/account', { method: 'POST', body: '{}' });
+  assert.deepEqual(calls, [
+    { url: 'http://127.0.0.1:5599/api/me', method: 'GET', csrf: null },
+    { url: 'http://127.0.0.1:5599/api/account', method: 'POST', csrf: 'scoped-token' },
+  ]);
 });

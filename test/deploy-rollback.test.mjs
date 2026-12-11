@@ -14,7 +14,7 @@ case \${0##*/} in
   id) printf '1000\\n' ;;
   runuser) [[ ! -e /proc/$$/fd/3 ]]; shift 3; exec "$@" ;;
   install) args=(); while (($#)); do case $1 in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done; exec /usr/bin/install "\${args[@]}" ;;
-  rsync) from=\${@: -2:1}; to=\${@: -1}; cp -a -- "$from/." "$to/" ;;
+  rsync) from=\${@: -2:1}; to=\${@: -1}; cp -a -- "$from/." "$to/"; if [[ " $* " == *" --chmod=D755,F644 "* ]]; then chmod -R go-w -- "$to"; fi ;;
   find)
     args=(); previous=''; for arg in "$@"; do
       if [[ $previous == -uid && $arg == 0 ]]; then arg=$(/usr/bin/id -u); fi
@@ -75,8 +75,9 @@ function fixture(t) {
   const bin = join(runtime, 'node-v22.22.0-linux-x64/bin'), sbin = join(dir, 'sbin'), state = join(dir, 'state');
   const unit = join(dir, 'piweb.service'), source = join(dir, 'source');
   for (const path of [bin, sbin, state, ...['core', 'features/updates', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
-    mkdirSync(path, { recursive: true });
+    mkdirSync(path, { recursive: true, mode: 0o755 });
   }
+  chmodSync(runtime, 0o755);
   writeFileSync(join(bin, 'mock'), mock, { mode: 0o755 });
   for (const name of ['stat', 'getent', 'id', 'install', 'rsync', 'find', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep']) symlinkSync('mock', join(bin, name));
   for (const name of ['runuser', 'nologin', 'useradd', 'usermod']) symlinkSync(join(bin, 'mock'), join(sbin, name));
@@ -156,6 +157,9 @@ linuxTest('deployment sets a private writable account and service home without o
   assert.equal(mode('.'), 0o755);
   assert.equal(mode('home'), 0o700);
   assert.equal(mode('workspace'), 0o700);
+  assert.equal(mode('config'), 0o700);
+  assert.equal(mode('.cache'), 0o700);
+  assert.equal(mode('.tmp'), 0o700);
   const key = 'credential.https://github.com.helper';
   const git = spawnSync('git', ['config', '--global', key, '!gh auth git-credential'], {
     encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },

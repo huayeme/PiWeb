@@ -81,8 +81,9 @@ function isProcessAlive(pid) {
 }
 
 export function acquireInstanceLock(dataDir, meta = {}) {
-  fs.mkdirSync(dataDir, { recursive: true });
-  const lockFile = path.join(dataDir, '.piweb.lock');
+  const lockDir = path.join(dataDir, 'config');
+  fs.mkdirSync(lockDir, { recursive: true });
+  const lockFile = path.join(lockDir, '.piweb.lock');
   const payload = JSON.stringify({ pid: process.pid, ...meta, startedAt: new Date().toISOString() }) + '\n';
 
   for (let attempt = 0; attempt < 2; attempt++) {

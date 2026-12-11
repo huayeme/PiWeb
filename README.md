@@ -71,7 +71,7 @@ node server.mjs
    - `D:\PiWeb-A\piweb.config.json`：`"port": 5599`
    - `D:\PiWeb-B\piweb.config.json`：`"port": 5600`
 4. 在两个终端中分别运行 `node server.mjs`，在同一个浏览器直接分别打开 `http://127.0.0.1:5599` 和 `http://127.0.0.1:5600` 即可同时使用，登录态不会互相覆盖。
-5. 若误配置了相同端口或相同 `dataDir`，程序会检测 `.piweb.lock` 和端口占用，直接输出中文报错并拒绝启动。
+5. 若误配置了相同端口或相同 `dataDir`，程序会检测 `config/.piweb.lock` 和端口占用，直接输出中文报错并拒绝启动。
 
 ---
 

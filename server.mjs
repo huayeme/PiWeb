@@ -40,9 +40,9 @@ const KATEX_ROOT = (() => { try { return fs.realpathSync(path.dirname(fileURLToP
 const ASSETS = new Map([['/shared/message-content.js', 'shared/message-content.js'], ['/shared/i18n.js', 'shared/i18n.js'], ...(SIGNET_STYLE ? [['/signet/style.css', SIGNET_STYLE]] : [])]);
 const mimeOf = file => ({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream';
 
-// The Pi kernel home is pinned to this instance's agent/ dir; ~/.pi is never read or written. An env var still overrides it.
+// The Pi kernel home is pinned to this instance's agent/ dir; ~/.pi and global PI_CODING_AGENT_DIR are never inherited.
 const AGENT_DIR = (() => {
-  const env = process.env.PI_CODING_AGENT_DIR;
+  const env = process.env.PIWEB_AGENT_DIR;
   return env ? path.resolve(env.replace(/^~(?=$|[\\/])/, os.homedir())) : path.join(DATA_DIR, "agent");
 })();
 process.env.PI_CODING_AGENT_DIR = AGENT_DIR;
@@ -88,19 +88,19 @@ const { createPromptSettings } = deps["promptSettings"];
 const pi = createPiAdapter(health);
 const { createAgentSession, sessionEntryToContextMessages, ModelRuntime, SessionManager, findExactModelReferenceMatch } = pi;
 const { resourceLoader, promptContext } = health.create("promptLoader", () => createPromptLoader(pi));
-const clientDiagnostics = health.create("clientDiagnostics", () => createClientDiagnostics(process.env.PIWEB_DIAGNOSTICS_LOG || path.join(DATA_DIR, 'client-diagnostics.log')));
 const PORT = instanceConfig.port;
 const HOST = instanceConfig.host;
 const DEFAULT_WORKSPACE = instanceConfig.workspaceDir;
 const SESSIONS = path.join(DATA_DIR, "sessions");
 const CONFIG = path.join(DATA_DIR, "config");
+const clientDiagnostics = health.create("clientDiagnostics", () => createClientDiagnostics(process.env.PIWEB_DIAGNOSTICS_LOG || path.join(CONFIG, 'client-diagnostics.log')));
 
 const sessionIndex = health.create("sessionIndex", () => createSessionIndex(SESSIONS, path.join(CONFIG, "session-index.json")));
 const sessionArchive = health.create("sessionArchive", () => createSessionArchive(path.join(CONFIG, "session-archive.json")));
 const sessionStars = health.create("sessionArchive", () => createSessionArchive(path.join(CONFIG, 'session-stars.json')));
 const DIRS_FILE = path.join(CONFIG, "directories.json");
 const LOCAL_FILE = path.join(CONFIG, "PiWeb.json");
-const MODELS_PATH = process.env.PI_MODELS_PATH || path.join(AGENT_DIR, "models.json");
+const MODELS_PATH = process.env.PIWEB_MODELS_PATH || path.join(AGENT_DIR, "models.json");
 const customProviders = createCustomProviders(MODELS_PATH);
 const SETTINGS_FILE = path.join(AGENT_DIR, "settings.json");
 

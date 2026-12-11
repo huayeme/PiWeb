@@ -25,12 +25,12 @@ async function listen(t, server) {
 
 function browser(origin) {
   const cookies = new Map();
-  let csrfCookie = 'csrf';
+  let csrfCookie = null;
   return async (path, { data, csrf = true, headers = {} } = {}) => {
     const requestHeaders = new Headers(headers);
     requestHeaders.set('cookie', [...cookies].map(([name, value]) => `${name}=${value}`).join('; '));
     if (data !== undefined) requestHeaders.set('content-type', 'application/json');
-    if (data !== undefined && csrf && cookies.has(csrfCookie)) requestHeaders.set('x-csrf-token', cookies.get(csrfCookie));
+    if (data !== undefined && csrf && csrfCookie && cookies.has(csrfCookie)) requestHeaders.set('x-csrf-token', cookies.get(csrfCookie));
     const response = await fetch(origin + path, {
       method: data === undefined ? 'GET' : 'POST', headers: requestHeaders,
       body: JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
@@ -999,7 +999,8 @@ for (const skip of [false, true]) {
       child = spawn(process.execPath, [join(dir, 'server.mjs')], {
         cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...env, PORT: '0', HOST: '127.0.0.1', PIWEB_DATA_DIR: dir,
-          PI_CODING_AGENT_DIR: agent, PI_MODELS_PATH: modelsPath, PIWEB_CWD: join(dir, 'workspace'),
+          PI_CODING_AGENT_DIR: join(dir, 'ignored-global-agent'), PI_MODELS_PATH: join(dir, 'ignored-global-models.json'),
+          PIWEB_AGENT_DIR: agent, PIWEB_MODELS_PATH: modelsPath, PIWEB_CWD: join(dir, 'workspace'),
           PIWEB_MEMORY_LIMIT_ACTIVE: skip ? '' : '0',
           SIGNET_BCRYPT_ROUNDS: '4', SIGNET_COOKIE_SECURE: secure ? '1' : '0', PI_CORS_ORIGINS: '*' },
       });

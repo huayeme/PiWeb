@@ -9,9 +9,12 @@ export const PiApi = (() => {
     if (target.origin !== origin) throw new Error(t('site.sameOrigin'));
     return target.href;
   };
-  let csrfCookie = 'csrf';
-  const csrf = () => document.cookie.split(';').map(part => part.trim())
-    .find(part => part.startsWith(csrfCookie + '='))?.slice(csrfCookie.length + 1);
+  let csrfCookie = null;
+  const csrf = () => {
+    if (!csrfCookie) return undefined;
+    return document.cookie.split(';').map(part => part.trim())
+      .find(part => part.startsWith(csrfCookie + '='))?.slice(csrfCookie.length + 1);
+  };
   const request = async (input, init) => {
     const isRequest = input instanceof Request;
     const target = url(isRequest ? input.url : input);
