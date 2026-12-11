@@ -296,11 +296,11 @@ body > .modal-back,body > .sheet-back,body > .chat-image-viewer{left:var(--view-
 .chat-image-viewer button:focus-visible{outline:none;box-shadow:var(--ring)}
 
 /* Toast */
-.toast-host{--toast-top:calc(var(--app-header-height,3.375rem) + var(--space-4));position:fixed;left:var(--view-left,0px);width:var(--view-width,100%);top:calc(var(--view-top,0px) + var(--toast-top) + env(safe-area-inset-top));z-index:1000;display:flex;flex-direction:column;align-items:center;gap:var(--space-4);pointer-events:none}
-.toast-host[popover]{--toast-top:var(--space-8);margin:0;padding:0;border:0;right:auto;bottom:auto;background:none;overflow:visible}
+.toast-host{--toast-top:calc(var(--app-header-height,3.125rem) + var(--space-6));position:fixed;left:var(--view-left,0px);width:var(--view-width,100%);top:calc(var(--view-top,0px) + var(--toast-top) + env(safe-area-inset-top));z-index:1000;display:flex;flex-direction:column;align-items:center;gap:var(--space-4);pointer-events:none}
+.toast-host[popover]{margin:0;padding:0;border:0;right:auto;bottom:auto;background:none;overflow:visible}
 .toast-host[popover]:not(:popover-open){display:none}
-:is(body.chat-only,body.onboarding) .toast-host{--toast-top:var(--space-8)}
-@media (min-width:821px){.toast-host{--toast-top:var(--space-8)}}
+body.chat-only .toast-host{--toast-top:var(--space-8)}
+body.onboarding .toast-host{--toast-top:var(--space-12)}
 .toast-region{display:flex;flex-direction:column;align-items:center;max-width:min(26.25rem,calc(100% - 2rem));pointer-events:none}
 .toast-region:empty{display:none}
 .toast{display:inline-flex;align-items:center;gap:var(--space-4);max-width:100%;padding:var(--space-4) var(--space-7);border:1px solid var(--line);border-radius:var(--radius-menu);background:var(--card);box-shadow:var(--shadow);color:var(--fg);font-size:var(--fs-control);font-weight:500;line-height:var(--lh-control);cursor:pointer;pointer-events:auto;overflow-wrap:anywhere;opacity:0;transform:translateY(-6px) scale(.98);transition:opacity .18s var(--ease),transform .2s var(--ease)}

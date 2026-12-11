@@ -532,19 +532,19 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await savePrompt.isEnabled(), false);
     await editor.fill('工作区独立提示词');
     await savePrompt.click();
-    await dialog.locator('.prompt-edit-pane').getByText(i18n('prompt.saved'), {exact:true}).waitFor();
+    await left.locator('.toast[data-level="success"]', {hasText:i18n('prompt.saved')}).waitFor();
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
+    await left.locator('.toast[data-level="success"]', {hasText:i18n('prompt.saved')}).click();
     await dialog.getByRole('button', {name:'重置项目提示词'}).click();
     await left.locator('.modal-back').getByRole('button', {name:'重置项目提示词'}).click();
+    await left.locator('.toast[data-level="success"]', {hasText:i18n('workspace.resetPromptDone')}).waitFor();
     assert.equal(await editor.inputValue(), '');
-    assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '工作区独立提示词');
-    await savePrompt.click();
-    await dialog.locator('.prompt-edit-pane').getByText(i18n('prompt.saved'), {exact:true}).waitFor();
+    assert.equal(await savePrompt.isEnabled(), false);
     assert.equal(await readFile(join(a, 'AGENTS.md'), 'utf8'), '');
     await category('常规').click();
     await name.fill(originalName);
     await saveName.click();
-    await dialog.getByText('名称已保存', {exact:true}).waitFor();
+    await left.locator('.toast[data-level="success"]', {hasText:'名称已保存'}).waitFor();
     await dialog.getByRole('button', {name:'关闭',exact:true}).click();
     assert.equal(await settingsButton.evaluate(el => el === document.activeElement), true);
   });
@@ -763,11 +763,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     try {
       await reset.click();
       await confirmation.getByRole('button', {name:'恢复默认', exact:true}).click();
-      await settings.getByText('默认值已填入，保存后生效。', {exact:true}).waitFor();
-      assert.deepEqual(pending, []);
+      await left.locator('.toast[data-level="success"]', {hasText:i18n('settings.resetDone')}).waitFor();
       assert.equal(await reset.isDisabled(), true);
-      await settings.getByRole('button', {name:/^保存 \d+ 项$/}).click();
-      await settings.waitFor({state:'detached'});
+      assert.equal(await save.isVisible(), false);
       const customized = SETTINGS.map(({key}) => key).filter(key => {
         const value = persisted.flat[key];
         return value != null && value !== '' && (!Array.isArray(value) || value.length);
@@ -776,6 +774,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.deepEqual(pending[0].patch, {});
       assert.deepEqual(pending[0].remove.sort(), customized.sort());
       assert.equal(await left.locator('html').getAttribute('data-theme'), 'dark');
+      await settings.getByRole('button', {name:'关闭', exact:true}).click();
+      await settings.waitFor({state:'detached'});
     } finally {
       await left.unroute(matcher);
     }

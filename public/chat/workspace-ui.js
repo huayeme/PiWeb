@@ -370,7 +370,6 @@ export const PiWorkspaceUI = (() => {
       const general = c.section(t('workspace.general'));
       const name = c.input({label:t('workspace.name'),value:d.label});
       name.maxLength = PiChatRules.workspaceNameLength;
-      const feedback = ui.element('span','foot-note'); feedback.setAttribute('role','status');
       const directory = ui.element('div','workspace-directory',d.dir);
       const copy = ui.element('button','ui-icon workspace-copy');
       copy.type = 'button'; copy.title = copy.ariaLabel = t('workspace.copyPath'); copy.innerHTML = ui.icons.copy;
@@ -388,7 +387,7 @@ export const PiWorkspaceUI = (() => {
       const dirty = () => name.value.trim() !== baseline;
       const form = ui.element('form','workspace-name-form');
       const save = c.button(t('workspace.saveName'),{type:'submit',disabled:true});
-      name.oninput = () => {feedback.textContent = ''; save.disabled = busy || !dirty();};
+      name.oninput = () => { save.disabled = busy || !dirty(); };
       form.onsubmit = async event => {
         event.preventDefault();
         if (busy || !dirty()) return;
@@ -400,11 +399,12 @@ export const PiWorkspaceUI = (() => {
           appData.invalidate?.(['dirs']);
           await refreshSessions();
           baseline = lastDir?.id === d.id ? lastDir.label : value;
-          name.value = baseline; feedback.textContent = t('workspace.nameSaved');
-        } catch (error) {feedback.textContent = error.message;}
+          name.value = baseline;
+          ui.showNotice(t('workspace.nameSaved'), { level: 'success' });
+        } catch (error) { ui.showNotice(error.message, { level: 'error' }); }
         finally {busy = name.disabled = false; save.disabled = !dirty();}
       };
-      form.append(name,save,feedback);
+      form.append(name,save);
       const path = ui.element('div','workspace-directory-row'); path.append(directory,copy);
       general.append(c.group(
         c.field(t('workspace.fieldName'),{control:form,inline:true}).item,

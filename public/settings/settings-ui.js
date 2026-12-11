@@ -537,9 +537,9 @@ export const PiSettingsUI = (() => {
       const affected = () => SET.settings.filter(s => norm(SET.saved[s.key]) !== undefined || isSet(s));
       const refreshReset = () => {
         const settings = affected();
-        reset.disabled = !settings.some(isSet);
+        reset.disabled = saving || !settings.length;
         resetStatus.textContent = !settings.length ? t('settings.resetNone')
-          : reset.disabled ? t('settings.resetPending') : t('settings.resetAffected', {n:settings.length});
+          : t('settings.resetAffected', {n:settings.length});
         resetList.replaceChildren(...settings.map(s => {
           const category = t(pageById.get(groups[s.group][1]).title);
           return ui.element('li', '', t('settings.searchPath', {category,group:s.label}));
@@ -570,17 +570,53 @@ export const PiSettingsUI = (() => {
       rebuildAllSettings = renderRows;
 
       reset.onclick = async () => {
-        const n = affected().length;
+        const targets = affected();
+        if (saving || !targets.length) return;
         const yes = await askConfirm(
           t('settings.resetDefault'),
-          `${t('settings.resetConfirm', { n })} ${t('settings.resetScopeDesc')}`,
+          `${t('settings.resetConfirm', { n: targets.length })} ${t('settings.resetScopeDesc')}`,
           t('settings.resetDefault'),
           {danger:true},
         );
-        if (!yes || !reset.isConnected) return;
+        if (!yes || !reset.isConnected || saving) return;
+        const remove = targets.filter(s => norm(SET.saved[s.key]) !== undefined).map(s => s.key);
+        if (!remove.length) {
+          for (const s of SET.settings) draft[s.key] = undefined;
+          renderRows();
+          refreshFoot();
+          ui.showNotice(t('settings.resetDone'), { level: 'success' });
+          return;
+        }
+        saving = true;
+        reset.disabled = true;
+        okBtn.disabled = true;
+        let r;
+        try {
+          r = await expectApiJson(await chatFetch("/api/settings", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ patch: {}, remove }),
+          }), {validate:apiAcknowledged});
+        } catch (e) {
+          r = { error: e.message };
+        }
+        saving = false;
+        if (!reset.isConnected) return;
+        if (r.error) {
+          refreshFoot();
+          ui.showNotice(r.error, { level: 'error' });
+          return;
+        }
+        updateInputDeviceSetting(r.values?.detectInputDevice);
+        updateThinkingVisibility(r.values?.showThinking);
+        updateToolPanelDefault(r.values?.toolPanelDefault);
+        for (const key of remove) delete SET.saved[key];
         for (const s of SET.settings) draft[s.key] = undefined;
         renderRows();
         refreshFoot();
+        ui.showNotice(t('settings.resetDone'), { level: 'success' });
+        await loadModels();
+        await loadCommands();
       };
 
       renderRows();
@@ -612,7 +648,7 @@ export const PiSettingsUI = (() => {
         if (!okBtn.isConnected) return;
         if (r.error) {
           refreshFoot();
-          footNote.textContent = r.error;
+          ui.showNotice(r.error, { level: 'error' });
           footNote.classList.add("err");
           return;
         }

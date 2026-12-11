@@ -249,7 +249,7 @@ function create({ request, session, changed }) {
     try {
       await task();
     } catch (e) {
-      note.textContent = e.message;
+      PiUI.showNotice(e.message, { level: 'error' });
     } finally {
       busy = false;
       lock();
@@ -345,7 +345,7 @@ function create({ request, session, changed }) {
       note.textContent = '';
       lock();
     } catch (e) {
-      note.textContent = e.message;
+      PiUI.showNotice(e.message, { level: 'error' });
     }
   };
 

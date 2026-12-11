@@ -304,7 +304,8 @@ export const PiCustomProviders = (() => {
             field.error.textContent = error.message;
             invalidControl = field.control;
           }
-          note.textContent = field ? t('custom.checkFields') : error.message;
+          if (field) note.textContent = t('custom.checkFields');
+          else { note.textContent = ''; ui.showNotice(error.message, { level: 'error' }); }
         } finally {
           lock(false);
           if (savedMessage) {

@@ -14,7 +14,7 @@ export const PiPromptSettings = (() => {
     const view = c.modal({title:general ? t('workspace.settings') : title, onClose:close, className:general ? 'workspace-settings prompt-editor settings-sheet' : 'prompt-editor'});
     const {dialog} = view;
     active = dialog;
-    let saved = null, busy = false, closing = false, resetDraft = false, baseline = '';
+    let saved = null, busy = false, closing = false, baseline = '';
     const text = c.input({label:title, multiline:true}); text.rows = rows; text.maxLength = maxLength;
     text.spellcheck = false; text.disabled = true;
     const state = ui.element('span', 'foot-note', t('prompt.reading')); state.setAttribute('role', 'status');
@@ -26,7 +26,7 @@ export const PiPromptSettings = (() => {
     const editorLoading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
     editorLoading.setAttribute('aria-hidden', 'true');
     editorLoading.innerHTML = '<span class="ui-skeleton-bar"></span>'.repeat(4);
-    const dirty = () => saved && (resetDraft || text.value !== baseline);
+    const dirty = () => saved && text.value !== baseline;
     async function close() {
       if (busy || closing || extraBusy()) return;
       closing = true;
@@ -43,8 +43,17 @@ export const PiPromptSettings = (() => {
     const form = ui.element('form', 'ui-preferences settings-content');
     form.id = 'prompt-settings-form';
     const reset = c.button(t(system ? 'prompt.resetDefault' : 'workspace.resetPrompt'), {kind:'danger', onClick:async () => {
+      if (busy || !saved) return;
       if (!await ui.confirmText(t(system ? 'prompt.resetConfirm' : 'workspace.resetPromptConfirm'), {title:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), okText:t(system ? 'settings.resetDefault' : 'workspace.resetPrompt'), danger:true})) return;
-      resetDraft = system; text.value = ''; changed(); state.textContent = t('prompt.resetPending');
+      lock(true);
+      try {
+        const result = await call({method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({
+          scope, revision:saved.revision, action:system ? 'reset' : 'save', content:'',
+        })});
+        render(result);
+        ui.showNotice(t(system ? 'prompt.resetDone' : 'workspace.resetPromptDone'), { level: 'success' });
+      } catch (error) { ui.showNotice(error.message, { level: 'error' }); }
+      finally { lock(false); }
     }});
     const saveLabel = () => t('workspace.savePrompt');
     const save = c.button(saveLabel(), {kind:'primary', type:'submit', disabled:true});
@@ -69,7 +78,7 @@ export const PiPromptSettings = (() => {
       view.body.append(form);
     }
     function changed() { save.disabled = busy || !dirty(); }
-    text.oninput = () => { resetDraft = false; changed(); state.textContent = ''; };
+    text.oninput = () => { changed(); state.textContent = ''; };
     function lock(value) {
       busy = value; dialog.setAttribute('aria-busy', String(value));
       for (const button of [view.close, retry, reset]) button.disabled = value;
@@ -78,7 +87,7 @@ export const PiPromptSettings = (() => {
       changed();
     }
     function render(data) {
-      saved = data; resetDraft = false; text.value = data.content; baseline = text.value;
+      saved = data; text.value = data.content; baseline = text.value;
       sourceGroup.replaceChildren(
         sourceRow(t('prompt.workspace'), data.dir),
         sourceRow(t('settings.readParentAgents.label'), t(data.readParentAgents ? 'common.on' : 'common.off')),
@@ -110,28 +119,23 @@ export const PiPromptSettings = (() => {
     }
     form.onsubmit = async event => {
       event.preventDefault(); if (busy || !saved || !dirty()) return;
-      if (text.value.length > maxLength) { state.textContent = t('prompt.tooLong', { max: maxLength }); return; }
+      if (text.value.length > maxLength) { ui.showNotice(t('prompt.tooLong', { max: maxLength }), { level: 'error' }); return; }
       lock(true);
-      state.textContent = '';
       save.textContent = t('prompt.saving');
       let savedMessage = '';
       try {
         const result = await call({method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({
-          scope, revision:saved.revision, action:resetDraft ? 'reset' : 'save', content:text.value,
+          scope, revision:saved.revision, action:'save', content:text.value,
         })});
         render(result);
         savedMessage = t('prompt.saved');
-      } catch (error) { state.textContent = error.message; }
+      } catch (error) { ui.showNotice(error.message, { level: 'error' }); }
       finally {
         save.textContent = saveLabel();
         lock(false);
         if (savedMessage) {
-          if (system && !extraDirty()) {
-            dialog.close();
-            ui.showNotice(savedMessage, { level: 'success' });
-          } else {
-            state.textContent = savedMessage;
-          }
+          if (system && !extraDirty()) dialog.close();
+          ui.showNotice(savedMessage, { level: 'success' });
         }
       }
     };

@@ -42,14 +42,14 @@ export function appendMemoryLimitSettings(group, { ui, request: chatFetch, onVis
     const value = input.value.trim();
     const limitMiB = Number(value);
     if (!/^(0|[1-9][0-9]*)$/.test(value) || (limitMiB !== 0 && (limitMiB < state.minMiB || limitMiB > state.maxMiB))) {
-      status.textContent = t('memoryLimit.invalid', state);
+      ui.showNotice(t('memoryLimit.invalid', state), { level: 'error' });
       return;
     }
     savingLimit = input.disabled = save.disabled = true;
     try {
       render(await get({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ limitMiB }) }));
-      if (state.activeMiB === state.limitMiB) ui.showNotice(t('memoryLimit.saved'), { level: 'success' });
-    } catch (err) { status.textContent = err.message; }
+      ui.showNotice(t('memoryLimit.saved'), { level: 'success' });
+    } catch (err) { ui.showNotice(err.message, { level: 'error' }); }
     finally {
       savingLimit = false;
       input.disabled = !state.available;
@@ -265,8 +265,9 @@ export function appendSiteSecuritySettings(group, { ui, request: chatFetch, getP
     page.el.append(foot);
     current.input.focus();
     const say = (text, error = false) => {
-      status.textContent = text || '';
-      status.classList.toggle('err', error);
+      status.textContent = '';
+      status.classList.remove('err');
+      if (text) ui.showNotice(text, { level: error ? 'error' : 'notice' });
     };
     const clearMismatch = () => {
       mismatch.hidden = true;

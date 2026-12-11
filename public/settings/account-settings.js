@@ -56,8 +56,9 @@ export function appendAccountSettings(group, { ui, request: chatFetch }) {
     return next.name !== saved.name || next.avatar !== saved.avatar || next.hidden !== saved.hidden;
   };
   const showError = message => {
-    status.textContent = message || '';
-    status.hidden = !message;
+    status.textContent = '';
+    status.hidden = true;
+    if (message) ui.showNotice(message, { level: 'error' });
   };
   const paintPreview = () => avatarWidget.set({ name: nameInput.value.trim() || t('chat.userName'), src: avatar });
   const syncState = () => {
