@@ -114,20 +114,21 @@ export const PiPromptSettings = (() => {
       lock(true);
       state.textContent = '';
       save.textContent = t('prompt.saving');
-      let ok = false;
+      let savedMessage = '';
       try {
         const result = await call({method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({
           scope, revision:saved.revision, action:resetDraft ? 'reset' : 'save', content:text.value,
         })});
         render(result);
-        state.textContent = t('prompt.saved');
-        ui.showNotice(state.textContent);
-        ok = true;
+        state.textContent = savedMessage = t('prompt.saved');
       } catch (error) { state.textContent = error.message; }
       finally {
         save.textContent = saveLabel();
         lock(false);
-        if (ok && system && !extraDirty()) dialog.close();
+        if (savedMessage) {
+          if (system && !extraDirty()) dialog.close();
+          ui.showNotice(savedMessage);
+        }
       }
     };
     dialog.addEventListener('close', () => {

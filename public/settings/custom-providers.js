@@ -287,15 +287,14 @@ export const PiCustomProviders = (() => {
         const isEmptyDraftModel = m => !m.id && !m.name && !m.input.includes('image') && !m.reasoning && m.contextWindow === null && m.maxTokens === null;
         while (data.models.length > 1 && isEmptyDraftModel(data.models.at(-1))) data.models.pop();
         lock(true); note.textContent = t('prompt.saving');
-        let invalidControl, saved = false;
+        let invalidControl, savedMessage = '';
         try {
           const result = await call(data);
           current = result.providers.find(p => p.id === result.id);
           renderList(result.providers);
           baseline = JSON.stringify(draft());
-          ui.showNotice(t(result.pending ? 'custom.refreshPending' : 'custom.saved'));
+          savedMessage = t(result.pending ? 'custom.refreshPending' : 'custom.saved');
           void reloadModels();
-          saved = true;
         } catch (error) {
           const field = fields.get(error.field);
           if (field) {
@@ -307,8 +306,10 @@ export const PiCustomProviders = (() => {
           note.textContent = field ? t('custom.checkFields') : error.message;
         } finally {
           lock(false);
-          if (saved) view.dialog.close();
-          else (invalidControl || view.heading).focus({preventScroll:!invalidControl});
+          if (savedMessage) {
+            view.dialog.close();
+            ui.showNotice(savedMessage);
+          } else (invalidControl || view.heading).focus({preventScroll:!invalidControl});
         }
       };
       const beforeUnload = event => { if (dirty()) event.preventDefault(); };
