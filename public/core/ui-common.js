@@ -119,6 +119,7 @@ function activateOverlay(back, focus, fallback){
   overlays.push(entry);
   overlayObserver ??= new MutationObserver(syncOverlayBackground);
   overlayObserver.observe(document.body,{childList:true});
+  PiToast.rehome();
   syncOverlayBackground();
   restoreFocus(focus);
   return (remove=false)=>{
@@ -126,7 +127,9 @@ function activateOverlay(back, focus, fallback){
     if(index<0)return false;
     const wasTop=index===overlays.length-1;
     overlays.splice(index,1);
+    closeSelect();
     if(remove)back.remove();else back.hidden=true;
+    PiToast.rehome();
     syncOverlayBackground();
     if(!overlays.length)overlayObserver.disconnect();
     if(wasTop&&!restoreFocus(previous)){

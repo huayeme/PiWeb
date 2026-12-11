@@ -28,7 +28,8 @@ test('shared browser scripts and their server importers load in a fresh process'
   const failures = [];
   for (const file of importers()) {
     try {
-      await run(process.execPath, ['--input-type=module', '-e', `await import('./${file}');
+      const specifier = `./${file.replaceAll('\\', '/')}`;
+      await run(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(specifier)});
         if (Object.hasOwn(globalThis, 't') || Object.getOwnPropertyNames(globalThis).some(name => /^Pi[A-Z]/.test(name)))
           throw new Error('Shared module published a global');`], { cwd: root, timeout: 30000 });
     } catch (error) {

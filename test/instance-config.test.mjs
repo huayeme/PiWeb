@@ -135,11 +135,10 @@ test('instance lock stays inside dataDir/config and works when dataDir root is r
   }
 });
 
-test('node-signet natively isolates session and CSRF cookies per instance', async t => {
+test('node-signet natively isolates session and CSRF cookies per instance', async () => {
   const { createSignet } = await import('node-signet');
-  const dir = makeTempDir(t);
-  const signetA = createSignet({ dbPath: path.join(dir, 'a.db'), mode: 'single', sessionCookie: 'sid_aaaaaaaa', csrfCookie: 'csrf_aaaaaaaa' });
-  const signetB = createSignet({ dbPath: path.join(dir, 'b.db'), mode: 'single', sessionCookie: 'sid_bbbbbbbb', csrfCookie: 'csrf_bbbbbbbb' });
+  const signetA = createSignet({ dbPath: ':memory:', mode: 'single', sessionCookie: 'sid_aaaaaaaa', csrfCookie: 'csrf_aaaaaaaa' });
+  const signetB = createSignet({ dbPath: ':memory:', mode: 'single', sessionCookie: 'sid_bbbbbbbb', csrfCookie: 'csrf_bbbbbbbb' });
 
   const callMe = async (signet, cookieHeader = '') => {
     const headers = new Map();
@@ -160,6 +159,10 @@ test('node-signet natively isolates session and CSRF cookies per instance', asyn
   const resB = await callMe(signetB, `csrf_aaaaaaaa=${resA.data.csrfToken}`);
   assert.match(String(resB.headers.get('set-cookie')), /^csrf_bbbbbbbb=/);
   assert.notEqual(resA.data.csrfToken, resB.data.csrfToken);
+
+  const signetDefault = createSignet({ dbPath: ':memory:', mode: 'single' });
+  const resDefault = await callMe(signetDefault, '');
+  assert.match(String(resDefault.headers.get('set-cookie')), /^csrf=/);
 });
 
 test('PiApi ignores legacy bare csrf cookie and discovers instance csrf cookie before POST', async t => {

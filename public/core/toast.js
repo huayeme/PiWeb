@@ -27,7 +27,7 @@ export const PiToast = (() => {
   const popoverOpen = node => typeof node?.hidePopover === 'function' && node.matches(':popover-open');
   function place() {
     const node = mount();
-    const overlay = [...document.querySelectorAll('.sheet-back:not([hidden]),.modal-back,.chat-image-viewer')]
+    const overlay = [...document.querySelectorAll('.sheet-back:not([hidden]),.modal-back:not([hidden]),.chat-image-viewer:not([hidden])')]
       .filter(el => {
         const d = el.matches('[role="dialog"]') ? el : el.querySelector(':scope > [role="dialog"]');
         return !d || d.open !== false;
@@ -42,6 +42,16 @@ export const PiToast = (() => {
       node.setAttribute('popover', 'manual');
       if (!popoverOpen(node)) node.showPopover();
     } else node.removeAttribute('popover');
+  }
+
+  function rehome() {
+    if (!host) return;
+    if (current) { place(); return; }
+    if (!host.isConnected || host.closest('[hidden]')) {
+      if (popoverOpen(host)) host.hidePopover();
+      host.removeAttribute('popover');
+      document.body.append(host);
+    }
   }
 
   const region = level => (level === 'error' ? assertive : polite);
@@ -130,5 +140,5 @@ export const PiToast = (() => {
     }
   }
 
-  return Object.freeze({ show, hide, clear, attachPanel });
+  return Object.freeze({ show, hide, clear, rehome, attachPanel });
 })();

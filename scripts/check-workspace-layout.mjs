@@ -981,32 +981,42 @@ test('only the top modal is interactive and closing restores a usable focus targ
     const parent = c.sheet({title:'Parent'});
     const heading = parent.sheet.querySelector('h2');
     const childTrigger = c.button('Open child');
-    parent.body.append(childTrigger);
+    const sheetSelect = c.select({label:'Test select', value:'a', options:[{value:'a',text:'Option A'},{value:'b',text:'Option B'}]});
+    parent.body.append(childTrigger, sheetSelect);
+    const sheetSelectBtn = PiUI.enhanceSelect(sheetSelect);
     const closeParent = parent.open({focus:childTrigger});
     const child = c.modal({title:'Child'});
     child.open();
     const late = c.button('Late background button');
     document.body.append(late);
-    window.overlayFixture = {main, trigger, preInert, parent, heading, childTrigger, closeParent, child, late};
+    window.overlayFixture = {PiUI, main, trigger, preInert, parent, heading, childTrigger, sheetSelectBtn, closeParent, child, late};
   });
   const states = await page.evaluate(() => {
-    const {main,trigger,preInert,parent,heading,childTrigger,closeParent,child,late} = window.overlayFixture;
+    const {PiUI,main,trigger,preInert,parent,heading,childTrigger,sheetSelectBtn,closeParent,child,late} = window.overlayFixture;
     trigger.focus();
     childTrigger.focus();
     late.focus();
     const topOnly = main.inert && parent.back.inert && late.inert && document.activeElement === child.heading;
+    PiUI.showNotice('Saved in child');
+    const host = document.querySelector('.toast-host');
+    const toastInChild = Boolean(host && child.dialog.contains(host) && host.textContent.includes('Saved in child'));
     child.dialog.close();
     const closesToTrigger = document.activeElement === childTrigger && main.inert && !parent.back.inert;
+    const toastRehomedToParent = Boolean(host && parent.sheet.contains(host) && !host.closest('[inert],[hidden]') && host.textContent.includes('Saved in child'));
     child.open();
     childTrigger.remove();
     child.dialog.close();
     const closesToParentHeading = document.activeElement === heading;
+    sheetSelectBtn.click();
+    const selectOpenedInSheet = sheetSelectBtn.getAttribute('aria-expanded') === 'true' && Boolean(parent.sheet.querySelector('.menu.dd'));
     trigger.hidden = true;
     closeParent(true);
     const closesToPage = main.contains(document.activeElement) && !main.inert && !late.inert && preInert.inert;
-    return {topOnly,closesToTrigger,closesToParentHeading,closesToPage};
+    const selectClosedWithSheet = sheetSelectBtn.getAttribute('aria-expanded') === 'false' && !document.querySelector('.menu.dd');
+    const toastRehomedToBody = Boolean(host && host.parentNode === document.body && !host.hasAttribute('popover') && host.textContent.includes('Saved in child'));
+    return {topOnly,toastInChild,closesToTrigger,toastRehomedToParent,closesToParentHeading,selectOpenedInSheet,closesToPage,selectClosedWithSheet,toastRehomedToBody};
   });
-  assert.deepEqual(states, {topOnly:true,closesToTrigger:true,closesToParentHeading:true,closesToPage:true});
+  assert.deepEqual(states, {topOnly:true,toastInChild:true,closesToTrigger:true,toastRehomedToParent:true,closesToParentHeading:true,selectOpenedInSheet:true,closesToPage:true,selectClosedWithSheet:true,toastRehomedToBody:true});
 });
 
 test('tool settings keep field hints separate from the controls', {timeout:15000}, async t => {
