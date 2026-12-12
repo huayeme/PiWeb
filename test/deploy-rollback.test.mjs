@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -29,10 +30,10 @@ case \${0##*/} in
   systemctl)
     if [[ \${1:-} == --user ]]; then shift; fi
     sub=$1
-    target=\${2:-}
+    target=\${@: -1}
     case $sub in
       show)
-        if [[ $3 == Version ]]; then echo 255
+        if [[ \${3:-} == Version ]]; then echo 255
         elif [[ -f "$UNIT_DIR/$target" ]]; then echo "$UNIT_DIR/$target"; fi ;;
       is-active) [[ -f "$STATE/active-$target" ]] ;;
       is-enabled) [[ -f "$STATE/enabled-$target" ]] ;;
@@ -106,7 +107,8 @@ function fixture(t) {
   }
   writeFileSync(join(source, 'deploy.sh'), staged);
 
-  const unitHash = crypto.createHash('sha256').update(root).digest('hex').slice(0, 8);
+  const resolvedRoot = realpathSync(root);
+  const unitHash = crypto.createHash('sha256').update(resolvedRoot).digest('hex').slice(0, 8);
   const unitName = `piweb-${unitHash}.service`;
 
   const runDeploy = (args = [], { failVersion = '', extraEnv = {} } = {}) => spawnSync('bash', [join(source, 'deploy.sh'), ...args], {
