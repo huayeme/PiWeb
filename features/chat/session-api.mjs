@@ -145,11 +145,16 @@ export function createSessionApi({
         .filter(session => session.workspaceId === workspaceId && !session.archived);
       const titles = visible.filter(session => searchText(session.title).includes(query)).slice(0, 6);
       const messages = [];
-      for (const session of visible) {
-        if (abort.signal.aborted || messages.length === 6) break;
-        if (!session.messageCount) continue;
-        const snippet = await findMessageSnippet(paths.get(session.id), query, abort.signal);
-        if (snippet) messages.push({ ...session, snippet });
+      const searchable = visible.filter(session => session.messageCount > 0);
+      const BATCH_SIZE = 6;
+      for (let i = 0; i < searchable.length && !abort.signal.aborted && messages.length < 6; i += BATCH_SIZE) {
+        const batch = searchable.slice(i, i + BATCH_SIZE);
+        const snippets = await Promise.all(
+          batch.map(session => findMessageSnippet(paths.get(session.id), query, abort.signal))
+        );
+        for (let j = 0; j < batch.length && messages.length < 6; j++) {
+          if (snippets[j]) messages.push({ ...batch[j], snippet: snippets[j] });
+        }
       }
       if (!abort.signal.aborted) json(res, { titles, messages });
     } catch (error) {

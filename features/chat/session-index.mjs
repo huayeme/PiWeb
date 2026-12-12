@@ -77,7 +77,6 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
     const present = new Set(names);
     let dirty = false;
     for (const name of cache.keys()) if (!present.has(name)) { cache.delete(name); dirty = true; }
-    for (const file of headers.keys()) if (!present.has(path.basename(file))) headers.delete(file);
     const results = new Array(names.length);
     let cursor = 0;
     await Promise.all(Array.from({length:Math.min(10,names.length)},async()=>{
@@ -85,7 +84,7 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
         const i = cursor++, name = names[i], file = path.join(directory,name);
         try {
           const stats = await fs.stat(file), signature = stamp(stats), saved = cache.get(name);
-          if (saved?.signature === signature) { results[i] = saved.info; continue; }
+          if (saved?.signature === signature && saved.info) { results[i] = saved.info; continue; }
           const info = await summarize(file,stats);
 
           if (stamp(await fs.stat(file)) === signature) { cache.set(name,{signature,info}); dirty = true; }
@@ -93,7 +92,6 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
           results[i] = info;
         } catch (error) {
           if (cache.delete(name)) dirty = true;
-          headers.delete(file);
           if (!['ENOENT','EACCES','EPERM','EISDIR'].includes(error.code)) throw error;
         }
       }
@@ -134,11 +132,12 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
     }
     return null;
   }
-  const headers = new Map();
-
-  async function readHeader(file, stats) {
-    const signature = stamp(stats), saved = headers.get(file);
-    if (saved?.signature === signature) return saved.entry;
+  async function readHeader(name, file, stats) {
+    const signature = stamp(stats), saved = cache.get(name);
+    if (saved?.signature === signature) {
+      if (saved.info) return { id: saved.info.id, cwd: saved.info.cwd };
+      if (saved.header) return saved.header;
+    }
     const input = createReadStream(file, {encoding:'utf8'});
     const lines = createInterface({input, crlfDelay:Infinity});
     let entry = null;
@@ -151,14 +150,14 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
     } catch (error) {
       if (!(error instanceof SyntaxError) && !['ENOENT','EACCES','EPERM','EISDIR'].includes(error.code)) throw error;
     } finally { lines.close(); input.destroy(); }
-    if (entry) headers.set(file, {signature, entry});
+    if (entry && cache.get(name)?.signature !== signature) cache.set(name, { signature, header: entry, info: null });
     return entry;
   }
 
   async function latest(cwd, archived = new Set()) {
     const names = (await fs.readdir(directory).catch(e=>{if(e.code==='ENOENT')return [];throw e;})).filter(n=>n.endsWith('.jsonl'));
     const present = new Set(names);
-    for (const file of headers.keys()) if (!present.has(path.basename(file))) headers.delete(file);
+    for (const name of cache.keys()) if (!present.has(name)) cache.delete(name);
     let best = null, cursor = 0;
     await Promise.all(Array.from({length:Math.min(10,names.length)},async()=>{
       while (cursor < names.length) {
@@ -166,7 +165,7 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
         try {
           const stats = await fs.stat(file);
           if (best && stats.mtimeMs <= best.modified) continue;
-          const entry = await readHeader(file, stats);
+          const entry = await readHeader(name, file, stats);
           if (!entry || archived.has(entry.id)) continue;
           if (path.resolve(entry.cwd || cwd) !== cwd) continue;
           if (!best || stats.mtimeMs > best.modified) best = {path:file, id:entry.id, cwd:entry.cwd || cwd, modified:stats.mtimeMs};
