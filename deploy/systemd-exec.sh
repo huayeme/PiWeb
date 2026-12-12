@@ -29,11 +29,11 @@ limit=$("$1" --input-type=module -e '
   const { loadInstanceConfig } = await import(configModule);
   process.stdout.write(String(loadInstanceConfig(appDir).memoryLimitMiB));
 ' "$2") || {
-  printf 'PiWeb: could not resolve data directory for memory limit.\n' >&2
+  printf 'PiWeb: could not read the memory limit from piweb.config.json.\n' >&2
   exit 1
 }
 if ! setup_memory_group 2>/dev/null && ((limit > 0)); then
-  printf 'PiWeb: could not enforce saved memory limit (%s MiB); remove %s to start without a limit.\n' "$limit" "$file" >&2
+  printf 'PiWeb: could not enforce the configured memory limit (%s MiB). Set memoryLimitMiB to 0 in piweb.config.json to start without a limit.\n' "$limit" >&2
   exit 1
 fi
 

@@ -81,6 +81,7 @@ test('managed start resolves piweb.config.json and enforces memory limit for use
   const unenforced = start();
   assert.equal(unenforced.status, 1);
   assert.match(unenforced.stderr, /could not enforce/);
+  assert.match(unenforced.stderr, /Set memoryLimitMiB to 0 in piweb\.config\.json/);
   writeLimit('0256');
   assert.match(start().stderr, /Invalid memoryLimitMiB/);
 
