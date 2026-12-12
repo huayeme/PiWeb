@@ -20,16 +20,20 @@ import { readActiveRelease } from '../core/instance-config.mjs';
 import { WRITABLE_SUBDIRS } from '../core/instance-paths.mjs';
 import {
   buildMacOsLaunchAgentPlist,
+  buildRootDeployShShim,
   buildSystemdUnit,
   buildWindowsAutostartCommand,
   buildWindowsAutostartScript,
+  buildWindowsCmdInvocation,
   checkPackage,
   deployRelease,
   pruneOldReleases,
   quoteWindowsArg,
   RELEASE_DIRS,
   REQUIRED_FILES,
+  stopService,
 } from '../deploy.mjs';
+import { readHostLock } from '../deploy/service-host.mjs';
 
 function makeTempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-deploy-test-'));
@@ -99,6 +103,36 @@ test('buildWindowsAutostartCommand stays well below 260-char Run limit and quote
   assert.ok(ps1.includes("System.Diagnostics.ProcessStartInfo"));
   assert.ok(ps1.includes('$psi.CreateNoWindow = $true'));
   assert.ok(ps1.includes("Pi''Web"));
+
+  assert.throws(
+    () => buildWindowsAutostartCommand({ scriptPath: `C:\\${'a'.repeat(230)}\\autostart.ps1` }),
+    /260-character Run limit/
+  );
+});
+
+test('buildWindowsCmdInvocation executes a .cmd inside a spaced directory with exact args on Windows', {
+  skip: process.platform !== 'win32' ? 'Windows cmd.exe test only' : false,
+  timeout: 10000,
+}, t => {
+  const tmp = makeTempDir(t);
+  const binDir = join(tmp, 'My Node Bin');
+  mkdirSync(binDir, { recursive: true });
+  const outFile = join(tmp, 'cmd-out.txt');
+  const fakeNpm = join(binDir, 'my npm.cmd');
+  writeFileSync(fakeNpm, `@echo off\r\necho %*>"${outFile}"\r\n`);
+
+  const args = buildWindowsCmdInvocation(fakeNpm, ['ci', '--omit=dev', '--no-audit', '--no-fund']);
+  const res = spawnSync('cmd.exe', args, { encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true });
+  assert.equal(res.status, 0, res.stderr || res.stdout);
+  assert.equal(readFileSync(outFile, 'utf8').trim(), 'ci --omit=dev --no-audit --no-fund');
+});
+
+test('buildRootDeployShShim is POSIX-portable and prefers managed runtime Node >=22.19 over old system Node', () => {
+  const shim = buildRootDeployShShim();
+  assert.doesNotMatch(shim, /readlink -f/);
+  assert.ok(shim.includes('cd -P --'));
+  assert.ok(shim.includes('node_ok'));
+  assert.ok(shim.indexOf('"$root"/runtime/node-*/bin') < shim.indexOf('command -v node'));
 });
 
 test('Windows autostart script actually executes via powershell.exe with spaces and quotes in paths', {
@@ -407,6 +441,79 @@ test('systemd rollback restarts previously active service even if writeRelease f
   assert.equal(active, true, 'Original service must be restarted after pointer write failure');
   assert.ok(calls.includes('stop') && calls.includes('start'), `Expected stop then start, got: ${calls.join(', ')}`);
   assert.equal(readActiveRelease(root)?.rel, first.release);
+});
+
+test('managed upgrade replaces a running older service-host process with the new release host', { timeout: 15000 }, async t => {
+  const tmp = makeTempDir(t);
+  const root = join(tmp, 'managed-host-upgrade');
+  const source = join(tmp, 'source');
+  createFakeSource(source, '0.2.0');
+  // Use the real service-host.mjs and a tiny fake server.mjs that just stays alive until IPC shutdown.
+  const realHostCode = readFileSync(new URL('../deploy/service-host.mjs', import.meta.url), 'utf8');
+  const fakeServerCode = `
+    const keep = setInterval(() => {}, 1000);
+    process.on('message', msg => { if (msg?.type === 'piweb:shutdown') { clearInterval(keep); process.exit(0); } });
+  `;
+  const patchSource = version => {
+    createFakeSource(source, version);
+    writeFileSync(join(source, 'deploy/service-host.mjs'), realHostCode);
+    writeFileSync(join(source, 'server.mjs'), fakeServerCode);
+  };
+  patchSource('0.2.0');
+
+  const fakeNpmInstaller = async buildDir => {
+    mkdirSync(join(buildDir, 'node_modules', 'fixture'), { recursive: true });
+    writeFileSync(join(buildDir, 'node_modules', 'fixture', 'package.json'), '{"name":"fixture","version":"1.0.0"}\n');
+  };
+
+  t.after(async () => {
+    try { await stopService({ rootDir: root, backend: 'managed' }); } catch {}
+  });
+
+  const hostLockFile = join(root, 'data', 'config', '.host.lock');
+  const waitForHost = async expectedReleaseDir => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const lock = readHostLock(hostLockFile);
+      if (lock?.alive && lock.hostScript && path.resolve(lock.hostScript).startsWith(path.resolve(expectedReleaseDir))) {
+        return lock;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return null;
+  };
+
+  const first = await deployRelease({
+    sourceDir: source,
+    rootDir: root,
+    backend: 'managed',
+    autostart: false,
+    skipPortCheck: true,
+    npmInstaller: fakeNpmInstaller,
+    waitHealthy: async () => Boolean(await waitForHost(join(root, readActiveRelease(root).rel))),
+    quiet: true,
+  });
+  const firstHost = await waitForHost(join(root, first.release));
+  assert.ok(firstHost?.alive, 'first service-host should be running');
+
+  patchSource('0.3.0');
+  const second = await deployRelease({
+    sourceDir: source,
+    rootDir: root,
+    backend: 'managed',
+    autostart: false,
+    skipPortCheck: true,
+    npmInstaller: fakeNpmInstaller,
+    waitHealthy: async () => Boolean(await waitForHost(join(root, readActiveRelease(root).rel))),
+    quiet: true,
+  });
+  const secondHost = await waitForHost(join(root, second.release));
+  assert.ok(secondHost?.alive, 'second service-host should be running');
+  assert.notEqual(secondHost.pid, firstHost.pid, 'upgrade must replace old host PID with new release host');
+  assert.ok(path.resolve(secondHost.hostScript).startsWith(path.resolve(join(root, second.release))));
+
+  await stopService({ rootDir: root, backend: 'managed' });
+  assert.equal(Boolean(readHostLock(hostLockFile)?.alive), false);
 });
 
 const linuxOnly = process.platform === 'win32' ? { skip: 'Linux systemd deploy only' } : {};

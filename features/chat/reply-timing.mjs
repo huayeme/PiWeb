@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
+import { renameSyncWithRetry } from '../../core/json-store.mjs';
 
 function location(manager, entry) {
   const file=manager?.getSessionFile?.();
@@ -30,7 +31,11 @@ export function createReplyTiming(manager, {io=fs,onError=()=>{}}={}) {
       pending.delete(message);
       const file=location(manager,entry);if(!file||!valid(data))continue;
       const temp=file+'.'+randomUUID()+'.tmp';
-      try {io.mkdirSync(path.dirname(file),{recursive:true});io.writeFileSync(temp,JSON.stringify(data),{flag:'wx'});io.renameSync(temp,file);}
+      try {
+        io.mkdirSync(path.dirname(file), { recursive: true });
+        io.writeFileSync(temp, JSON.stringify(data), { flag: 'wx' });
+        renameSyncWithRetry(temp, file, { rename: io.renameSync.bind(io) });
+      }
       catch(error){try{io.unlinkSync(temp);}catch{}try{onError(error);}catch{}}
     }
   }

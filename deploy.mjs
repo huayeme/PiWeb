@@ -18,6 +18,7 @@ import {
   writeActiveRelease,
 } from './core/instance-config.mjs';
 import { WRITABLE_SUBDIRS } from './core/instance-paths.mjs';
+import { writeTextFileAtomic } from './core/json-store.mjs';
 import { readHostLock } from './deploy/service-host.mjs';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -144,7 +145,7 @@ export function canReuseNodeModules(previousDir, sourceDir, nodeDigest, { uid = 
 /**
  * @param {string} command
  * @param {string[]} args
- * @param {{ capture?: boolean, cwd?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ capture?: boolean, cwd?: string, env?: NodeJS.ProcessEnv, windowsVerbatimArguments?: boolean }} [options]
  */
 function runCommand(command, args, { capture = false, ...options } = {}) {
   return new Promise((resolve, reject) => {
@@ -167,6 +168,11 @@ function runCommand(command, args, { capture = false, ...options } = {}) {
   });
 }
 
+export function buildWindowsCmdInvocation(command, args = []) {
+  const inner = [quoteWindowsArg(command), ...args.map(quoteWindowsArg)].join(' ');
+  return ['/d', '/s', '/c', `"${inner}"`];
+}
+
 async function runNpmCi(buildDir, nodeExec, env = process.env) {
   const nodeDir = path.dirname(nodeExec);
   const npmCli = path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
@@ -185,7 +191,8 @@ async function runNpmCi(buildDir, nodeExec, env = process.env) {
     : path.join(nodeDir, 'npm');
   const command = fs.existsSync(npmBin) ? npmBin : (process.platform === 'win32' ? 'npm.cmd' : 'npm');
   if (process.platform === 'win32') {
-    await runCommand('cmd.exe', ['/d', '/s', '/c', command, 'ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: buildDir, env: nextEnv });
+    const cmdArgs = buildWindowsCmdInvocation(command, ['ci', '--omit=dev', '--no-audit', '--no-fund']);
+    await runCommand('cmd.exe', cmdArgs, { cwd: buildDir, env: nextEnv, windowsVerbatimArguments: true });
   } else {
     await runCommand(command, ['ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: buildDir, env: nextEnv });
   }
@@ -325,9 +332,7 @@ export async function pruneOldReleases(rootDir, { activeRel = null, keep = KEEP_
 
 async function writeNonceAtomic(nonceFile) {
   await mkdir(path.dirname(nonceFile), { recursive: true, mode: 0o700 });
-  const tmp = `${nonceFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await writeFile(tmp, `${crypto.randomUUID()}\n`, { mode: 0o600, flag: 'wx' });
-  fs.renameSync(tmp, nonceFile);
+  writeTextFileAtomic(nonceFile, `${crypto.randomUUID()}\n`, { mode: 0o600 });
 }
 
 export function quoteWindowsArg(arg) {
@@ -353,7 +358,11 @@ export function buildWindowsAutostartScript({ nodeExec, hostScript, rootDir }) {
 }
 
 export function buildWindowsAutostartCommand({ scriptPath }) {
-  return `powershell.exe -NoP -W Hidden -EP Bypass -File "${scriptPath}"`;
+  const command = `powershell.exe -NoP -W Hidden -EP Bypass -File "${scriptPath}"`;
+  if (command.length > 260) {
+    throw new Error(`Windows autostart command exceeds 260-character Run limit (${command.length} chars). Install PiWeb in a shorter directory path.`);
+  }
+  return command;
 }
 
 function xmlEscape(value) {
@@ -618,23 +627,27 @@ function buildRootDeployCmdShim() {
   ].join('\r\n');
 }
 
-function buildRootDeployShShim() {
+export function buildRootDeployShShim() {
   return [
     '#!/usr/bin/env bash',
     SH_SHIM_MARKER,
     'set -Eeuo pipefail',
-    'root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")',
+    'root=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)',
+    'node_ok() {',
+    '  [[ -x $1/node ]] && "$1/node" -e \'const [a,b]=process.versions.node.split(".").map(Number);process.exit(Number(!(a>22||(a===22&&b>=19))))\' 2>/dev/null',
+    '}',
     'node_bin=',
-    'if command -v node >/dev/null 2>&1; then',
-    '  node_bin=$(dirname -- "$(command -v node)")',
-    'elif [[ -x /usr/bin/node ]]; then',
-    '  node_bin=/usr/bin',
-    'else',
-    '  for cand in "$root"/runtime/node-*/bin; do',
-    '    if [[ -x $cand/node ]]; then node_bin=$cand; break; fi',
-    '  done',
+    'for cand in "$root"/runtime/node-*/bin; do',
+    '  if [[ -d $cand ]] && node_ok "$cand"; then node_bin=$cand; break; fi',
+    'done',
+    'if [[ -z $node_bin ]] && command -v node >/dev/null 2>&1; then',
+    '  cand=$(dirname -- "$(command -v node)")',
+    '  if node_ok "$cand"; then node_bin=$cand; fi',
     'fi',
-    '[[ -n $node_bin ]] || { printf "PiWeb: node executable not found.\\n" >&2; exit 1; }',
+    'if [[ -z $node_bin ]] && node_ok /usr/bin; then',
+    '  node_bin=/usr/bin',
+    'fi',
+    '[[ -n $node_bin ]] || { printf "PiWeb: Node.js >=22.19 executable not found.\\n" >&2; exit 1; }',
     'export PATH="$node_bin:$PATH"',
     'exec "$node_bin/node" "$root/deploy.mjs" "$@"',
     '',
@@ -657,6 +670,23 @@ export function installRootEntryShims(rootDir) {
   writeManagedFile(path.join(rootDir, 'deploy.mjs'), buildRootDeployMjsShim(), SHIM_MARKER, 0o755);
   writeManagedFile(path.join(rootDir, 'deploy.cmd'), buildRootDeployCmdShim(), CMD_SHIM_MARKER, 0o644);
   writeManagedFile(path.join(rootDir, 'deploy.sh'), buildRootDeployShShim(), SH_SHIM_MARKER, 0o755);
+}
+
+async function spawnHostProcess({ nodeExec, hostScript, rootDir, env }) {
+  const hostChild = spawn(nodeExec, [hostScript, '--root', rootDir], {
+    cwd: rootDir,
+    env: { ...env, PIWEB_ROOT: rootDir },
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  await new Promise((resolve, reject) => {
+    hostChild.once('error', reject);
+    hostChild.once('spawn', () => {
+      hostChild.unref();
+      resolve(undefined);
+    });
+  });
 }
 
 export async function deployRelease({
@@ -811,9 +841,7 @@ export async function deployRelease({
       writeRelease(canonicalRoot, releaseRel);
 
       fs.mkdirSync(unitDir, { recursive: true, mode: 0o755 });
-      const unitTmp = path.join(unitDir, `${unitName}.new.${crypto.randomBytes(4).toString('hex')}`);
-      fs.writeFileSync(unitTmp, buildSystemdUnit({ rootDir: canonicalRoot, nodeBin: path.dirname(nodeExec), unitName }), { mode: 0o644 });
-      fs.renameSync(unitTmp, unitFile);
+      writeTextFileAtomic(unitFile, buildSystemdUnit({ rootDir: canonicalRoot, nodeBin: path.dirname(nodeExec), unitName }), { mode: 0o644 });
       unitTouched = true;
 
       const reloadRes = systemctlRunner(['daemon-reload'], env);
@@ -839,55 +867,44 @@ export async function deployRelease({
         if (enableRes.status !== 0) fail(`Failed to enable ${unitName}: ${enableRes.stderr}`);
       }
     } else {
+      const nextHostScript = path.join(releaseDir, 'deploy', 'service-host.mjs');
+      const hostLock = readHostLock(paths.hostLockFile);
+      const needsHostReplacement = Boolean(hostLock?.alive && path.resolve(hostLock.hostScript || '') !== path.resolve(nextHostScript));
+      if (needsHostReplacement) {
+        stopped = true;
+        await writeNonceAtomic(paths.stopNonceFile);
+        const gone = await waitProcessGone(() => Boolean(readHostLock(paths.hostLockFile)?.alive));
+        if (!gone) fail(`Existing PiWeb host (PID ${hostLock.pid}) did not stop in time.`);
+      }
+
       switched = true;
       writeRelease(canonicalRoot, releaseRel);
 
       if (autostart && process.platform === 'win32') {
         previousAutostart = regApi.read();
         try { previousAutostartScript = fs.readFileSync(paths.autostartScriptFile, 'utf8'); } catch {}
-        const hostScript = path.join(releaseDir, 'deploy', 'service-host.mjs');
-        const scriptContent = buildWindowsAutostartScript({ nodeExec, hostScript, rootDir: canonicalRoot });
+        const scriptContent = buildWindowsAutostartScript({ nodeExec, hostScript: nextHostScript, rootDir: canonicalRoot });
         fs.mkdirSync(path.dirname(paths.autostartScriptFile), { recursive: true, mode: 0o700 });
-        const scriptTmp = `${paths.autostartScriptFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-        fs.writeFileSync(scriptTmp, scriptContent, { mode: 0o600, flag: 'wx' });
-        fs.renameSync(scriptTmp, paths.autostartScriptFile);
+        writeTextFileAtomic(paths.autostartScriptFile, scriptContent, { mode: 0o600 });
         autostartTouched = true;
         regApi.write(buildWindowsAutostartCommand({ scriptPath: paths.autostartScriptFile }));
       } else if (autostart && process.platform === 'darwin') {
         try { previousPlistContent = fs.readFileSync(macPlistFile, 'utf8'); } catch {}
-        const hostScript = path.join(releaseDir, 'deploy', 'service-host.mjs');
         fs.mkdirSync(path.dirname(macPlistFile), { recursive: true, mode: 0o755 });
-        const plistTmp = `${macPlistFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-        fs.writeFileSync(plistTmp, buildMacOsLaunchAgentPlist({
+        writeTextFileAtomic(macPlistFile, buildMacOsLaunchAgentPlist({
           label: macOsLaunchAgentLabel(canonicalRoot),
           nodeExec,
-          hostScript,
+          hostScript: nextHostScript,
           rootDir: canonicalRoot,
-        }), { mode: 0o644, flag: 'wx' });
-        fs.renameSync(plistTmp, macPlistFile);
+        }), { mode: 0o644 });
         autostartTouched = true;
       }
 
-      const hostLock = readHostLock(paths.hostLockFile);
       started = true;
-      if (hostLock?.alive) {
+      if (hostLock?.alive && !needsHostReplacement) {
         await writeNonceAtomic(paths.restartNonceFile);
       } else {
-        const hostScript = path.join(releaseDir, 'deploy', 'service-host.mjs');
-        const hostChild = spawn(nodeExec, [hostScript, '--root', canonicalRoot], {
-          cwd: canonicalRoot,
-          env: { ...env, PIWEB_ROOT: canonicalRoot },
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-        });
-        await new Promise((resolve, reject) => {
-          hostChild.once('error', reject);
-          hostChild.once('spawn', () => {
-            hostChild.unref();
-            resolve(undefined);
-          });
-        });
+        await spawnHostProcess({ nodeExec, hostScript: nextHostScript, rootDir: canonicalRoot, env });
       }
 
       const healthy = await waitHealthy({
@@ -945,7 +962,7 @@ export async function deployRelease({
             try { writeActiveRelease(canonicalRoot, previousActive?.rel ?? null); } catch {}
           }
           if (unitTouched) {
-            if (previousUnitContent !== null) fs.writeFileSync(unitFile, previousUnitContent, { mode: 0o644 });
+            if (previousUnitContent !== null) writeTextFileAtomic(unitFile, previousUnitContent, { mode: 0o644 });
             else fs.rmSync(unitFile, { force: true });
             systemctlRunner(['daemon-reload'], env);
           }
@@ -968,19 +985,29 @@ export async function deployRelease({
           if (autostartTouched) {
             if (process.platform === 'win32') {
               if (previousAutostartScript !== null) {
-                fs.writeFileSync(config.paths.autostartScriptFile, previousAutostartScript, { mode: 0o600 });
+                writeTextFileAtomic(config.paths.autostartScriptFile, previousAutostartScript, { mode: 0o600 });
               } else {
                 fs.rmSync(config.paths.autostartScriptFile, { force: true });
               }
               if (previousAutostart !== null) regApi.write(previousAutostart);
               else regApi.remove();
             } else if (process.platform === 'darwin') {
-              if (previousPlistContent !== null) fs.writeFileSync(macPlistFile, previousPlistContent, { mode: 0o644 });
+              if (previousPlistContent !== null) writeTextFileAtomic(macPlistFile, previousPlistContent, { mode: 0o644 });
               else fs.rmSync(macPlistFile, { force: true });
             }
           }
           if (wasActive && previousActive) {
-            await writeNonceAtomic(config.paths.restartNonceFile);
+            const prevHostScript = path.join(previousActive.dir, 'deploy', 'service-host.mjs');
+            const currentHost = readHostLock(config.paths.hostLockFile);
+            if (currentHost?.alive && path.resolve(currentHost.hostScript || '') === path.resolve(prevHostScript)) {
+              await writeNonceAtomic(config.paths.restartNonceFile);
+            } else {
+              if (currentHost?.alive) {
+                await writeNonceAtomic(config.paths.stopNonceFile).catch(() => {});
+                await waitProcessGone(() => Boolean(readHostLock(config.paths.hostLockFile)?.alive));
+              }
+              await spawnHostProcess({ nodeExec, hostScript: prevHostScript, rootDir: canonicalRoot, env });
+            }
             await waitHealthy({
               host: config.host,
               port: config.port,
@@ -1026,7 +1053,8 @@ export async function stopService({ rootDir = THIS_DIR, env = process.env, backe
   const hostLock = readHostLock(config.paths.hostLockFile);
   if (hostLock?.alive) {
     await writeNonceAtomic(config.paths.stopNonceFile);
-    await waitProcessGone(() => Boolean(readHostLock(config.paths.hostLockFile)?.alive));
+    const gone = await waitProcessGone(() => Boolean(readHostLock(config.paths.hostLockFile)?.alive));
+    if (!gone) fail(`Failed to stop PiWeb host (PID ${hostLock.pid}) within timeout.`);
   }
   console.log(`PiWeb stopped (${root}).`);
 }
@@ -1050,17 +1078,7 @@ export async function restartService({ rootDir = THIS_DIR, env = process.env, ba
   }
   const active = readActiveRelease(root);
   const hostScript = path.join(active?.dir || root, 'deploy', 'service-host.mjs');
-  const child = spawn(nodeExec, [hostScript, '--root', root], {
-    cwd: root,
-    env: { ...env, PIWEB_ROOT: root },
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
-  await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('spawn', () => { child.unref(); resolve(undefined); });
-  });
+  await spawnHostProcess({ nodeExec, hostScript, rootDir: root, env });
   console.log(`PiWeb started (${root}).`);
 }
 

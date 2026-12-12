@@ -1,5 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { renameSyncWithRetry } from '../../core/json-store.mjs';
 
 // Must match the bounds checked by deploy/start-managed.sh.
 const minMiB = 256, maxMiB = 999999;
@@ -31,7 +32,7 @@ export function createMemoryLimit(directory, { active = process.env.PIWEB_MEMORY
       try {
         const staged = join(temporary, 'limit');
         writeFileSync(staged, `${limitMiB}\n`, { mode: 0o600, flag: 'wx' });
-        renameSync(staged, file);
+        renameSyncWithRetry(staged, file);
       } finally { rmSync(temporary, { recursive: true, force: true }); }
       return state();
     },

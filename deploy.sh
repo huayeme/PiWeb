@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 022
 
-source_dir=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+source_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 node_version=v22.22.0
 
 fail() { printf 'PiWeb: %s\n' "$*" >&2; exit 1; }
@@ -78,7 +78,7 @@ if [[ -z $node_bin ]]; then
     command -v "$cmd" >/dev/null || fail "Missing system command to bootstrap Node.js: $cmd"
   done
   mkdir -p -- "$root"
-  root=$(readlink -f -- "$root")
+  root=$(cd -P -- "$root" && pwd)
   runtime=$root/runtime
   archive=node-$node_version-linux-$arch.tar.xz
   node_dir=$runtime/node-$node_version-linux-$arch

@@ -15,7 +15,7 @@ import {
   writeActiveRelease,
 } from '../core/instance-config.mjs';
 import { DATA_SCHEMA_VERSION, WRITABLE_SUBDIRS, resolveInstancePaths } from '../core/instance-paths.mjs';
-import { readJsonFile, writeJsonFileAtomic } from '../core/json-store.mjs';
+import { readJsonFile, writeJsonFileAtomic, writeTextFileAtomic } from '../core/json-store.mjs';
 import { resolveLaunchEntry, startServiceHost } from '../deploy/service-host.mjs';
 
 function makeTempDir(t) {
@@ -207,7 +207,10 @@ test('json-store reads fallback on ENOENT and writes atomically without leftover
   assert.deepEqual(readJsonFile(file, () => ({ ok: false })), { ok: false });
   writeJsonFileAtomic(file, { ok: true, count: 2 }, { indent: 2 });
   assert.deepEqual(readJsonFile(file, null), { ok: true, count: 2 });
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['state.json']);
+  const textFile = path.join(dir, 'nested', 'note.txt');
+  writeTextFileAtomic(textFile, 'hello\n');
+  assert.equal(fs.readFileSync(textFile, 'utf8'), 'hello\n');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['note.txt', 'state.json']);
 });
 
 test('instance lock blocks live duplicate processes (including cross-app) and cleans up stale locks', t => {

@@ -1,4 +1,5 @@
 import { t } from '../../core/i18n.mjs';
+import { renameSyncWithRetry } from '../../core/json-store.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
@@ -61,7 +62,7 @@ export function createPromptSettings({context, allowedDirs, currentDir, readPare
           fs.writeFileSync(descriptor, input.content, 'utf8');
           if (process.platform !== 'win32' && before.mode !== undefined) fs.fchmodSync(descriptor, before.mode);
         } finally { fs.closeSync(descriptor); }
-        fs.renameSync(temporary, before.file);
+        renameSyncWithRetry(temporary, before.file);
       } finally { try { fs.unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     }
     return {ok:true, ...read(before.scope, before.dir)};

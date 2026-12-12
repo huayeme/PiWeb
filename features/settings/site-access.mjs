@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
 import { sendJson } from '../../core/http-response.mjs';
+import { writeTextFileAtomic } from '../../core/json-store.mjs';
 import { createLogger } from '../../core/logger.mjs';
 
 const siteLog = createLogger('site-access');
@@ -29,14 +29,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
   let busy = false;
   const streams = new Set();
   function finish() {
-    fs.mkdirSync(path.dirname(setupFile), { recursive: true });
-    const temporary = `${setupFile}.${randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(temporary, 'complete\n', { flag: 'wx', mode: 0o600 });
-      fs.renameSync(temporary, setupFile);
-    } finally {
-      fs.rmSync(temporary, { force: true });
-    }
+    writeTextFileAtomic(setupFile, 'complete\n', { mode: 0o600 });
     complete = true;
   }
 

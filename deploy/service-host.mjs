@@ -9,8 +9,10 @@ import {
   readActiveRelease,
   resolveAppRoot,
 } from '../core/instance-config.mjs';
+import { renameSyncWithRetry } from '../core/json-store.mjs';
 
-const DIR = path.dirname(fileURLToPath(import.meta.url));
+const THIS_FILE = fileURLToPath(import.meta.url);
+const DIR = path.dirname(THIS_FILE);
 const APP_DIR = path.dirname(DIR);
 const MAX_UPDATING_MS = 35 * 60 * 1000;
 const SHUTDOWN_TIMEOUT_MS = 6_000;
@@ -100,7 +102,7 @@ function appendLog(logFile, chunk) {
       const stat = fs.statSync(logFile);
       if (stat.size >= MAX_LOG_BYTES) {
         fs.rmSync(`${logFile}.1`, { force: true });
-        fs.renameSync(logFile, `${logFile}.1`);
+        renameSyncWithRetry(logFile, `${logFile}.1`);
       }
     } catch {}
     fs.appendFileSync(logFile, chunk);
@@ -131,7 +133,7 @@ export function startServiceHost({
   } = initialConfig.paths;
   const effectiveLogFile = logFile === undefined ? serviceLogFile : logFile;
 
-  const releaseHostLock = acquireHostLock(hostLockFile, { rootDir: root });
+  const releaseHostLock = acquireHostLock(hostLockFile, { rootDir: root, hostScript: THIS_FILE });
   if (!releaseHostLock) {
     onExit(0);
     return { shutdown: () => {}, getChild: () => null, duplicate: true };

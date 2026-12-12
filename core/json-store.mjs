@@ -45,16 +45,20 @@ export function readJsonFile(file, fallback) {
   }
 }
 
-export function writeJsonFileAtomic(file, value, { mode = 0o600, indent = 0, trailingNewline = true } = {}) {
+export function writeTextFileAtomic(file, text, { mode = 0o600 } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-  const text = JSON.stringify(value, null, indent || undefined) + (trailingNewline ? '\n' : '');
   try {
     fs.writeFileSync(temporary, text, { flag: 'wx', mode });
     renameSyncWithRetry(temporary, file);
   } finally {
     fs.rmSync(temporary, { force: true });
   }
+}
+
+export function writeJsonFileAtomic(file, value, { mode = 0o600, indent = 0, trailingNewline = true } = {}) {
+  const text = JSON.stringify(value, null, indent || undefined) + (trailingNewline ? '\n' : '');
+  writeTextFileAtomic(file, text, { mode });
 }
 
 export async function readJsonFileAsync(file, fallback) {
