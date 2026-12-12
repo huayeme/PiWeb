@@ -116,3 +116,24 @@ export function acquireInstanceLock(dataDir, meta = {}) {
   }
   throw new Error(`Failed to acquire lock for data directory ${dataDir}. Please try again.`);
 }
+
+export function assertSignetCompatibility(createSignet) {
+  let supported = false;
+  try {
+    const instance = createSignet({
+      dbPath: ':memory:',
+      mode: 'single',
+      sessionCookie: 'invalid cookie',
+      csrfCookie: 'invalid cookie',
+    });
+    instance?.close?.();
+  } catch (error) {
+    supported = error instanceof TypeError && /sessionCookie|csrfCookie/.test(error.message);
+  }
+  if (!supported) {
+    throw new Error(
+      'Installed node-signet is outdated and does not support per-instance session/CSRF cookies. ' +
+      'Run "npm ci" (or "npm.cmd ci" on Windows) and restart PiWeb.'
+    );
+  }
+}

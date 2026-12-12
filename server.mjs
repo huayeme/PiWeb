@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { browserMetrics } from './core/browser-lifecycle.mjs';
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
-import { acquireInstanceLock, loadInstanceConfig } from './core/instance-config.mjs';
+import { acquireInstanceLock, assertSignetCompatibility, loadInstanceConfig } from './core/instance-config.mjs';
 import { createLogger, isTraceEnabled, runWithRequestContext } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
@@ -262,6 +262,13 @@ async function bootstrap() {
 
   // The socket peer is the real client; a proxy in front must be declared with SIGNET_TRUSTED_PROXIES.
   const { createSignet } = await import('node-signet');
+  try {
+    assertSignetCompatibility(createSignet);
+  } catch (error) {
+    console.error(`[PiWeb] Startup failed: ${error.message}`);
+    releaseInstanceLock();
+    process.exit(1);
+  }
   const schedule = await health.load('schedule', new URL('./agent/extensions/schedule/index.js', import.meta.url).href);
   fs.mkdirSync(paths.siteAuthDir, { recursive: true, mode: 0o700 });
   const signet = createSignet({

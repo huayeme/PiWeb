@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { assertSignetCompatibility } from '../core/instance-config.mjs';
 import { createJsonStore, createSyncJsonStore } from '../core/json-store.mjs';
 import { createLogger, isTraceEnabled, runWithRequestContext } from '../core/logger.mjs';
 import { createRuntimeRegistry } from '../core/runtime-registry.mjs';
@@ -237,4 +238,13 @@ test('createClientTrace gates routine events unless debug trace is enabled, whil
   flush();
   assert.equal(sent.length, 2);
   assert.deepEqual(sent[1].map(e => e.event), ['sse-open']);
+});
+
+test('assertSignetCompatibility passes for current node-signet and rejects outdated implementations', async () => {
+  const { createSignet } = await import('node-signet');
+  assert.doesNotThrow(() => assertSignetCompatibility(createSignet));
+  assert.throws(
+    () => assertSignetCompatibility(() => ({ handle() {}, getUser() {} })),
+    /npm ci/
+  );
 });
