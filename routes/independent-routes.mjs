@@ -14,7 +14,7 @@ const UPDATE_ERROR_KEYS = {
 };
 const updateErrorPayload = code => ({ error: t(UPDATE_ERROR_KEYS[code] || 'update.error'), code });
 
-export async function createIndependentRequestHandler({ configDirectory, clientDiagnostics, json, readJson, health }) {
+export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, clientDiagnostics, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {
     const namespace = await health.load(module, here(specifier));
@@ -27,12 +27,17 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
   const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates());
 
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
-  const voiceStatus = health.pick("voice", voiceModule, 'voiceStatus');
-  const prepareVoice = health.pick("voice", voiceModule, 'prepareVoice');
-  const startVoiceJob = health.pick("voice", voiceModule, 'startVoiceJob');
-  const watchVoiceJob = health.pick("voice", voiceModule, 'watchVoiceJob');
-  const shutdownVoice = typeof voiceModule?.shutdownVoice === 'function' ? voiceModule.shutdownVoice : () => {};
-  const voiceRuntimeInfo = typeof voiceModule?.voiceRuntimeInfo === 'function' ? voiceModule.voiceRuntimeInfo : () => null;
+  let voiceService = voiceModule;
+  if (typeof voiceModule?.createVoiceService === 'function') {
+    try { voiceService = voiceModule.createVoiceService({ cacheDir: voiceCacheDir }); }
+    catch (error) { health.record("voice", error); voiceService = health.stub("voice"); }
+  }
+  const voiceStatus = health.pick("voice", voiceService, 'voiceStatus');
+  const prepareVoice = health.pick("voice", voiceService, 'prepareVoice');
+  const startVoiceJob = health.pick("voice", voiceService, 'startVoiceJob');
+  const watchVoiceJob = health.pick("voice", voiceService, 'watchVoiceJob');
+  const shutdownVoice = typeof voiceService?.shutdownVoice === 'function' ? voiceService.shutdownVoice : () => {};
+  const voiceRuntimeInfo = typeof voiceService?.voiceRuntimeInfo === 'function' ? voiceService.voiceRuntimeInfo : () => null;
 
   const respondFailure = (res, module, error) => {
     if (res.headersSent) { res.end(); return true; }

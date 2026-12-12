@@ -402,7 +402,6 @@ Environment=PIWEB_DATA_DIR=$data
 Environment=PIWEB_UPDATE_SOCKET=/run/piweb-update/control.sock
 Environment=PIWEB_UPDATE_STATUS=$root/updates/status.json
 Environment=SIGNET_COOKIE_SECURE=1
-Environment=PIWEB_DIAGNOSTICS_LOG=$data/config/client-diagnostics.log
 Delegate=memory
 OOMPolicy=stop
 ExecStart=/usr/bin/bash $current/deploy/start-managed.sh $node_bin/node $current/server.mjs

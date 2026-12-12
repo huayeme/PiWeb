@@ -224,6 +224,17 @@ for (const file of hostFiles) {
   }
 }
 
+// 10. Feature and route modules must receive runtime paths via injection, never read PIWEB_DATA_DIR directly.
+for (const dir of ['features', 'routes']) {
+  for (const file of walk(path.join(root, dir), isJs)) {
+    const name = rel(file);
+    const source = fs.readFileSync(file, 'utf8');
+    if (/\bPIWEB_DATA_DIR\b/.test(source)) {
+      errors.push(`[path-injection] ${name} reads PIWEB_DATA_DIR directly; inject resolved paths from server.mjs instead`);
+    }
+  }
+}
+
 if (errors.length) {
   console.error('Architecture check failed:');
   for (const error of errors) console.error(' - ' + error);

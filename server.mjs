@@ -228,6 +228,7 @@ const serveStatic = createStaticFileHandler({ dir: DIR, publicDir: path.join(DIR
 
 const independentRequest = await createIndependentRequestHandler({
   configDirectory: paths.configDir,
+  voiceCacheDir: paths.voiceCacheDir,
   clientDiagnostics,
   json,
   readJson,
