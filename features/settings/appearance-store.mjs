@@ -4,7 +4,7 @@ import { createSyncJsonStore } from '../../core/json-store.mjs';
 
 const VALID_THEMES = new Set(['light', 'dark', 'system']);
 
-export function createAppearanceStore(directory, { onError } = {}) {
+export function createAppearanceStore(directory, { onError = null } = {}) {
   const file = path.join(directory, 'appearance.json');
   const store = createSyncJsonStore({
     file,

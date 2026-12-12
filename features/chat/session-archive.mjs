@@ -1,7 +1,7 @@
 import { createJsonStore } from '../../core/json-store.mjs';
 import { t } from '../../core/i18n.mjs';
 
-export function createSessionArchive(file, { onError } = {}) {
+export function createSessionArchive(file, { onError = null } = {}) {
   const store = createJsonStore({
     file,
     fallback: () => [],

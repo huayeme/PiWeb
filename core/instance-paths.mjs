@@ -22,7 +22,7 @@ function resolveOptionalOverride(raw, baseDir) {
  * Every writable runtime path lives strictly inside one of WRITABLE_SUBDIRS,
  * never directly in dataDir root (which is root-owned read-only on Linux systemd).
  */
-export function resolveInstancePaths(dataDir, { workspaceDir, env = process.env } = {}) {
+export function resolveInstancePaths(dataDir, { workspaceDir = undefined, env = process.env } = {}) {
   const root = path.resolve(dataDir);
   const configDir = path.join(root, 'config');
   const sessionsDir = path.join(root, 'sessions');

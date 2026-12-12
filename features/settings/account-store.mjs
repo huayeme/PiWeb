@@ -3,7 +3,7 @@ import { t } from '../../core/i18n.mjs';
 import { createSyncJsonStore } from '../../core/json-store.mjs';
 import { validUserMember } from '../../core/member-identity.mjs';
 
-export function createAccountStore(directory, { onError } = {}) {
+export function createAccountStore(directory, { onError = null } = {}) {
   const file = path.join(directory, 'account.json');
   const defaults = () => ({ name: t('chat.userName'), avatar: '', hidden: false });
   const normalize = value => ({
@@ -33,9 +33,7 @@ export function createAccountStore(directory, { onError } = {}) {
         hidden: input?.hidden === true,
       };
       if (!validUserMember(next)) {
-        const error = new Error(t('config.invalidMember'));
-        error.status = 400;
-        throw error;
+        throw Object.assign(new Error(t('config.invalidMember')), { status: 400 });
       }
       store.write(next);
       return next;

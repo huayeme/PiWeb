@@ -1,5 +1,5 @@
 export const PiChatConnection = (() => {
-  function create({open, receive, reconnect, trace = () => {}, setTimer = setTimeout, clearTimer = clearTimeout}) {
+  function create({open, receive, reconnect, trace = (_event, _details) => {}, setTimer = setTimeout, clearTimer = clearTimeout}) {
     const source = open();
     let snapshotStarted = false, disposed = false, finish;
     const ready = new Promise(resolve => { finish = resolve; });

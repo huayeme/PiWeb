@@ -9,6 +9,7 @@
     "test": "node scripts/run-tests.mjs",
     "check:css": "node scripts/check-css.mjs",
     "check:arch": "node scripts/check-architecture.mjs",
+    "check:types": "tsc --noEmit -p jsconfig.json",
     "check:layout": "node --test scripts/check-workspace-layout.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "verify": "node scripts/verify.mjs"
@@ -21,5 +22,9 @@
     "katex": "^0.19.1",
     "node-signet": "file:vendor/node-signet-1.0.0.tgz",
     "sherpa-onnx-node": "1.13.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
   }
 }

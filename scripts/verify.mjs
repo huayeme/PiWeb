@@ -48,11 +48,8 @@ if (process.platform !== 'win32') {
 run('Checking CSS rules', process.execPath, ['scripts/check-css.mjs']);
 run('Checking architecture boundaries', process.execPath, ['scripts/check-architecture.mjs']);
 
-const tscCmd = process.platform === 'win32' ? 'tsc.cmd' : 'tsc';
-const tscProbe = spawnSync(tscCmd, ['--version'], { cwd: root, stdio: 'ignore' });
-if (!tscProbe.error && tscProbe.status === 0) {
-  run('Checking JSDoc contracts (jsconfig.json)', tscCmd, ['--noEmit', '-p', 'jsconfig.json']);
-}
+const localTsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+run('Checking JSDoc contracts (jsconfig.json)', process.execPath, [localTsc, '--noEmit', '-p', 'jsconfig.json']);
 
 const testFiles = readdirSync(join(root, 'test'))
   .filter(name => name.endsWith('.test.mjs'))

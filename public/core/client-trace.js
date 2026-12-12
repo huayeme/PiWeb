@@ -3,7 +3,7 @@ const SLOW_THRESHOLD_MS = 500;
 
 export function createClientTrace({
   endpoint = '/api/client-diagnostics',
-  send,
+  send = (_url, _init) => Promise.resolve(),
   enabled = () => false,
 } = {}) {
   let queue = [];
