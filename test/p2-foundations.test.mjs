@@ -52,6 +52,27 @@ test('createJsonStore caches reads, serializes concurrent updates, and reports e
   store.invalidate();
   assert.deepEqual(await store.read(), []);
   assert.deepEqual(reported, []);
+
+  // Mutating returned read() / update() objects must never corrupt the internal cache.
+  const copy = await store.read();
+  copy.push('mutated');
+  assert.deepEqual(await store.read(), []);
+
+  // Failed first update on corrupted disk file reports onError only once.
+  await fs.writeFile(file, '{corrupt', 'utf8');
+  store.invalidate();
+  await assert.rejects(() => store.update(list => list));
+  assert.equal(reported.length, 1);
+
+  // Sync store also isolates caller mutations from its in-memory cache.
+  const syncFile = path.join(dir, 'sync.json');
+  const syncStore = createSyncJsonStore({ file: syncFile, fallback: () => ({ a: 1 }) });
+  const initial = syncStore.read();
+  initial.a = 999;
+  assert.deepEqual(syncStore.read(), { a: 1 });
+  const written = syncStore.write({ a: 2 });
+  written.a = 888;
+  assert.deepEqual(syncStore.read(), { a: 2 });
 });
 
 test('session-archive caches reads in memory and isolates caller mutations', async t => {

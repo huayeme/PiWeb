@@ -92,33 +92,33 @@ export function createJsonStore({
   let loaded = false;
 
   async function loadFromDisk() {
+    const raw = await readJsonFileAsync(file, fallback);
+    const value = validate(raw);
+    cached = structuredClone(value);
+    loaded = true;
+    return structuredClone(cached);
+  }
+
+  async function read() {
+    await queue;
+    if (loaded) return structuredClone(cached);
     try {
-      const raw = await readJsonFileAsync(file, fallback);
-      const value = validate(raw);
-      cached = value;
-      loaded = true;
-      return value;
+      return await loadFromDisk();
     } catch (error) {
       onError?.(error);
       throw error;
     }
   }
 
-  async function read() {
-    await queue;
-    if (loaded) return cached;
-    return loadFromDisk();
-  }
-
   function update(mutator) {
     const task = queue.then(async () => {
-      const current = loaded ? cached : await loadFromDisk();
+      const current = loaded ? structuredClone(cached) : await loadFromDisk();
       const next = await mutator(current);
       const validated = validate(next);
       await writeJsonFileAtomicAsync(file, validated, { mode, indent, trailingNewline });
-      cached = validated;
+      cached = structuredClone(validated);
       loaded = true;
-      return validated;
+      return structuredClone(cached);
     });
     queue = task.catch(error => { onError?.(error); });
     return task;
@@ -145,12 +145,12 @@ export function createSyncJsonStore({
   let loaded = false;
 
   function read() {
-    if (loaded) return cached;
+    if (loaded) return structuredClone(cached);
     try {
       const raw = readJsonFile(file, fallback);
-      cached = validate(raw);
+      cached = structuredClone(validate(raw));
       loaded = true;
-      return cached;
+      return structuredClone(cached);
     } catch (error) {
       onError?.(error);
       throw error;
@@ -161,9 +161,9 @@ export function createSyncJsonStore({
     try {
       const validated = validate(value);
       writeJsonFileAtomic(file, validated, { mode, indent, trailingNewline });
-      cached = validated;
+      cached = structuredClone(validated);
       loaded = true;
-      return validated;
+      return structuredClone(cached);
     } catch (error) {
       onError?.(error);
       throw error;
