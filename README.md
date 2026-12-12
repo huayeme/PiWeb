@@ -75,8 +75,9 @@ node deploy.mjs
 | 平台 | 后台托管方式 | 开机自启 | 日志查看 |
 | --- | --- | --- | --- |
 | **Linux（systemd）** | 用户级 `systemd --user`（`piweb-<hash>.service`），崩溃自动重启 | `systemctl --user enable`（退出 SSH 保活需执行一次 `loginctl enable-linger "$USER"`） | `journalctl --user -u piweb-<hash>.service -o cat -n 50` |
-| **Windows** | 无黑框后台持久化托管进程，崩溃自动退避重启 | 自动写入当前用户启动项 `HKCU\...\Run\PiWeb-<hash>`（无需管理员权限） | `<PiWeb 目录>\data\config\piweb.log` |
-| **macOS / 无 systemd Linux** | 后台持久化托管进程，崩溃自动退避重启 | — | `<PiWeb 目录>/data/config/piweb.log` |
+| **Windows** | 无黑框后台持久化托管进程，崩溃自动退避重启 | 自动写入当前用户启动项 `HKCU\...\Run\PiWeb-<hash>`（指向 `data\config\autostart.ps1`，无需管理员权限） | `<PiWeb 目录>\data\config\piweb.log` |
+| **macOS** | 后台持久化托管进程，崩溃自动退避重启 | 自动写入当前用户 `~/Library/LaunchAgents/com.piweb.<hash>.plist` | `<PiWeb 目录>/data/config/piweb.log` |
+| **无 systemd Linux** | 后台持久化托管进程，崩溃自动退避重启 | — | `<PiWeb 目录>/data/config/piweb.log` |
 
 ### 统一运维命令（全平台一致）
 

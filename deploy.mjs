@@ -41,6 +41,9 @@ export const OPTIONAL_COPY_FILES = Object.freeze(['README.md']);
 
 const WINDOWS_RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const UNIT_MARKER = '# Managed by PiWeb deploy';
+const SHIM_MARKER = '// Managed by PiWeb deploy';
+const SH_SHIM_MARKER = '# Managed by PiWeb deploy';
+const CMD_SHIM_MARKER = 'REM Managed by PiWeb deploy';
 
 function fail(message) {
   throw new Error(message);
@@ -327,9 +330,73 @@ async function writeNonceAtomic(nonceFile) {
   fs.renameSync(tmp, nonceFile);
 }
 
-export function buildWindowsAutostartCommand({ nodeExec, hostScript, rootDir }) {
+export function quoteWindowsArg(arg) {
+  const str = String(arg);
+  if (str.length > 0 && !/[\s"]/.test(str)) return str;
+  return `"${str.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+}
+
+export function buildWindowsAutostartScript({ nodeExec, hostScript, rootDir }) {
   const psQuote = value => `'${String(value).replaceAll("'", "''")}'`;
-  return `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Process -WindowStyle Hidden -FilePath ${psQuote(nodeExec)} -ArgumentList @(${psQuote(hostScript)}, '--root', ${psQuote(rootDir)}) -WorkingDirectory ${psQuote(rootDir)}"`;
+  const argsLine = [quoteWindowsArg(hostScript), '--root', quoteWindowsArg(rootDir)].join(' ');
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    '$psi = New-Object System.Diagnostics.ProcessStartInfo',
+    `$psi.FileName = ${psQuote(nodeExec)}`,
+    `$psi.Arguments = ${psQuote(argsLine)}`,
+    `$psi.WorkingDirectory = ${psQuote(rootDir)}`,
+    '$psi.UseShellExecute = $false',
+    '$psi.CreateNoWindow = $true',
+    '[void][System.Diagnostics.Process]::Start($psi)',
+    '',
+  ].join('\r\n');
+}
+
+export function buildWindowsAutostartCommand({ scriptPath }) {
+  return `powershell.exe -NoP -W Hidden -EP Bypass -File "${scriptPath}"`;
+}
+
+function xmlEscape(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+export function macOsLaunchAgentLabel(rootDir) {
+  return `com.piweb.${rootServiceId(rootDir)}`;
+}
+
+function macOsLaunchAgentPath(rootDir, env = process.env) {
+  const home = env.HOME || os.homedir();
+  return path.join(home, 'Library', 'LaunchAgents', `${macOsLaunchAgentLabel(rootDir)}.plist`);
+}
+
+export function buildMacOsLaunchAgentPlist({ label, nodeExec, hostScript, rootDir }) {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    '<dict>',
+    '  <key>Label</key>',
+    `  <string>${xmlEscape(label)}</string>`,
+    '  <key>ProgramArguments</key>',
+    '  <array>',
+    `    <string>${xmlEscape(nodeExec)}</string>`,
+    `    <string>${xmlEscape(hostScript)}</string>`,
+    '    <string>--root</string>',
+    `    <string>${xmlEscape(rootDir)}</string>`,
+    '  </array>',
+    '  <key>WorkingDirectory</key>',
+    `  <string>${xmlEscape(rootDir)}</string>`,
+    '  <key>RunAtLoad</key>',
+    '  <true/>',
+    '</dict>',
+    '</plist>',
+    '',
+  ].join('\n');
 }
 
 function windowsRunName(rootDir) {
@@ -394,25 +461,40 @@ export function detectBackend({ platform = process.platform, env = process.env }
   return 'managed';
 }
 
-function buildSystemdUnit({ rootDir, nodeBin, unitName }) {
+export function quoteSystemdExecArg(value) {
+  const escaped = String(value)
+    .replaceAll('\\', '\\\\')
+    .replaceAll('"', '\\"')
+    .replaceAll('%', '%%');
+  return `"${escaped}"`;
+}
+
+function escapeSystemdValue(value) {
+  return String(value).replaceAll('%', '%%');
+}
+
+export function buildSystemdUnit({ rootDir, nodeBin, unitName }) {
   const current = path.join(rootDir, 'current');
+  const startManaged = path.join(current, 'deploy', 'start-managed.sh');
+  const nodeLink = path.join(current, 'node');
+  const serverEntry = path.join(current, 'server.mjs');
   return [
     UNIT_MARKER,
     '[Unit]',
-    `Description=PiWeb (${rootDir})`,
+    `Description=PiWeb (${escapeSystemdValue(rootDir)})`,
     'After=network.target',
     '',
     '[Service]',
     'Type=simple',
-    `WorkingDirectory=${rootDir}`,
-    `Environment=PATH=${nodeBin}:/usr/local/bin:/usr/bin:/bin`,
-    `Environment=PIWEB_ROOT=${rootDir}`,
+    `WorkingDirectory=${escapeSystemdValue(rootDir)}`,
+    `Environment=${quoteSystemdExecArg(`PATH=${nodeBin}:/usr/local/bin:/usr/bin:/bin`)}`,
+    `Environment=${quoteSystemdExecArg(`PIWEB_ROOT=${rootDir}`)}`,
     'Environment=PIWEB_UPDATE_MODE=systemd',
-    `Environment=PIWEB_SYSTEMD_UNIT=${unitName}`,
+    `Environment=${quoteSystemdExecArg(`PIWEB_SYSTEMD_UNIT=${unitName}`)}`,
     'Environment=SIGNET_COOKIE_SECURE=1',
     'Delegate=memory',
     'OOMPolicy=stop',
-    `ExecStart=/usr/bin/bash ${current}/deploy/start-managed.sh ${current}/node ${current}/server.mjs`,
+    `ExecStart=/usr/bin/bash ${quoteSystemdExecArg(startManaged)} ${quoteSystemdExecArg(nodeLink)} ${quoteSystemdExecArg(serverEntry)}`,
     'Restart=on-failure',
     'RestartSec=3',
     'NoNewPrivileges=true',
@@ -489,6 +571,94 @@ async function copyReleaseFiles(sourceDir, releaseDir, npmSourceDir, nodeExec, n
   }
 }
 
+function buildRootDeployMjsShim() {
+  return [
+    '#!/usr/bin/env node',
+    SHIM_MARKER,
+    "import { spawnSync } from 'node:child_process';",
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { fileURLToPath } from 'node:url';",
+    '',
+    'const root = path.dirname(fileURLToPath(import.meta.url));',
+    'const refRe = /^releases\\/release\\.[A-Za-z0-9._-]+$/;',
+    'let rel = null;',
+    'try {',
+    "  const parsed = JSON.parse(fs.readFileSync(path.join(root, 'current.json'), 'utf8'));",
+    "  if (typeof parsed?.release === 'string' && refRe.test(parsed.release)) rel = parsed.release;",
+    '} catch {}',
+    'if (!rel) {',
+    '  try {',
+    "    const target = fs.readlinkSync(path.join(root, 'current')).replaceAll('\\\\', '/');",
+    '    if (refRe.test(target)) rel = target;',
+    '  } catch {}',
+    '}',
+    "if (!rel) { console.error('PiWeb: no active release found in ' + root); process.exit(1); }",
+    "const target = path.join(root, rel, 'deploy.mjs');",
+    'const argv = process.argv.slice(2);',
+    "const hasRoot = argv.some(arg => arg === '--root' || arg.startsWith('--root='));",
+    "const nextArgs = hasRoot || argv.includes('--check-package') || argv.includes('--help') || argv.includes('-h')",
+    '  ? argv',
+    "  : ['--root', root, ...argv];",
+    "const res = spawnSync(process.execPath, [target, ...nextArgs], { cwd: root, stdio: 'inherit' });",
+    'if (res.error) { console.error(res.error.message); process.exit(1); }',
+    'process.exit(res.status ?? 1);',
+    '',
+  ].join('\n');
+}
+
+function buildRootDeployCmdShim() {
+  return [
+    '@echo off',
+    CMD_SHIM_MARKER,
+    'setlocal',
+    'cd /d "%~dp0"',
+    'node "%~dp0deploy.mjs" %*',
+    '',
+  ].join('\r\n');
+}
+
+function buildRootDeployShShim() {
+  return [
+    '#!/usr/bin/env bash',
+    SH_SHIM_MARKER,
+    'set -Eeuo pipefail',
+    'root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")',
+    'node_bin=',
+    'if command -v node >/dev/null 2>&1; then',
+    '  node_bin=$(dirname -- "$(command -v node)")',
+    'elif [[ -x /usr/bin/node ]]; then',
+    '  node_bin=/usr/bin',
+    'else',
+    '  for cand in "$root"/runtime/node-*/bin; do',
+    '    if [[ -x $cand/node ]]; then node_bin=$cand; break; fi',
+    '  done',
+    'fi',
+    '[[ -n $node_bin ]] || { printf "PiWeb: node executable not found.\\n" >&2; exit 1; }',
+    'export PATH="$node_bin:$PATH"',
+    'exec "$node_bin/node" "$root/deploy.mjs" "$@"',
+    '',
+  ].join('\n');
+}
+
+function writeManagedFile(filePath, content, marker, mode) {
+  if (fs.existsSync(filePath)) {
+    let existing = '';
+    try { existing = fs.readFileSync(filePath, 'utf8'); } catch { return; }
+    if (!existing.includes(marker)) return;
+  }
+  fs.writeFileSync(filePath, content, { mode });
+  if (process.platform !== 'win32') {
+    try { fs.chmodSync(filePath, mode); } catch {}
+  }
+}
+
+export function installRootEntryShims(rootDir) {
+  writeManagedFile(path.join(rootDir, 'deploy.mjs'), buildRootDeployMjsShim(), SHIM_MARKER, 0o755);
+  writeManagedFile(path.join(rootDir, 'deploy.cmd'), buildRootDeployCmdShim(), CMD_SHIM_MARKER, 0o644);
+  writeManagedFile(path.join(rootDir, 'deploy.sh'), buildRootDeployShShim(), SH_SHIM_MARKER, 0o755);
+}
+
 export async function deployRelease({
   sourceDir = THIS_DIR,
   rootDir = null,
@@ -503,10 +673,15 @@ export async function deployRelease({
   waitHealthy = waitServerHealthy,
   npmInstaller = runNpmCi,
   autostartApi = null,
+  writeRelease = writeActiveRelease,
+  systemctlRunner = runSystemctl,
   onRestart = null,
   quiet = false,
 } = {}) {
   const resolvedSource = path.resolve(sourceDir);
+  const canonicalSource = (() => {
+    try { return fs.realpathSync(resolvedSource); } catch { return resolvedSource; }
+  })();
   const { version: pkgVersion } = checkPackage(resolvedSource);
 
   const resolvedRoot = path.resolve(rootDir || resolveAppRoot(resolvedSource, { env }));
@@ -533,6 +708,7 @@ export async function deployRelease({
   const releaseDeployLock = acquireDeployLock(canonicalRoot);
   let stage = null;
   let releaseDir = null;
+  let stopped = false;
   let switched = false;
   let unitTouched = false;
   let started = false;
@@ -541,6 +717,8 @@ export async function deployRelease({
   let wasActive = false;
   let previousUnitContent = null;
   let previousAutostart = null;
+  let previousAutostartScript = null;
+  let previousPlistContent = null;
   let autostartTouched = false;
   let previousActive = null;
 
@@ -548,6 +726,7 @@ export async function deployRelease({
   const unitDir = systemdUnitDir(env);
   const unitFile = path.join(unitDir, unitName);
   const winRunName = windowsRunName(canonicalRoot);
+  const macPlistFile = macOsLaunchAgentPath(canonicalRoot, env);
   const regApi = autostartApi || {
     read: () => readWindowsAutostart(winRunName),
     write: cmd => writeWindowsAutostart(winRunName, cmd),
@@ -568,7 +747,7 @@ export async function deployRelease({
 
     let fragment = '';
     if (mode === 'systemd') {
-      const fragRes = runSystemctl(['show', '-p', 'FragmentPath', '--value', unitName], env);
+      const fragRes = systemctlRunner(['show', '-p', 'FragmentPath', '--value', unitName], env);
       fragment = fragRes.status === 0 ? fragRes.stdout.trim() : '';
       if (fragment) {
         let managed = false;
@@ -579,8 +758,8 @@ export async function deployRelease({
         } catch {}
         if (!managed) fail(`An unmanaged ${unitName} already exists: ${fragment}`);
       }
-      wasActive = runSystemctl(['is-active', '--quiet', unitName], env).status === 0;
-      wasEnabled = runSystemctl(['is-enabled', '--quiet', unitName], env).status === 0;
+      wasActive = systemctlRunner(['is-active', '--quiet', unitName], env).status === 0;
+      wasEnabled = systemctlRunner(['is-enabled', '--quiet', unitName], env).status === 0;
     } else {
       wasActive = Boolean(readHostLock(paths.hostLockFile)?.alive);
     }
@@ -624,11 +803,12 @@ export async function deployRelease({
 
     if (mode === 'systemd') {
       if (wasActive) {
-        const stopRes = runSystemctl(['stop', unitName], env);
+        stopped = true;
+        const stopRes = systemctlRunner(['stop', unitName], env);
         if (stopRes.status !== 0) fail(`Failed to stop ${unitName}: ${stopRes.stderr}`);
       }
-      writeActiveRelease(canonicalRoot, releaseRel);
       switched = true;
+      writeRelease(canonicalRoot, releaseRel);
 
       fs.mkdirSync(unitDir, { recursive: true, mode: 0o755 });
       const unitTmp = path.join(unitDir, `${unitName}.new.${crypto.randomBytes(4).toString('hex')}`);
@@ -636,11 +816,11 @@ export async function deployRelease({
       fs.renameSync(unitTmp, unitFile);
       unitTouched = true;
 
-      const reloadRes = runSystemctl(['daemon-reload'], env);
+      const reloadRes = systemctlRunner(['daemon-reload'], env);
       if (reloadRes.status !== 0) fail(`systemctl --user daemon-reload failed: ${reloadRes.stderr}`);
 
       started = true;
-      const startRes = runSystemctl(['start', unitName], env);
+      const startRes = systemctlRunner(['start', unitName], env);
       if (startRes.status !== 0) fail(`Service ${unitName} failed to start on the new release.`);
 
       const healthy = await waitHealthy({
@@ -649,23 +829,42 @@ export async function deployRelease({
         dataDir,
         expectedVersion: pkgVersion,
         previousPid: baselinePid,
-        extraCheck: async () => runSystemctl(['is-active', '--quiet', unitName], env).status === 0,
+        extraCheck: async () => systemctlRunner(['is-active', '--quiet', unitName], env).status === 0,
       });
       if (!healthy) fail(`Service ${unitName} did not pass its local HTTP check on the new release.`);
 
       if (firstInstall || !wasEnabled) {
         enableAttempted = true;
-        const enableRes = runSystemctl(['enable', unitName], env);
+        const enableRes = systemctlRunner(['enable', unitName], env);
         if (enableRes.status !== 0) fail(`Failed to enable ${unitName}: ${enableRes.stderr}`);
       }
     } else {
-      writeActiveRelease(canonicalRoot, releaseRel);
       switched = true;
+      writeRelease(canonicalRoot, releaseRel);
 
       if (autostart && process.platform === 'win32') {
         previousAutostart = regApi.read();
+        try { previousAutostartScript = fs.readFileSync(paths.autostartScriptFile, 'utf8'); } catch {}
         const hostScript = path.join(releaseDir, 'deploy', 'service-host.mjs');
-        regApi.write(buildWindowsAutostartCommand({ nodeExec, hostScript, rootDir: canonicalRoot }));
+        const scriptContent = buildWindowsAutostartScript({ nodeExec, hostScript, rootDir: canonicalRoot });
+        fs.mkdirSync(path.dirname(paths.autostartScriptFile), { recursive: true, mode: 0o700 });
+        const scriptTmp = `${paths.autostartScriptFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        fs.writeFileSync(scriptTmp, scriptContent, { mode: 0o600, flag: 'wx' });
+        fs.renameSync(scriptTmp, paths.autostartScriptFile);
+        autostartTouched = true;
+        regApi.write(buildWindowsAutostartCommand({ scriptPath: paths.autostartScriptFile }));
+      } else if (autostart && process.platform === 'darwin') {
+        try { previousPlistContent = fs.readFileSync(macPlistFile, 'utf8'); } catch {}
+        const hostScript = path.join(releaseDir, 'deploy', 'service-host.mjs');
+        fs.mkdirSync(path.dirname(macPlistFile), { recursive: true, mode: 0o755 });
+        const plistTmp = `${macPlistFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        fs.writeFileSync(plistTmp, buildMacOsLaunchAgentPlist({
+          label: macOsLaunchAgentLabel(canonicalRoot),
+          nodeExec,
+          hostScript,
+          rootDir: canonicalRoot,
+        }), { mode: 0o644, flag: 'wx' });
+        fs.renameSync(plistTmp, macPlistFile);
         autostartTouched = true;
       }
 
@@ -701,6 +900,10 @@ export async function deployRelease({
       if (!healthy) fail(`PiWeb v${pkgVersion} did not pass local HTTP check after startup.`);
     }
 
+    if (canonicalRoot !== canonicalSource) {
+      installRootEntryShims(canonicalRoot);
+    }
+
     const pruned = await pruneOldReleases(canonicalRoot, { activeRel: releaseRel, keep: keepReleases });
 
     if (!quiet) {
@@ -715,7 +918,12 @@ export async function deployRelease({
           console.log(`Tip: enable boot/post-logout persistence with: loginctl enable-linger ${env.USER || os.userInfo().username}`);
         }
       } else {
-        console.log(`Service: persistent background host${autostart && process.platform === 'win32' ? ` (autostart: ${winRunName})` : ''}`);
+        const autostartInfo = autostart && process.platform === 'win32'
+          ? ` (autostart: ${winRunName})`
+          : autostart && process.platform === 'darwin'
+            ? ` (LaunchAgent: ${macOsLaunchAgentLabel(canonicalRoot)})`
+            : '';
+        console.log(`Service: persistent background host${autostartInfo}`);
         console.log(`Logs: ${paths.serviceLogFile}`);
         if (firstInstall) {
           const setupLine = readFirstSetupCode(paths.serviceLogFile);
@@ -726,36 +934,50 @@ export async function deployRelease({
 
     return { release: releaseRel, version: pkgVersion, rootDir: canonicalRoot, mode, pruned };
   } catch (error) {
-    if (switched || unitTouched || autostartTouched || started) {
+    if (stopped || switched || unitTouched || autostartTouched || started) {
       const config = loadInstanceConfig(resolvedSource, { env: { ...env, PIWEB_ROOT: canonicalRoot } });
       const failedLock = readInstanceLock(config.dataDir);
       try {
         if (mode === 'systemd') {
-          if (started) runSystemctl(['stop', unitName], env);
-          if (enableAttempted && !wasEnabled) runSystemctl(['disable', unitName], env);
-          if (switched) writeActiveRelease(canonicalRoot, previousActive?.rel ?? null);
+          if (started) systemctlRunner(['stop', unitName], env);
+          if (enableAttempted && !wasEnabled) systemctlRunner(['disable', unitName], env);
+          if (switched) {
+            try { writeActiveRelease(canonicalRoot, previousActive?.rel ?? null); } catch {}
+          }
           if (unitTouched) {
             if (previousUnitContent !== null) fs.writeFileSync(unitFile, previousUnitContent, { mode: 0o644 });
             else fs.rmSync(unitFile, { force: true });
-            runSystemctl(['daemon-reload'], env);
+            systemctlRunner(['daemon-reload'], env);
           }
           if (wasActive && previousActive) {
-            runSystemctl(['reset-failed', unitName], env);
-            runSystemctl(['start', unitName], env);
+            systemctlRunner(['reset-failed', unitName], env);
+            systemctlRunner(['start', unitName], env);
             await waitHealthy({
               host: config.host,
               port: config.port,
               dataDir: config.dataDir,
               previousPid: failedLock?.alive ? failedLock.pid : null,
-              extraCheck: async () => runSystemctl(['is-active', '--quiet', unitName], env).status === 0,
+              extraCheck: async () => systemctlRunner(['is-active', '--quiet', unitName], env).status === 0,
             }).catch(() => false);
             if (!quiet) console.error('PiWeb: previous release restored.');
           }
         } else {
-          if (switched) writeActiveRelease(canonicalRoot, previousActive?.rel ?? null);
+          if (switched) {
+            try { writeActiveRelease(canonicalRoot, previousActive?.rel ?? null); } catch {}
+          }
           if (autostartTouched) {
-            if (previousAutostart !== null) regApi.write(previousAutostart);
-            else regApi.remove();
+            if (process.platform === 'win32') {
+              if (previousAutostartScript !== null) {
+                fs.writeFileSync(config.paths.autostartScriptFile, previousAutostartScript, { mode: 0o600 });
+              } else {
+                fs.rmSync(config.paths.autostartScriptFile, { force: true });
+              }
+              if (previousAutostart !== null) regApi.write(previousAutostart);
+              else regApi.remove();
+            } else if (process.platform === 'darwin') {
+              if (previousPlistContent !== null) fs.writeFileSync(macPlistFile, previousPlistContent, { mode: 0o644 });
+              else fs.rmSync(macPlistFile, { force: true });
+            }
           }
           if (wasActive && previousActive) {
             await writeNonceAtomic(config.paths.restartNonceFile);
@@ -856,8 +1078,17 @@ export async function uninstallService({ rootDir = THIS_DIR, env = process.env, 
     return;
   }
   if (process.platform === 'win32') {
+    const config = loadInstanceConfig(root, { env: { ...env, PIWEB_ROOT: root } });
     deleteWindowsAutostart(windowsRunName(root));
+    fs.rmSync(config.paths.autostartScriptFile, { force: true });
     console.log(`Removed Windows autostart entry ${windowsRunName(root)}. Data preserved in ${path.join(root, 'data')}.`);
+    return;
+  }
+  if (process.platform === 'darwin') {
+    const plistFile = macOsLaunchAgentPath(root, env);
+    spawnSync('launchctl', ['unload', plistFile], { encoding: 'utf8' });
+    fs.rmSync(plistFile, { force: true });
+    console.log(`Removed macOS LaunchAgent ${macOsLaunchAgentLabel(root)}. Data preserved in ${path.join(root, 'data')}.`);
     return;
   }
   console.log(`PiWeb service stopped. Data preserved in ${path.join(root, 'data')}.`);

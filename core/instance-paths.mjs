@@ -49,6 +49,7 @@ export function resolveInstancePaths(dataDir, { workspaceDir = undefined, env = 
     updateLockFile: path.join(configDir, '.update.lock'),
     restartNonceFile: path.join(configDir, '.restart-nonce'),
     stopNonceFile: path.join(configDir, '.stop-nonce'),
+    autostartScriptFile: path.join(configDir, 'autostart.ps1'),
     serviceLogFile: path.join(configDir, 'piweb.log'),
     diagnosticsLog: resolveOptionalOverride(env.PIWEB_DIAGNOSTICS_LOG, root) ?? path.join(configDir, 'client-diagnostics.log'),
     siteAuthDir,
