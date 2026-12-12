@@ -8,7 +8,7 @@ import { createSidebarShell } from './sidebar-shell.js';
 import { openWorkspacePicker } from './workspace-picker.js';
 
 export const PiWorkspaceUI = (() => {
-  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, onSessionCompact, onSessionExport, status:setStatus, error:systemError}) {
+  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, appearance, onArchive, onSessionSettings, onSessionCompact, onSessionExport, status:setStatus, error:systemError}) {
     const $ = selector => document.querySelector(selector);
     const {shortPath} = ui;
 
@@ -85,6 +85,7 @@ export const PiWorkspaceUI = (() => {
       backdrop: $('#backdrop'),
       side: $('#side'),
       onCloseNav: closeSessionMenus,
+      appearance,
     });
     const sessEl = createSessionRowBuilder({
       ui,

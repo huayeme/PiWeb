@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,7 @@ import { createMemoryLimit } from '../features/settings/memory-limit.mjs';
 
 function temporary(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-memory-limit-'));
+  writeFileSync(join(dir, 'piweb.config.json'), '{}');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -18,7 +19,7 @@ test('saving a memory limit does not change the active bound, and 0 removes the 
   assert.deepEqual(settings.state(), { available: true, limitMiB: 0, activeMiB: 0, minMiB: 256, maxMiB: 999999 });
   assert.equal(settings.save(512).limitMiB, 512);
   assert.equal(settings.state().activeMiB, 0);
-  assert.equal(readFileSync(join(dir, 'memory-limit'), 'utf8'), '512\n');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'piweb.config.json'), 'utf8')).memoryLimitMiB, 512);
   const restarted = createMemoryLimit(dir, { active: '512' });
   assert.equal(restarted.state().activeMiB, 512);
   assert.equal(restarted.save(0).limitMiB, 0);
@@ -38,7 +39,7 @@ test('memory limit rejects invalid values and does not save on unsupported insta
   assert.equal(supported.state().limitMiB, 0);
 });
 
-test('managed start resolves PIWEB_ROOT and enforces memory limit for user systemd piweb-<hash>.service', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
+test('managed start resolves piweb.config.json and enforces memory limit for user systemd piweb-<hash>.service', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
   const dir = temporary(t);
   const groups = join(dir, 'cgroup');
   const unit = join(groups, 'user.slice/user-1000.slice/user@1000.service/app.slice/piweb-a1b2c3d4.service');
@@ -49,35 +50,48 @@ test('managed start resolves PIWEB_ROOT and enforces memory limit for user syste
   mkdirSync(unit, { recursive: true });
   mkdirSync(config, { recursive: true });
   writeFileSync(membership, '0::/user.slice/user-1000.slice/user@1000.service/app.slice/piweb-a1b2c3d4.service\n');
-  const script = readFileSync(new URL('../deploy/start-managed.sh', import.meta.url), 'utf8');
+  const script = readFileSync(new URL('../deploy/systemd-exec.sh', import.meta.url), 'utf8');
   writeFileSync(wrapper, script.replace('/proc/self/cgroup', `"${membership}"`).replace('/sys/fs/cgroup', `"${groups}"`));
+  cpSync(new URL('../core', import.meta.url), join(rootDir, 'core'), { recursive: true });
+  writeFileSync(join(rootDir, 'server.mjs'), 'console.log("started");');
   const start = () => spawnSync('bash', [
-    wrapper, 'bash', '-c', 'printf %s "${PIWEB_MEMORY_LIMIT_ACTIVE-unavailable}"',
+    wrapper, process.execPath, join(rootDir, 'server.mjs'),
   ], {
     encoding: 'utf8',
-    env: { ...process.env, PIWEB_DATA_DIR: '', PIWEB_ROOT: rootDir, PIWEB_MEMORY_LIMIT_ACTIVE: '777' },
+    env: { ...process.env, PIWEB_DATA_DIR: dir, PIWEB_ROOT: dir },
     timeout: 5000,
   });
-  const limit = join(config, 'memory-limit');
+  const writeLimit = memoryLimitMiB => writeFileSync(join(rootDir, 'piweb.config.json'), JSON.stringify({ memoryLimitMiB }));
   const controllers = join(unit, 'cgroup.controllers');
   const max = join(unit, 'runtime/memory.max');
   writeFileSync(controllers, 'cpu memory\n');
-  writeFileSync(limit, '512\n');
+  writeLimit(512);
   const bounded = start();
   assert.equal(bounded.status, 0, bounded.stderr);
-  assert.equal(bounded.stdout, '512');
+  assert.equal(bounded.stdout, 'started\n');
   assert.equal(readFileSync(max, 'utf8'), '536870912\n');
   assert.match(readFileSync(join(unit, 'runtime/cgroup.procs'), 'utf8'), /^\d+\n$/);
   assert.equal(readFileSync(join(unit, 'cgroup.subtree_control'), 'utf8'), '+memory\n');
-  writeFileSync(limit, '0\n');
-  assert.equal(start().stdout, '0');
+  writeLimit(0);
+  assert.equal(start().stdout, 'started\n');
   assert.equal(readFileSync(max, 'utf8'), 'max\n');
   writeFileSync(controllers, 'cpu\n');
-  assert.equal(start().stdout, 'unavailable');
-  writeFileSync(limit, '512\n');
+  assert.equal(start().stdout, 'started\n');
+  writeLimit(512);
   const unenforced = start();
   assert.equal(unenforced.status, 1);
   assert.match(unenforced.stderr, /could not enforce/);
-  writeFileSync(limit, '0256\n');
-  assert.match(start().stderr, /invalid saved memory limit/);
+  writeLimit('0256');
+  assert.match(start().stderr, /Invalid memoryLimitMiB/);
+
+  // Also honors custom dataDir configured in piweb.config.json!
+  const customData = join(dir, 'external-data');
+  const customConfig = join(customData, 'config');
+  mkdirSync(customConfig, { recursive: true });
+  writeFileSync(join(rootDir, 'piweb.config.json'), JSON.stringify({ dataDir: customData, memoryLimitMiB: 768 }));
+  writeFileSync(controllers, 'cpu memory\n');
+  const customRes = start();
+  assert.equal(customRes.status, 0, customRes.stderr);
+  assert.equal(customRes.stdout, 'started\n');
+  assert.equal(readFileSync(max, 'utf8'), '805306368\n');
 });

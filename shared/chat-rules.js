@@ -16,7 +16,6 @@ export const PiChatRules = (() => {
     aiAvatarLength: 300000,
     userAvatarLength: 260000,
     aiName: 'AI',
-    defaultThinking: 'low',
     tools: Object.freeze(['none', 'read', 'write']),
     thinkingLevels: Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
     history: Object.freeze({rounds:8, maxRounds:20, fillRounds:4}),

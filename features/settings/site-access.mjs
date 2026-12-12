@@ -21,7 +21,7 @@ function validCsrf(req, csrfCookie) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDefault, refreshModels, csrfCookie = 'csrf' }) {
+export function createSiteAccess({ signet, readAppearance = null, setupFile, readJson, runtime, saveDefault, refreshModels, csrfCookie = 'csrf' }) {
   // Persist completion independently of the password, so reloading resumes step two.
   let complete;
   try { complete = fs.statSync(setupFile).isFile(); }
@@ -114,6 +114,10 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
       if (site && site !== 'same-origin' && site !== 'none') {
         sendSiteJson(res, 403, { error: t('site.sameOrigin') });
         return true;
+      }
+      if (readAppearance && req.method === 'GET' && pathname === '/api/me') {
+        try { res.setHeader('x-pi-theme', readAppearance().theme); }
+        catch {}
       }
       if (await signet.handle(req, res)) {
         if (req.method === 'POST' && res.statusCode === 200 && ['/api/logout', '/api/logout-all', '/api/password'].includes(pathname)) {

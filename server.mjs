@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
-import { acquireInstanceLock, assertSignetCompatibility, loadInstanceConfig, verifyInstanceSchema } from './core/instance-config.mjs';
-import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from './core/logger.mjs';
+import { acquireInstanceLock, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, rootServiceId, verifyInstanceSchema } from './core/instance-config.mjs';
+import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createPromptLoader } from './core/prompt-loader.mjs';
@@ -27,11 +27,11 @@ import { createSessionRegistry } from './features/chat/session-registry.mjs';
 import { createClientDiagnostics } from './features/diagnostics/client-diagnostics.mjs';
 import { isManagedProvider } from './features/settings/custom-providers.mjs';
 import { createPromptSettings } from './features/settings/prompt-settings.mjs';
+import { readActiveMemoryLimit } from './features/settings/memory-limit.mjs';
 import { createSettingsManager } from './features/settings/settings-manager.mjs';
 import { createSiteAccess } from './features/settings/site-access.mjs';
 import { createWorkspaceService } from './features/workspace/workspace-service.mjs';
 
-import { PiChatRules as chatRules } from './shared/chat-rules.js';
 import { dispatchRouteGroups } from './routes/dispatch-route-groups.mjs';
 import { createGlobalRequestHandler } from './routes/global-routes.mjs';
 import { createIndependentRequestHandler } from './routes/independent-routes.mjs';
@@ -40,7 +40,8 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')).version || '0.0.0';
 let instanceConfig;
 try {
-  instanceConfig = loadInstanceConfig(DIR, { env: process.env });
+  initializeConfigFile(DIR);
+  instanceConfig = loadInstanceConfig(DIR);
 } catch (error) {
   console.error(`[PiWeb] Invalid configuration: ${error.message}`);
   process.exit(1);
@@ -48,8 +49,13 @@ try {
 
 const { host: HOST, port: PORT, paths, cookies } = instanceConfig;
 let listeningPort = PORT;
-process.env.PIWEB_DATA_DIR = paths.dataDir;
-// Pin Pi kernel home strictly to this instance's agent/ dir; never inherit ~/.pi or global PI_CODING_AGENT_DIR.
+setTraceEnabled(instanceConfig.trace);
+const activeRelease = readActiveRelease(instanceConfig.rootDir);
+const updateMode = activeRelease?.dir === instanceConfig.appDir ? activeRelease.backend : null;
+const activeMemoryLimit = updateMode === 'systemd'
+  ? readActiveMemoryLimit(`piweb-${rootServiceId(instanceConfig.rootDir)}.service`)
+  : undefined;
+// Pass the configured Pi home to the embedded SDK.
 process.env.PI_CODING_AGENT_DIR = paths.agentDir;
 
 const health = createModuleHealth();
@@ -133,7 +139,6 @@ const promptSettings = createPromptSettings({
 
 const providerAuth = createProviderAuthService({
   agentDir: paths.agentDir,
-  configDir: paths.configDir,
   modelsFile: paths.modelsFile,
   ModelRuntime,
   getSessionRegistry: () => sessionRegistry,
@@ -161,9 +166,6 @@ async function buildSession(manager, cwd = workspaces.defaultCwd()) {
     resourceLoader: loader,
   });
   try {
-    if (!(await sessionArchive.list()).has(manager.getSessionId()) && settingsManager.readPi().defaultThinkingLevel === undefined) {
-      created.session.setThinkingLevel?.(chatRules.defaultThinking);
-    }
     applyManagement(created.session);
     return created.session;
   } catch (error) {
@@ -230,11 +232,11 @@ const serveStatic = createStaticFileHandler({ dir: DIR, publicDir: path.join(DIR
 const independentRequest = await createIndependentRequestHandler({
   configDirectory: paths.configDir,
   voiceCacheDir: paths.voiceCacheDir,
+  memoryConfig: { rootDir: instanceConfig.rootDir, active: activeMemoryLimit },
   updateConfig: {
     version: APP_VERSION,
-    mode: process.env.PIWEB_UPDATE_MODE || 'unmanaged',
+    mode: updateMode ?? 'unmanaged',
     rootDir: instanceConfig.rootDir,
-    dataDir: paths.dataDir,
     statusFile: paths.updateStatusFile,
     lockFile: paths.updateLockFile,
   },
@@ -251,7 +253,7 @@ const globalRequest = createGlobalRequestHandler({
   workspaces,
   providerAuth,
   sessionApi,
-  settingsGet: (req, res) => json(res, settingsManager.payload(sessionRegistry.readSettingsContext(panelOf(req)))),
+  settingsGet: (req, res) => json(res, { ...settingsManager.payload(sessionRegistry.readSettingsContext(panelOf(req))), trace: isTraceEnabled() }),
   settingsPost: async (req, res) => {
     const body = await readJson(req);
     try { return json(res, settingsManager.save(body)); }
@@ -278,7 +280,12 @@ async function bootstrap() {
   }
   process.once('exit', () => releaseInstanceLock());
 
-  // The socket peer is the real client; a proxy in front must be declared with SIGNET_TRUSTED_PROXIES.
+  // The embedded library reads these settings at import time.
+  for (const name of Object.keys(process.env)) {
+    if (name.toUpperCase().startsWith('SIGNET_')) delete process.env[name];
+  }
+  process.env.SIGNET_TRUSTED_PROXIES = instanceConfig.trustedProxies.join(',');
+  process.env.SIGNET_COOKIE_SECURE = instanceConfig.secureCookies ? '1' : '0';
   const { createSignet } = await import('node-signet');
   try {
     assertSignetCompatibility(createSignet);
@@ -296,6 +303,7 @@ async function bootstrap() {
   });
   const site = createSiteAccess({
     signet,
+    readAppearance: independentRequest.readAppearance,
     csrfCookie: cookies.csrf,
     setupFile: paths.siteSetupFile,
     readJson,

@@ -1,31 +1,36 @@
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
-import { createSyncJsonStore } from '../../core/json-store.mjs';
+import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
 
-const VALID_THEMES = new Set(['light', 'dark', 'system']);
+const themes = new Set(['light', 'dark', 'system']);
+const styles = new Set(['bubble', 'bare']);
 
-export function createAppearanceStore(directory, { onError = null } = {}) {
+export function createAppearanceStore(directory) {
   const file = path.join(directory, 'appearance.json');
-  const store = createSyncJsonStore({
-    file,
-    fallback: () => null,
-    validate: saved => {
-      if (saved === null) return { theme: null };
-      const { theme } = saved;
-      return { theme: VALID_THEMES.has(theme) ? theme : null };
-    },
-    onError,
-  });
-
-  return {
-    read() {
-      return { ...store.read() };
-    },
-    write({ theme }) {
-      if (!VALID_THEMES.has(theme)) throw new Error(t('appearance.invalidTheme'));
-      store.write({ theme });
-      return { theme };
-    },
-    invalidate: store.invalidate,
-  };
+  function read() {
+    const saved = readJsonFile(file, () => ({}));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      throw new Error(t('appearance.unavailable'));
+    }
+    return {
+      theme: themes.has(saved.theme) ? saved.theme : 'system',
+      style: styles.has(saved.style) ? saved.style : 'bubble',
+      sidebarCollapsed: saved.sidebarCollapsed === true,
+    };
+  }
+  function write(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length) {
+      throw Object.assign(new Error(t('appearance.invalidPreference')), { status: 400 });
+    }
+    for (const [key, value] of Object.entries(patch)) {
+      const valid = key === 'theme' ? themes.has(value)
+        : key === 'style' ? styles.has(value)
+        : key === 'sidebarCollapsed' && typeof value === 'boolean';
+      if (!valid) throw Object.assign(new Error(t('appearance.invalidPreference')), { status: 400 });
+    }
+    const next = { ...read(), ...patch };
+    writeJsonFileAtomic(file, next, { indent: 2 });
+    return next;
+  }
+  return { read, write };
 }

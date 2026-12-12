@@ -9,7 +9,6 @@ export const PiAccountsUI = (() => {
     const ACC_SOURCE = { env: t('acc.source.env'), stored: t('acc.source.stored'), config: t('acc.source.config') };
     let pageHost = null, accountList, onAccountListChange;
 
-    const authText = (id) => "auth-text:" + id;
 
     async function getAccounts() {
       return expectApiJson(await chatFetch("/api/auth"), {validate:data => Array.isArray(data.providers)});
@@ -196,18 +195,15 @@ export const PiAccountsUI = (() => {
         onPrompt(p) {
           setWait(null);
           if (p.type === "secret" || p.type === "text" || p.type === "manual_code") {
-            const saved = localStorage.getItem(authText(provider.id));
             const box = addStep(p.type === "manual_code" ? t('acc.enterCode') : "", p.message || (p.type === "secret" ? t('acc.pasteKey') : t('acc.pleaseInput')));
             const row = accEl("div", "row");
             const inp = ui.components.input();
             inp.type = p.type === "secret" ? "password" : "text";
             inp.placeholder = p.placeholder || "";
-            inp.value = p.type === "text" ? saved || "" : "";
             inp.autocomplete = "off";
             const ok = ui.components.button(t('ui.ok'), {kind:"primary"});
             const submit = async () => {
               if (ok.disabled) return;
-              if (p.type === "text" && inp.value.trim()) localStorage.setItem(authText(provider.id), inp.value.trim());
               inp.disabled = ok.disabled = true;
               try {
                 await reply(inp.value);

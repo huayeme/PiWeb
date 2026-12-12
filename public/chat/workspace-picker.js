@@ -1,9 +1,6 @@
 import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
-import { PiLocalPrefs } from '../core/local-prefs.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
-
-const HIDDEN_HISTORY_KEY = 'pi-workspace-hidden-history';
 
 export function openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger }) {
   const { shortPath } = ui;
@@ -11,8 +8,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
   const view = c.modal({ title: t('workspace.switch'), className: 'workspace-picker ui-dialog' });
   const { dialog } = view;
   let busy = false, expanded = false, entries = [], prepared = null;
-  const savedHidden = PiLocalPrefs.getJson(HIDDEN_HISTORY_KEY, []);
-  let hidden = new Set(Array.isArray(savedHidden) ? savedHidden : []);
+  let hidden = new Set();
 
   const list = ui.element('div', 'workspace-picker-list');
   const history = c.section(t('workspace.history'));
@@ -125,9 +121,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     target.opener = null;
     dialog.close();
     closeNav();
-    if (hidden.delete(entry.dir) && !PiLocalPrefs.setJson(HIDDEN_HISTORY_KEY, [...hidden])) {
-      showError(t('workspace.historySaveFailed'));
-    }
+
   }
 
   async function openWorkspace(value, action, { create = false } = {}) {
@@ -171,6 +165,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
       return;
     }
     if (error) { showError(error); (action === open ? input : action).focus(); return; }
+    appData.invalidate(['dirs']);
     openTab({ dir, id: result.workspaceId, action });
   }
 
@@ -206,13 +201,17 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
         remove.innerHTML = ui.icons.close;
         remove.onclick = async () => {
           if (!await ui.confirmText(t('workspace.removeConfirm', { label: entry.label }), { title: t('workspace.removeHistory'), okText: t('workspace.removeHistory') })) return;
-          const next = new Set(hidden);
-          next.add(entry.dir);
-          if (!PiLocalPrefs.setJson(HIDDEN_HISTORY_KEY, [...next])) {
-            showError(t('workspace.historySaveFailed'));
+          try {
+            const response = await chatFetch('/api/dirs/history', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ dir: entry.dir }),
+            });
+            await expectApiJson(response, { fallback: 'workspace.historySaveFailed', validate: apiAcknowledged });
+          } catch (error) {
+            showError(error.message);
             return;
           }
-          hidden = next;
+          hidden.add(entry.dir);
           render();
           ui.showNotice(t('workspace.removed'), { level: 'success' });
           search.input.focus();
@@ -242,6 +241,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
   list.append(loading);
   void appData.read('dirs').then(data => {
     if (!dialog.open) return;
+    hidden = new Set(data.hiddenHistory || []);
     const known = new Map(data.dirs.map(entry => [entry.dir, entry]));
     for (const dir of data.suggestions || []) {
       if (!known.has(dir)) known.set(dir, { dir, label: dir.split('/').filter(Boolean).at(-1) || dir });

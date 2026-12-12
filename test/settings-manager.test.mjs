@@ -44,3 +44,16 @@ test('number settings reject empty strings, booleans, null, arrays, floats, and 
   assert.deepEqual(manager.save({ patch: { 'retry.maxRetries': ' 5 ' } }).values, { retry: { maxRetries: 5 } });
   assert.deepEqual(manager.save({ patch: { 'retry.maxRetries': 0 } }).values, { retry: { maxRetries: 0 } });
 });
+
+test('Pi and PiWeb settings are read only from their assigned files', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-source-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const piFile = join(dir, 'settings.json');
+  const localFile = join(dir, 'PiWeb.json');
+  writeFileSync(piFile, JSON.stringify({ defaultModel: 'real-model', showThinking: false }));
+  writeFileSync(localFile, JSON.stringify({ defaultModel: 'wrong-model', detectInputDevice: false }));
+  const manager = createSettingsManager({ piFile, localFile });
+  assert.deepEqual(manager.payload().values, { defaultModel: 'real-model', detectInputDevice: false });
+  const saved = manager.save({ patch: { showThinking: true } });
+  assert.deepEqual(saved.values, { defaultModel: 'real-model', showThinking: true, detectInputDevice: false });
+});

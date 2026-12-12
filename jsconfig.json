@@ -12,7 +12,8 @@
   },
   "include": [
     "deploy.mjs",
-    "deploy/service-host.mjs",
+    "deploy/*.mjs",
+    "deploy/backends/*.mjs",
     "shared/*.js",
     "core/http-response.mjs",
     "core/instance-config.mjs",
@@ -20,6 +21,7 @@
     "core/json-store.mjs",
     "core/logger.mjs",
     "core/module-health.mjs",
+    "core/process-lock.mjs",
     "core/runtime-registry.mjs",
     "core/uploads-cleanup.mjs",
     "features/chat/session-archive.mjs",

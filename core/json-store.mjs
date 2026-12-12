@@ -36,6 +36,17 @@ async function renameAsyncWithRetry(src, dest, retries = 4) {
   }
 }
 
+export async function removeDirWithRetries(dir, { retries = 5, delayMs = 400 } = {}) {
+  for (let attempt = 0; attempt < retries; attempt++) {
+    try {
+      await fsp.rm(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
 export function readJsonFile(file, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));

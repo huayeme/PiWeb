@@ -8,7 +8,6 @@ import { PiChatConnection } from '../core/chat-connection.js';
 import { PiData } from '../core/app-data.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiAppearance } from '../core/appearance.js';
-import { PiLocalPrefs } from '../core/local-prefs.js';
 import { createViewportLayout } from '../core/viewport-layout.js';
 import { createClientTrace } from '../core/client-trace.js';
 import { PiUserMember } from '../core/member-identity.js';
@@ -44,23 +43,13 @@ const sendBtn = $("#send"), statusEl = $("#status"), totalEl = $("#total");
 function updateThinkingVisibility(value) {
   const visible = value !== false;
   document.documentElement.dataset.showThinking = String(visible);
-  PiLocalPrefs.set("pi-show-thinking", String(visible));
 }
-updateThinkingVisibility(PiLocalPrefs.get("pi-show-thinking") !== 'false');
+updateThinkingVisibility();
 
 function updateToolPanelDefault(value) {
-  const mode = value === 'expanded' ? 'expanded' : 'collapsed';
-  document.documentElement.dataset.toolPanelDefault = mode;
-  PiLocalPrefs.set("pi-tool-panel-default", mode);
+  document.documentElement.dataset.toolPanelDefault = value === 'expanded' ? 'expanded' : 'collapsed';
 }
-updateToolPanelDefault(PiLocalPrefs.get("pi-tool-panel-default"));
-
-PiLocalPrefs.subscribe("pi-show-thinking", next => {
-  document.documentElement.dataset.showThinking = String(next !== 'false');
-});
-PiLocalPrefs.subscribe("pi-tool-panel-default", next => {
-  document.documentElement.dataset.toolPanelDefault = next === 'expanded' ? 'expanded' : 'collapsed';
-});
+updateToolPanelDefault();
 
 const appearance = PiAppearance.create();
 
@@ -77,9 +66,10 @@ const panelBridge = PiPanelBridge;
 const chatPanelId = panelBridge.panelId;
 const chatTransport = PiChatTransport.create({panelId: chatPanelId, sessionId: () => currentSessionId});
 let pendingViewMutations = 0;
+let traceEnabled = false;
 const { trace: traceChat } = createClientTrace({
   send: PiApi.fetch,
-  enabled: () => PiLocalPrefs.get('pi-debug-trace') === '1',
+  enabled: () => traceEnabled,
 });
 const viewMutationRoutes = ['/api/new', '/api/session', '/api/dir'];
 const chatFetch = (url, options = {}) => {
@@ -143,6 +133,7 @@ const {loadCommands, updateInputDeviceSetting} = composer;
 
 appData.read('settings').then(data => {
   if (!data.error) {
+    traceEnabled = data.trace === true;
     updateInputDeviceSetting(data.flat?.detectInputDevice ?? data.values?.detectInputDevice);
     updateThinkingVisibility(data.flat?.showThinking ?? data.values?.showThinking);
     updateToolPanelDefault(data.flat?.toolPanelDefault ?? data.values?.toolPanelDefault);
@@ -193,7 +184,7 @@ function setStreaming(value) {
 }
 
 const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appData, bridge:panelBridge,
-  panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus, error:messages.systemError,
+  panelId:chatPanelId, capabilities:chatTransport.capabilities, appearance, status:setStatus, error:messages.systemError,
   onArchive:(id,value)=>{if(id===currentSessionId)setArchivedView(value);},
   onSessionSettings:(id,trigger)=>{if(id===currentSessionId)void chatManagement.open(trigger);},
   onSessionCompact:(id)=>{if(id===currentSessionId)return chatManagement.compact();},

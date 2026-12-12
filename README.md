@@ -20,11 +20,14 @@ PiWeb 在 Windows 与 Linux 下采用**完全一致的绿色自包含模型**：
 ├── releases/                       # 历史只读版本快照（用于原子切换与自动回滚，默认保留最近 3 版）
 │   ├── release.0.2.0.xxxxxxxx/
 │   └── release.0.3.0.yyyyyyyy/
-├── current / current.json          # 当前生效版本指针
+├── .piweb-run/                     # 安装目录的部署锁和后台控制文件
+├── current.json                    # 唯一权威激活清单（记录当前 release 与托管 backend）
+├── current                         # (可选，Linux/macOS) 供 Nginx 反代引用的派生软链
 ├── runtime/                        # (可选，Linux) 自动下载的专用 Node.js 运行时
-├── piweb.config.json               # 唯一配置文件（host / port / workspaceDir）
-└── data/                           # 6 个标准可写子目录（全平台统一）
-    ├── config/                     # 站点登录库、进程锁、服务日志、schema 元数据、更新状态、外观、索引
+├── piweb.config.json               # 唯一部署配置文件
+└── data/                           # 7 个标准可写子目录（全平台统一）
+    ├── config/                     # 持久化配置：站点登录库、schema 元数据、外观、索引
+    ├── run/                        # 易失运行态：服务进程锁、更新状态、服务日志
     ├── sessions/                   # 会话记录
     ├── workspace/                  # 默认工作区（项目级提示词放这里的 AGENTS.md）
     ├── agent/                      # PI_CODING_AGENT_DIR（独立于 ~/.pi）：settings/models/auth/skills/extensions
@@ -68,16 +71,16 @@ bash deploy.sh
 node deploy.mjs
 ```
 
-> 也可通过 `--root <目标目录>` 将 PiWeb 部署到指定绿色目录。
+> 安装目录由启动脚本所在位置确定。部署前可将示例文件复制为该目录的 `piweb.config.json`，然后编辑设置。
 
 ### 各平台持久化托管机制
 
 | 平台 | 后台托管方式 | 开机自启 | 日志查看 |
 | --- | --- | --- | --- |
 | **Linux（systemd）** | 用户级 `systemd --user`（`piweb-<hash>.service`），崩溃自动重启 | `systemctl --user enable`（退出 SSH 保活需执行一次 `loginctl enable-linger "$USER"`） | `journalctl --user -u piweb-<hash>.service -o cat -n 50` |
-| **Windows** | 无黑框后台持久化托管进程，崩溃自动退避重启 | 自动写入当前用户启动项 `HKCU\...\Run\PiWeb-<hash>`（指向 `data\config\autostart.ps1`，无需管理员权限） | `<PiWeb 目录>\data\config\piweb.log` |
-| **macOS** | 后台持久化托管进程，崩溃自动退避重启 | 自动写入当前用户 `~/Library/LaunchAgents/com.piweb.<hash>.plist` | `<PiWeb 目录>/data/config/piweb.log` |
-| **无 systemd Linux** | 后台持久化托管进程，崩溃自动退避重启 | — | `<PiWeb 目录>/data/config/piweb.log` |
+| **Windows** | 无黑框后台持久化托管进程，崩溃自动退避重启 | 自动写入当前用户启动项 `HKCU\...\Run\PiWeb-<hash>`（指向 `.piweb-run\autostart.ps1`，无需管理员权限） | `<PiWeb 目录>\data\run\piweb.log` |
+| **macOS** | 后台持久化托管进程，崩溃自动退避重启 | 自动写入当前用户 `~/Library/LaunchAgents/com.piweb.<hash>.plist` | `<PiWeb 目录>/data/run/piweb.log` |
+| **无 systemd Linux** | 后台持久化托管进程，崩溃自动退避重启 | — | `<PiWeb 目录>/data/run/piweb.log` |
 
 ### 统一运维命令（全平台一致）
 
@@ -85,7 +88,7 @@ node deploy.mjs
 node deploy.mjs --status      # 查看运行状态、生效版本、访问地址与日志位置
 node deploy.mjs --restart     # 重启后台服务
 node deploy.mjs --stop        # 停止后台服务
-node deploy.mjs --uninstall   # 停止服务并移除自启注册（保留 data/ 数据）
+node deploy.mjs --uninstall   # 停止服务并移除自启注册（保留配置的数据目录）
 ```
 
 > Windows 上也可以用 `.\deploy.cmd --status` / `--restart` / `--stop` / `--uninstall`，Linux/macOS 上同样支持 `bash deploy.sh --status` 等参数。
@@ -94,19 +97,43 @@ node deploy.mjs --uninstall   # 停止服务并移除自启注册（保留 data/
 
 ## 配置与绿色多开
 
-如需修改监听地址、端口或默认工作区，编辑 `<PiWeb 目录>/piweb.config.json`（参考 [piweb.config.example.json](piweb.config.example.json)）后执行 `node deploy.mjs --restart`：
+部署、启动和运维统一读取安装目录中的 `piweb.config.json`。首次部署缺少文件时会生成默认配置。修改设置请编辑 `<PiWeb 目录>/piweb.config.json`（参考 [piweb.config.example.json](piweb.config.example.json)）后执行 `node deploy.mjs --restart`：
 
 | 字段 | 说明 | 默认值 |
 | --- | --- | --- |
 | `host` | 监听地址（仅本机访问保持 `127.0.0.1`） | `"127.0.0.1"` |
 | `port` | 监听端口（`1`–`65535`） | `5599` |
-| `workspaceDir` | 默认工作区目录（相对路径以 `data/` 为基准） | `"./workspace"` |
+| `dataDir` | 运行数据目录（相对路径以 `<PiWeb 目录>` 为基准，也可填绝对路径挂到独立数据盘） | `"./data"` |
+| `workspaceDir` | 默认工作区目录（相对路径以 `dataDir` 为基准） | `"./workspace"` |
+| `backend` | 托管方式，可选 `auto`、`systemd` 或 `managed` | `"auto"` |
+| `autostart` | 是否注册登录自启 | `true` |
+| `trace` | 是否开启后端调试日志 | `false` |
+| `secureCookies` | 是否始终为站点 Cookie 添加 Secure 属性 | `false` |
+| `trustedProxies` | 受信任的 IPv4 反向代理地址或 CIDR 列表 | `[]` |
+| `memoryLimitMiB` | Linux 用户级 systemd 下的内存上限，`0` 表示不限 | `0` |
+
+切换已安装的托管方式时，先运行 `node deploy.mjs --uninstall` 移除原服务，再编辑 `backend` 并重新部署。修改 `autostart` 后重新部署以更新系统自启注册。
 
 > 浏览器 Cookie 按 `data/` 绝对路径哈希自动隔离（`sid_<hash>` / `csrf_<hash>`），同一浏览器可同时登录多个目录/端口的 PiWeb 而互不串号。
 
+### 网页和 Pi 的配置文件
+
+PiWeb 自有设置保存到各自所属的文件。以下数据路径以配置中的 `dataDir` 为基准。
+
+| 配置 | 文件 |
+| --- | --- |
+| 主题、聊天样式、侧栏 | `config/appearance.json` |
+| 输入方式、思考显示、工具面板、读取上级提示词 | `config/PiWeb.json` |
+| 工作区登记和选择器历史 | `config/directories.json` |
+| 网页设置中的 Pi 用户级默认值 | `agent/settings.json` |
+| 服务商和模型定义 | `agent/models.json` |
+| 网页登录获取的服务商凭据 | `agent/auth.json` |
+
+Pi 负责合并用户级和已信任的项目级设置。工作区中的 `.pi/settings.json` 按 Pi 原生规则覆盖用户级默认值。网页启动会话时使用 Pi 的无交互信任规则，并沿用 Pi 的模型选择、思考级别和服务商认证。`auth.json` 保存的凭据优先于 `models.json` 中的 `apiKey`。浏览器标签页仍保留会话滚动位置。
+
 ### 内存上限（Linux cgroup v2）
 
-在支持用户级 cgroup v2 内存委托的 Linux systemd 环境中，可在「设置 → 高级 → 内存上限（MiB）」配置上限（如 `512`，`0` 表示不限制），重启服务后生效。若上限过低导致无法进入设置，删除 `<目录>/data/config/memory-limit` 后重启服务即可。
+在支持用户级 cgroup v2 内存委托的 Linux systemd 环境中，可在「设置 → 高级 → 内存上限（MiB）」配置上限（如 `512`，`0` 表示不限制），重启服务后生效。若上限过低导致无法进入设置，将配置文件中的 `memoryLimitMiB` 改为 `0` 后重启服务即可。
 
 ### 接入 HTTPS（Nginx 反向代理）
 
@@ -116,7 +143,7 @@ node deploy.mjs --uninstall   # 停止服务并移除自启注册（保留 data/
 include <PiWeb 目录>/current/deploy/nginx.conf;
 ```
 
-模板采用 32 MiB 请求上限；流式响应由 PiWeb 禁用缓冲并发送心跳。经反代按真实 IP 限流时，须将 `CF-Connecting-IP` 覆盖为经验证的客户端地址并设置 `SIGNET_TRUSTED_PROXIES`。
+模板采用 32 MiB 请求上限；流式响应由 PiWeb 禁用缓冲并发送心跳。经反代按真实 IP 限流时，须将 `CF-Connecting-IP` 覆盖为经验证的客户端地址并在配置文件中填写 `trustedProxies`。
 
 ---
 

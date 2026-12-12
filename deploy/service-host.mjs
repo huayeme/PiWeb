@@ -4,17 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  isProcessAlive,
   loadInstanceConfig,
   readActiveRelease,
   resolveAppRoot,
 } from '../core/instance-config.mjs';
 import { renameSyncWithRetry } from '../core/json-store.mjs';
+import { acquirePidLock, readPidLock } from '../core/process-lock.mjs';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const DIR = path.dirname(THIS_FILE);
 const APP_DIR = path.dirname(DIR);
-const MAX_UPDATING_MS = 35 * 60 * 1000;
 const SHUTDOWN_TIMEOUT_MS = 6_000;
 const POLL_INTERVAL_MS = 250;
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
@@ -44,74 +43,77 @@ function readNonce(file) {
 }
 
 export function readHostLock(hostLockFile) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(hostLockFile, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    return { ...parsed, alive: isProcessAlive(parsed.pid) };
-  } catch {
-    return null;
-  }
+  return readPidLock(hostLockFile);
 }
 
 export function acquireHostLock(hostLockFile, meta = {}) {
-  fs.mkdirSync(path.dirname(hostLockFile), { recursive: true, mode: 0o700 });
-  const payload = JSON.stringify({ pid: process.pid, ...meta, startedAt: new Date().toISOString() }) + '\n';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.writeFileSync(hostLockFile, payload, { flag: 'wx', mode: 0o600 });
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        try {
-          const saved = JSON.parse(fs.readFileSync(hostLockFile, 'utf8'));
-          if (saved?.pid === process.pid) fs.rmSync(hostLockFile, { force: true });
-        } catch {}
-      };
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const existing = readHostLock(hostLockFile);
-      if (existing && existing.pid !== process.pid && existing.alive) {
-        return null;
-      }
-      fs.rmSync(hostLockFile, { force: true });
-    }
-  }
-  return null;
+  return acquirePidLock(hostLockFile, meta, {
+    onBusy: () => null,
+    onFailure: () => null,
+  });
 }
 
-function isUpdateInProgress(statusFile, lockFile, now = Date.now) {
-  try {
-    const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-    if (lock && isProcessAlive(lock.pid)) return true;
-  } catch {}
-  try {
-    const status = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
-    if (status?.phase === 'updating' && Number.isFinite(status.at) && now() - status.at < MAX_UPDATING_MS) {
+function createRotatingLog(logFile, maxBytes = MAX_LOG_BYTES) {
+  if (!logFile) return { write: () => {}, close: () => {} };
+  let dirReady = false;
+  let currentBytes = -1;
+  let fd = null;
+
+  const ensureOpen = () => {
+    if (fd !== null) return true;
+    try {
+      if (!dirReady) {
+        fs.mkdirSync(path.dirname(logFile), { recursive: true, mode: 0o700 });
+        dirReady = true;
+      }
+      if (currentBytes < 0) {
+        try { currentBytes = fs.statSync(logFile).size; }
+        catch { currentBytes = 0; }
+      }
+      fd = fs.openSync(logFile, 'a', 0o600);
       return true;
+    } catch {
+      return false;
     }
-  } catch {}
-  return false;
-}
+  };
 
-function appendLog(logFile, chunk) {
-  if (!logFile) return;
-  try {
-    fs.mkdirSync(path.dirname(logFile), { recursive: true, mode: 0o700 });
+  const close = () => {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch {}
+      fd = null;
+    }
+  };
+
+  const rotate = () => {
+    close();
     try {
-      const stat = fs.statSync(logFile);
-      if (stat.size >= MAX_LOG_BYTES) {
-        fs.rmSync(`${logFile}.1`, { force: true });
-        renameSyncWithRetry(logFile, `${logFile}.1`);
-      }
+      fs.rmSync(`${logFile}.1`, { force: true });
+      renameSyncWithRetry(logFile, `${logFile}.1`);
     } catch {}
-    fs.appendFileSync(logFile, chunk);
-  } catch {}
+    currentBytes = 0;
+  };
+
+  const write = chunk => {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+    if (!buffer.length) return;
+    if (!ensureOpen()) return;
+    if (currentBytes >= maxBytes) {
+      rotate();
+      if (!ensureOpen()) return;
+    }
+    try {
+      fs.writeSync(fd, buffer);
+      currentBytes += buffer.length;
+    } catch {
+      close();
+    }
+  };
+
+  return { write, close };
 }
 
 export function startServiceHost({
   rootDir = resolveAppRoot(APP_DIR),
-  argv = [],
   env = process.env,
   execPath = process.execPath,
   pollMs = POLL_INTERVAL_MS,
@@ -121,17 +123,15 @@ export function startServiceHost({
   onExit = code => process.exit(code),
 } = {}) {
   const root = path.resolve(rootDir);
-  const initialEntry = resolveLaunchEntry(root);
-  const initialConfig = loadInstanceConfig(initialEntry.appDir, { env: { ...env, PIWEB_ROOT: root } });
+  const initialConfig = loadInstanceConfig(root);
   const {
     hostLockFile,
     restartNonceFile,
     stopNonceFile,
-    updateStatusFile,
-    updateLockFile,
     serviceLogFile,
   } = initialConfig.paths;
-  const effectiveLogFile = logFile === undefined ? serviceLogFile : logFile;
+  let runtimePaths = initialConfig.paths;
+  let effectiveLogFile;
 
   const releaseHostLock = acquireHostLock(hostLockFile, { rootDir: root, hostScript: THIS_FILE });
   if (!releaseHostLock) {
@@ -139,6 +139,7 @@ export function startServiceHost({
     return { shutdown: () => {}, getChild: () => null, duplicate: true };
   }
 
+  const logWriter = createRotatingLog(effectiveLogFile);
   let lastRestartNonce = readNonce(restartNonceFile);
   let lastStopNonce = readNonce(stopNonceFile);
   let child = null;
@@ -146,7 +147,6 @@ export function startServiceHost({
   let backoffTimer = null;
   let restartRequested = false;
   let shuttingDown = false;
-  let waitingForUpdate = false;
   let childStartedAt = 0;
   let consecutiveCrashes = 0;
 
@@ -167,6 +167,7 @@ export function startServiceHost({
     stopWatcher();
     clearKillTimer();
     clearBackoffTimer();
+    logWriter.close();
     releaseHostLock();
     onExit(code);
   };
@@ -196,29 +197,23 @@ export function startServiceHost({
   const spawnServer = () => {
     if (shuttingDown) return;
     clearBackoffTimer();
-    waitingForUpdate = false;
     const entry = resolveLaunchEntry(root);
     childStartedAt = Date.now();
     const usePipe = Boolean(effectiveLogFile);
-    const next = spawn(execPath, [entry.serverScript, ...argv], {
+    const next = spawn(execPath, [entry.serverScript], {
       cwd: root,
       stdio: usePipe ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'inherit', 'inherit', 'ipc'],
       windowsHide: true,
-      env: {
-        ...env,
-        PIWEB_ROOT: root,
-        PIWEB_UPDATE_MODE: 'managed',
-        PIWEB_HOST_PID: String(process.pid),
-      },
+      env,
     });
     child = next;
     if (usePipe) {
-      next.stdout?.on('data', chunk => appendLog(effectiveLogFile, chunk));
-      next.stderr?.on('data', chunk => appendLog(effectiveLogFile, chunk));
+      next.stdout?.on('data', chunk => logWriter.write(chunk));
+      next.stderr?.on('data', chunk => logWriter.write(chunk));
     }
     next.once('error', error => {
       const line = `[PiWeb host] Failed to launch server (${entry.serverScript}): ${error.message}\n`;
-      if (usePipe) appendLog(effectiveLogFile, line);
+      if (usePipe) logWriter.write(line);
       else console.error(line.trimEnd());
     });
     next.once('exit', (code, signal) => {
@@ -235,17 +230,12 @@ export function startServiceHost({
         spawnServer();
         return;
       }
-      if (isUpdateInProgress(updateStatusFile, updateLockFile)) {
-        waitingForUpdate = true;
-        appendLog(effectiveLogFile, `[PiWeb host] Server exited (${signal ?? code}) during update; awaiting updater...\n`);
-        return;
-      }
       if (Date.now() - childStartedAt >= CRASH_RESET_MS) {
         consecutiveCrashes = 0;
       }
       const delay = Math.min(restartBackoffMs * (2 ** consecutiveCrashes), MAX_BACKOFF_MS);
       consecutiveCrashes++;
-      appendLog(effectiveLogFile, `[PiWeb host] Server exited unexpectedly (${signal ?? code}); restarting in ${delay}ms...\n`);
+      logWriter.write(`[PiWeb host] Server exited unexpectedly (${signal ?? code}); restarting in ${delay}ms...\n`);
       backoffTimer = setTimeout(() => {
         backoffTimer = null;
         if (!shuttingDown && !child) spawnServer();
@@ -274,12 +264,6 @@ export function startServiceHost({
         consecutiveCrashes = 0;
         spawnServer();
       }
-      return;
-    }
-    if (waitingForUpdate && !child && !isUpdateInProgress(updateStatusFile, updateLockFile)) {
-      waitingForUpdate = false;
-      consecutiveCrashes = 0;
-      spawnServer();
     }
   }, pollMs);
 
@@ -301,26 +285,10 @@ export function startServiceHost({
   return { shutdown, getChild: () => child, duplicate: false };
 }
 
-function parseRootArg(args) {
-  let rootDir = resolveAppRoot(APP_DIR);
-  const rest = [];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--root' && args[i + 1]) {
-      rootDir = path.resolve(args[++i]);
-    } else if (arg.startsWith('--root=')) {
-      rootDir = path.resolve(arg.slice('--root='.length));
-    } else {
-      rest.push(arg);
-    }
-  }
-  return { rootDir, rest };
-}
-
 const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntrypoint) {
-  const { rootDir, rest } = parseRootArg(process.argv.slice(2));
-  const host = startServiceHost({ rootDir, argv: rest });
+  if (process.argv.length !== 2) throw new Error('Configure PiWeb in piweb.config.json.');
+  const host = startServiceHost();
   process.once('SIGINT', () => host.shutdown());
   process.once('SIGTERM', () => host.shutdown());
 }

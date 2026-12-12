@@ -14,8 +14,6 @@ import { PiUI } from '../core/ui-common.js';
   const passwordInput = $('install-password');
   let csrf, providers = [], stage, waiting = false;
   let providerValue = '', modelValue = '';
-  const savedTheme = (() => { try { return localStorage.getItem('pi-theme'); } catch { return null; } })();
-  if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
   PiUI.initialize();
   const mkSelect = PiUI.createSelectManager();
   PiI18n.apply();
@@ -71,6 +69,11 @@ import { PiUI } from '../core/ui-common.js';
     });
     const data = await readApiJson(response);
     if (!response.ok) throw Object.assign(new Error(), { status: response.status, retryAfter: response.headers.get('retry-after') });
+    if (path === '/api/me') {
+      const theme = response.headers.get('x-pi-theme');
+      if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+      else delete document.documentElement.dataset.theme;
+    }
     return data;
   }
   const isSet = (value, items) => items.some(item => item.id === value);

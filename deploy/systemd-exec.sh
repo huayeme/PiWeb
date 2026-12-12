@@ -21,36 +21,18 @@ setup_memory_group() {
   printf '%s\n' "$bytes" >"$leaf/memory.max" || return 1
 }
 
-resolve_data_dir() {
-  if [[ -n ${PIWEB_DATA_DIR:-} ]]; then
-    printf '%s\n' "$PIWEB_DATA_DIR"
-    return 0
-  fi
-  if [[ -n ${PIWEB_ROOT:-} ]]; then
-    printf '%s/data\n' "$PIWEB_ROOT"
-    return 0
-  fi
-  return 1
-}
-
-unset PIWEB_MEMORY_LIMIT_ACTIVE
-limit=0
-data_dir=$(resolve_data_dir) || {
+limit=$("$1" --input-type=module -e '
+  import { pathToFileURL } from "node:url";
+  import path from "node:path";
+  const appDir = path.dirname(path.resolve(process.argv[1]));
+  const configModule = pathToFileURL(path.join(appDir, "core", "instance-config.mjs"));
+  const { loadInstanceConfig } = await import(configModule);
+  process.stdout.write(String(loadInstanceConfig(appDir).memoryLimitMiB));
+' "$2") || {
   printf 'PiWeb: could not resolve data directory for memory limit.\n' >&2
   exit 1
 }
-file=$data_dir/config/memory-limit
-if [[ -e $file || -L $file ]]; then
-  if ! { [[ -f $file && ! -L $file ]] && IFS= read -r limit <"$file" &&
-    [[ $limit == 0 || ( $limit =~ ^[1-9][0-9]{2,5}$ && $limit -ge 256 ) ]]; }; then
-    printf 'PiWeb: invalid saved memory limit in %s; remove it to restore defaults.\n' "$file" >&2
-    exit 1
-  fi
-fi
-
-if setup_memory_group 2>/dev/null; then
-  export PIWEB_MEMORY_LIMIT_ACTIVE=$limit
-elif ((limit > 0)); then
+if ! setup_memory_group 2>/dev/null && ((limit > 0)); then
   printf 'PiWeb: could not enforce saved memory limit (%s MiB); remove %s to start without a limit.\n' "$limit" "$file" >&2
   exit 1
 fi

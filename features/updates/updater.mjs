@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import fs, { createWriteStream, constants as fsConstants } from 'node:fs';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath } from 'node:url';
-import { isProcessAlive, readActiveRelease } from '../../core/instance-config.mjs';
-import { writeJsonFileAtomic } from '../../core/json-store.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadInstanceConfig, readActiveRelease } from '../../core/instance-config.mjs';
+import { removeDirWithRetries, writeJsonFileAtomic } from '../../core/json-store.mjs';
+import { acquirePidLock } from '../../core/process-lock.mjs';
 import { isNewer, isVersion, latestRelease, releaseCommit, REPOSITORY, SIGNER_WORKFLOW } from './releases.mjs';
 
 const DOWNLOAD_HOSTS = new Set([
@@ -68,32 +69,22 @@ export async function findTarExecutable() {
   return (await searchPath(['tar'], ['/usr/bin', '/bin'])) || 'tar';
 }
 
-function runCommand(command, args, { capture = false, onMessage = null, ...options } = {}) {
+function runCommand(command, args, { capture = false, ...options } = {}) {
   return new Promise((resolve, reject) => {
     const stdio = [
       'ignore',
       capture ? 'pipe' : 'inherit',
       capture ? 'pipe' : 'inherit',
-      ...(onMessage ? ['ipc'] : []),
     ];
     const child = spawn(command, args, { stdio, windowsHide: true, ...options });
     let stdout = '';
     let stderr = '';
-    let pending = Promise.resolve();
     if (capture) {
       child.stdout?.on('data', chunk => { stdout += chunk.toString('utf8'); });
       child.stderr?.on('data', chunk => { stderr += chunk.toString('utf8'); });
     }
-    if (onMessage) {
-      child.on('message', message => {
-        pending = pending
-          .then(() => onMessage(message))
-          .catch(err => console.error('[PiWeb update progress]', err?.message || err));
-      });
-    }
     child.once('error', reject);
-    child.once('close', async (code, signal) => {
-      await pending;
+    child.once('close', (code, signal) => {
       if (code === 0) resolve({ stdout, stderr });
       else reject(new Error(`${path.basename(command)} failed (${signal ?? code})${stderr ? `: ${stderr.trim()}` : ''}`));
     });
@@ -199,72 +190,29 @@ export async function unpackArchive(archive, stage) {
   return path.join(stage, 'PiWeb');
 }
 
-async function removeDirWithRetries(dir) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      await rm(dir, { recursive: true, force: true });
-      return;
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, 400));
-    }
-  }
-}
-
 export async function deployExtractedRelease({
   sourceDir,
   rootDir,
   baseline = '',
   progress = async () => {},
-  nodeExec = process.execPath,
 }) {
   const deployScript = path.join(sourceDir, 'deploy.mjs');
   if (!fs.existsSync(deployScript)) {
     throw new Error('Release package is missing deploy.mjs');
   }
-  let reportedRestart = false;
-  await runCommand(nodeExec, [deployScript, '--root', rootDir], {
-    cwd: sourceDir,
-    env: {
-      ...process.env,
-      PIWEB_ROOT: rootDir,
-      PIWEB_OTA_BASE: baseline,
-      PIWEB_OTA_RESTART_REPORT: '1',
-    },
-    onMessage: async msg => {
-      if (!reportedRestart && msg?.type === 'piweb:ota-step' && msg.step === 'restarting') {
-        reportedRestart = true;
-        await progress('restarting');
-      }
-    },
-  });
+  const { deployRelease } = await import(pathToFileURL(deployScript).href);
+  await deployRelease({ sourceDir, rootDir, otaBase: baseline, onRestart: () => progress('restarting') });
 }
 
 export function acquireUpdateLock(lockFile, version) {
-  fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: 0o700 });
-  const payload = JSON.stringify({ pid: process.pid, version, startedAt: new Date().toISOString() }) + '\n';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.writeFileSync(lockFile, payload, { flag: 'wx', mode: 0o600 });
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        try {
-          const saved = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-          if (saved?.pid === process.pid) fs.rmSync(lockFile, { force: true });
-        } catch {}
-      };
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let existing = null;
-      try { existing = JSON.parse(fs.readFileSync(lockFile, 'utf8')); } catch {}
-      if (existing && existing.pid !== process.pid && isProcessAlive(existing.pid)) {
-        throw Object.assign(new Error('Another update is already in progress'), { code: 'updateBusy' });
-      }
-      fs.rmSync(lockFile, { force: true });
-    }
-  }
-  throw Object.assign(new Error('Could not acquire update lock'), { code: 'updateBusy' });
+  return acquirePidLock(lockFile, { version }, {
+    onBusy: () => {
+      throw Object.assign(new Error('Another update is already in progress'), { code: 'updateBusy' });
+    },
+    onFailure: () => {
+      throw Object.assign(new Error('Could not acquire update lock'), { code: 'updateBusy' });
+    },
+  });
 }
 
 export function writeUpdateStatus(statusFile, payload) {
@@ -314,21 +262,18 @@ export async function applyUpdate({
   }
 }
 
-async function runFromEnv() {
-  const tag = process.env.PIWEB_UPDATE_TARGET_TAG || '';
-  const current = process.env.PIWEB_UPDATE_CURRENT_VERSION || '';
-  const rootDir = process.env.PIWEB_UPDATE_ROOT || '';
-  const dataDir = process.env.PIWEB_UPDATE_DATA_DIR || '';
-  const statusFile = process.env.PIWEB_UPDATE_STATUS_FILE || '';
-  const lockFile = process.env.PIWEB_UPDATE_LOCK_FILE || '';
-
-  if (!tag.startsWith('v') || !isVersion(tag.slice(1)) || !rootDir || !dataDir || !statusFile || !lockFile) {
-    throw new Error('Missing required updater parameters');
+async function runUpdate(tag) {
+  if (typeof tag !== 'string' || !tag.startsWith('v') || !isVersion(tag.slice(1))) {
+    throw new Error('Missing required update tag');
   }
-
+  const appDir = fileURLToPath(new URL('../..', import.meta.url));
+  const { rootDir, paths } = loadInstanceConfig(appDir);
+  const { tmpDir: tmpBase, updateStatusFile: statusFile, updateLockFile: lockFile } = paths;
+  const current = JSON.parse(await readFile(path.join(appDir, 'package.json'), 'utf8')).version;
+  const active = readActiveRelease(rootDir);
+  if (active?.dir !== appDir || !active?.backend) throw new Error('The active release changed before updating.');
   const version = tag.slice(1);
   const releaseLock = acquireUpdateLock(lockFile, version);
-  const tmpBase = path.join(dataDir, '.tmp');
   await mkdir(tmpBase, { recursive: true, mode: 0o700 });
   const stage = await mkdtemp(path.join(tmpBase, 'update-'));
   const report = async (phase, step) => {
@@ -338,7 +283,7 @@ async function runFromEnv() {
   };
 
   try {
-    const baseline = readActiveRelease(rootDir)?.rel ?? '';
+    const baseline = active.rel;
     await report('updating', 'downloading');
     await applyUpdate({
       tag,
@@ -361,7 +306,7 @@ async function runFromEnv() {
 
 const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntrypoint) {
-  runFromEnv().catch(error => {
+  runUpdate(process.argv[2]).catch(error => {
     console.error('[PiWeb updater fatal]', error?.message || error);
     process.exit(1);
   });

@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { isProcessAlive } from '../../core/instance-config.mjs';
+import { readPidLock } from '../../core/process-lock.mjs';
 import { isNewer, isVersion, latestRelease } from './releases.mjs';
 import { findGhExecutable, findSystemdRun, writeUpdateStatus } from './updater.mjs';
 
@@ -14,18 +13,14 @@ const UPDATE_STEPS = new Set(['downloading', 'verifying', 'installing', 'restart
 const error = (status, code) => Object.assign(new Error(code), { status, code });
 
 function readLiveLock(lockFile) {
-  if (!lockFile) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-    if (parsed && isProcessAlive(parsed.pid)) return parsed;
-  } catch {}
-  return null;
+  const lock = readPidLock(lockFile);
+  return lock?.alive ? lock : null;
 }
 
 export function buildSystemdRunArgs({
   unit,
   rootDir,
-  updateEnv,
+  tag,
   execPath = process.execPath,
   script = updaterScript,
 }) {
@@ -37,33 +32,19 @@ export function buildSystemdRunArgs({
     `--unit=${unit}`,
     `--property=WorkingDirectory=${rootDir}`,
     '--property=RuntimeMaxSec=30min',
-    ...Object.entries(updateEnv).map(([key, value]) => `--setenv=${key}=${value}`),
+
     execPath,
     script,
+    tag,
   ];
 }
 
 export async function spawnDetachedUpdater({
   tag,
-  current,
   mode,
   rootDir,
-  dataDir,
-  statusFile,
-  lockFile,
   systemdRunPath,
 }) {
-  const updateEnv = {
-    PIWEB_UPDATE_TARGET_TAG: tag,
-    PIWEB_UPDATE_CURRENT_VERSION: current,
-    PIWEB_UPDATE_ROOT: rootDir,
-    PIWEB_UPDATE_DATA_DIR: dataDir,
-    PIWEB_UPDATE_STATUS_FILE: statusFile,
-    PIWEB_UPDATE_LOCK_FILE: lockFile,
-    PIWEB_UPDATE_MODE: mode,
-  };
-  const childEnv = { ...process.env, ...updateEnv };
-
   if (mode === 'systemd') {
     const systemdRun = systemdRunPath || await findSystemdRun();
     if (!systemdRun) throw error(503, 'updateUnavailable');
@@ -71,15 +52,11 @@ export async function spawnDetachedUpdater({
     const args = buildSystemdRunArgs({
       unit,
       rootDir,
-      updateEnv: {
-        ...updateEnv,
-        ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
-      },
+      tag,
     });
     await new Promise((resolve, reject) => {
       const child = spawn(systemdRun, args, {
         cwd: rootDir,
-        env: childEnv,
         stdio: 'ignore',
       });
       child.once('error', reject);
@@ -91,9 +68,8 @@ export async function spawnDetachedUpdater({
     return;
   }
 
-  const child = spawn(process.execPath, [updaterScript], {
+  const child = spawn(process.execPath, [updaterScript, tag], {
     cwd: rootDir,
-    env: childEnv,
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -109,9 +85,8 @@ export async function spawnDetachedUpdater({
 
 export async function createUpdates({
   version,
-  mode = process.env.PIWEB_UPDATE_MODE || 'unmanaged',
+  mode = 'unmanaged',
   rootDir = '',
-  dataDir = '',
   statusFile = '',
   lockFile = '',
   findRelease = latestRelease,
@@ -144,7 +119,7 @@ export async function createUpdates({
   };
 
   const capability = async () => {
-    if (normalizedMode === 'unmanaged' || !rootDir || !dataDir || !statusFile || !lockFile) {
+    if (normalizedMode === 'unmanaged' || !rootDir || !statusFile || !lockFile) {
       return { canInstall: false, unavailableReason: 'unmanaged', ghPath: null, systemdRunPath: null };
     }
     if (normalizedMode === 'systemd') {
@@ -219,12 +194,8 @@ export async function createUpdates({
       try {
         await enqueue({
           tag: release.tag,
-          current: version,
           mode: normalizedMode,
           rootDir,
-          dataDir,
-          statusFile,
-          lockFile,
           systemdRunPath: cap.systemdRunPath,
         });
       } catch (err) {

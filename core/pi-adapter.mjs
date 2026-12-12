@@ -42,7 +42,6 @@ const runtimes = createPort(instance => methods(instance, [
   'getAvailable', 'getAvailableSnapshot', 'getProviders', 'getModels', 'getModel',
   'getProviderAuthStatus', 'listCredentials', 'completeSimple', 'login', 'logout',
 ], ['getProvider', 'refresh']));
-const loaders = createPort(instance => methods(instance, ['reload', 'getExtensions', 'getSkills', 'getPrompts']));
 const sessions = createPort(instance => ({
   ...methods(instance, [
     'subscribe', 'prompt', 'abort', 'compact', 'navigateTree', 'setModel', 'setActiveToolsByName',
@@ -75,13 +74,42 @@ export function createPiAdapter(health = createModuleHealth()) {
   const sdkEntry = () => entry ??= import.meta.resolve(packageName);
   const kernel = () => namespace ??= health.create('piKernel', () => requireSdk(fileURLToPath(sdkEntry())));
   const forward = name => (...args) => kernel()[name](...args);
+  const loaderContexts = new WeakMap();
+  const loaders = createPort(loader => ({
+    ...methods(loader, ['getExtensions', 'getSkills', 'getPrompts']),
+    async reload() {
+      const { cwd, settingsManager, trustStore } = loaderContexts.get(loader);
+      if (!kernel().hasTrustRequiringProjectResources(cwd)) {
+        settingsManager.setProjectTrusted(trustStore.get(cwd) ?? true);
+        await loader.reload();
+        return;
+      }
+
+      // The SDK delegates this decision to hosts. Use Pi's headless resolver.
+      const { resolveProjectTrusted } = requireSdk(fileURLToPath(new URL('core/project-trust.js', sdkEntry())));
+      const { createProjectTrustContext } = requireSdk(fileURLToPath(new URL('cli/project-trust.js', sdkEntry())));
+      const projectTrustContext = createProjectTrustContext({ cwd, mode: 'rpc', hasUI: false, settingsManager });
+      await loader.reload({
+        resolveProjectTrust: ({ extensionsResult }) => resolveProjectTrusted({
+          cwd,
+          trustStore,
+          defaultProjectTrust: settingsManager.getDefaultProjectTrust(),
+          extensionsResult,
+          projectTrustContext,
+          onExtensionError: message => console.warn('[PiWeb]', message),
+        }),
+      });
+    },
+  }));
   return Object.freeze({
     async createAgentSession({sessionManager, modelRuntime, resourceLoader, ...options}) {
+      const loader = loaders.unwrap(resourceLoader);
       const {session} = await kernel().createAgentSession({
         ...options,
+        settingsManager: loaderContexts.get(loader)?.settingsManager,
         sessionManager: managers.unwrap(sessionManager),
         modelRuntime: runtimes.unwrap(modelRuntime),
-        resourceLoader: loaders.unwrap(resourceLoader),
+        resourceLoader: loader,
       });
       return {session: sessions.wrap(session)};
     },
@@ -100,7 +128,11 @@ export function createPiAdapter(health = createModuleHealth()) {
           });
         }];
       }
-      return loaders.wrap(new (kernel().DefaultResourceLoader)(options));
+      const { cwd, agentDir } = options;
+      const settingsManager = kernel().SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+      const loader = new (kernel().DefaultResourceLoader)({ ...options, settingsManager });
+      loaderContexts.set(loader, { cwd, settingsManager, trustStore: new (kernel().ProjectTrustStore)(agentDir) });
+      return loaders.wrap(loader);
     },
     ModelRuntime: Object.freeze({create: async (...args) => runtimes.wrap(await kernel().ModelRuntime.create(...args))}),
     SessionManager: Object.freeze({

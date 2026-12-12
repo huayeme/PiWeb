@@ -70,25 +70,18 @@ test('only newer stable signed releases from official download URLs are recogniz
   assert.equal(parseRelease({ ...metadata(), tag_name: '0.3.0' }), null);
 });
 
-test('buildSystemdRunArgs forwards every PIWEB_UPDATE_* variable via --setenv', () => {
+test('buildSystemdRunArgs passes the update tag without configuration overrides', () => {
   const args = buildSystemdRunArgs({
     unit: 'piweb-update-12345678',
     rootDir: '/home/u/PiWeb',
-    updateEnv: {
-      PIWEB_UPDATE_TARGET_TAG: 'v0.3.0',
-      PIWEB_UPDATE_ROOT: '/home/u/PiWeb',
-      PIWEB_UPDATE_DATA_DIR: '/home/u/PiWeb/data',
-    },
+    tag: 'v0.3.0',
     execPath: '/usr/bin/node',
     script: '/home/u/PiWeb/features/updates/updater.mjs',
   });
   assert.ok(args.includes('--user'));
   assert.ok(args.includes('--unit=piweb-update-12345678'));
-  assert.ok(args.includes('--setenv=PIWEB_UPDATE_TARGET_TAG=v0.3.0'));
-  assert.ok(args.includes('--setenv=PIWEB_UPDATE_ROOT=/home/u/PiWeb'));
-  assert.ok(args.includes('--setenv=PIWEB_UPDATE_DATA_DIR=/home/u/PiWeb/data'));
-  assert.equal(args.at(-2), '/usr/bin/node');
-  assert.equal(args.at(-1), '/home/u/PiWeb/features/updates/updater.mjs');
+  assert.equal(args.some(arg => arg.startsWith('--setenv')), false);
+  assert.deepEqual(args.slice(-3), ['/usr/bin/node', '/home/u/PiWeb/features/updates/updater.mjs', 'v0.3.0']);
 });
 
 test('update service reports capability accurately, caches checks, and dispatches verified installs', async t => {
@@ -103,7 +96,6 @@ test('update service reports capability accurately, caches checks, and dispatche
     version: '0.2.0',
     mode: 'managed',
     rootDir: dir,
-    dataDir: dir,
     statusFile,
     lockFile,
     now: () => now,
@@ -159,7 +151,6 @@ test('update service distinguishes missing gh CLI from unmanaged startup mode', 
     version: '0.2.0',
     mode: 'managed',
     rootDir: dir,
-    dataDir: dir,
     statusFile,
     lockFile,
     findGh: async () => null,
@@ -173,7 +164,6 @@ test('update service distinguishes missing gh CLI from unmanaged startup mode', 
     version: '0.2.0',
     mode: 'unmanaged',
     rootDir: dir,
-    dataDir: dir,
     statusFile,
     lockFile,
     findGh: async () => '/usr/bin/gh',
@@ -225,7 +215,7 @@ test('applyUpdate executes download, attestation verification, extraction, and u
   ]);
 });
 
-test('deployExtractedRelease invokes extracted deploy.mjs with OTA env and receives restarting IPC progress', async t => {
+test('deployExtractedRelease invokes extracted deploy.mjs through its deploy API and reports restarting', async t => {
   const dir = makeTempDir(t);
   const sourceDir = path.join(dir, 'extracted');
   const rootDir = path.join(dir, 'target-root');
@@ -235,13 +225,10 @@ test('deployExtractedRelease invokes extracted deploy.mjs with OTA env and recei
 
   fs.writeFileSync(path.join(sourceDir, 'deploy.mjs'), `
     import fs from 'node:fs';
-    fs.writeFileSync(${JSON.stringify(recordFile)}, JSON.stringify({
-      argv: process.argv.slice(2),
-      root: process.env.PIWEB_ROOT,
-      base: process.env.PIWEB_OTA_BASE,
-      report: process.env.PIWEB_OTA_RESTART_REPORT,
-    }));
-    process.send?.({ type: 'piweb:ota-step', step: 'restarting' });
+    export async function deployRelease({ sourceDir, rootDir, otaBase, onRestart }) {
+      fs.writeFileSync(${JSON.stringify(recordFile)}, JSON.stringify({ sourceDir, rootDir, otaBase }));
+      await onRestart();
+    }
   `);
 
   const steps = [];
@@ -254,10 +241,9 @@ test('deployExtractedRelease invokes extracted deploy.mjs with OTA env and recei
 
   assert.deepEqual(steps, ['restarting']);
   assert.deepEqual(JSON.parse(fs.readFileSync(recordFile, 'utf8')), {
-    argv: ['--root', rootDir],
-    root: rootDir,
-    base: 'releases/release.0.2.0.12345678',
-    report: '1',
+    sourceDir,
+    rootDir,
+    otaBase: 'releases/release.0.2.0.12345678',
   });
 
   writeUpdateStatus(path.join(dir, 'status.json'), { version: '0.3.0', phase: 'succeeded', at: Date.now() });

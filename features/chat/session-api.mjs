@@ -74,6 +74,7 @@ export function createSessionApi({
       dirs: await dirList(panel, cwd, url.searchParams.get('archived') === '1'),
       current: workspaces.workspaceIdFor(cwd),
       suggestions: workspaces.suggest(),
+      hiddenHistory: workspaces.hiddenHistory(),
     });
   }
 

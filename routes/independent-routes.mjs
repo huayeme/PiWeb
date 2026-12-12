@@ -15,7 +15,7 @@ const UPDATE_ERROR_KEYS = {
 };
 const updateErrorPayload = code => ({ error: t(UPDATE_ERROR_KEYS[code] || 'update.error'), code });
 
-export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, updateConfig, clientDiagnostics, json, readJson, health }) {
+export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, memoryConfig, updateConfig, clientDiagnostics, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {
     const namespace = await health.load(module, here(specifier));
@@ -24,7 +24,7 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
 
   const appearance = await build("appearance", '../features/settings/appearance-store.mjs', m => m.createAppearanceStore(configDirectory));
   const account = await build("account", '../features/settings/account-store.mjs', m => m.createAccountStore(configDirectory));
-  const memoryLimit = await build('memoryLimit', '../features/settings/memory-limit.mjs', m => m.createMemoryLimit(configDirectory));
+  const memoryLimit = await build('memoryLimit', '../features/settings/memory-limit.mjs', m => m.createMemoryLimit(memoryConfig?.rootDir ?? configDirectory, { active: memoryConfig?.active }));
   const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates(updateConfig));
 
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
@@ -171,6 +171,7 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
     return false;
   }
 
+  handle.readAppearance = () => appearance.read();
   handle.shutdown = () => { try { shutdownVoice(); } catch {} };
   handle.voiceRuntimeInfo = () => { try { return voiceRuntimeInfo(); } catch { return null; } };
   return handle;

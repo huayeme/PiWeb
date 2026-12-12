@@ -16,7 +16,8 @@ import fs, {
 import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { test } from 'node:test';
-import { readActiveRelease } from '../core/instance-config.mjs';
+import { fileURLToPath } from 'node:url';
+import { loadInstanceConfig, readActiveRelease } from '../core/instance-config.mjs';
 import { WRITABLE_SUBDIRS } from '../core/instance-paths.mjs';
 import {
   buildMacOsLaunchAgentPlist,
@@ -26,11 +27,14 @@ import {
   buildWindowsAutostartScript,
   buildWindowsCmdInvocation,
   checkPackage,
+  createRollbackStack,
   deployRelease,
   pruneOldReleases,
   quoteWindowsArg,
   RELEASE_DIRS,
   REQUIRED_FILES,
+  resolveInstalledBackend,
+  statusService,
   stopService,
 } from '../deploy.mjs';
 import { readHostLock } from '../deploy/service-host.mjs';
@@ -39,6 +43,11 @@ function makeTempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-deploy-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return dir;
+}
+
+function writeConfig(root, values) {
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'piweb.config.json'), JSON.stringify(values));
 }
 
 function createFakeSource(dir, version = '0.2.0', transitive = '1.0.0') {
@@ -58,13 +67,14 @@ function createFakeSource(dir, version = '0.2.0', transitive = '1.0.0') {
   }));
   writeFileSync(join(dir, 'server.mjs'), `// ${version}\n`);
   fs.cpSync(new URL('../core', import.meta.url), join(dir, 'core'), { recursive: true });
+  fs.cpSync(new URL('../deploy', import.meta.url), join(dir, 'deploy'), { recursive: true });
   writeFileSync(join(dir, 'deploy.mjs'), readFileSync(new URL('../deploy.mjs', import.meta.url)));
   writeFileSync(join(dir, 'deploy.cmd'), '@echo off\n');
   writeFileSync(join(dir, 'deploy.sh'), '#!/usr/bin/env bash\n');
   writeFileSync(join(dir, 'piweb.config.example.json'), '{}\n');
   writeFileSync(join(dir, 'vendor/node-signet-1.0.0.tgz'), 'fixture-signet-tarball\n');
   writeFileSync(join(dir, 'deploy/nginx.conf'), '# nginx\n');
-  writeFileSync(join(dir, 'deploy/start-managed.sh'), ':\n');
+  writeFileSync(join(dir, 'deploy/systemd-exec.sh'), ':\n');
   // Dummy service-host that exits immediately when spawned directly while still exporting readHostLock.
   writeFileSync(join(dir, 'deploy/service-host.mjs'), 'export function readHostLock() { return null; }\n');
 }
@@ -84,7 +94,7 @@ test('checkPackage verifies all required unified deploy files and version sync',
 });
 
 test('buildWindowsAutostartCommand stays well below 260-char Run limit and quotes args properly', () => {
-  const scriptPath = "D:\\My Apps\\Pi'Web\\data\\config\\autostart.ps1";
+  const scriptPath = "D:\\My Apps\\Pi'Web\\data\\run\\autostart.ps1";
   const cmd = buildWindowsAutostartCommand({ scriptPath });
   assert.ok(cmd.length < 260, `Run command too long (${cmd.length} chars): ${cmd}`);
   assert.ok(cmd.includes('-W Hidden'));
@@ -141,7 +151,7 @@ test('Windows autostart script actually executes via powershell.exe with spaces 
 }, async t => {
   const tmp = makeTempDir(t);
   const rootDir = join(tmp, "My PiWeb's App");
-  const scriptDir = join(rootDir, 'data', 'config');
+  const scriptDir = join(rootDir, 'data', 'run');
   const hostDir = join(rootDir, 'releases', 'release.0.3.0.12345678', 'deploy');
   mkdirSync(scriptDir, { recursive: true });
   mkdirSync(hostDir, { recursive: true });
@@ -180,22 +190,18 @@ test('Windows autostart script actually executes via powershell.exe with spaces 
   }
   assert.equal(existsSync(outFile), true, 'autostart.ps1 did not launch the Node process');
   const ran = JSON.parse(readFileSync(outFile, 'utf8'));
-  assert.deepEqual(ran.argv, ['--root', rootDir]);
+  assert.deepEqual(ran.argv, []);
   assert.equal(path.resolve(ran.cwd), path.resolve(rootDir));
 });
 
-test('buildSystemdUnit safely quotes ExecStart, Environment, and escapes % specifiers for spaced paths', () => {
+test('buildSystemdUnit reads the active manifest at launch and quotes paths with spaces', () => {
   const rootDir = '/home/u/My PiWeb %1';
   const nodeBin = '/home/u/My PiWeb %1/runtime/bin';
-  const unit = buildSystemdUnit({ rootDir, nodeBin, unitName: 'piweb-12345678.service' });
-  const expectedStart = path.join(rootDir, 'current', 'deploy', 'start-managed.sh').replaceAll('%', '%%').replaceAll('\\', '\\\\');
-  const expectedNode = path.join(rootDir, 'current', 'node').replaceAll('%', '%%').replaceAll('\\', '\\\\');
-  const expectedServer = path.join(rootDir, 'current', 'server.mjs').replaceAll('%', '%%').replaceAll('\\', '\\\\');
-
-  assert.ok(unit.includes(`WorkingDirectory=/home/u/My PiWeb %%1`));
-  assert.ok(unit.includes(`Environment="PIWEB_ROOT=/home/u/My PiWeb %%1"`));
-  assert.ok(unit.includes(`Environment="PATH=/home/u/My PiWeb %%1/runtime/bin:/usr/local/bin:/usr/bin:/bin"`));
-  assert.ok(unit.includes(`ExecStart=/usr/bin/bash "${expectedStart}" "${expectedNode}" "${expectedServer}"`));
+  const unit = buildSystemdUnit({ rootDir, nodeBin });
+  assert.ok(unit.includes('WorkingDirectory=/home/u/My PiWeb %%1'));
+  assert.ok(unit.includes('Environment="PATH=/home/u/My PiWeb %%1/runtime/bin:/usr/local/bin:/usr/bin:/bin"'));
+  assert.match(unit, /^ExecStart=:.*current\.json/m);
+  assert.doesNotMatch(unit, /PIWEB_ROOT|\/current\//);
 });
 
 test('buildMacOsLaunchAgentPlist escapes XML special characters and preserves spaced paths', () => {
@@ -215,6 +221,7 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   const tmp = makeTempDir(t);
   const root = join(tmp, 'green root');
   const source = join(tmp, 'source');
+  writeConfig(root, { backend: 'managed', autostart: true });
   createFakeSource(source, '0.2.0');
 
   let npmCalls = 0;
@@ -235,10 +242,8 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   const first = await deployRelease({
     sourceDir: source,
     rootDir: root,
-    backend: 'managed',
     skipPortCheck: true,
     keepReleases: 2,
-    autostart: true,
     autostartApi,
     npmInstaller: fakeNpmInstaller,
     waitHealthy: async () => true,
@@ -252,8 +257,9 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   }
   assert.deepEqual(
     JSON.parse(readFileSync(join(root, 'piweb.config.json'), 'utf8')),
-    { host: '127.0.0.1', port: 5599, workspaceDir: './workspace' }
+    { backend: 'managed', autostart: true }
   );
+  assert.equal(readActiveRelease(root)?.backend, 'managed');
 
   // Stable root entry shims must exist in --root and work independently even after deleting source!
   for (const shim of ['deploy.mjs', 'deploy.cmd', 'deploy.sh']) {
@@ -261,8 +267,8 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   }
   if (process.platform === 'win32') {
     assert.ok(savedAutostart && savedAutostart.length < 260);
-    assert.ok(existsSync(join(root, 'data', 'config', 'autostart.ps1')));
-    assert.ok(readFileSync(join(root, 'data', 'config', 'autostart.ps1'), 'utf8').includes(path.basename(first.release)));
+    assert.ok(existsSync(loadInstanceConfig(root).paths.autostartScriptFile));
+    assert.ok(readFileSync(loadInstanceConfig(root).paths.autostartScriptFile, 'utf8').includes(path.basename(first.release)));
   }
 
   // 2. Upgrade to v0.3.0 with identical dependencies -> reuses node_modules without npm ci!
@@ -271,11 +277,9 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   const second = await deployRelease({
     sourceDir: source,
     rootDir: root,
-    backend: 'managed',
     otaBase: first.release,
     skipPortCheck: true,
     keepReleases: 2,
-    autostart: true,
     autostartApi,
     npmInstaller: fakeNpmInstaller,
     waitHealthy: async () => true,
@@ -289,14 +293,13 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   assert.equal(readActiveRelease(root)?.rel, second.release);
   const autostartAfterSecond = savedAutostart;
   const autostartScriptAfterSecond = process.platform === 'win32'
-    ? readFileSync(join(root, 'data', 'config', 'autostart.ps1'), 'utf8')
+    ? readFileSync(loadInstanceConfig(root).paths.autostartScriptFile, 'utf8')
     : null;
 
   // 3. Stale otaBase rejects concurrent upgrade.
   await assert.rejects(() => deployRelease({
     sourceDir: source,
     rootDir: root,
-    backend: 'managed',
     otaBase: first.release,
     skipPortCheck: true,
     autostartApi,
@@ -310,10 +313,8 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   await assert.rejects(() => deployRelease({
     sourceDir: source,
     rootDir: root,
-    backend: 'managed',
     skipPortCheck: true,
     keepReleases: 2,
-    autostart: true,
     autostartApi,
     npmInstaller: fakeNpmInstaller,
     waitHealthy: async () => false,
@@ -324,7 +325,7 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   assert.equal(readActiveRelease(root)?.rel, second.release);
   assert.equal(savedAutostart, autostartAfterSecond);
   if (process.platform === 'win32') {
-    assert.equal(readFileSync(join(root, 'data', 'config', 'autostart.ps1'), 'utf8'), autostartScriptAfterSecond);
+    assert.equal(readFileSync(loadInstanceConfig(root).paths.autostartScriptFile, 'utf8'), autostartScriptAfterSecond);
   }
   assert.equal(fs.readdirSync(join(root, 'releases')).length, 2);
 
@@ -335,10 +336,8 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   const third = await deployRelease({
     sourceDir: source,
     rootDir: root,
-    backend: 'managed',
     skipPortCheck: true,
     keepReleases: 2,
-    autostart: true,
     autostartApi,
     npmInstaller: fakeNpmInstaller,
     waitHealthy: async () => true,
@@ -381,6 +380,7 @@ test('systemd rollback restarts previously active service even if writeRelease f
   const root = join(tmp, 'green root');
   const source = join(tmp, 'source');
   const xdgConfig = join(tmp, 'xdg');
+  writeConfig(root, { backend: 'systemd' });
   createFakeSource(source, '0.2.0');
 
   let active = false;
@@ -411,7 +411,6 @@ test('systemd rollback restarts previously active service even if writeRelease f
     sourceDir: source,
     rootDir: root,
     env,
-    backend: 'systemd',
     allowRoot: true,
     skipPortCheck: true,
     npmInstaller: fakeNpmInstaller,
@@ -428,7 +427,6 @@ test('systemd rollback restarts previously active service even if writeRelease f
     sourceDir: source,
     rootDir: root,
     env,
-    backend: 'systemd',
     allowRoot: true,
     skipPortCheck: true,
     npmInstaller: fakeNpmInstaller,
@@ -447,6 +445,7 @@ test('managed upgrade replaces a running older service-host process with the new
   const tmp = makeTempDir(t);
   const root = join(tmp, 'managed-host-upgrade');
   const source = join(tmp, 'source');
+  writeConfig(root, { backend: 'managed', autostart: false });
   createFakeSource(source, '0.2.0');
   // Use the real service-host.mjs and a tiny fake server.mjs that just stays alive until IPC shutdown.
   const realHostCode = readFileSync(new URL('../deploy/service-host.mjs', import.meta.url), 'utf8');
@@ -467,10 +466,10 @@ test('managed upgrade replaces a running older service-host process with the new
   };
 
   t.after(async () => {
-    try { await stopService({ rootDir: root, backend: 'managed' }); } catch {}
+    try { await stopService({ rootDir: root }); } catch {}
   });
 
-  const hostLockFile = join(root, 'data', 'config', '.host.lock');
+  const hostLockFile = loadInstanceConfig(root).paths.hostLockFile;
   const waitForHost = async expectedReleaseDir => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
@@ -486,8 +485,6 @@ test('managed upgrade replaces a running older service-host process with the new
   const first = await deployRelease({
     sourceDir: source,
     rootDir: root,
-    backend: 'managed',
-    autostart: false,
     skipPortCheck: true,
     npmInstaller: fakeNpmInstaller,
     waitHealthy: async () => Boolean(await waitForHost(join(root, readActiveRelease(root).rel))),
@@ -500,8 +497,6 @@ test('managed upgrade replaces a running older service-host process with the new
   const second = await deployRelease({
     sourceDir: source,
     rootDir: root,
-    backend: 'managed',
-    autostart: false,
     skipPortCheck: true,
     npmInstaller: fakeNpmInstaller,
     waitHealthy: async () => Boolean(await waitForHost(join(root, readActiveRelease(root).rel))),
@@ -512,7 +507,7 @@ test('managed upgrade replaces a running older service-host process with the new
   assert.notEqual(secondHost.pid, firstHost.pid, 'upgrade must replace old host PID with new release host');
   assert.ok(path.resolve(secondHost.hostScript).startsWith(path.resolve(join(root, second.release))));
 
-  await stopService({ rootDir: root, backend: 'managed' });
+  await stopService({ rootDir: root });
   assert.equal(Boolean(readHostLock(hostLockFile)?.alive), false);
 });
 
@@ -527,6 +522,7 @@ test('deployRelease (systemd backend via deploy.sh) installs unit, restarts old 
   const source = join(dir, 'source');
 
   for (const p of [root, bin, state, unitDir]) mkdirSync(p, { recursive: true, mode: 0o755 });
+  writeConfig(root, { backend: 'systemd' });
   createFakeSource(source, '0.2.0');
   writeFileSync(join(source, 'deploy.sh'), readFileSync(new URL('../deploy.sh', import.meta.url)), { mode: 0o755 });
   writeFileSync(join(source, 'deploy/service-host.mjs'), readFileSync(new URL('../deploy/service-host.mjs', import.meta.url)));
@@ -547,7 +543,8 @@ case \${0##*/} in
       stop) rm -f -- "$STATE/active-$target" ;;
       reset-failed) : ;;
       start|restart)
-        cat "$ROOT/current/server.mjs" >"$STATE/active-$target" ;;
+        release=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).release' "$ROOT/current.json")
+        cat "$ROOT/$release/server.mjs" >"$STATE/active-$target" ;;
       enable) touch "$STATE/enabled-$target" ;;
       disable) rm -f -- "$STATE/enabled-$target" ;;
       daemon-reload) : ;;
@@ -567,7 +564,6 @@ esac
     ...process.env,
     PATH: `${bin}:${process.env.PATH || '/usr/local/bin:/usr/bin:/bin'}`,
     XDG_CONFIG_HOME: xdgConfig,
-    PIWEB_DEPLOY_BACKEND: 'systemd',
     ROOT: resolvedRoot,
     UNIT_DIR: unitDir,
     STATE: state,
@@ -584,7 +580,6 @@ esac
     sourceDir: source,
     rootDir: resolvedRoot,
     env,
-    backend: 'systemd',
     allowRoot: true,
     skipPortCheck: true,
     npmInstaller: fakeNpmInstaller,
@@ -595,13 +590,13 @@ esac
 
   const service = readFileSync(join(unitDir, unitName), 'utf8');
   assert.match(service, new RegExp(`^WorkingDirectory=${resolvedRoot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
-  assert.ok(service.includes(`Environment="PIWEB_ROOT=${resolvedRoot}"`));
-  assert.ok(service.includes(`ExecStart=/usr/bin/bash "${resolvedRoot}/current/deploy/start-managed.sh"`));
-  assert.match(service, /^Environment=PIWEB_UPDATE_MODE=systemd$/m);
+  assert.match(service, /^ExecStart=:.*current\.json/m);
+  assert.ok(!service.includes(first.release));
   assert.match(service, /^Delegate=memory$/m);
   assert.doesNotMatch(service, /^User=/m);
   assert.equal(statSync(join(resolvedRoot, 'data')).mode & 0o777, 0o700);
   assert.equal(JSON.parse(readFileSync(join(resolvedRoot, 'current.json'), 'utf8')).release, readlinkSync(join(resolvedRoot, 'current')));
+  assert.equal(JSON.parse(readFileSync(join(resolvedRoot, 'current.json'), 'utf8')).backend, 'systemd');
 
   // Verify deploy.sh --check-package works end-to-end.
   const checkRes = spawnSync('bash', [join(source, 'deploy.sh'), '--check-package'], { encoding: 'utf8', env });
@@ -613,7 +608,6 @@ esac
     sourceDir: source,
     rootDir: resolvedRoot,
     env,
-    backend: 'systemd',
     allowRoot: true,
     skipPortCheck: true,
     npmInstaller: fakeNpmInstaller,
@@ -630,7 +624,6 @@ esac
     sourceDir: source,
     rootDir: resolvedRoot,
     env,
-    backend: 'systemd',
     allowRoot: true,
     skipPortCheck: true,
     npmInstaller: fakeNpmInstaller,
@@ -641,4 +634,120 @@ esac
   assert.equal(readlinkSync(join(resolvedRoot, 'current')), first.release);
   assert.equal(JSON.parse(readFileSync(join(resolvedRoot, 'current.json'), 'utf8')).release, first.release);
   assert.equal(readFileSync(join(state, `active-${unitName}`), 'utf8'), '// 0.2.0\n');
+});
+
+test('createRollbackStack executes undo handlers in strict LIFO order and continues if one throws', async () => {
+  const order = [];
+  const stack = createRollbackStack();
+  stack.push(() => { order.push('first'); });
+  stack.push(() => { order.push('second'); throw new Error('ignore rollback warning'); });
+  stack.push(async () => { order.push('third'); });
+
+  const origError = console.error;
+  const warnings = [];
+  console.error = (...args) => warnings.push(args.join(' '));
+  try {
+    await stack.run();
+  } finally {
+    console.error = origError;
+  }
+
+  assert.deepEqual(order, ['third', 'second', 'first']);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /ignore rollback warning/);
+});
+
+test('deployment uses only file configuration and locks the installation across data directories', async t => {
+  const tmp = makeTempDir(t);
+  const root = join(tmp, 'app-root');
+  const customData = join(tmp, 'external-data');
+  const otherData = join(tmp, 'other-data');
+  const source = join(tmp, 'source');
+  createFakeSource(source);
+  writeConfig(root, { dataDir: customData, backend: 'managed', autostart: false, port: 5601 });
+  const env = { ...process.env, PIWEB_DATA_DIR: otherData, PIWEB_DEPLOY_BACKEND: 'systemd', PORT: '5602' };
+
+  let started;
+  const entered = new Promise(resolve => { started = resolve; });
+  let resume;
+  const paused = new Promise(resolve => { resume = resolve; });
+  const options = { sourceDir: source, rootDir: root, env, skipPortCheck: true, quiet: true };
+  const first = deployRelease({
+    ...options,
+    npmInstaller: async dir => {
+      started();
+      await paused;
+      mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    },
+    waitHealthy: async ({ dataDir, port }) => dataDir === customData && port === 5601,
+  });
+  await Promise.race([entered, first]);
+  try {
+    writeConfig(root, { dataDir: otherData, backend: 'managed', autostart: false });
+    await assert.rejects(deployRelease(options), /deployment is in progress/);
+    assert.equal(existsSync(otherData), false);
+    writeConfig(root, { dataDir: customData, backend: 'managed', autostart: false, port: 5601 });
+  } finally {
+    resume();
+    await first;
+  }
+  assert.equal(readActiveRelease(root)?.backend, 'managed');
+  assert.equal(existsSync(join(root, 'data')), false);
+  for (const sub of WRITABLE_SUBDIRS) assert.ok(existsSync(join(customData, sub)), sub);
+});
+
+test('deployment CLI rejects alternate configuration paths and ports', () => {
+  for (const option of ['--root=elsewhere', '--data-dir=elsewhere', '--port=4321']) {
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('../deploy.mjs', import.meta.url)), option], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Configure PiWeb in piweb.config.json/);
+  }
+});
+
+test('persisted backend in current.json wins over re-probing in statusService and resolveInstalledBackend', async t => {
+  const tmp = makeTempDir(t);
+  const root = join(tmp, 'persisted-backend');
+  const source = join(tmp, 'source');
+  const xdgConfig = join(tmp, 'xdg');
+  writeConfig(root, { backend: 'systemd' });
+  createFakeSource(source, '0.2.0');
+
+  const fakeNpmInstaller = async buildDir => {
+    mkdirSync(join(buildDir, 'node_modules', 'fixture'), { recursive: true });
+    writeFileSync(join(buildDir, 'node_modules', 'fixture', 'package.json'), '{"name":"fixture","version":"1.0.0"}\n');
+  };
+
+  let active = false;
+  const systemctlCalls = [];
+  const fakeSystemctl = args => {
+    systemctlCalls.push(args[0]);
+    if (args[0] === 'show') return { status: 0, stdout: '', stderr: '' };
+    if (args[0] === 'is-active') return { status: active ? 0 : 3, stdout: '', stderr: '' };
+    if (args[0] === 'is-enabled') return { status: 1, stdout: '', stderr: '' };
+    if (args[0] === 'start') { active = true; return { status: 0, stdout: '', stderr: '' }; }
+    if (args[0] === 'stop') { active = false; return { status: 0, stdout: '', stderr: '' }; }
+    return { status: 0, stdout: '', stderr: '' };
+  };
+
+  const env = { ...process.env, XDG_CONFIG_HOME: xdgConfig };
+  await deployRelease({
+    sourceDir: source,
+    rootDir: root,
+    env,
+    allowRoot: true,
+    skipPortCheck: true,
+    npmInstaller: fakeNpmInstaller,
+    systemctlRunner: fakeSystemctl,
+    waitHealthy: async () => active,
+    quiet: true,
+  });
+
+  // Even without explicit backend or PIWEB_DEPLOY_BACKEND (and even on non-systemd environments!),
+  // resolveInstalledBackend and statusService must honor the persisted 'systemd' backend from current.json.
+  assert.equal(resolveInstalledBackend(root, { platform: 'win32', env: {} }), 'systemd');
+  systemctlCalls.length = 0;
+  const status = statusService({ rootDir: root, env: {}, systemctlRunner: fakeSystemctl });
+  assert.equal(status.mode, 'systemd');
+  assert.equal(status.running, true);
+  assert.ok(systemctlCalls.includes('is-active'));
 });

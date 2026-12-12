@@ -14,9 +14,14 @@ export function bindRequestContext(fn) {
   return AsyncLocalStorage.bind(fn);
 }
 
-export function isTraceEnabled(env = process.env) {
-  const value = String(env?.PIWEB_TRACE || '').trim().toLowerCase();
-  return value === '1' || value === 'true';
+let traceEnabled = false;
+
+export function setTraceEnabled(enabled) {
+  traceEnabled = enabled;
+}
+
+export function isTraceEnabled() {
+  return traceEnabled;
 }
 
 export function createLogger(scope, { sink = console, trace = isTraceEnabled } = {}) {

@@ -49,11 +49,13 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     }));
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
+      appearance: { onSidebarChange: listener => listener(false), saveSidebar() {} },
       request:async () => Response.json({content:'样例提示词',revision:'test',exists:true,dir:cwd,sources:[]}),
       capabilities: { workspaces: true },
       data: {
         read: async (_, options) => ({ current:workspaceId, dirs: [{ id:workspaceId, dir: cwd, label: 'PiWeb', current: true, sessions: options?.url ? sessions : [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true, starred}] }] }),
         run: async (_, __, render) => render(),
+        invalidate() {},
       },
       status() {},
     });

@@ -704,9 +704,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await category('常规与外观').click();
     assert.notEqual(await thinking.getAttribute('aria-checked'), original);
     await category('站点与安全').click();
-    await search.fill('内存上限');
+    await search.fill('显示思考过程');
     await heading('搜索结果').waitFor();
-    await content.locator('.set-sec-head:visible').getByText('高级 › 系统', {exact:true}).waitFor();
+    await content.locator('.set-sec-head:visible').getByText(/常规与外观/).waitFor();
     assert.equal(await password.isVisible(), false);
     await search.fill('没有这个设置');
     await settings.getByText('未找到匹配的设置项').waitFor();
@@ -1010,15 +1010,14 @@ for (const skip of [false, true]) {
     } } }));
 
     async function start({ secure = false, expectSetupCode = false } = {}) {
-      // This suite also runs from a live PiWeb agent; never inherit its state paths or credentials.
-      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:PI_|PIWEB_|SIGNET_)/i.test(name)));
+      await writeFile(join(dir, 'piweb.config.json'), JSON.stringify({
+        port: 0, dataDir: '.', secureCookies: secure,
+      }));
       child = spawn(process.execPath, [join(dir, 'server.mjs')], {
         cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...env, PORT: '0', HOST: '127.0.0.1', PIWEB_DATA_DIR: dir,
-          PI_CODING_AGENT_DIR: join(dir, 'ignored-global-agent'), PI_MODELS_PATH: join(dir, 'ignored-global-models.json'),
-          PIWEB_AGENT_DIR: agent, PIWEB_MODELS_PATH: modelsPath, PIWEB_CWD: join(dir, 'workspace'),
-          PIWEB_MEMORY_LIMIT_ACTIVE: skip ? '' : '0',
-          SIGNET_BCRYPT_ROUNDS: '4', SIGNET_COOKIE_SECURE: secure ? '1' : '0', PI_CORS_ORIGINS: '*' },
+        env: { ...process.env, PORT: '65536', HOST: '', PIWEB_DATA_DIR: join(dir, 'ignored-data'),
+          PIWEB_ROOT: join(dir, 'ignored-root'), PI_CODING_AGENT_DIR: join(dir, 'ignored-agent'),
+          SIGNET_COOKIE_SECURE: secure ? '0' : '1' },
       });
       let code, backend;
       let output = '';
@@ -1094,16 +1093,9 @@ for (const skip of [false, true]) {
     assert.equal(settings.some(field => field.key === 'branchSummary.skipPrompt'), false);
     assert.equal((await request('/api/custom-providers', {data:{}, csrf:false})).status, 403);
     const memory = (options) => request('/api/memory-limit', options);
-    assert.equal((await (await memory()).json()).available, !skip);
+    assert.equal((await (await memory()).json()).available, false);
     assert.equal((await memory({data:{limitMiB:512}, csrf:false})).status, 403);
-    if (skip) assert.equal((await memory({data:{limitMiB:512}})).status, 409);
-    else {
-      assert.equal((await memory({data:{limitMiB:255}})).status, 400);
-      const saved = await memory({data:{limitMiB:512}});
-      assert.equal(saved.status, 200);
-      assert.deepEqual(await saved.json(), {available:true, limitMiB:512, activeMiB:0, minMiB:256, maxMiB:999999});
-      assert.equal(await readFile(join(dir, 'config', 'memory-limit'), 'utf8'), '512\n');
-    }
+    assert.equal((await memory({data:{limitMiB:512}})).status, 409);
     const updates = await request('/api/updates');
     assert.equal(updates.status, 200);
     assert.equal(updates.headers.get('cache-control'), 'no-store');

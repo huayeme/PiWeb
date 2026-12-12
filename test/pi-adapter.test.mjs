@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -85,4 +85,59 @@ test('web command list includes web actions and omits terminal-only commands', (
   assert.equal(commands.find(command => command.name === 'model').argumentHint, '<provider/model>');
   assert.ok(commands.some(command => command.name === 'compact'));
   assert.ok(!commands.some(command => ['quit', 'hotkeys', 'scoped-models'].includes(command.name)));
+});
+
+test('PiWeb shares Pi headless project trust and settings between resources and sessions', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-agent-config-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const agentDir = join(dir, 'agent');
+  const agentSettingsFile = join(agentDir, 'settings.json');
+  const project = join(dir, '.pi');
+  await mkdir(agentDir);
+  await mkdir(project);
+  await writeFile(agentSettingsFile, JSON.stringify({ enableSkillCommands: false }));
+  await writeFile(join(project, 'settings.json'), JSON.stringify({ enableSkillCommands: true }));
+
+  const pi = createPiAdapter();
+  const runtime = await pi.ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), modelsPath: join(agentDir, 'models.json') });
+  async function skillCommandsEnabled() {
+    const loader = pi.createResourceLoader({ cwd: dir, agentDir });
+    await loader.reload();
+    const { session } = await pi.createAgentSession({
+      cwd: dir, agentDir, modelRuntime: runtime, resourceLoader: loader,
+      sessionManager: pi.SessionManager.create(dir, join(dir, 'sessions')),
+    });
+    try { return session.skillCommandsEnabled(); }
+    finally { session.dispose(); }
+  }
+  assert.equal(await skillCommandsEnabled(), false);
+
+  await writeFile(agentSettingsFile, JSON.stringify({ enableSkillCommands: false, defaultProjectTrust: 'always' }));
+  assert.equal(await skillCommandsEnabled(), true);
+
+  await writeFile(join(agentDir, 'trust.json'), JSON.stringify({ [dir]: false }));
+  assert.equal(await skillCommandsEnabled(), false);
+});
+
+test('Pi credentials use auth.json before the key in models.json', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-credential-precedence-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const authPath = join(dir, 'auth.json');
+  const modelsPath = join(dir, 'models.json');
+  const modelConfig = { providers: { fixture: {
+    api: 'openai-completions',
+    baseUrl: 'http://127.0.0.1:5599/v1',
+    apiKey: 'fixture-model-key',
+    models: [{ id: 'fixture-model' }],
+  } } };
+  const pi = createPiAdapter();
+  await writeFile(authPath, JSON.stringify({ fixture: { type:'api_key', key:'fixture-stored-key' } }));
+  await writeFile(modelsPath, JSON.stringify(modelConfig));
+  const runtime = await pi.ModelRuntime.create({ authPath, modelsPath });
+  assert.equal(runtime.getProviderAuthStatus('fixture').source, 'stored');
+  assert.equal((await runtime.listCredentials()).some(entry => entry.providerId === 'fixture'), true);
+
+  await runtime.logout('fixture');
+  assert.equal(runtime.getProviderAuthStatus('fixture').source, 'models_json_key');
+  assert.equal((await runtime.listCredentials()).some(entry => entry.providerId === 'fixture'), false);
 });

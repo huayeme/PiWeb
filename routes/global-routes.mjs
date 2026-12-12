@@ -25,6 +25,7 @@ export function createGlobalRequestHandler({
     ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
     ['POST /api/dirs/add', (req, res) => workspaces.addDir(req, res)],
     ['POST /api/dirs/rename', (req, res) => workspaces.renameDir(req, res)],
+    ['POST /api/dirs/history', (req, res) => workspaces.hideHistory(req, res)],
     ['POST /api/dirs/remove', (req, res) => workspaces.removeDir(req, res)],
     ['POST /api/session/star', (req, res) => sessionApi.starSession(req, res)],
     ['POST /api/session/rename', (req, res) => sessionApi.renameSession(req, res)],

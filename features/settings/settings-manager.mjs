@@ -157,10 +157,13 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
     }
   }
  function exposedSettings(pi, local) {
-  const flat=flattenPatch({...pi,...local}),values={};
-  for(const [key,value] of Object.entries(flat)) {
-   if(SCHEMA.has(key))setKey(values,key,value);
-   else delete flat[key];
+  const piValues=flattenPatch(pi),localValues=flattenPatch(local);
+  const flat=Object.create(null),values={};
+  for(const [key,spec] of SCHEMA) {
+   const source=spec.local?localValues:piValues;
+   if(!Object.hasOwn(source,key))continue;
+   flat[key]=source[key];
+   setKey(values,key,source[key]);
   }
   return {values,flat};
  }

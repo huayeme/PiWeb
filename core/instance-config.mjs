@@ -2,15 +2,34 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_SCHEMA_VERSION, expandHome, resolveInstancePaths } from './instance-paths.mjs';
-import { writeJsonFileAtomic } from './json-store.mjs';
+import { writeJsonFileAtomic, writeTextFileAtomic } from './json-store.mjs';
+import { acquirePidLock, isProcessAlive, readPidLock } from './process-lock.mjs';
 
+export { isProcessAlive };
 export const RELEASE_REF_RE = /^releases\/release\.[A-Za-z0-9._-]+$/;
+export const VALID_BACKENDS = new Set(['systemd', 'managed']);
+
+export function canonicalizePath(target) {
+  let current = path.resolve(target);
+  const tail = [];
+  while (true) {
+    try {
+      const real = fs.realpathSync(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(target);
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
 
 function readConfigFile(configPath) {
   let raw;
   try { raw = fs.readFileSync(configPath, 'utf8'); }
   catch (error) {
-    if (error.code === 'ENOENT') return { exists: false, data: {} };
+    if (error.code === 'ENOENT') throw new Error(`Missing configuration: ${configPath}`);
     throw new Error(`Failed to read config file ${configPath}: ${error.message}`);
   }
   let parsed;
@@ -19,21 +38,20 @@ function readConfigFile(configPath) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`Config file ${configPath} must contain a top-level JSON object.`);
   }
-  return { exists: true, data: parsed };
+  return parsed;
 }
 
-function parsePort(value, source, { allowZero = false } = {}) {
-  const min = allowZero ? 0 : 1;
+function parsePort(value, source) {
   if (typeof value === 'string' && !value.trim()) {
-    throw new Error(`Invalid port (${source}): empty value. Expected an integer between ${min} and 65535.`);
+    throw new Error(`Invalid port (${source}): empty value. Expected an integer between 0 and 65535.`);
   }
   const num = typeof value === 'number'
     ? value
     : typeof value === 'string'
       ? Number(value.trim())
       : NaN;
-  if (!Number.isSafeInteger(num) || num < min || num > 65535) {
-    throw new Error(`Invalid port (${source}): ${value}. Expected an integer between ${min} and 65535.`);
+  if (!Number.isSafeInteger(num) || num < 0 || num > 65535) {
+    throw new Error(`Invalid port (${source}): ${value}. Expected an integer between 0 and 65535.`);
   }
   return num;
 }
@@ -52,22 +70,24 @@ function parseDir(value, baseDir, source) {
   return path.resolve(baseDir, expandHome(value.trim()));
 }
 
-/**
- * Resolve the green installation root for a PiWeb app directory.
- * - Explicit PIWEB_ROOT always wins.
- * - Managed release layout (<root>/releases/<id> or <root>/current) resolves to <root>.
- * - Direct source checkout resolves to appDir itself.
- */
-export function resolveAppRoot(appDir, { env = process.env, cwd = process.cwd() } = {}) {
-  if (env.PIWEB_ROOT !== undefined && String(env.PIWEB_ROOT).trim() !== '') {
-    return parseDir(env.PIWEB_ROOT, cwd, 'PIWEB_ROOT');
-  }
-  const resolved = path.resolve(appDir);
-  const base = path.basename(resolved);
+export function resolveAppRoot(appDir) {
+  const resolved = canonicalizePath(appDir);
   const parent = path.dirname(resolved);
-  if (path.basename(parent) === 'releases') return path.dirname(parent);
-  if (base === 'current') return parent;
+  if (path.basename(parent) === 'releases' && path.basename(resolved).startsWith('release.')) {
+    return path.dirname(parent);
+  }
   return resolved;
+}
+
+export function resolveControlPaths(rootDir) {
+  const directory = path.join(rootDir, '.piweb-run');
+  return {
+    deployLockFile: path.join(directory, '.deploy.lock'),
+    hostLockFile: path.join(directory, '.host.lock'),
+    restartNonceFile: path.join(directory, '.restart-nonce'),
+    stopNonceFile: path.join(directory, '.stop-nonce'),
+    autostartScriptFile: path.join(directory, 'autostart.ps1'),
+  };
 }
 
 export function isValidReleaseRef(value) {
@@ -75,9 +95,8 @@ export function isValidReleaseRef(value) {
 }
 
 /**
- * Read the active managed release under a green installation root.
- * Checks current.json first (cross-platform, works without Windows symlink privileges),
- * then falls back to the POSIX `current` symlink.
+ * Read the active managed release manifest (`current.json`) under a green installation root.
+ * `current.json` is the single authoritative source of truth across all platforms.
  */
 export function readActiveRelease(rootDir) {
   const root = path.resolve(rootDir);
@@ -87,20 +106,8 @@ export function readActiveRelease(rootDir) {
     if (isValidReleaseRef(parsed?.release)) {
       const dir = path.join(root, parsed.release);
       if (fs.existsSync(path.join(dir, 'server.mjs'))) {
-        return { rel: parsed.release, dir };
-      }
-    }
-  } catch (error) {
-    if (error.code !== 'ENOENT') {
-      // Ignore corrupt selector only if symlink fallback exists; otherwise caller handles fallback.
-    }
-  }
-  try {
-    const target = fs.readlinkSync(path.join(root, 'current')).replaceAll('\\', '/');
-    if (isValidReleaseRef(target)) {
-      const dir = path.join(root, target);
-      if (fs.existsSync(path.join(dir, 'server.mjs'))) {
-        return { rel: target, dir };
+        const backend = VALID_BACKENDS.has(parsed.backend) ? parsed.backend : null;
+        return { rel: parsed.release, dir, backend };
       }
     }
   } catch {}
@@ -108,10 +115,16 @@ export function readActiveRelease(rootDir) {
 }
 
 /**
- * Atomically update the active release pointer for a green installation root.
- * Pass null to revert to running directly from rootDir.
+ * Atomically update the active release manifest (`current.json`) for a green installation root.
+ * On POSIX, also refreshes the non-authoritative `current` convenience symlink (for Nginx includes);
+ * if refreshing that symlink fails, `current.json` is immediately restored so the two never diverge.
+ * Pass null to clear the active release pointer.
+ *
+ * @param {string} rootDir
+ * @param {string | null} releaseRel
+ * @param {{ backend?: 'systemd' | 'managed' | null, updateSymlink?: (target: string, linkPath: string) => void }} [options]
  */
-export function writeActiveRelease(rootDir, releaseRel) {
+export function writeActiveRelease(rootDir, releaseRel, { backend = undefined, updateSymlink = null } = {}) {
   const root = path.resolve(rootDir);
   const selectorFile = path.join(root, 'current.json');
   const linkPath = path.join(root, 'current');
@@ -125,126 +138,154 @@ export function writeActiveRelease(rootDir, releaseRel) {
   if (!isValidReleaseRef(releaseRel)) {
     throw new Error(`Invalid release reference: ${releaseRel}`);
   }
+  if (backend !== undefined && backend !== null && !VALID_BACKENDS.has(backend)) {
+    throw new Error(`Invalid service backend: ${backend}`);
+  }
   const targetDir = path.join(root, releaseRel);
   if (!fs.existsSync(path.join(targetDir, 'server.mjs'))) {
     throw new Error(`Release entrypoint missing: ${path.join(targetDir, 'server.mjs')}`);
   }
-  writeJsonFileAtomic(selectorFile, { release: releaseRel }, { mode: 0o644, indent: 2 });
-  if (process.platform !== 'win32') {
-    const tmpLink = path.join(root, `.current-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+
+  let previousSelectorRaw = null;
+  try { previousSelectorRaw = fs.readFileSync(selectorFile, 'utf8'); } catch {}
+
+  const resolvedBackend = backend !== undefined
+    ? backend
+    : (() => {
+      try {
+        const prev = JSON.parse(previousSelectorRaw || '');
+        return VALID_BACKENDS.has(prev?.backend) ? prev.backend : null;
+      } catch {
+        return null;
+      }
+    })();
+
+  const manifest = resolvedBackend ? { release: releaseRel, backend: resolvedBackend } : { release: releaseRel };
+  writeJsonFileAtomic(selectorFile, manifest, { mode: 0o644, indent: 2 });
+
+  if (process.platform !== 'win32' || updateSymlink) {
+    const applyLink = updateSymlink || ((target, dest) => {
+      const tmpLink = path.join(root, `.current-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+      try {
+        fs.symlinkSync(target, tmpLink);
+        fs.renameSync(tmpLink, dest);
+      } finally {
+        fs.rmSync(tmpLink, { force: true });
+      }
+    });
     try {
-      fs.symlinkSync(releaseRel, tmpLink);
-      fs.renameSync(tmpLink, linkPath);
-    } finally {
-      fs.rmSync(tmpLink, { force: true });
+      applyLink(releaseRel, linkPath);
+    } catch (error) {
+      try {
+        if (previousSelectorRaw !== null) writeTextFileAtomic(selectorFile, previousSelectorRaw, { mode: 0o644 });
+        else fs.rmSync(selectorFile, { force: true });
+      } catch {}
+      throw error;
     }
   }
-  return { rel: releaseRel, dir: targetDir };
+  return { rel: releaseRel, dir: targetDir, backend: resolvedBackend };
 }
 
-export function loadInstanceConfig(appDir, { env = process.env, cwd = process.cwd() } = {}) {
-  const resolvedAppDir = path.resolve(appDir);
-  const rootDir = resolveAppRoot(resolvedAppDir, { env, cwd });
+export const DEFAULT_CONFIG = Object.freeze({
+  host: '127.0.0.1',
+  port: 5599,
+  dataDir: './data',
+  workspaceDir: './workspace',
+  backend: 'auto',
+  autostart: true,
+  trace: false,
+  secureCookies: false,
+  trustedProxies: Object.freeze([]),
+  memoryLimitMiB: 0,
+});
+
+export function initializeConfigFile(appDir) {
+  const configPath = path.join(resolveAppRoot(appDir), 'piweb.config.json');
+  try {
+    fs.writeFileSync(configPath, JSON.stringify(DEFAULT_CONFIG, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+}
+
+export function loadInstanceConfig(appDir) {
+  const resolvedAppDir = canonicalizePath(appDir);
+  const rootDir = resolveAppRoot(resolvedAppDir);
   const configPath = path.join(rootDir, 'piweb.config.json');
-  const { exists, data } = readConfigFile(configPath);
-
-  const host = env.HOST !== undefined
-    ? parseHost(env.HOST, 'HOST')
-    : data.host !== undefined ? parseHost(data.host, 'piweb.config.json: host') : '127.0.0.1';
-
-  const port = env.PORT !== undefined
-    ? parsePort(env.PORT, 'PORT', { allowZero: true })
-    : data.port !== undefined ? parsePort(data.port, 'piweb.config.json: port') : 5599;
-
-  const dataDir = env.PIWEB_DATA_DIR !== undefined
-    ? parseDir(env.PIWEB_DATA_DIR, rootDir, 'PIWEB_DATA_DIR')
-    : path.join(rootDir, 'data');
-
-  const workspaceDir = env.PIWEB_CWD !== undefined
-    ? parseDir(env.PIWEB_CWD, dataDir, 'PIWEB_CWD')
-    : data.workspaceDir !== undefined
-      ? parseDir(data.workspaceDir, dataDir, 'piweb.config.json: workspaceDir')
-      : path.join(dataDir, 'workspace');
-
+  const data = readConfigFile(configPath);
+  const values = { ...DEFAULT_CONFIG, ...data };
+  const host = parseHost(values.host, 'piweb.config.json: host');
+  const port = parsePort(values.port, 'piweb.config.json: port');
+  const dataDir = canonicalizePath(parseDir(values.dataDir, rootDir, 'piweb.config.json: dataDir'));
+  const workspaceDir = parseDir(values.workspaceDir, dataDir, 'piweb.config.json: workspaceDir');
+  if (values.backend !== 'auto' && !VALID_BACKENDS.has(values.backend)) {
+    throw new Error('Invalid backend in piweb.config.json (expected auto, systemd, or managed).');
+  }
+  for (const key of ['autostart', 'trace', 'secureCookies']) {
+    if (typeof values[key] !== 'boolean') throw new Error(`Invalid ${key} in piweb.config.json (expected a boolean).`);
+  }
+  if (!Array.isArray(values.trustedProxies) || values.trustedProxies.some(proxy => (
+    typeof proxy !== 'string' || !/^(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?$/.test(proxy)
+    || proxy.split('/')[0].split('.').some(part => Number(part) > 255)
+    || Number(proxy.split('/')[1] ?? 32) > 32
+  ))) {
+    throw new Error('Invalid trustedProxies in piweb.config.json (expected an array of IPv4 addresses or CIDRs).');
+  }
+  if (!Number.isInteger(values.memoryLimitMiB) || (values.memoryLimitMiB !== 0
+    && (values.memoryLimitMiB < 256 || values.memoryLimitMiB > 999999))) {
+    throw new Error('Invalid memoryLimitMiB in piweb.config.json (expected 0 or 256–999999).');
+  }
   const instanceId = crypto.createHash('sha256').update(dataDir).digest('hex').slice(0, 8);
-  const paths = resolveInstancePaths(dataDir, { workspaceDir, env });
+  const paths = Object.freeze({
+    ...resolveInstancePaths(dataDir, { workspaceDir }),
+    ...resolveControlPaths(rootDir),
+  });
   const cookies = Object.freeze({
     session: `sid_${instanceId}`,
     csrf: `csrf_${instanceId}`,
   });
   return {
-    appDir: resolvedAppDir,
-    rootDir,
-    configPath,
-    configExists: exists,
-    host,
-    port,
-    dataDir,
-    workspaceDir,
-    instanceId,
-    paths,
-    cookies,
+    appDir: resolvedAppDir, rootDir, configPath,
+    host, port, dataDir, workspaceDir, instanceId, paths, cookies,
+    backend: values.backend,
+    autostart: values.autostart,
+    trace: values.trace,
+    secureCookies: values.secureCookies,
+    trustedProxies: values.trustedProxies,
+    memoryLimitMiB: values.memoryLimitMiB,
   };
 }
 
-export function rootServiceId(rootDir) {
-  const resolved = path.resolve(rootDir);
-  let canonical = resolved;
-  try { canonical = fs.realpathSync(resolved); } catch {}
-  return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 8);
+export function saveConfiguredMemoryLimit(appDir, memoryLimitMiB) {
+  const { configPath } = loadInstanceConfig(appDir);
+  const data = readConfigFile(configPath);
+  writeJsonFileAtomic(configPath, { ...data, memoryLimitMiB }, { mode: 0o600, indent: 2 });
 }
 
-export function isProcessAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return error.code === 'EPERM'; }
+export function rootServiceId(rootDir) {
+  return crypto.createHash('sha256').update(canonicalizePath(rootDir)).digest('hex').slice(0, 8);
 }
 
 export function readInstanceLock(dataDir) {
-  const lockFile = resolveInstancePaths(dataDir).lockFile;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    return { ...parsed, alive: isProcessAlive(parsed.pid) };
-  } catch {
-    return null;
-  }
+  return readPidLock(resolveInstancePaths(dataDir).lockFile);
 }
 
 export function acquireInstanceLock(dataDir, meta = {}) {
   const lockFile = resolveInstancePaths(dataDir).lockFile;
-  fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: 0o700 });
-  const payload = JSON.stringify({ pid: process.pid, ...meta, startedAt: new Date().toISOString() }) + '\n';
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.writeFileSync(lockFile, payload, { flag: 'wx', mode: 0o600 });
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        try {
-          const current = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-          if (current?.pid === process.pid) fs.rmSync(lockFile, { force: true });
-        } catch {}
-      };
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let existing = null;
-      try { existing = JSON.parse(fs.readFileSync(lockFile, 'utf8')); } catch {}
-      if (existing && existing.pid !== process.pid && isProcessAlive(existing.pid)) {
-        const ownerApp = existing.appDir
-          ? `, app ${existing.appDir}${existing.appVersion ? ` v${existing.appVersion}` : ''}`
-          : '';
-        throw new Error(
-          `Data directory ${dataDir} is already in use by another PiWeb process (PID ${existing.pid}${ownerApp}). ` +
-          'Stop the other process or run PiWeb from a separate directory.'
-        );
-      }
-      fs.rmSync(lockFile, { force: true });
-    }
-  }
-  throw new Error(`Failed to acquire lock for data directory ${dataDir}. Please try again.`);
+  return acquirePidLock(lockFile, meta, {
+    onBusy: existing => {
+      const ownerApp = existing.appDir
+        ? `, app ${existing.appDir}${existing.appVersion ? ` v${existing.appVersion}` : ''}`
+        : '';
+      throw new Error(
+        `Data directory ${dataDir} is already in use by another PiWeb process (PID ${existing.pid}${ownerApp}). ` +
+        'Stop the other process or run PiWeb from a separate directory.'
+      );
+    },
+    onFailure: () => {
+      throw new Error(`Failed to acquire lock for data directory ${dataDir}. Please try again.`);
+    },
+  });
 }
 
 export function verifyInstanceSchema(dataDir, { appVersion = '', schemaVersion = DATA_SCHEMA_VERSION } = {}) {

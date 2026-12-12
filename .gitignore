@@ -3,6 +3,7 @@ releases/
 runtime/
 current
 current.json
+.piweb-run/
 .deploy.lock
 piweb.config.json
 node_modules/

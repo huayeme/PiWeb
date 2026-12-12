@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
-import { writeJsonFileAtomic } from '../../core/json-store.mjs';
 import { createLogger } from '../../core/logger.mjs';
 import { createCustomProviders, isManagedProvider } from '../settings/custom-providers.mjs';
 
@@ -10,7 +9,6 @@ const authLog = createLogger('provider-auth');
 
 export function createProviderAuthService({
   agentDir,
-  configDir,
   modelsFile,
   ModelRuntime,
   getSessionRegistry,
@@ -22,33 +20,11 @@ export function createProviderAuthService({
 }) {
   const customProviders = createCustomProviders(modelsFile);
   const authFile = path.join(agentDir, 'auth.json');
-  const legacyAuthFile = path.join(configDir, 'auth.json');
-
-  // Credentials live where Pi itself keeps them (agent/auth.json), so Pi-native extensions and
-  // task sessions share them. Older builds wrote config/auth.json; merge it in once, then drop it.
-  function migrateAuth() {
-    let legacy;
-    try { legacy = JSON.parse(fs.readFileSync(legacyAuthFile, 'utf8')); }
-    catch { return; }
-    if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) return;
-    let current = {};
-    try { current = JSON.parse(fs.readFileSync(authFile, 'utf8')); } catch {}
-    if (!current || typeof current !== 'object' || Array.isArray(current)) current = {};
-    const merged = { ...legacy, ...current };
-    try {
-      if (Object.keys(merged).length) writeJsonFileAtomic(authFile, merged, { mode: 0o600, indent: 2 });
-      fs.rmSync(legacyAuthFile, { force: true });
-    } catch (error) {
-      authLog.error('auth-migration-failed', { message: error.message });
-    }
-  }
 
   function localConfig() {
     fs.mkdirSync(agentDir, { recursive: true });
     return { authPath: authFile, modelsPath: modelsFile };
   }
-
-  migrateAuth();
 
   let modelRuntimeCache = null;
   let modelsStamp = null;

@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { assertSignetCompatibility } from '../core/instance-config.mjs';
 import { createJsonStore, createSyncJsonStore } from '../core/json-store.mjs';
-import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from '../core/logger.mjs';
+import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext, setTraceEnabled } from '../core/logger.mjs';
 import { createRuntimeRegistry } from '../core/runtime-registry.mjs';
 import { createModuleHealth } from '../core/module-health.mjs';
 import { createSessionArchive } from '../features/chat/session-archive.mjs';
@@ -86,7 +86,7 @@ test('session-archive caches reads in memory and isolates caller mutations', asy
   assert.equal(second.has('mutated'), false);
 });
 
-test('logger attaches AsyncLocalStorage request context and gates debug by PIWEB_TRACE', async () => {
+test('logger attaches AsyncLocalStorage request context and gates debug by configured trace', async () => {
   const entries = [];
   const sink = {
     info: (_prefix, json) => entries.push(JSON.parse(json)),
@@ -108,8 +108,10 @@ test('logger attaches AsyncLocalStorage request context and gates debug by PIWEB
   assert.equal(entries[0].route, '/api/state');
   assert.equal(entries[0].event, 'loaded');
   assert.equal(entries[1].event, 'captured');
-  assert.equal(isTraceEnabled({ PIWEB_TRACE: '1' }), true);
-  assert.equal(isTraceEnabled({ PIWEB_TRACE: '0' }), false);
+  setTraceEnabled(true);
+  assert.equal(isTraceEnabled(), true);
+  setTraceEnabled(false);
+  assert.equal(isTraceEnabled(), false);
 });
 
 test('runtime registry aggregates subsystem metrics safely and runs all shutdown hooks', async () => {
@@ -214,7 +216,7 @@ test('PiChatConnection uses addEventListener so multiple listeners coexist on a 
   connB.dispose();
 });
 
-test('createSyncJsonStore, account-store, and appearance-store cache reads in memory', async t => {
+test('state stores cache reads and appearance always reads the configuration file', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-sync-store-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
 
@@ -235,7 +237,9 @@ test('createSyncJsonStore, account-store, and appearance-store cache reads in me
 
   const appearance = createAppearanceStore(dir);
   appearance.write({ theme: 'dark' });
-  assert.deepEqual(appearance.read(), { theme: 'dark' });
+  assert.deepEqual(appearance.read(), { theme: 'dark', style: 'bubble', sidebarCollapsed: false });
+  await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({ theme: 'light', style: 'bare' }));
+  assert.deepEqual(appearance.write({ sidebarCollapsed: true }), { theme: 'light', style: 'bare', sidebarCollapsed: true });
 });
 
 test('createClientTrace gates routine events unless debug trace is enabled, while reporting errors and slow renders', () => {

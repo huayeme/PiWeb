@@ -25,9 +25,10 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
 
   const dirs = () => state.dirs;
   const labels = () => state.labels;
+  const hiddenHistory = () => [...state.hiddenHistory];
   const workspaceIdFor = cwd => state.ids[cwd];
   const directoryForId = id => typeof id === 'string' && state.dirs.find(dir => workspaceIdFor(dir) === id);
-  const defaultCwd = () => state.current;
+  const defaultCwd = () => defaultWorkspace;
   const unavailableWorkspace = () => Object.assign(new Error(t('workspace.unavailable')), { status: 404 });
 
   function workspaceForRequest(url, panel) {
@@ -76,7 +77,21 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
       catch (error) { return json(res, { error: t('workspace.createFailed', { message: error.message }) }, 400); }
       if (!isWorkspaceDirectory(cwd)) return json(res, { error: t('workspace.missingPath', { path: cwd }) }, 400);
     }
-    json(res, { ok: true, workspaceId: registerDirectory(cwd) });
+    const workspaceId = registerDirectory(cwd);
+    if (state.hiddenHistory.includes(cwd)) {
+      update(next => { next.hiddenHistory = next.hiddenHistory.filter(dir => dir !== cwd); });
+    }
+    json(res, { ok: true, workspaceId });
+  }
+
+  async function hideHistory(req, res) {
+    const { dir } = await readJson(req);
+    if (typeof dir !== 'string' || !path.isAbsolute(dir)) {
+      return json(res, { error: t('workspace.historySaveFailed') }, 400);
+    }
+    const cwd = path.resolve(dir);
+    if (!state.hiddenHistory.includes(cwd)) update(next => { next.hiddenHistory.push(cwd); });
+    return json(res, { ok: true });
   }
 
   async function renameDir(req, res) {
@@ -96,13 +111,15 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     const { workspaceId } = await readJson(req);
     const dir = directoryForId(workspaceId);
     if (!dir) throw unavailableWorkspace();
-    update(next => removeWorkspaceDirectory(next, dir, defaultWorkspace));
+    if (dir === defaultWorkspace) return json(res, { error: t('workspace.configuredDefault') }, 409);
+    update(next => removeWorkspaceDirectory(next, dir));
     json(res, { ok: true });
   }
 
   return {
     dirs,
     labels,
+    hiddenHistory,
     workspaceIdFor,
     directoryForId,
     defaultCwd,
@@ -112,6 +129,7 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     suggest,
     browseDirs,
     addDir,
+    hideHistory,
     renameDir,
     removeDir,
   };

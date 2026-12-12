@@ -1,10 +1,9 @@
 import { t } from '../../shared/i18n.js';
-import { PiLocalPrefs } from '../core/local-prefs.js';
 
 // Owns the sidebar mobile drawer, desktop rail toggle, and drag/keyboard width resizer.
-export function createSidebarShell({ openButton, closeButton, backdrop, side, onCloseNav }) {
+export function createSidebarShell({ openButton, closeButton, backdrop, side, onCloseNav, appearance }) {
   const narrow = matchMedia('(max-width: 820px)');
-  let rail = PiLocalPrefs.get('pi-rail') === '1';
+  let rail = false;
 
   function syncRailHandle() {
     const handle = document.getElementById('side-resizer');
@@ -34,10 +33,15 @@ export function createSidebarShell({ openButton, closeButton, backdrop, side, on
 
   const setRail = value => {
     rail = value;
-    PiLocalPrefs.set('pi-rail', value ? '1' : '0');
     applyRail();
+    appearance.saveSidebar(value);
   };
 
+  appearance.onSidebarChange(value => {
+    if (rail === value) return;
+    rail = value;
+    applyRail();
+  });
   applyRail();
   narrow.addEventListener('change', applyRail);
 

@@ -15,34 +15,12 @@ node_ok() {
 }
 
 resolve_root() {
-  local arg_root= i=1
-  while ((i <= $#)); do
-    local a=${!i}
-    if [[ $a == --root && $((i + 1)) -le $# ]]; then
-      local next=$((i + 1))
-      arg_root=${!next}
-      break
-    elif [[ $a == --root=* ]]; then
-      arg_root=${a#--root=}
-      break
-    fi
-    ((i++))
-  done
-
-  if [[ -n $arg_root ]]; then
-    printf '%s\n' "$arg_root"
-  elif [[ -n ${PIWEB_ROOT:-} ]]; then
-    printf '%s\n' "$PIWEB_ROOT"
+  local parent_dir
+  parent_dir=$(dirname -- "$source_dir")
+  if [[ $(basename -- "$parent_dir") == releases && $(basename -- "$source_dir") == release.* ]]; then
+    dirname -- "$parent_dir"
   else
-    local parent_dir
-    parent_dir=$(dirname -- "$source_dir")
-    if [[ $(basename -- "$parent_dir") == releases ]]; then
-      dirname -- "$parent_dir"
-    elif [[ $(basename -- "$source_dir") == current ]]; then
-      printf '%s\n' "$parent_dir"
-    else
-      printf '%s\n' "$source_dir"
-    fi
+    printf '%s\n' "$source_dir"
   fi
 }
 
@@ -63,7 +41,13 @@ find_node_bin() {
   return 1
 }
 
-root=$(resolve_root "$@")
+case "${1:-}" in
+  ""|--status|--restart|--stop|--uninstall|--check-package|--help|-h) ;;
+  *) fail 'Configure PiWeb in piweb.config.json.' ;;
+esac
+(( $# <= 1 )) || fail 'Expected one action. Configure PiWeb in piweb.config.json.'
+
+root=$(resolve_root)
 node_bin=$(find_node_bin "$root" || true)
 
 if [[ -z $node_bin ]]; then

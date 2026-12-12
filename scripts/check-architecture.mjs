@@ -25,8 +25,7 @@ const isJs = file => /\.(?:m?js)$/.test(file);
 const backendFiles = [
   path.join(root, 'server.mjs'),
   path.join(root, 'deploy.mjs'),
-  path.join(root, 'deploy', 'service-host.mjs'),
-  ...['core', 'features', 'routes'].flatMap(dir => walk(path.join(root, dir), isJs)),
+  ...['core', 'deploy', 'features', 'routes'].flatMap(dir => walk(path.join(root, dir), isJs)),
 ];
 const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/gm;
 
@@ -189,8 +188,7 @@ if (fs.existsSync(jsconfigPath)) {
 const hostFiles = [
   path.join(root, 'server.mjs'),
   path.join(root, 'deploy.mjs'),
-  path.join(root, 'deploy', 'service-host.mjs'),
-  ...['core', 'features', 'routes', 'shared'].flatMap(dir => walk(path.join(root, dir), isJs)),
+  ...['core', 'deploy', 'features', 'routes', 'shared'].flatMap(dir => walk(path.join(root, dir), isJs)),
   ...publicFiles,
 ];
 const hardcodedExtensionRefRe = /['"`][^'"`]*(?:agent\/)?extensions\/[A-Za-z0-9._-]+[^'"`]*['"`]/g;
@@ -210,14 +208,18 @@ for (const file of hostFiles) {
   }
 }
 
-// 10. Feature and route modules must receive runtime paths via injection, never read PIWEB_DATA_DIR directly.
-for (const dir of ['features', 'routes']) {
-  for (const file of walk(path.join(root, dir), isJs)) {
-    const name = rel(file);
-    const source = fs.readFileSync(file, 'utf8');
-    if (/\bPIWEB_DATA_DIR\b/.test(source)) {
-      errors.push(`[path-injection] ${name} reads PIWEB_DATA_DIR directly; inject resolved paths from server.mjs instead`);
-    }
+// 10. Deployment settings come from the installation's JSON file.
+const overridePattern = /\b(?:env\s*(?:\.\s*(?:PORT|HOST)|\[\s*['"](?:PORT|HOST)['"]))|\bPIWEB_(?:ROOT|DATA_DIR|CWD|AGENT_DIR|MODELS_PATH|DIAGNOSTICS_LOG|DEPLOY_BACKEND|NO_AUTOSTART|TRACE|MEMORY_LIMIT_ACTIVE|UPDATE_(?:ROOT|DATA_DIR|MODE|LOCK_FILE|STATUS_FILE))\b/;
+for (const file of [...sourceFiles, path.join(root, 'deploy.sh'), path.join(root, 'deploy/systemd-exec.sh')]) {
+  const source = fs.readFileSync(file, 'utf8');
+  if (overridePattern.test(source)) {
+    errors.push(`[config-file] ${rel(file)} must read deployment configuration from piweb.config.json`);
+  }
+}
+
+for (const file of walk(path.join(root, 'public'), isJs)) {
+  if (/\blocalStorage\b/.test(fs.readFileSync(file, 'utf8'))) {
+    errors.push(`[config-file] ${rel(file)} must persist preferences through server configuration`);
   }
 }
 

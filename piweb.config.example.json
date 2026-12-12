@@ -1,5 +1,12 @@
 {
   "host": "127.0.0.1",
   "port": 5599,
-  "workspaceDir": "./workspace"
+  "dataDir": "./data",
+  "workspaceDir": "./workspace",
+  "backend": "auto",
+  "autostart": true,
+  "trace": false,
+  "secureCookies": false,
+  "trustedProxies": [],
+  "memoryLimitMiB": 0
 }

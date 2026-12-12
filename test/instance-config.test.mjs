@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   acquireInstanceLock,
+  initializeConfigFile,
   loadInstanceConfig,
   readActiveRelease,
   resolveAppRoot,
@@ -24,20 +25,20 @@ function makeTempDir(t) {
   return dir;
 }
 
-test('resolves green root directly from appDir, managed releases, current, or PIWEB_ROOT', t => {
+test('resolves green root directly from appDir, or a managed release', t => {
   const root = makeTempDir(t);
   assert.equal(resolveAppRoot(root, { env: {}, cwd: root }), path.resolve(root));
   assert.equal(resolveAppRoot(path.join(root, 'releases', 'release.0.2.0.abcd1234'), { env: {}, cwd: root }), path.resolve(root));
-  assert.equal(resolveAppRoot(path.join(root, 'current'), { env: {}, cwd: root }), path.resolve(root));
 
   const override = makeTempDir(t);
-  assert.equal(resolveAppRoot(root, { env: { PIWEB_ROOT: override }, cwd: root }), path.resolve(override));
+  assert.equal(resolveAppRoot(root, { env: { PIWEB_ROOT: override }, cwd: root }), path.resolve(root));
 
-  const cfg = loadInstanceConfig(root, { env: {}, cwd: root });
+  assert.throws(() => loadInstanceConfig(root), /Missing configuration/);
+  initializeConfigFile(root);
+  const cfg = loadInstanceConfig(root);
   assert.equal(cfg.appDir, path.resolve(root));
   assert.equal(cfg.rootDir, path.resolve(root));
   assert.equal(cfg.configPath, path.join(path.resolve(root), 'piweb.config.json'));
-  assert.equal(cfg.configExists, false);
   assert.equal(cfg.host, '127.0.0.1');
   assert.equal(cfg.port, 5599);
   assert.equal(cfg.dataDir, path.join(path.resolve(root), 'data'));
@@ -47,31 +48,36 @@ test('resolves green root directly from appDir, managed releases, current, or PI
   assert.equal(cfg.cookies.csrf, `csrf_${cfg.instanceId}`);
 });
 
-test('loads piweb.config.json from green root, fixes dataDir to root/data, and respects env overrides', t => {
+test('loads piweb.config.json from green root, uses only file settings even when environment values conflict', t => {
   const root = makeTempDir(t);
   const relDir = path.join(root, 'releases', 'release.0.2.0.12345678');
   fs.mkdirSync(relDir, { recursive: true });
   fs.writeFileSync(path.join(root, 'piweb.config.json'), JSON.stringify({
     host: '127.0.0.2',
     port: 5600,
-    dataDir: './ignored-legacy-data',
+    dataDir: './custom-data',
     workspaceDir: './projects',
   }));
 
   const cfg = loadInstanceConfig(relDir, { env: {}, cwd: root });
   assert.equal(cfg.rootDir, path.resolve(root));
-  assert.equal(cfg.configExists, true);
   assert.equal(cfg.host, '127.0.0.2');
   assert.equal(cfg.port, 5600);
-  assert.equal(cfg.dataDir, path.join(path.resolve(root), 'data'));
-  assert.equal(cfg.workspaceDir, path.join(path.resolve(root), 'data', 'projects'));
+  assert.equal(cfg.dataDir, path.join(path.resolve(root), 'custom-data'));
+  assert.equal(cfg.workspaceDir, path.join(path.resolve(root), 'custom-data', 'projects'));
 
-  const byEnv = loadInstanceConfig(relDir, { env: { PORT: '5700', HOST: '127.0.0.3' }, cwd: root });
-  assert.equal(byEnv.port, 5700);
-  assert.equal(byEnv.host, '127.0.0.3');
-
-  const ephemeral = loadInstanceConfig(relDir, { env: { PORT: '0' }, cwd: root });
-  assert.equal(ephemeral.port, 0);
+  const envData = path.join(makeTempDir(t), 'external-data');
+  const oldEnv = process.env;
+  process.env = {
+    ...oldEnv, PORT: '5700', HOST: '127.0.0.3', PIWEB_ROOT: envData,
+    PIWEB_DATA_DIR: envData, PIWEB_CWD: envData, PIWEB_AGENT_DIR: envData,
+    PIWEB_MODELS_PATH: envData, PIWEB_DIAGNOSTICS_LOG: envData,
+  };
+  try {
+    assert.deepEqual(loadInstanceConfig(relDir), cfg);
+  } finally {
+    process.env = oldEnv;
+  }
 });
 
 test('rejects invalid JSON or invalid port in piweb.config.json', t => {
@@ -85,31 +91,43 @@ test('rejects invalid JSON or invalid port in piweb.config.json', t => {
   assert.throws(() => loadInstanceConfig(root, opts), /Invalid port/);
 
   fs.writeFileSync(path.join(root, 'piweb.config.json'), JSON.stringify({ port: 0 }));
-  assert.throws(() => loadInstanceConfig(root, opts), /Invalid port/);
+  assert.equal(loadInstanceConfig(root).port, 0);
   for (const badPort of [true, false, null, '', '   ', [], [5599], ['5599'], {}, 1.5, '1.5']) {
     fs.writeFileSync(path.join(root, 'piweb.config.json'), JSON.stringify({ port: badPort }));
     assert.throws(() => loadInstanceConfig(root, opts), /Invalid port/, `expected rejection for port=${JSON.stringify(badPort)}`);
   }
   fs.writeFileSync(path.join(root, 'piweb.config.json'), JSON.stringify({ port: 5599 }));
-  assert.throws(() => loadInstanceConfig(root, { ...opts, env: { PORT: '' } }), /Invalid port/);
-  assert.throws(() => loadInstanceConfig(root, { ...opts, env: { PORT: '   ' } }), /Invalid port/);
-  assert.throws(() => loadInstanceConfig(root, { ...opts, env: { PORT: [] } }), /Invalid port/);
 });
 
-test('readActiveRelease, writeActiveRelease, and resolveLaunchEntry manage green release pointers cleanly', t => {
+test('readActiveRelease, writeActiveRelease, and resolveLaunchEntry use current.json as SSOT and roll back on symlink failure', t => {
   const root = makeTempDir(t);
   assert.equal(readActiveRelease(root), null);
   assert.equal(resolveLaunchEntry(root).serverScript, path.join(path.resolve(root), 'server.mjs'));
 
-  const rel = 'releases/release.0.3.0.aabbccdd';
-  const relDir = path.join(root, rel);
-  fs.mkdirSync(relDir, { recursive: true });
-  fs.writeFileSync(path.join(relDir, 'server.mjs'), '// v0.3.0\n');
+  const rel1 = 'releases/release.0.3.0.aabbccdd';
+  const rel1Dir = path.join(root, rel1);
+  fs.mkdirSync(rel1Dir, { recursive: true });
+  fs.writeFileSync(path.join(rel1Dir, 'server.mjs'), '// v0.3.0\n');
+
+  const rel2 = 'releases/release.0.4.0.eeff0011';
+  const rel2Dir = path.join(root, rel2);
+  fs.mkdirSync(rel2Dir, { recursive: true });
+  fs.writeFileSync(path.join(rel2Dir, 'server.mjs'), '// v0.4.0\n');
 
   assert.throws(() => writeActiveRelease(root, '../escape'), /Invalid release reference/);
-  writeActiveRelease(root, rel);
-  assert.deepEqual(readActiveRelease(root), { rel, dir: path.resolve(relDir) });
-  assert.equal(resolveLaunchEntry(root).serverScript, path.join(path.resolve(relDir), 'server.mjs'));
+  writeActiveRelease(root, rel1, { backend: 'managed' });
+  assert.deepEqual(readActiveRelease(root), { rel: rel1, dir: path.resolve(rel1Dir), backend: 'managed' });
+  assert.equal(resolveLaunchEntry(root).serverScript, path.join(path.resolve(rel1Dir), 'server.mjs'));
+
+  // If refreshing the POSIX convenience symlink fails mid-switch, current.json must roll back to rel1.
+  assert.throws(
+    () => writeActiveRelease(root, rel2, {
+      backend: 'systemd',
+      updateSymlink: () => { throw new Error('Simulated symlink EACCES'); },
+    }),
+    /Simulated symlink EACCES/
+  );
+  assert.deepEqual(readActiveRelease(root), { rel: rel1, dir: path.resolve(rel1Dir), backend: 'managed' });
 
   writeActiveRelease(root, null);
   assert.equal(readActiveRelease(root), null);
@@ -118,11 +136,12 @@ test('readActiveRelease, writeActiveRelease, and resolveLaunchEntry manage green
 
 test('service host restarts on restartNonce, auto-restarts on crash, and stops cleanly on stopNonce', { timeout: 15000 }, async t => {
   const root = makeTempDir(t);
+  initializeConfigFile(root);
   const eventsFile = path.join(root, 'events.log');
   const crashOnceFlag = path.join(root, 'crash-once.flag');
   const makeFakeServer = (label, { crashFirst = false } = {}) => `
     import fs from 'node:fs';
-    fs.appendFileSync(${JSON.stringify(eventsFile)}, ${JSON.stringify(label)} + ':start:' + process.env.PIWEB_UPDATE_MODE + '\\n');
+    fs.appendFileSync(${JSON.stringify(eventsFile)}, ${JSON.stringify(label)} + ':start' + '\\n');
     if (${JSON.stringify(crashFirst)} && !fs.existsSync(${JSON.stringify(crashOnceFlag)})) {
       fs.writeFileSync(${JSON.stringify(crashOnceFlag)}, '1');
       process.exit(2);
@@ -166,15 +185,15 @@ test('service host restarts on restartNonce, auto-restarts on crash, and stops c
   t.after(() => host.shutdown());
 
   // First boot crashes immediately with exit 2 -> host must automatically respawn it.
-  await waitForCount('v1:start:managed', 2);
+  await waitForCount('v1:start', 2);
 
-  const paths = resolveInstancePaths(path.join(root, 'data'));
+  const paths = loadInstanceConfig(root).paths;
   fs.mkdirSync(path.dirname(paths.restartNonceFile), { recursive: true });
   writeActiveRelease(root, rel2);
   fs.writeFileSync(paths.restartNonceFile, 'nonce-1\n');
 
   await waitForCount('v1:graceful', 1);
-  await waitForCount('v2:start:managed', 1);
+  await waitForCount('v2:start', 1);
 
   fs.writeFileSync(paths.stopNonceFile, 'stop-1\n');
   await exited;
@@ -199,6 +218,17 @@ test('every default writable runtime path stays inside WRITABLE_SUBDIRS', t => {
       assert.notEqual(path.dirname(value), paths.dataDir, `Path ${key} (${value}) must not write directly under dataDir root`);
     }
   }
+
+  // Ephemeral runtime state/locks/logs must live under data/run/, separate from persistent data/config/.
+  for (const runKey of [
+    'lockFile',
+    'updateLockFile',
+    'updateStatusFile',
+    'serviceLogFile',
+    'diagnosticsLog',
+  ]) {
+    assert.equal(path.dirname(paths[runKey]), paths.runDir, `${runKey} must live in data/run/`);
+  }
 });
 
 test('json-store reads fallback on ENOENT and writes atomically without leftover tmp files', t => {
@@ -215,9 +245,9 @@ test('json-store reads fallback on ENOENT and writes atomically without leftover
 
 test('instance lock blocks live duplicate processes (including cross-app) and cleans up stale locks', t => {
   const dir = makeTempDir(t);
-  const configDir = path.join(dir, 'config');
-  fs.mkdirSync(configDir, { recursive: true });
-  const lockFile = path.join(configDir, '.piweb.lock');
+  const runDir = path.join(dir, 'run');
+  fs.mkdirSync(runDir, { recursive: true });
+  const lockFile = path.join(runDir, '.piweb.lock');
   fs.writeFileSync(lockFile, JSON.stringify({ pid: 99999999 }) + '\n');
   const release = acquireInstanceLock(dir, { host: '127.0.0.1', port: 5599, appDir: '/home/user/piweb/releases/v0.2.0', appVersion: '0.2.0' });
   assert.equal(fs.existsSync(lockFile), true);
@@ -249,17 +279,17 @@ test('verifyInstanceSchema records metadata and refuses older apps opening newer
   assert.equal(upgraded.schemaVersion, DATA_SCHEMA_VERSION + 1);
 });
 
-test('instance lock stays inside dataDir/config and works when dataDir root is read-only', {
+test('instance lock stays inside dataDir/run and works when dataDir root is read-only', {
   skip: process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
     ? 'POSIX non-root permission check only'
     : false,
 }, t => {
   const dir = makeTempDir(t);
-  const configDir = path.join(dir, 'config');
-  fs.mkdirSync(configDir, { mode: 0o700 });
+  const runDir = path.join(dir, 'run');
+  fs.mkdirSync(runDir, { mode: 0o700 });
   fs.chmodSync(dir, 0o555);
   try {
-    const lockFile = path.join(configDir, '.piweb.lock');
+    const lockFile = path.join(runDir, '.piweb.lock');
     const release = acquireInstanceLock(dir, { host: '127.0.0.1', port: 5599 });
     assert.equal(fs.existsSync(lockFile), true);
     assert.equal(fs.existsSync(path.join(dir, '.piweb.lock')), false);
@@ -325,7 +355,7 @@ test('PiApi ignores legacy bare csrf cookie and discovers scoped csrf cookie bef
   ]);
 });
 
-test('server.mjs boots with PIWEB_ROOT and serves requests with a read-only dataDir root', {
+test('server.mjs boots with file configuration and serves requests with a read-only dataDir root', {
   skip: process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
     ? 'POSIX non-root permission check only'
     : false,
@@ -348,18 +378,14 @@ test('server.mjs boots with PIWEB_ROOT and serves requests with a read-only data
     fs.rmSync(rootDir, { recursive: true, force: true });
   });
 
-  const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:PI_|PIWEB_|SIGNET_)/i.test(name)));
-  child = spawn(process.execPath, [path.join(projectRoot, 'server.mjs')], {
-    cwd: projectRoot,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: {
-      ...baseEnv,
-      PIWEB_ROOT: rootDir,
-      HOST: '127.0.0.1',
-      PORT: '0',
-      SIGNET_BCRYPT_ROUNDS: '4',
-      SIGNET_COOKIE_SECURE: '0',
-    },
+  fs.copyFileSync(path.join(projectRoot, 'server.mjs'), path.join(rootDir, 'server.mjs'));
+  fs.copyFileSync(path.join(projectRoot, 'package.json'), path.join(rootDir, 'package.json'));
+  for (const name of ['node_modules', 'core', 'features', 'routes', 'shared', 'public']) {
+    fs.symlinkSync(path.join(projectRoot, name), path.join(rootDir, name), 'dir');
+  }
+  fs.writeFileSync(path.join(rootDir, 'piweb.config.json'), JSON.stringify({ port: 0 }));
+  child = spawn(process.execPath, [path.join(rootDir, 'server.mjs')], {
+    cwd: projectRoot, stdio: ['ignore', 'pipe', 'pipe'],
   });
 
   const origin = await new Promise((resolve, reject) => {
