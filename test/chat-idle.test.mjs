@@ -6,7 +6,7 @@ import {createSessionRegistry} from '../features/chat/session-registry.mjs';
 
 const cwd = '/fixture', grace = 10 * 60_000;
 
-function fixture({canReopen, closeBrowser} = {}) {
+function fixture({canReopen, onShutdown} = {}) {
   let time = 0;
   const disposed = [], closed = [], errors = [], managers = new Map();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
@@ -18,9 +18,7 @@ function fixture({canReopen, closeBrowser} = {}) {
     async buildSession(manager) {
       const id = manager.getSessionId();
       return {sessionId:id, sessionManager:manager, model:{id:'fixture'}, isIdle:true, subscribe:() => () => {},
-        get browserBusy() { return manager.browserBusy === true; },
-        get browserLastUsed() { return manager.browserLastUsed; },
-        async closeIdleBrowser() { await closeBrowser?.(id); closed.push(id); },
+        async shutdownExtensions() { await onShutdown?.(id); closed.push(id); },
         dispose:() => { assert.ok(closed.includes(id)); disposed.push(id); },
         async prompt(input) { started.resolve(); await finish.promise; manager.messages.push(input); }};
     },
@@ -121,26 +119,10 @@ test('idle cleanup preserves unfinished requests and chats that cannot yet be re
   assert.ok(f.registry.status('B'));
 });
 
-test('an unfinished browser action pins the chat independently of the reply', async () => {
-  const f = fixture();
-  const agent = await f.add('A');
-  agent.sessionManager.browserBusy = true;
-  await f.advance(2 * grace);
-  assert.deepEqual(f.closed, []);
-  assert.deepEqual(f.disposed, []);
-  agent.sessionManager.browserBusy = false;
-  agent.sessionManager.browserLastUsed = 2 * grace + 50;
-  await f.advance(grace + 49);
-  assert.deepEqual(f.closed, []);
-  await f.advance(1);
-  assert.deepEqual(f.closed, ['A']);
-  assert.deepEqual(f.disposed, ['A']);
-});
-
-test('a returning request waits for an in-progress browser close without losing the chat', async () => {
+test('a returning request waits for an in-progress extension shutdown without losing the chat', async () => {
   const entered = Promise.withResolvers(), leave = Promise.withResolvers();
   let closes = 0;
-  const f = fixture({closeBrowser:async () => { closes++; entered.resolve(); await leave.promise; }});
+  const f = fixture({onShutdown:async () => { closes++; entered.resolve(); await leave.promise; }});
   await f.add('A');
   const sweep = f.advance(grace);
   await entered.promise;
@@ -157,12 +139,12 @@ test('a returning request waits for an in-progress browser close without losing 
   assert.deepEqual(f.disposed, []);
 });
 
-test('a failed browser close keeps the chat live and can be retried', async () => {
+test('a failed extension shutdown keeps the chat live and can be retried', async () => {
   let tries = 0;
-  const f = fixture({closeBrowser:() => { if (++tries === 1) throw new Error('browser close failed'); }});
+  const f = fixture({onShutdown:() => { if (++tries === 1) throw new Error('extension shutdown failed'); }});
   await f.add('A');
   await f.advance(grace);
-  assert.equal(f.errors[0]?.message, 'browser close failed');
+  assert.equal(f.errors[0]?.message, 'extension shutdown failed');
   assert.deepEqual(f.disposed, []);
   assert.ok(f.registry.status('A'));
   await f.advance(30_000);

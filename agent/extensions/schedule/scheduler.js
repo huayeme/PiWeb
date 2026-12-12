@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { writeJsonFileAtomic } from '../../../core/json-store.mjs';
+import { writeJsonAtomic } from './atomic-write.js';
 import { config, normalizeSchedule, advanceSchedule, validateEvent } from './schedule.js';
 import { createRunStore } from './store.js';
 
@@ -13,7 +13,7 @@ export function createScheduler({ directory, execute, now = Date.now, interval =
   const file = path.join(directory, scheduleFile);
   let state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { tasks: [], pending: [] };
   const records = createRunStore(path.join(directory, runsDirectory));
-  const save = () => writeJsonFileAtomic(file, state, { mode: fileMode, trailingNewline: false });
+  const save = () => writeJsonAtomic(file, state, { mode: fileMode });
   if (state.active && !records.has(state.active.id)) records.put(state.active);
   for (const run of records.all()) {
     if (config.activeStatuses.includes(run.status)) {

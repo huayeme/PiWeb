@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import browserExtension from '../agent/extensions/browser/index.js';
-import { browserMetrics, closeIdleSessionBrowsers, ensureBrowserCapacity, getMaxOpenBrowsers, trackSessionBrowser } from '../core/browser-lifecycle.mjs';
+import browserExtension, { browserPoolMetrics, closeAllBrowsers } from '../agent/extensions/browser/index.js';
+import { startExtensionServices } from '../core/extension-services.mjs';
 import { assertSignetCompatibility } from '../core/instance-config.mjs';
 import { createJsonStore, createSyncJsonStore } from '../core/json-store.mjs';
 import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from '../core/logger.mjs';
@@ -274,9 +274,9 @@ test('assertSignetCompatibility passes for current node-signet and rejects outda
   );
 });
 
-test('browser tool close action untracks browser resource so tracked metrics do not leak', async () => {
-  const before = browserMetrics().tracked;
-  const manager = { getSessionId: () => 'browser-leak-test' };
+test('browser tool close action untracks browser resource in its own pool without leaking', async () => {
+  await closeAllBrowsers();
+  const before = browserPoolMetrics().tracked;
   const context = new EventEmitter();
   const page = Object.assign(new EventEmitter(), {
     isClosed: () => false,
@@ -295,17 +295,13 @@ test('browser tool close action untracks browser resource so tracked metrics do 
   const browser = { newContext: async () => context, close: async () => {} };
   browserExtension({ registerTool: value => { tool = value; }, on() {} }, { launch: async () => browser });
 
-  await tool.execute('t1', { action: 'open', url: 'https://example.test/' }, undefined, undefined, { sessionManager: manager });
-  assert.equal(browserMetrics().tracked, before + 1);
-  assert.equal(browserMetrics().open, 1);
+  await tool.execute('t1', { action: 'open', url: 'https://example.test/' }, undefined, undefined, {});
+  assert.equal(browserPoolMetrics().tracked, before + 1);
+  assert.equal(browserPoolMetrics().open, 1);
 
-  await tool.execute('t2', { action: 'close' }, undefined, undefined, { sessionManager: manager });
-  assert.equal(browserMetrics().tracked, before);
-  assert.equal(browserMetrics().open, 0);
-
-  // Calling closeIdleSessionBrowsers after self-close is a clean no-op.
-  await closeIdleSessionBrowsers(manager);
-  assert.equal(browserMetrics().tracked, before);
+  await tool.execute('t2', { action: 'close' }, undefined, undefined, {});
+  assert.equal(browserPoolMetrics().tracked, before);
+  assert.equal(browserPoolMetrics().open, 0);
 });
 
 test('bindRequestContext preserves AsyncLocalStorage fields for external EventEmitter callbacks', () => {
@@ -333,17 +329,15 @@ test('bindRequestContext preserves AsyncLocalStorage fields for external EventEm
   assert.equal(entries[0].totalMs, 2100);
 });
 
-test('sessionRegistry.invalidate closes idle browsers before disposing live sessions', async () => {
+test('sessionRegistry.invalidate shuts down extensions before disposing live sessions', async () => {
   const events = [];
   const registry = createSessionRegistry({
     buildSession: async manager => ({
       sessionId: manager.getSessionId(),
       isIdle: true,
-      browserBusy: false,
-      browserLastUsed: -Infinity,
       sessionManager: { getSessionId: () => manager.getSessionId(), getCwd: () => '/tmp', getSessionFile: () => '/tmp/s1.jsonl' },
       subscribe: () => () => events.push('unsubscribe'),
-      closeIdleBrowser: async () => { events.push('closeIdleBrowser'); },
+      shutdownExtensions: async () => { events.push('shutdownExtensions'); },
       dispose: () => { events.push('dispose'); },
     }),
     recentUnarchived: async () => ({ getSessionId: () => 's1' }),
@@ -358,7 +352,7 @@ test('sessionRegistry.invalidate closes idle browsers before disposing live sess
   registry.invalidate();
   await Promise.resolve();
 
-  assert.deepEqual(events, ['unsubscribe', 'closeIdleBrowser', 'dispose']);
+  assert.deepEqual(events, ['unsubscribe', 'shutdownExtensions', 'dispose']);
 });
 
 test('canReopenSession allows reclaiming completely blank unsaved chats while protecting unsaved entries', () => {
@@ -367,29 +361,30 @@ test('canReopenSession allows reclaiming completely blank unsaved chats while pr
   assert.equal(canReopenSession({ getSessionFile: () => missingFile, getEntries: () => [{ id: 'e1' }], getLeafId: () => 'e1' }), false);
 });
 
-test('ensureBrowserCapacity evicts oldest idle browser and rejects when all active browsers are busy', async () => {
-  assert.equal(getMaxOpenBrowsers({ PIWEB_MAX_BROWSERS: '3' }), 3);
-  assert.equal(getMaxOpenBrowsers({ PIWEB_MAX_BROWSERS: '0' }), 4);
+test('startExtensionServices skips missing extensions dir and discovers optional extension services dynamically', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-ext-services-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const errors = [];
 
-  const m1 = {}, m2 = {};
-  let open1 = true, open2 = true, busy1 = false, busy2 = true;
-  const closed = [];
-  const b1 = { active: () => open1, busy: () => busy1, lastUsed: 100, close: async () => { open1 = false; closed.push('b1'); } };
-  const b2 = { active: () => open2, busy: () => busy2, lastUsed: 200, close: async () => { open2 = false; closed.push('b2'); } };
-  const u1 = trackSessionBrowser(m1, b1);
-  const u2 = trackSessionBrowser(m2, b2);
-  try {
-    await ensureBrowserCapacity(null, { maxOpen: 2 });
-    assert.deepEqual(closed, ['b1']);
-    assert.equal(open1, false);
-    assert.equal(open2, true);
+  // Missing directory must not error.
+  const missing = await startExtensionServices({
+    extensionsDir: path.join(dir, 'does-not-exist'),
+    onError: (src, err) => errors.push({ src, err }),
+  });
+  assert.deepEqual(missing.names(), []);
+  assert.deepEqual(missing.metrics(), {});
+  assert.deepEqual(errors, []);
 
-    // When all open browsers are busy, exceeding capacity rejects.
-    open1 = true;
-    busy1 = true;
-    await assert.rejects(() => ensureBrowserCapacity(null, { maxOpen: 2 }), /Browser concurrency limit/);
-  } finally {
-    u1();
-    u2();
-  }
+  // Present extension with startService is started, monitored, and stopped cleanly.
+  const extDir = path.join(dir, 'demo');
+  await fs.mkdir(extDir, { recursive: true });
+  await fs.writeFile(
+    path.join(extDir, 'index.js'),
+    'export function startService({ dataDir }) { let stopped = false; return { metrics: () => ({ dataDir, stopped }), stop: () => { stopped = true; } }; }\n'
+  );
+  const services = await startExtensionServices({ extensionsDir: dir, onError: (src, err) => errors.push({ src, err }) });
+  assert.deepEqual(services.names(), ['demo']);
+  assert.equal(services.metrics().demo.stopped, false);
+  await services.stop();
+  assert.deepEqual(errors, []);
 });

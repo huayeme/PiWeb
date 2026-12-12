@@ -52,7 +52,7 @@ export function resolveInstancePaths(dataDir, { workspaceDir = undefined, env = 
     sessionStarsFile: path.join(configDir, 'session-stars.json'),
     modelsFile: resolveOptionalOverride(env.PIWEB_MODELS_PATH, root) ?? path.join(agentDir, 'models.json'),
     settingsFile: path.join(agentDir, 'settings.json'),
-    scheduleDataDir: path.join(agentDir, 'extensions', 'schedule', 'data'),
+    extensionsDir: path.join(agentDir, 'extensions'),
     uploadsDir: path.join(tmpDir, 'uploads'),
     voiceCacheDir: path.join(cacheDir, 'sensevoice'),
   });

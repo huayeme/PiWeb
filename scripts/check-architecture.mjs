@@ -183,6 +183,47 @@ if (fs.existsSync(jsconfigPath)) {
   }
 }
 
+// 9. Enforce strict bidirectional isolation between PiWeb host and Pi extensions (agent/extensions/*).
+//    - Extensions must be self-contained and removable: never import PiWeb host modules or sibling extensions.
+//    - PiWeb host modules must never statically import or hardcode paths to specific extensions.
+const extensionFiles = walk(path.join(root, 'agent', 'extensions'), isJs);
+for (const file of extensionFiles) {
+  const name = rel(file);
+  const parts = name.split('/');
+  const ownRoot = parts.slice(0, 3).join('/') + '/';
+  const source = fs.readFileSync(file, 'utf8');
+  for (const match of source.matchAll(importRe)) {
+    const spec = match[1] || match[2];
+    if (!spec || !spec.startsWith('.')) continue;
+    const resolved = rel(path.resolve(path.dirname(file), spec));
+    if (!resolved.startsWith(ownRoot)) {
+      errors.push(`[extension-boundary] ${name} imports outside its own extension directory ("${spec}" -> "${resolved}")`);
+    }
+  }
+}
+
+const hostFiles = [
+  path.join(root, 'server.mjs'),
+  ...['core', 'features', 'routes', 'shared'].flatMap(dir => walk(path.join(root, dir), isJs)),
+  ...publicFiles,
+];
+const hardcodedExtensionRefRe = /['"`][^'"`]*agent\/extensions\/[A-Za-z0-9._-]+[^'"`]*['"`]/g;
+for (const file of hostFiles) {
+  const name = rel(file);
+  const source = fs.readFileSync(file, 'utf8');
+  for (const match of source.matchAll(importRe)) {
+    const spec = match[1] || match[2];
+    if (!spec || !spec.startsWith('.')) continue;
+    const resolved = rel(path.resolve(path.dirname(file), spec));
+    if (resolved.startsWith('agent/extensions/')) {
+      errors.push(`[extension-boundary] PiWeb host ${name} must not import extension "${resolved}"`);
+    }
+  }
+  for (const match of source.matchAll(hardcodedExtensionRefRe)) {
+    errors.push(`[extension-boundary] PiWeb host ${name} hardcodes extension path ${match[0]}`);
+  }
+}
+
 if (errors.length) {
   console.error('Architecture check failed:');
   for (const error of errors) console.error(' - ' + error);

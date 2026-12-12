@@ -43,21 +43,6 @@
  */
 
 /**
- * @typedef {Object} RuntimeBrowserMetrics
- * @property {number} tracked
- * @property {number} open
- * @property {number} busy
- * @property {number} maxOpen
- */
-
-/**
- * @typedef {Object} RuntimeScheduleMetrics
- * @property {number} tasks
- * @property {number} pending
- * @property {boolean} running
- */
-
-/**
  * @typedef {Object} RuntimeVoiceMetrics
  * @property {boolean} busy
  * @property {boolean} workerRunning
@@ -71,8 +56,7 @@
  * @property {{ rss: number, heapUsed: number, heapTotal: number }} memory
  * @property {RuntimeSessionsMetrics} sessions
  * @property {RuntimeVoiceMetrics | null} voice
- * @property {RuntimeBrowserMetrics} browser
- * @property {RuntimeScheduleMetrics | null} schedule
+ * @property {Record<string, unknown>} [extensions]
  * @property {{ count: number, bytes: number }} uploads
  * @property {ModuleHealthStatus} modules
  */

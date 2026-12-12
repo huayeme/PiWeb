@@ -14,7 +14,7 @@ export function createSessionLifecycle({
 }) {
   const idleClosures = new Map();
 
-  const inUse = record => record.requests || record.session.isIdle !== true || tasks.busy(record) || record.session.browserBusy;
+  const inUse = record => record.requests || record.session.isIdle !== true || tasks.busy(record);
 
   function viewedSessionIds() {
     const connected = connectedPanels();
@@ -31,8 +31,8 @@ export function createSessionLifecycle({
     if (idleClosures.has(id)) return;
     const closing = Promise.resolve().then(async () => {
       if (!shouldStillClose()) return;
-      await record.session.closeIdleBrowser?.();
-      // A reconnect can reserve this chat while the browser is closing.
+      await record.session.shutdownExtensions?.('idle');
+      // A reconnect can reserve this chat while extensions are shutting down.
       if (!shouldStillClose() || !canReopen(record.session.sessionManager)) return;
       const binding = remember(record);
       if (getSelected() === record) onEvictSelected(binding);
@@ -73,8 +73,7 @@ export function createSessionLifecycle({
       if (idleClosures.has(id)) continue;
       if (viewed.has(id) || inUse(record)) { record.lastUsed = time; continue; }
       // A new conversation may still have no transcript. Don't discard its unsaved state.
-      const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff &&
-        (record.session.browserLastUsed ?? -Infinity) <= cutoff && !inUse(record);
+      const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff && !inUse(record);
       if (!stillIdle() || !canReopen(record.session.sessionManager)) continue;
       scheduleClose(id, record, stillIdle);
     }

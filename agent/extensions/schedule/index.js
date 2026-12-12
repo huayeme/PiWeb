@@ -1,10 +1,15 @@
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPiAdapter } from '../../../core/pi-adapter.mjs';
 import { createScheduler } from './scheduler.js';
 import { config } from './schedule.js';
 
-const { createAgentSession, createResourceLoader, SessionManager, getAgentDir } = createPiAdapter();
+const requireSdk = createRequire(import.meta.url);
+let sdkCache = null;
+function piSdk() {
+  if (!sdkCache) sdkCache = requireSdk(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent')));
+  return sdkCache;
+}
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDirectory = path.join(here, 'data');
 
@@ -44,9 +49,10 @@ function taskMessage(task, payload) {
 
 async function runTask(sessionsDirectory, task, payload, { signal } = {}) {
   signal?.throwIfAborted();
+  const { createAgentSession, DefaultResourceLoader, SessionManager, getAgentDir } = piSdk();
   const cwd = task.owner.cwd;
   const agentDir = getAgentDir();
-  const loader = createResourceLoader({ cwd, agentDir });
+  const loader = new DefaultResourceLoader({ cwd, agentDir });
   await loader.reload();
   const sessionManager = SessionManager.create(cwd, sessionsDirectory);
   const { session } = await createAgentSession({ cwd, agentDir, resourceLoader: loader, sessionManager });
@@ -70,7 +76,10 @@ async function runTask(sessionsDirectory, task, payload, { signal } = {}) {
     if (!error.sessionId) error.sessionId = session.sessionId;
     throw error;
   } finally {
-    try { await session.closeIdleBrowser?.(); } catch {}
+    try {
+      const runner = session.extensionRunner;
+      if (runner?.hasHandlers?.('session_shutdown')) await runner.emit({ type: 'session_shutdown', reason: 'exit' });
+    } catch {}
     session.dispose?.();
   }
 }
@@ -86,6 +95,14 @@ export function startScheduler(directory = dataDirectory) {
   }
   globalThis[REGISTRY].start();
   return globalThis[REGISTRY];
+}
+
+export function startService({ dataDir = dataDirectory } = {}) {
+  const worker = startScheduler(dataDir);
+  return {
+    metrics: () => worker.metrics(),
+    stop: () => worker.stop(),
+  };
 }
 
 function ownerOf(ctx) {

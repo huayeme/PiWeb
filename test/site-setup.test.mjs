@@ -967,7 +967,7 @@ for (const skip of [false, true]) {
     const agent = join(dir, 'agent');
     const schedule = join(agent, 'extensions', 'schedule');
     await mkdir(schedule, {recursive:true});
-    for (const name of ['index.js','schedule.js','scheduler.js','store.js','package.json']) {
+    for (const name of ['index.js','atomic-write.js','schedule.js','scheduler.js','store.js','package.json']) {
       await copyFile(join(root, 'agent', 'extensions', 'schedule', name), join(schedule, name));
     }
     let probes = 0;

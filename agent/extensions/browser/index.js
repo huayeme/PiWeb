@@ -1,11 +1,61 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import { ensureBrowserCapacity, trackSessionBrowser } from '../../../core/browser-lifecycle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(here, '.browsers');
 const MAX_UPLOAD_BYTES = 52428800;
+const DEFAULT_MAX_OPEN_BROWSERS = 4;
+const DEFAULT_IDLE_MS = 10 * 60_000;
+
+const POOL_KEY = Symbol.for('pi.extension.browser.pool');
+const pool = globalThis[POOL_KEY] ??= new Set();
+
+export function getMaxOpenBrowsers(env = process.env) {
+  const parsed = Number.parseInt(String(env?.PI_BROWSER_MAX_OPEN || env?.PIWEB_MAX_BROWSERS || ''), 10);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : DEFAULT_MAX_OPEN_BROWSERS;
+}
+
+export async function ensureBrowserCapacity(requester = null, { maxOpen = getMaxOpenBrowsers() } = {}) {
+  const active = [...pool].filter(item => item !== requester && item.active());
+  if (active.length < maxOpen) return;
+  const idle = active
+    .filter(item => !item.busy())
+    .sort((a, b) => (a.lastUsed ?? -Infinity) - (b.lastUsed ?? -Infinity));
+  let needed = active.length - maxOpen + 1;
+  for (const item of idle) {
+    if (needed <= 0) break;
+    try {
+      await item.close();
+      needed--;
+    } catch {}
+  }
+  const remaining = [...pool].filter(item => item !== requester && item.active()).length;
+  if (remaining >= maxOpen) {
+    throw new Error(`Browser concurrency limit reached (${maxOpen} active). Close an existing browser or try again later.`);
+  }
+}
+
+export function browserPoolMetrics() {
+  let open = 0;
+  let busy = 0;
+  for (const item of pool) {
+    if (item.active()) open++;
+    if (item.busy()) busy++;
+  }
+  return { tracked: pool.size, open, busy, maxOpen: getMaxOpenBrowsers() };
+}
+
+export async function closeAllBrowsers() {
+  await Promise.allSettled([...pool].map(item => item.close()));
+}
+
+export function startService() {
+  return {
+    metrics: () => browserPoolMetrics(),
+    stop: () => closeAllBrowsers(),
+  };
+}
 
 const mimeOf = file => ({".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".pdf":"application/pdf",".txt":"text/plain; charset=utf-8"})[path.extname(file).toLowerCase()] || "application/octet-stream";
 
@@ -47,14 +97,22 @@ async function launchBrowser() {
   return chromium.launch();
 }
 
-export default function browserExtension(pi, {launch = launchBrowser} = {}) {
+export default function browserExtension(pi, {launch = launchBrowser, idleMs = DEFAULT_IDLE_MS, maxOpen} = {}) {
   let browser, context, page, closing, queued = 0, queue = Promise.resolve(), nextTabId = 1;
   let lastUsed = -Infinity;
+  let idleTimer = null;
   const tabs = new Map();
-  const untrackers = new Set();
-  const untrackAll = () => {
-    for (const untrack of untrackers) untrack();
-    untrackers.clear();
+  const clearIdleTimer = () => {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  };
+  const scheduleIdleClose = () => {
+    clearIdleTimer();
+    if (!browser || queued > 0 || !Number.isFinite(idleMs) || idleMs <= 0) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (queued === 0 && browser) void close()?.catch(() => {});
+    }, idleMs);
+    idleTimer.unref?.();
   };
   const resource = {
     busy: () => queued > 0 || Boolean(closing),
@@ -79,14 +137,15 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
   }
 
   function close() {
+    clearIdleTimer();
     if (!closing && browser) {
       closing = Promise.resolve().then(async () => {
         await browser.close();
         browser = null; context = null; page = null; tabs.clear();
-        untrackAll();
+        pool.delete(resource);
       }).finally(() => { closing = null; });
     } else if (!browser) {
-      untrackAll();
+      pool.delete(resource);
     }
     return closing;
   }
@@ -95,8 +154,9 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
     if (closing) await closing;
     if (page && !page.isClosed()) return page;
     if (context) { page = await context.newPage(); return page; }
-    await ensureBrowserCapacity(resource);
+    await ensureBrowserCapacity(resource, maxOpen === undefined ? undefined : { maxOpen });
     browser = await launch();
+    pool.add(resource);
     context = await browser.newContext({ acceptDownloads: true });
     context.on('page', register);
     page = await context.newPage();
@@ -119,7 +179,7 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
     },
     async execute(_id, args, signal, _onUpdate, ctx) {
       const cwd = ctx?.cwd || process.cwd();
-      if (ctx?.sessionManager) untrackers.add(trackSessionBrowser(ctx.sessionManager, resource));
+      clearIdleTimer();
       queued++;
       const work = async () => {
         signal?.throwIfAborted();
@@ -182,7 +242,11 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
           return { content: [{ type: 'text', text: JSON.stringify({ tabId: tabId(p), url: p.url(), title: await p.title(), untrustedPageText: text.slice(0, 24000), truncated: text.length > 24000 }) }] };
         } finally { signal?.removeEventListener('abort', abort); }
       };
-      const result = queue.then(work).finally(() => { queued--; lastUsed = Date.now(); });
+      const result = queue.then(work).finally(() => {
+        queued--;
+        lastUsed = Date.now();
+        scheduleIdleClose();
+      });
       queue = result.catch(() => {});
       return result;
     },

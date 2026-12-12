@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { browserMetrics } from './core/browser-lifecycle.mjs';
+import { startExtensionServices } from './core/extension-services.mjs';
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
 import { acquireInstanceLock, assertSignetCompatibility, loadInstanceConfig } from './core/instance-config.mjs';
@@ -269,7 +269,6 @@ async function bootstrap() {
     releaseInstanceLock();
     process.exit(1);
   }
-  const schedule = await health.load('schedule', new URL('./agent/extensions/schedule/index.js', import.meta.url).href);
   fs.mkdirSync(paths.siteAuthDir, { recursive: true, mode: 0o700 });
   const signet = createSignet({
     dbPath: paths.siteAuthDb,
@@ -429,17 +428,20 @@ async function bootstrap() {
     console.error('[PiWeb] listen failed:', error.message);
   });
 
-  let scheduler, idleSweep, uploadSweep;
+  let extensionServices = null, idleSweep, uploadSweep;
   runtimeRegistry.register('sessions', { metrics: () => sessionRegistry.metrics(), shutdown: () => sessionRegistry.shutdown() });
   runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
-  runtimeRegistry.register('browser', { metrics: () => browserMetrics() });
-  runtimeRegistry.register('schedule', { metrics: () => scheduler?.metrics?.() ?? null, shutdown: () => scheduler?.stop?.() });
+  runtimeRegistry.register('extensions', {
+    metrics: () => extensionServices?.metrics() ?? {},
+    shutdown: () => extensionServices?.stop(),
+  });
 
-  server.listen(PORT, HOST, () => {
-    if (!health.failed('schedule')) {
-      try { scheduler = schedule.startScheduler(paths.scheduleDataDir); }
-      catch (error) { health.record('schedule', error); }
-    }
+  server.listen(PORT, HOST, async () => {
+    extensionServices = await startExtensionServices({
+      searchDirs: [paths.extensionsDir, path.join(DIR, 'agent', 'extensions')],
+      dataRoot: paths.extensionsDir,
+      onError: (source, error) => health.recordTransient(source, error),
+    });
     idleSweep = setInterval(async () => {
       try { await sessionRegistry.sweepIdle(); }
       catch (error) { health.recordTransient('sessionRegistry', error); }

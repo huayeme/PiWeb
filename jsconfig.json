@@ -12,7 +12,7 @@
   },
   "include": [
     "shared/*.js",
-    "core/browser-lifecycle.mjs",
+    "core/extension-services.mjs",
     "core/http-response.mjs",
     "core/instance-config.mjs",
     "core/instance-paths.mjs",

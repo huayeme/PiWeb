@@ -323,7 +323,7 @@ export function createSessionRegistry({
     if (existing?.session === agent) return existing;
     if (existing) {
       existing.unsubscribe();
-      Promise.resolve(existing.session.closeIdleBrowser?.()).catch(onRecoveryError);
+      Promise.resolve(existing.session.shutdownExtensions?.('replace')).catch(onRecoveryError);
       existing.session.dispose();
     }
     const previous = existing || [...chatPanels.values(), idleSelection].find(binding => binding?.sessionId === agent.sessionId);
@@ -451,7 +451,7 @@ export function createSessionRegistry({
     for (const record of records) {
       remember(record);
       record.unsubscribe();
-      Promise.resolve(record.session.closeIdleBrowser?.()).catch(onRecoveryError);
+      Promise.resolve(record.session.shutdownExtensions?.('reload')).catch(onRecoveryError);
       record.session.dispose();
     }
   }
@@ -529,7 +529,7 @@ export function createSessionRegistry({
     selectedSlot = idleSelection = null;
     await Promise.allSettled(records.map(async record => {
       try { record.unsubscribe?.(); } catch {}
-      try { await record.session.closeIdleBrowser?.(); } catch {}
+      try { await record.session.shutdownExtensions?.('exit'); } catch {}
       try { record.session.dispose?.(); } catch {}
     }));
   }

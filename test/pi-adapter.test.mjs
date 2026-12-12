@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createPiAdapter } from '../core/pi-adapter.mjs';
-import { closeIdleSessionBrowsers, sessionBrowserBusy } from '../core/browser-lifecycle.mjs';
 import { createSavedChat } from '../features/chat/new-chat.mjs';
 import { createSessionCommands } from '../features/chat/session-commands.mjs';
 
@@ -48,8 +47,7 @@ test('session, storage and model runtime interoperate without exposing SDK insta
     assert.equal(session.modelRuntime, runtime);
     assert.equal(session.sessionId, storage.getSessionId());
     assert.equal(session.isIdle, true);
-    assert.equal(session.browserBusy, false);
-    await session.closeIdleBrowser();
+    await session.shutdownExtensions();
     const unsubscribe = session.subscribe(() => {});
     unsubscribe();
     session.setSessionName('adapter regression');
@@ -84,7 +82,7 @@ test('Pi loads the bundled schedule extension through a deployment-style symlink
   assert.equal(extensions.length, 1);
 });
 
-test('the deployed browser extension shares its resource registry with the web process', async t => {
+test('Pi loads the bundled browser extension cleanly through a deployment-style symlink', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'piweb-browser-extension-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const extension = join(dir, 'browser.js');
@@ -94,13 +92,8 @@ test('the deployed browser extension shares its resource registry with the web p
   const {extensions, errors} = loader.getExtensions();
   assert.deepEqual(errors, []);
   const browser = extensions[0].tools.get('browser').definition;
-  const manager = {};
-  // The tabs action exercises the real extension loader without starting Chromium.
-  const pending = browser.execute('fixture', {action:'tabs'}, undefined, undefined, {sessionManager:manager});
-  assert.equal(sessionBrowserBusy(manager), true);
-  await pending;
-  assert.equal(sessionBrowserBusy(manager), false);
-  await closeIdleSessionBrowsers(manager);
+  const result = await browser.execute('fixture', {action:'tabs'}, undefined, undefined, {});
+  assert.deepEqual(JSON.parse(result.content[0].text), {tabs:[]});
 });
 
 test('web command list includes web actions and omits terminal-only commands', () => {

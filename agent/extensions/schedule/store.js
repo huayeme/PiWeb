@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { writeJsonFileAtomic } from '../../../core/json-store.mjs';
+import { writeJsonAtomic } from './atomic-write.js';
 
 const recordExtension = '.json';
 const fileMode = 0o600;
@@ -17,7 +17,7 @@ export function createRunStore(directory) {
   function put(record) {
     if (typeof record.id !== 'string' || !runIdPattern.test(record.id)) throw new Error('Invalid run record id');
     const file = path.join(directory, record.id + recordExtension);
-    writeJsonFileAtomic(file, record, { mode: fileMode, trailingNewline: false });
+    writeJsonAtomic(file, record, { mode: fileMode });
     records.set(record.id, structuredClone(record));
   }
   return {
