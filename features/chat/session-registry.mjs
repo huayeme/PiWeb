@@ -321,7 +321,11 @@ export function createSessionRegistry({
     }
     const existing = liveSessions.get(agent.sessionId);
     if (existing?.session === agent) return existing;
-    if (existing) { existing.unsubscribe(); existing.session.dispose(); }
+    if (existing) {
+      existing.unsubscribe();
+      Promise.resolve(existing.session.closeIdleBrowser?.()).catch(onRecoveryError);
+      existing.session.dispose();
+    }
     const previous = existing || [...chatPanels.values(), idleSelection].find(binding => binding?.sessionId === agent.sessionId);
     const record = tasks.attach({session:agent, sequence:previous?.sequence || 0, requests:0, lastUsed:now()});
     liveSessions.set(agent.sessionId, record);
@@ -440,13 +444,16 @@ export function createSessionRegistry({
   }
   function invalidate() {
     settingsVersion++;
-    for (const record of liveSessions.values()) {
-      remember(record);
-      record.unsubscribe(); record.session.dispose();
-    }
+    const records = [...liveSessions.values()];
     liveSessions.clear();
     clearCommandCaches();
     selectedSlot = idleSelection = null;
+    for (const record of records) {
+      remember(record);
+      record.unsubscribe();
+      Promise.resolve(record.session.closeIdleBrowser?.()).catch(onRecoveryError);
+      record.session.dispose();
+    }
   }
 
   const isArchived = async id => archivedLookup ? !!(await archivedLookup(id)) : false;

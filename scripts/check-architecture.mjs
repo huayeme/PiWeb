@@ -165,6 +165,24 @@ for (const file of backendFiles) {
   }
 }
 
+// 8. Validate jsconfig.json include paths so static JSDoc contracts never drift into stale entries.
+const jsconfigPath = path.join(root, 'jsconfig.json');
+if (fs.existsSync(jsconfigPath)) {
+  try {
+    const jsconfig = JSON.parse(fs.readFileSync(jsconfigPath, 'utf8'));
+    for (const pattern of jsconfig.include || []) {
+      if (pattern.includes('*')) {
+        const dir = path.join(root, path.dirname(pattern));
+        if (!fs.existsSync(dir)) errors.push(`[jsconfig] include directory missing: ${pattern}`);
+      } else if (!fs.existsSync(path.join(root, pattern))) {
+        errors.push(`[jsconfig] include file missing: ${pattern}`);
+      }
+    }
+  } catch (error) {
+    errors.push(`[jsconfig] invalid JSON: ${error.message}`);
+  }
+}
+
 if (errors.length) {
   console.error('Architecture check failed:');
   for (const error of errors) console.error(' - ' + error);

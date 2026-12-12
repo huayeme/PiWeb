@@ -9,7 +9,7 @@ import { browserMetrics } from './core/browser-lifecycle.mjs';
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
 import { acquireInstanceLock, assertSignetCompatibility, loadInstanceConfig } from './core/instance-config.mjs';
-import { createLogger, isTraceEnabled, runWithRequestContext } from './core/logger.mjs';
+import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createPromptLoader } from './core/prompt-loader.mjs';
@@ -198,7 +198,7 @@ sessionRegistry = createSessionRegistry({
   directory: paths.sessionsDir,
   attachmentDir: paths.uploadsDir,
   canReopen: canReopenSession,
-  onRecoveryError: error => console.error('[session-recovery]', error.message),
+  onRecoveryError: error => serverLog.error('session-recovery', { message: error?.message || String(error) }),
   onReady: record => {
     pushLog('session ready');
     console.log('[PiWeb]', record.session.model?.id, 'in', record.session.sessionManager.getCwd());
@@ -329,8 +329,8 @@ async function bootstrap() {
           });
         };
         if (trace) transfer('start');
-        res.once('finish', () => transfer('finish'));
-        res.once('close', () => { if (!res.writableFinished) transfer('aborted'); });
+        res.once('finish', bindRequestContext(() => transfer('finish')));
+        res.once('close', bindRequestContext(() => { if (!res.writableFinished) transfer('aborted'); }));
       }
       const writeHead = res.writeHead.bind(res);
       res.writeHead = (...args) => {
@@ -338,14 +338,14 @@ async function bootstrap() {
         if (!res.headersSent) res.setHeader('server-timing', `session;dur=${sessionMs.toFixed(1)}, app;dur=${Math.max(0, performance.now() - requestStarted - sessionMs).toFixed(1)}`);
         return writeHead(...args);
       };
-      res.once('finish', () => {
+      res.once('finish', bindRequestContext(() => {
         const totalMs = performance.now() - requestStarted;
         if (totalMs > 1500 && url.pathname !== '/api/events') {
           serverLog.warn('http-slow', {
             status: res.statusCode, totalMs: Math.round(totalMs), sessionMs: Math.round(sessionMs),
           });
         }
-      });
+      }));
 
       if (url.pathname === '/api/modules') {
         if (req.method !== 'GET') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET' });
@@ -399,13 +399,13 @@ async function bootstrap() {
       });
     } catch (error) {
       if (error?.code === 'MODULE_UNAVAILABLE') {
-        console.error('[PiWeb] module:', JSON.stringify({ requestId, route, module: error.module, message: error.message }));
+        serverLog.error('module-unavailable', { requestId, route, module: error.module, message: error.message });
         if (!res.headersSent) return json(res, { error: error.message, code: error.code, module: error.module }, 503);
         return res.end();
       }
       const status = error.status || error.statusCode;
       if (!status || status >= 500) {
-        console.error('[PiWeb] request:', JSON.stringify({ requestId, method: req.method, route, status: status || 500, message: error?.message || String(error) }), error);
+        serverLog.error('request-failed', { requestId, method: req.method, route, status: status || 500, message: error?.message || String(error) });
       }
       if (!res.headersSent) json(res, { error: error.message }, status || 500);
       else res.end();
@@ -414,7 +414,7 @@ async function bootstrap() {
 
   const server = http.createServer((req, res) => {
     dispatch(req, res).catch(error => {
-      console.error('[PiWeb] dispatch:', error);
+      serverLog.error('dispatch-failed', { message: error?.message || String(error) });
       if (!res.headersSent) res.writeHead(500).end();
       else res.end();
     });

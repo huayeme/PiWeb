@@ -1,5 +1,9 @@
 
 
+import { createLogger } from '../../core/logger.mjs';
+
+const modelListLog = createLogger('model-list');
+
 export const projectModel = m => ({
   id: m.id, name: m.name, provider: m.provider, reasoning: !!m.reasoning,
   input: Array.isArray(m.input) ? m.input : ['text'], contextWindow: m.contextWindow,
@@ -11,16 +15,15 @@ export const configuredModel = session => (session?.model?.id && session.model.i
 
 export function createSessionModels({sync, available, nameFor}) {
   return Object.freeze({
-
     async sync() {
-      const started=performance.now();
-      try {await sync();}
-      finally {console.info('[model-list]',JSON.stringify({phase:'sync',durationMs:Math.round(performance.now()-started)}));}
+      const started = performance.now();
+      try { await sync(); }
+      finally { modelListLog.info('sync', { durationMs: Math.round(performance.now() - started) }); }
     },
     async available() {
-      const started=performance.now();
-      try {return await available();}
-      finally {console.info('[model-list]',JSON.stringify({phase:'discovery',durationMs:Math.round(performance.now()-started)}));}
+      const started = performance.now();
+      try { return await available(); }
+      finally { modelListLog.info('discovery', { durationMs: Math.round(performance.now() - started) }); }
     },
 
     async project(session, models) {

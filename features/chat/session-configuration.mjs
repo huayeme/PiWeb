@@ -1,4 +1,6 @@
+import { createLogger } from '../../core/logger.mjs';
 import { t } from '../../core/i18n.mjs';
+const configLog = createLogger('model-switch');
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { validUserMember } from '../../core/member-identity.mjs';
 import { configuredModel } from './session-models.mjs';
@@ -125,11 +127,10 @@ export async function configureRuntime(record, { tasks, assertCurrent, kind, val
       const discoveryStarted = performance.now();
       const models = await discover();
       check();
-      console.info('[model-switch]', JSON.stringify({
-        phase: 'discovery',
+      configLog.info('discovery', {
         durationMs: Math.round(performance.now() - discoveryStarted),
         models: models.length,
-      }));
+      });
       const model = await match(value, models);
       if (!model) return null;
       stage = 'model';
@@ -138,12 +139,11 @@ export async function configureRuntime(record, { tasks, assertCurrent, kind, val
         await session.setModel(model, { persist: false });
         check();
       } finally {
-        console.info('[model-switch]', JSON.stringify({
-          phase: 'set-model',
+        configLog.info('set-model', {
           durationMs: Math.round(performance.now() - applyStarted),
           provider: model.provider,
           model: model.id,
-        }));
+        });
       }
     } else if (kind === 'thinking') {
       const levels = [...session.getAvailableThinkingLevels()];

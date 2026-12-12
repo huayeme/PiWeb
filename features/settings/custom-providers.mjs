@@ -1,7 +1,7 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { randomUUID, createHmac, randomBytes } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
+import { writeJsonFileAtomic } from '../../core/json-store.mjs';
 
 const prefix = 'piweb-custom-';
 export const isManagedProvider = id => /^piweb-custom-[0-9a-f-]{36}$/.test(id);
@@ -38,12 +38,7 @@ export function createCustomProviders(file) {
     }));
   }
   function writeConfig(config) {
-    fs.mkdirSync(path.dirname(file), {recursive:true, mode:0o700});
-    const temp = path.join(path.dirname(file), `.models-${randomUUID()}.tmp`);
-    try {
-      fs.writeFileSync(temp, JSON.stringify(config, null, 2) + '\n', {mode:0o600, flag:'wx'});
-      fs.renameSync(temp, file);
-    } finally { fs.rmSync(temp, {force:true}); }
+    writeJsonFileAtomic(file, config, { mode: 0o600, indent: 2 });
   }
   function save(body) {
     const config = read();

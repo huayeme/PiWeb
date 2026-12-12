@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import browserExtension from '../agent/extensions/browser/index.js';
+import { browserMetrics, closeIdleSessionBrowsers } from '../core/browser-lifecycle.mjs';
 import { assertSignetCompatibility } from '../core/instance-config.mjs';
 import { createJsonStore, createSyncJsonStore } from '../core/json-store.mjs';
-import { createLogger, isTraceEnabled, runWithRequestContext } from '../core/logger.mjs';
+import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from '../core/logger.mjs';
 import { createRuntimeRegistry } from '../core/runtime-registry.mjs';
 import { createModuleHealth } from '../core/module-health.mjs';
 import { createSessionArchive } from '../features/chat/session-archive.mjs';
+import { canReopenSession } from '../features/chat/session-files.mjs';
 import { createSessionRegistry } from '../features/chat/session-registry.mjs';
 import { createAccountStore } from '../features/settings/account-store.mjs';
 import { createAppearanceStore } from '../features/settings/appearance-store.mjs';
@@ -247,4 +251,97 @@ test('assertSignetCompatibility passes for current node-signet and rejects outda
     () => assertSignetCompatibility(() => ({ handle() {}, getUser() {} })),
     /npm ci/
   );
+});
+
+test('browser tool close action untracks browser resource so tracked metrics do not leak', async () => {
+  const before = browserMetrics().tracked;
+  const manager = { getSessionId: () => 'browser-leak-test' };
+  const context = new EventEmitter();
+  const page = Object.assign(new EventEmitter(), {
+    isClosed: () => false,
+    setDefaultTimeout() {},
+    setDefaultNavigationTimeout() {},
+    goto: async () => {},
+    url: () => 'https://example.test/',
+    title: async () => 'Example',
+    locator: () => ({ innerText: async () => 'Example' }),
+  });
+  context.newPage = async () => {
+    context.emit('page', page);
+    return page;
+  };
+  let tool;
+  const browser = { newContext: async () => context, close: async () => {} };
+  browserExtension({ registerTool: value => { tool = value; }, on() {} }, { launch: async () => browser });
+
+  await tool.execute('t1', { action: 'open', url: 'https://example.test/' }, undefined, undefined, { sessionManager: manager });
+  assert.equal(browserMetrics().tracked, before + 1);
+  assert.equal(browserMetrics().open, 1);
+
+  await tool.execute('t2', { action: 'close' }, undefined, undefined, { sessionManager: manager });
+  assert.equal(browserMetrics().tracked, before);
+  assert.equal(browserMetrics().open, 0);
+
+  // Calling closeIdleSessionBrowsers after self-close is a clean no-op.
+  await closeIdleSessionBrowsers(manager);
+  assert.equal(browserMetrics().tracked, before);
+});
+
+test('bindRequestContext preserves AsyncLocalStorage fields for external EventEmitter callbacks', () => {
+  const entries = [];
+  const sink = {
+    info: (_prefix, json) => entries.push(JSON.parse(json)),
+    warn: (_prefix, json) => entries.push(JSON.parse(json)),
+    error: (_prefix, json) => entries.push(JSON.parse(json)),
+  };
+  const logger = createLogger('http', { sink });
+  const emitter = new EventEmitter();
+
+  runWithRequestContext({ requestId: 'req-99', method: 'GET', route: '/api/state' }, () => {
+    emitter.once('finish', bindRequestContext(() => {
+      logger.warn('http-slow', { totalMs: 2100 });
+    }));
+  });
+
+  // Emit completely outside runWithRequestContext.
+  emitter.emit('finish');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].requestId, 'req-99');
+  assert.equal(entries[0].method, 'GET');
+  assert.equal(entries[0].route, '/api/state');
+  assert.equal(entries[0].totalMs, 2100);
+});
+
+test('sessionRegistry.invalidate closes idle browsers before disposing live sessions', async () => {
+  const events = [];
+  const registry = createSessionRegistry({
+    buildSession: async manager => ({
+      sessionId: manager.getSessionId(),
+      isIdle: true,
+      browserBusy: false,
+      browserLastUsed: -Infinity,
+      sessionManager: { getSessionId: () => manager.getSessionId(), getCwd: () => '/tmp', getSessionFile: () => '/tmp/s1.jsonl' },
+      subscribe: () => () => events.push('unsubscribe'),
+      closeIdleBrowser: async () => { events.push('closeIdleBrowser'); },
+      dispose: () => { events.push('dispose'); },
+    }),
+    recentUnarchived: async () => ({ getSessionId: () => 's1' }),
+    getCurrentCwd: () => '/tmp',
+    loadSession: async () => null,
+    reopenSession: async () => null,
+    archived: async () => false,
+    commandModels: { match: () => null },
+  });
+
+  await registry.openLiveSession({ getSessionId: () => 's1' }, '/tmp');
+  registry.invalidate();
+  await Promise.resolve();
+
+  assert.deepEqual(events, ['unsubscribe', 'closeIdleBrowser', 'dispose']);
+});
+
+test('canReopenSession allows reclaiming completely blank unsaved chats while protecting unsaved entries', () => {
+  const missingFile = path.join(os.tmpdir(), `piweb-nonexistent-${Date.now()}.jsonl`);
+  assert.equal(canReopenSession({ getSessionFile: () => missingFile, getEntries: () => [], getLeafId: () => null }), true);
+  assert.equal(canReopenSession({ getSessionFile: () => missingFile, getEntries: () => [{ id: 'e1' }], getLeafId: () => 'e1' }), false);
 });

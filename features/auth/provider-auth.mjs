@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
 import { writeJsonFileAtomic } from '../../core/json-store.mjs';
+import { createLogger } from '../../core/logger.mjs';
 import { createCustomProviders, isManagedProvider } from '../settings/custom-providers.mjs';
+
+const authLog = createLogger('provider-auth');
 
 export function createProviderAuthService({
   agentDir,
@@ -36,7 +39,7 @@ export function createProviderAuthService({
       if (Object.keys(merged).length) writeJsonFileAtomic(authFile, merged, { mode: 0o600, indent: 2 });
       fs.rmSync(legacyAuthFile, { force: true });
     } catch (error) {
-      console.error('[PiWeb] auth migration failed:', error.message);
+      authLog.error('auth-migration-failed', { message: error.message });
     }
   }
 
@@ -115,7 +118,7 @@ export function createProviderAuthService({
         return json(res, { ...saved, pending }, 200);
       } finally { savingCustomProviders = false; }
     } catch (error) {
-      if (!error.status) console.error('[PiWeb custom providers]', error.code || error.name);
+      if (!error.status) authLog.error('custom-provider-failed', { code: error.code || error.name });
       return json(res, { error: error.status ? error.message : t('custom.failed'), field: error.field }, error.status || 500);
     }
   }

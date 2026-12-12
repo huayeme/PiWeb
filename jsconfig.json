@@ -10,10 +10,22 @@
     "skipLibCheck": true
   },
   "include": [
-    "shared/contracts.js",
+    "shared/*.js",
+    "core/browser-lifecycle.mjs",
+    "core/http-response.mjs",
+    "core/instance-config.mjs",
+    "core/instance-paths.mjs",
     "core/json-store.mjs",
     "core/logger.mjs",
+    "core/module-health.mjs",
     "core/runtime-registry.mjs",
-    "core/browser-lifecycle.mjs"
+    "core/uploads-cleanup.mjs",
+    "features/chat/session-archive.mjs",
+    "features/chat/session-lifecycle.mjs",
+    "features/settings/account-store.mjs",
+    "features/settings/appearance-store.mjs",
+    "public/core/chat-connection.js",
+    "public/core/client-trace.js",
+    "public/core/viewport-layout.js"
   ]
 }

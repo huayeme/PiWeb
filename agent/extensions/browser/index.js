@@ -51,6 +51,11 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
   let browser, context, page, closing, queued = 0, queue = Promise.resolve(), nextTabId = 1;
   let lastUsed = -Infinity;
   const tabs = new Map();
+  const untrackers = new Set();
+  const untrackAll = () => {
+    for (const untrack of untrackers) untrack();
+    untrackers.clear();
+  };
   const resource = {
     busy: () => queued > 0 || Boolean(closing),
     active: () => Boolean(browser),
@@ -78,7 +83,10 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
       closing = Promise.resolve().then(async () => {
         await browser.close();
         browser = null; context = null; page = null; tabs.clear();
+        untrackAll();
       }).finally(() => { closing = null; });
+    } else if (!browser) {
+      untrackAll();
     }
     return closing;
   }
@@ -110,7 +118,7 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
     },
     async execute(_id, args, signal, _onUpdate, ctx) {
       const cwd = ctx?.cwd || process.cwd();
-      trackSessionBrowser(ctx?.sessionManager, resource);
+      if (ctx?.sessionManager) untrackers.add(trackSessionBrowser(ctx.sessionManager, resource));
       queued++;
       const work = async () => {
         signal?.throwIfAborted();

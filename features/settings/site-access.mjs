@@ -3,6 +3,9 @@ import path from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
 import { sendJson } from '../../core/http-response.mjs';
+import { createLogger } from '../../core/logger.mjs';
+
+const siteLog = createLogger('site-access');
 
 export function sendSiteJson(res, status, value, headers = {}) {
   return sendJson(res, value, status, headers);
@@ -52,7 +55,7 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
           models: rt.getModels(p.id).map(m => ({ id: m.id, name: m.name || m.id })),
         })).filter(p => p.models.length).sort((a, b) => a.name.localeCompare(b.name));
       } catch (error) {
-        console.error('[PiWeb] setup model catalog unavailable:', error.message);
+        siteLog.error('setup-catalog-unavailable', { message: error.message });
       }
       return sendSiteJson(res, 200, { complete, providers });
     }

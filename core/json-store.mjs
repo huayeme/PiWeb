@@ -12,10 +12,10 @@ function sleepSync(ms) {
   Atomics.wait(sleepBuffer, 0, 0, ms);
 }
 
-function renameSyncWithRetry(src, dest, retries = 4) {
+export function renameSyncWithRetry(src, dest, { retries = 4, rename = fs.renameSync } = {}) {
   for (let attempt = 0; ; attempt++) {
     try {
-      fs.renameSync(src, dest);
+      rename(src, dest);
       return;
     } catch (error) {
       if (attempt >= retries || !TRANSIENT_RENAME_CODES.has(error?.code)) throw error;

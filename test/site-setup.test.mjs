@@ -136,14 +136,15 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
     const chosen = dirs.dirs.filter(dir => dir.current);
     assert.deepEqual(chosen.map(row => [row.id,row.dir,row.label]), [[id,dir,expected]]);
     if (id === bId) {
-      const summary = chosen[0].sessions.find(row => row.id === session.sessionId);
+      assert.equal(chosen[0].sessions.find(row => row.id === session.sessionId), undefined, 'empty new chat is not persisted to sidebar');
+      const summary = chosen[0].sessions.find(row => row.id === 'search-b');
       assert.equal(summary.workspaceId, bId);
       assert.equal(summary.path, undefined);
       assert.equal(summary.cwd, undefined);
     }
   }
   assert.equal((await (await request('/api/dirs')).json()).current, aId, 'registration does not change the default');
-  return {aId, bId, sessionId:session.sessionId};
+  return {aId, bId, sessionId:'search-b', emptySessionId:session.sessionId};
 }
 
 function workspaceChromium() {
@@ -1140,10 +1141,12 @@ for (const skip of [false, true]) {
     assert.ok(secureLogin.headers.getSetCookie().length && secureLogin.headers.getSetCookie().every(cookie => /;\s*secure/i.test(cookie)));
     assert.equal((await afterRestart('/api/site/access')).status, 204);
     if (workspaces) {
-      const {aId,bId,sessionId} = workspaces;
+      const {aId,bId,sessionId,emptySessionId} = workspaces;
       const registry = JSON.parse(await readFile(join(dir, 'config', 'directories.json'), 'utf8'));
       assert.equal(registry.ids[join(dir, 'workspace')], aId);
       assert.equal(registry.ids[join(dir, '工作区 B + &')], bId);
+      const emptyAfterRestart = await afterRestart(workspaceRequest('/api/state', bId), {headers:{'x-chat-panel':'empty-bookmark','x-session-id':emptySessionId}});
+      assert.equal(emptyAfterRestart.status, 409, 'abandoned empty chat is not persisted across restart');
       const state = await (await afterRestart(workspaceRequest('/api/state', bId), {headers:{'x-chat-panel':'bookmark','x-session-id':sessionId}})).json();
       assert.equal(state.workspaceId, bId);
       assert.equal(state.sessionId, sessionId);

@@ -6,7 +6,6 @@ import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { isWorkspaceDirectory } from '../workspace/workspace-directories.mjs';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
 import { manageChat } from './chat-management.mjs';
-import { createSavedChat } from './new-chat.mjs';
 import { findMessageSnippet, searchText } from './session-search.mjs';
 import { createSlashCommandHandler } from './slash-commands.mjs';
 
@@ -40,6 +39,7 @@ export function createSessionApi({
     const allowedDirs = workspaces.dirs();
     return all
       .filter(s => allowedDirs.includes(path.resolve(s.cwd || defaultWorkspace)))
+      .filter(s => s.messageCount > 0 || sessionRegistry.status(s.id)?.streaming)
       .map(s => ({
         id: s.id,
         archived: archived.has(s.id),
@@ -270,7 +270,8 @@ export function createSessionApi({
     const cwd = sessionRegistry.readRequestContext().cwd;
     const id = workspaces.workspaceIdFor(cwd);
     if (workspaceId != null && workspaceId !== id) return json(res, { error: t('workspace.wrongTab') }, 409);
-    switchSession(await newSession(createSavedChat(SessionManager, cwd, sessionsDir), cwd));
+    // Keep a fresh chat in memory until the first message is sent so abandoned empty chats never persist.
+    switchSession(await newSession(SessionManager.create(cwd, sessionsDir), cwd));
     return json(res, { ok: true, workspaceId: id });
   }
 

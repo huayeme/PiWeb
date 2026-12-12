@@ -3,7 +3,10 @@ import path from 'node:path';
 
 export function canReopenSession(manager) {
   const file = manager.getSessionFile();
-  if (!file || !fs.existsSync(file)) return false;
+  if (!file || !fs.existsSync(file)) {
+    // A completely blank unsaved chat has nothing to lose and can be reclaimed once unviewed.
+    return (manager.getEntries?.().length ?? 0) === 0;
+  }
   // Pi opens the last stored entry as the leaf. Navigation alone can move the live
   // leaf to a different branch without writing to disk; don't discard that choice.
   return (manager.getEntries().at(-1)?.id ?? null) === manager.getLeafId();
@@ -25,7 +28,8 @@ export function createSessionFiles({index, archive, managers, directory, default
   async function reopen(current) {
     const cwd = current.getCwd?.() || getCurrentCwd();
     const file = current.getSessionFile?.();
-    return {manager: file ? managers.open(file, directory, cwd) : await recentUnarchived(cwd), cwd};
+    if (file && fs.existsSync(file)) return {manager: managers.open(file, directory, cwd), cwd};
+    return {manager: managers.create(cwd, directory), cwd};
   }
   return {recentUnarchived, load, reopen};
 }

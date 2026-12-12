@@ -10,6 +10,10 @@ export function getRequestContext() {
   return requestContext.getStore() || null;
 }
 
+export function bindRequestContext(fn) {
+  return AsyncLocalStorage.bind(fn);
+}
+
 export function isTraceEnabled(env = process.env) {
   const value = String(env?.PIWEB_TRACE || '').trim().toLowerCase();
   return value === '1' || value === 'true';

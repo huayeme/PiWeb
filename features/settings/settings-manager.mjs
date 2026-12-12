@@ -1,4 +1,5 @@
 import { t } from '../../core/i18n.mjs';
+import { renameSyncWithRetry } from '../../core/json-store.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -109,6 +110,7 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
 }
 
   function persist(changes) {
+    const rename = (src, dest) => renameSyncWithRetry(src, dest, { rename: io.renameSync.bind(io) });
     const prepared = [], committed = [];
     try {
       for (const [file, value] of changes) {
@@ -123,13 +125,13 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
           const bakTmp = `${piFile}.${crypto.randomUUID()}.bak-tmp`;
           try {
             io.writeFileSync(bakTmp, item.original, { flag: 'wx', mode: 0o600 });
-            io.renameSync(bakTmp, piFile + ".bak-PiWeb");
+            rename(bakTmp, piFile + ".bak-PiWeb");
             io.chmodSync(piFile + ".bak-PiWeb", 0o600);
           } catch {} finally {
             try { io.unlinkSync(bakTmp); } catch {}
           }
         }
-        io.renameSync(item.tmp, item.file);
+        rename(item.tmp, item.file);
         committed.push(item);
       }
     } catch (error) {
@@ -142,7 +144,7 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
             const rollbackTmp = `${item.file}.${crypto.randomUUID()}.tmp-PiWeb`;
             try {
               io.writeFileSync(rollbackTmp, item.original, { flag: 'wx', mode: 0o600 });
-              io.renameSync(rollbackTmp, item.file);
+              rename(rollbackTmp, item.file);
             } finally {
               try { io.unlinkSync(rollbackTmp); } catch {}
             }
