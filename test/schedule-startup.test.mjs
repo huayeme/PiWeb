@@ -3,8 +3,8 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {startScheduler} from '../agent/extensions/schedule/index.js';
-import {createScheduler} from '../agent/extensions/schedule/scheduler.js';
+import {startScheduler} from '../extensions/schedule/index.js';
+import {createScheduler} from '../extensions/schedule/scheduler.js';
 
 const temp = async t => {
   const directory = await mkdtemp(join(tmpdir(), 'piweb-schedule-'));

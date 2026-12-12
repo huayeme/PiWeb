@@ -64,7 +64,7 @@ export function loadInstanceConfig(projectDir, env = process.env) {
 
   const dataDir = env.PIWEB_DATA_DIR !== undefined
     ? parseDir(env.PIWEB_DATA_DIR, rootDir, 'PIWEB_DATA_DIR')
-    : data.dataDir !== undefined ? parseDir(data.dataDir, rootDir, 'piweb.config.json: dataDir') : rootDir;
+    : data.dataDir !== undefined ? parseDir(data.dataDir, rootDir, 'piweb.config.json: dataDir') : path.join(rootDir, 'data');
 
   const workspaceDir = env.PIWEB_CWD !== undefined
     ? parseDir(env.PIWEB_CWD, dataDir, 'PIWEB_CWD')

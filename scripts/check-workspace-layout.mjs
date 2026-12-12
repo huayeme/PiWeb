@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { SETTINGS } from '../features/settings/settings-schema.mjs';
 
 const origin = 'http://piweb.test';
-const extension = new URL('../agent/extensions/browser/', import.meta.url);
+const extension = new URL('../extensions/browser/', import.meta.url);
 const extensionBrowsers = fileURLToPath(new URL('.browsers', extension));
 if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined && existsSync(extensionBrowsers)) {
   process.env.PLAYWRIGHT_BROWSERS_PATH = extensionBrowsers;

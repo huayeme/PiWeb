@@ -37,7 +37,7 @@ Copy-Item piweb.config.example.json piweb.config.json
 {
   "host": "127.0.0.1",
   "port": 5599,
-  "dataDir": ".",
+  "dataDir": "./data",
   "workspaceDir": "./workspace"
 }
 ```
@@ -46,7 +46,7 @@ Copy-Item piweb.config.example.json piweb.config.json
 | --- | --- | --- |
 | `host` | 监听地址（仅本机访问保持 `127.0.0.1`） | `"127.0.0.1"` |
 | `port` | 监听端口（`1`–`65535`） | `5599` |
-| `dataDir` | 实例数据目录（存放配置、会话、凭据等；支持相对路径或绝对路径） | `"."`（当前项目目录） |
+| `dataDir` | 实例数据目录（存放配置、会话、凭据、扩展等；支持相对路径或绝对路径） | `"./data"` |
 | `workspaceDir` | 默认工作区目录（相对路径以 `dataDir` 为基准） | `"./workspace"` |
 
 > 不创建 `piweb.config.json` 也可直接启动，程序会使用上述默认值；若配置文件存在但格式或端口非法，程序会直接报错并拒绝启动。
@@ -101,7 +101,7 @@ sudo bash deploy.sh
 - 创建专用、无 sudo 权限的系统账号 `piweb`，安装到 `/opt/piweb`，安装依赖并启动验证 `piweb.service`。
 - 若 `/usr/bin` 没有兼容的 Node.js（≥ 22.19）和 npm，脚本会在 x86-64 或 arm64 上下载并校验 PiWeb 专用的 Node.js，不修改系统 Node（需能访问 npm 仓库和 nodejs.org；缺少 `curl`、`rsync` 等工具时会在安装前提示）。
 - 自动安装浏览器扩展的 Playwright、下载 Chromium 并试启动（需能访问 Playwright 下载源；若提示缺系统库，按 [Playwright 的系统依赖说明](https://playwright.dev/docs/browsers#install-system-dependencies)补齐后重试；脚本不会更改系统软件包）。升级时，主程序和浏览器扩展会复用当前版本中未变且兼容的依赖。
-- 权限隔离：`piweb` 的家目录是私有可写的 `/opt/piweb/home/`，与工作区 `/opt/piweb/workspace/` 和程序目录 `/opt/piweb/current/` 分开；安装根目录仍由 `root` 管理。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。
+- 权限隔离：`piweb` 的家目录是私有可写的 `/opt/piweb/home/`，实例数据统一存放在 `/opt/piweb/data/`，与只读程序目录 `/opt/piweb/current/` 分开；安装根目录仍由 `root` 管理。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。
 
 #### 常用运维命令（systemd）
 
@@ -113,7 +113,7 @@ sudo journalctl -u piweb.service -o cat -n 50 # 查看日志 / 获取安装码
 
 #### 内存上限（cgroup v2）
 
-在支持 cgroup v2 内存控制的 systemd 部署中，可在「设置 → 高级 → 内存上限（MiB）」填写数值（如 `512`，`0` 表示不限制）。保存不会立即重启服务，在下次启动时生效（含浏览器等子进程，不单独限制交换空间）。若上限过低导致无法进入设置，可在服务器上删除 `/opt/piweb/config/memory-limit` 后重启 `piweb.service`。
+在支持 cgroup v2 内存控制的 systemd 部署中，可在「设置 → 高级 → 内存上限（MiB）」填写数值（如 `512`，`0` 表示不限制）。保存不会立即重启服务，在下次启动时生效（含浏览器等子进程，不单独限制交换空间）。若上限过低导致无法进入设置，可在服务器上删除 `/opt/piweb/data/config/memory-limit` 后重启 `piweb.service`。
 
 #### 接入 HTTPS（Nginx 反向代理）
 
@@ -141,16 +141,18 @@ Nginx 不在同一台服务器上时，将 [deploy/nginx.conf](deploy/nginx.conf
 
 ## 数据目录结构
 
-每个实例的所有数据均存放在其 `dataDir` 下（默认即项目根目录；Linux 生产部署为 `/opt/piweb/`）：
+每个实例的所有数据均存放在其 `dataDir` 下（本机默认 `./data/`；Linux 生产部署统一为 `/opt/piweb/data/`）：
 
 | 路径 | 用途 |
 | --- | --- |
-| `piweb.config.json` | 本实例启动配置（端口、监听地址、数据与工作区路径） |
-| `config/` | 站点密码与登录库（`site-auth/signet.db`）、全局账户资料（`account.json`）、外观、工作区列表、会话索引/归档/星标 |
-| `sessions/` | 所有会话聊天记录 |
-| `agent/` | Pi 内核配置（独立于 `~/.pi`）：模型设置（`settings.json`）、自定义服务商（`models.json`）、凭据、系统提示词、技能与定时任务数据 |
-| `workspace/` | 默认工作区目录（项目提示词存放在各工作区的 `AGENTS.md`） |
-| `.cache/` / `.tmp/` | 本实例独立的语音模型缓存与临时上传目录 |
+| `piweb.config.json` | 本实例启动配置（端口、监听地址、数据与工作区路径，位于程序目录） |
+| `data/config/` | 站点密码与登录库（`site-auth/signet.db`）、全局账户资料（`account.json`）、外观、工作区列表、会话索引/归档/星标 |
+| `data/sessions/` | 所有会话聊天记录 |
+| `data/agent/` | Pi 内核目录（`PI_CODING_AGENT_DIR`，独立于 `~/.pi`）：模型设置（`settings.json`）、自定义服务商（`models.json`）、凭据、系统提示词、`skills/` 以及**唯一的扩展目录 `extensions/`** |
+| `data/workspace/` | 默认工作区目录（项目提示词存放在各工作区的 `AGENTS.md`） |
+| `data/.cache/` / `data/.tmp/` | 本实例独立的语音模型缓存与临时上传目录 |
+
+> 扩展按 Pi 官方规范统一存放在 `<dataDir>/agent/extensions/`，删掉对应子目录即可移除该扩展。本机开发如需启用仓库附带的默认扩展，可将根目录 `extensions/` 下的子目录复制到 `data/agent/extensions/`。
 
 ---
 
@@ -160,7 +162,7 @@ Nginx 不在同一台服务器上时，将 [deploy/nginx.conf](deploy/nginx.conf
 
 站内更新仅支持 systemd 部署，需服务器安装 [GitHub CLI](https://github.com/cli/cli#installation)（`gh`，无需登录）；更新日志可通过 `sudo journalctl -u 'piweb-update@*.service'` 查看。通过验活的历史版本保留在 `/opt/piweb/releases/`。
 
-> 回滚不回退运行数据。升级前请备份 `config/`、`sessions/`、`workspace/`、`agent/`（及 `home/`，若存在）。手工配置的同名 systemd 服务不会被脚本接管。
+> 回滚不回退运行数据。升级前请备份 `/opt/piweb/data/`（及 `/opt/piweb/home/`，若存在）。手工配置的同名 systemd 服务不会被脚本接管。
 
 ---
 

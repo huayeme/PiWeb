@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import browserExtension, { browserPoolMetrics, closeAllBrowsers } from '../agent/extensions/browser/index.js';
+import browserExtension, { browserPoolMetrics, closeAllBrowsers } from '../extensions/browser/index.js';
 import { startExtensionServices } from '../core/extension-services.mjs';
 import { assertSignetCompatibility } from '../core/instance-config.mjs';
 import { createJsonStore, createSyncJsonStore } from '../core/json-store.mjs';

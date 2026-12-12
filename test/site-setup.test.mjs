@@ -148,7 +148,7 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
 }
 
 function workspaceChromium() {
-  const extension = new URL('../agent/extensions/browser/', import.meta.url);
+  const extension = new URL('../extensions/browser/', import.meta.url);
   const localBrowsers = fileURLToPath(new URL('.browsers', extension));
   if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined && existsSync(localBrowsers)) process.env.PLAYWRIGHT_BROWSERS_PATH = localBrowsers;
   try {
@@ -968,7 +968,7 @@ for (const skip of [false, true]) {
     const schedule = join(agent, 'extensions', 'schedule');
     await mkdir(schedule, {recursive:true});
     for (const name of ['index.js','atomic-write.js','schedule.js','scheduler.js','store.js','package.json']) {
-      await copyFile(join(root, 'agent', 'extensions', 'schedule', name), join(schedule, name));
+      await copyFile(join(root, 'extensions', 'schedule', name), join(schedule, name));
     }
     let probes = 0;
     const provider = await listen(t, http.createServer(async (req, res) => {

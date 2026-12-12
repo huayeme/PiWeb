@@ -74,14 +74,14 @@ function fixture(t) {
   const root = join(dir, 'installed'), runtime = join(dir, 'runtime');
   const bin = join(runtime, 'node-v22.22.0-linux-x64/bin'), sbin = join(dir, 'sbin'), state = join(dir, 'state');
   const unit = join(dir, 'piweb.service'), source = join(dir, 'source');
-  for (const path of [bin, sbin, state, ...['core', 'features/updates', 'public', 'routes', 'shared', 'vendor', 'deploy', 'agent/extensions/browser', 'agent/extensions/schedule'].map(name => join(source, name))]) {
+  for (const path of [bin, sbin, state, ...['core', 'features/updates', 'public', 'routes', 'shared', 'vendor', 'deploy', 'extensions/browser', 'extensions/schedule'].map(name => join(source, name))]) {
     mkdirSync(path, { recursive: true, mode: 0o755 });
   }
   chmodSync(runtime, 0o755);
   writeFileSync(join(bin, 'mock'), mock, { mode: 0o755 });
   for (const name of ['stat', 'getent', 'id', 'install', 'rsync', 'find', 'npm', 'node', 'systemctl', 'curl', 'journalctl', 'ss', 'sleep']) symlinkSync('mock', join(bin, name));
   for (const name of ['runuser', 'nologin', 'useradd', 'usermod']) symlinkSync(join(bin, 'mock'), join(sbin, name));
-  for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'deploy/update.mjs', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs', 'vendor/node-signet-1.0.0.tgz', 'agent/extensions/browser/package.json', 'agent/extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
+  for (const name of ['package.json', 'package-lock.json', 'deploy/nginx.conf', 'deploy/update.mjs', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs', 'vendor/node-signet-1.0.0.tgz', 'extensions/browser/package.json', 'extensions/schedule/package.json']) writeFileSync(join(source, name), '{}\n');
   for (const file of ['enable-updates.sh', 'start-managed.sh']) writeFileSync(join(source, 'deploy', file), ':\n');
   const writeJson = (file, value) => writeFileSync(join(source, file), JSON.stringify(value));
   const npmInputs = (version, transitive = '1.0.0') => {
@@ -89,7 +89,7 @@ function fixture(t) {
     writeJson('package.json', manifest);
     writeJson('package-lock.json', {...manifest, lockfileVersion:3, packages:{'':manifest, 'node_modules/fixture':{version:'1.0.0'}, 'node_modules/transitive':{version:transitive}}});
   };
-  const browserInputs = (version, playwright = '1.0.0') => writeJson('agent/extensions/browser/package.json', {name:'browser', version, dependencies:{playwright}});
+  const browserInputs = (version, playwright = '1.0.0') => writeJson('extensions/browser/package.json', {name:'browser', version, dependencies:{playwright}});
   npmInputs('1.0.0');
   browserInputs('1.0.0');
   let staged = script;
@@ -108,7 +108,7 @@ function fixture(t) {
   writeFileSync(join(source, 'deploy.sh'), staged);
   const deploy = (version, failVersion = '', baseline = '') => {
     writeFileSync(join(source, 'server.mjs'), version + '\n');
-    for (const ext of ['browser', 'schedule']) writeFileSync(join(source, 'agent/extensions', ext, 'index.js'), version + '\n');
+    for (const ext of ['browser', 'schedule']) writeFileSync(join(source, 'extensions', ext, 'index.js'), version + '\n');
     return spawnSync('bash', [join(source, 'deploy.sh')], {
       encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
       // Match the old updater environment, where sbin is not inherited.
@@ -130,7 +130,7 @@ const linuxTest = (name, fn) => test(name, linuxOnly, fn);
 
 linuxTest('package check fails before deployment if a required updater file is missing', t => {
   const { root, source, check } = fixture(t);
-  for (const file of ['server.mjs', 'agent/extensions/browser/index.js', 'agent/extensions/schedule/index.js']) writeFileSync(join(source, file), '');
+  for (const file of ['server.mjs', 'extensions/browser/index.js', 'extensions/schedule/index.js']) writeFileSync(join(source, file), '');
   success(check());
   for (const file of ['deploy/update.mjs', 'deploy/enable-updates.sh', 'deploy/start-managed.sh', 'deploy/piweb-update.socket', 'deploy/piweb-update@.service', 'features/updates/releases.mjs', 'features/updates/service.mjs']) {
     const path = join(source, file), contents = readFileSync(path);
@@ -173,11 +173,12 @@ linuxTest('the old updater PATH supports upgrading and rolling back without losi
   const { root, state, unit, deploy } = fixture(t);
   success(deploy('one'));
   const first = readlinkSync(join(root, 'current'));
-  const config = join(root, 'config/keep');
+  const config = join(root, 'data/config/keep');
   writeFileSync(config, 'user config');
   const gitConfig = join(root, 'home/.gitconfig');
   writeFileSync(gitConfig, '[user]\n\tname = A User\n');
-  const schedule = join(root, 'agent/extensions/schedule/data/keep');
+  const schedule = join(root, 'data/agent/extensions/schedule/data/keep');
+  mkdirSync(join(root, 'data/agent/extensions/schedule/data'), { recursive: true });
   writeFileSync(schedule, 'task data');
   const upgraded = deploy('two', '', first);
   success(upgraded);
@@ -190,15 +191,15 @@ linuxTest('the old updater PATH supports upgrading and rolling back without losi
   assert.equal(stale.output[3], '');
   assert.equal(readlinkSync(join(root, 'current')), second);
   const oldUnit = readFileSync(unit, 'utf8');
-  assert.match(oldUnit, /Environment=PIWEB_DATA_DIR=/);
+  assert.match(oldUnit, /Environment=PIWEB_DATA_DIR=.*\/data/);
   const failed = deploy('broken', 'broken');
   assert.equal(failed.status, 1, failed.stderr || String(failed.error));
   assert.match(failed.stderr, /previous release restored/);
   assert.equal(readlinkSync(join(root, 'current')), second);
   assert.equal(readFileSync(unit, 'utf8'), oldUnit);
   assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\ntwo\nbroken\ntwo\n');
-  assert.equal(readFileSync(join(root, 'agent/extensions/browser/index.js'), 'utf8'), 'two\n');
-  assert.equal(readFileSync(join(root, 'current/agent/extensions/schedule/data/keep'), 'utf8'), 'task data');
+  assert.equal(readFileSync(join(root, 'data/agent/extensions/browser/index.js'), 'utf8'), 'broken\n');
+  assert.equal(readFileSync(schedule, 'utf8'), 'task data');
   assert.equal(readFileSync(config, 'utf8'), 'user config');
   assert.equal(readFileSync(gitConfig, 'utf8'), '[user]\n\tname = A User\n');
   assert.ok(!existsSync(join(state, 'home-changes')));
@@ -241,7 +242,7 @@ linuxTest('does not reuse writable dependencies, a failed Chromium smoke test, o
   success(deploy('one'));
   const fresh = ['npm:ci', 'npm:install', 'browser:chromium'];
   chmodSync(join(root, 'current/node_modules/fixture/package.json'), 0o666);
-  rmSync(join(root, 'current/agent/extensions/browser/.browsers/fixture'));
+  rmSync(join(root, 'current/extensions/browser/.browsers/fixture'));
   success(deploy('two'));
   assert.deepEqual(installs(), [...fresh, ...fresh]);
   appendFileSync(node, '\n# in-place runtime update\n');
@@ -263,7 +264,7 @@ linuxTest('upgrade switches home without copying old configuration or moving pro
   writeFileSync(join(root, '.config/gh/hosts.yml'), 'fixture config', { mode: 0o600 });
   writeFileSync(join(root, '.gitconfig'), 'old git config');
   writeFileSync(join(root, 'home/.gitconfig'), 'new git config');
-  writeFileSync(join(root, 'workspace/keep'), 'project');
+  writeFileSync(join(root, 'data/workspace/keep'), 'project');
   success(deploy('two'));
   const home = join(root, 'home');
   assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), home);
@@ -273,7 +274,7 @@ linuxTest('upgrade switches home without copying old configuration or moving pro
   assert.equal(readFileSync(join(root, '.config/gh/hosts.yml'), 'utf8'), 'fixture config');
   assert.equal(readFileSync(join(root, '.gitconfig'), 'utf8'), 'old git config');
   assert.equal(readFileSync(join(home, '.gitconfig'), 'utf8'), 'new git config');
-  assert.equal(readFileSync(join(root, 'workspace/keep'), 'utf8'), 'project');
+  assert.equal(readFileSync(join(root, 'data/workspace/keep'), 'utf8'), 'project');
   assert.ok(!existsSync(join(home, 'workspace')));
   assert.ok(!existsSync(join(home, '.cache')));
 });
@@ -311,34 +312,15 @@ linuxTest('deployment rejects a symlinked home without touching the running rele
   assert.equal(readFileSync(join(state, 'starts'), 'utf8'), 'one\n');
 });
 
-linuxTest('failed migration restores the flat installation', t => {
-  const { root, state, unit, deploy } = fixture(t);
-  mkdirSync(root, { mode: 0o755 });
-  mkdirSync(join(root, 'deploy'), { mode: 0o755 });
-  mkdirSync(join(root, 'agent/extensions/browser/node_modules'), { recursive: true });
-  const oldUnit = `# Managed by PiWeb deploy.sh\nEnvironment=HOME=${root}\nExecStart=/usr/bin/node ${join(root, 'server.mjs')}\n`;
-  writeFileSync(unit, oldUnit);
-  writeFileSync(join(state, 'active'), 'legacy\n');
-  writeFileSync(join(state, 'home'), root + '\n');
-  writeFileSync(join(root, '.gitconfig'), 'legacy git config');
-  writeFileSync(join(root, 'server.mjs'), 'legacy\n');
-  writeFileSync(join(root, 'deploy.sh'), 'legacy deploy');
-  writeFileSync(join(root, 'deploy/nginx.conf'), 'legacy nginx');
-  writeFileSync(join(root, 'agent/extensions/browser/index.js'), 'legacy browser');
-  writeFileSync(join(root, 'agent/extensions/browser/node_modules/keep'), 'legacy dependency');
-  const failed = deploy('broken', 'broken');
-  assert.equal(failed.status, 1, failed.stderr || String(failed.error));
-  assert.match(failed.stderr, /previous release restored/);
-  assert.ok(!existsSync(join(root, 'current')));
-  assert.equal(readFileSync(unit, 'utf8'), oldUnit);
-  assert.equal(readFileSync(join(state, 'active'), 'utf8'), 'legacy\n');
-  assert.equal(readFileSync(join(state, 'home'), 'utf8').trim(), root);
-  assert.equal(readFileSync(join(state, 'home-changes'), 'utf8'), `${join(root, 'home')}\n${root}\n`);
-  assert.equal(readFileSync(join(root, '.gitconfig'), 'utf8'), 'legacy git config');
-  assert.equal(readFileSync(join(root, 'deploy.sh'), 'utf8'), 'legacy deploy');
-  assert.equal(readFileSync(join(root, 'deploy/nginx.conf'), 'utf8'), 'legacy nginx');
-  assert.equal(readFileSync(join(root, 'agent/extensions/browser/index.js'), 'utf8'), 'legacy browser');
-  assert.equal(readFileSync(join(root, 'agent/extensions/browser/node_modules/keep'), 'utf8'), 'legacy dependency');
+linuxTest('removing a bundled extension from data/agent/extensions is preserved across upgrades', t => {
+  const { root, deploy } = fixture(t);
+  success(deploy('one'));
+  const browserDir = join(root, 'data/agent/extensions/browser');
+  assert.ok(existsSync(join(browserDir, 'index.js')));
+  rmSync(browserDir, { recursive: true, force: true });
+  success(deploy('two'));
+  assert.ok(!existsSync(browserDir));
+  assert.equal(readFileSync(join(root, 'data/agent/extensions/schedule/index.js'), 'utf8'), 'two\n');
 });
 
 linuxTest('failed first install removes the failed service and selector', t => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import browserExtension, { browserPoolMetrics, closeAllBrowsers, getMaxOpenBrowsers } from '../agent/extensions/browser/index.js';
+import browserExtension, { browserPoolMetrics, closeAllBrowsers, getMaxOpenBrowsers } from '../extensions/browser/index.js';
 
 function fixture({ goto = () => {}, onClose = () => {}, idleMs = 60_000, maxOpen } = {}) {
   const context = new EventEmitter();

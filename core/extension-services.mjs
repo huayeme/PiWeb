@@ -3,51 +3,41 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /**
- * Discovers optional background services exported by installed Pi extensions.
+ * Discovers optional background services exported by installed Pi extensions
+ * inside the single canonical `<dataDir>/agent/extensions/` directory.
  * Extensions are completely optional and removable; missing directories or
  * extensions without `startService` are silently skipped.
  */
 export async function startExtensionServices({
   extensionsDir = '',
-  searchDirs = null,
-  dataRoot = extensionsDir,
   onError = (_source, _error) => {},
 } = {}) {
   const active = new Map();
-  const dirs = [];
-  for (const dir of (searchDirs || [extensionsDir])) {
-    if (!dir) continue;
-    const resolved = path.resolve(dir);
-    if (!dirs.includes(resolved)) dirs.push(resolved);
-  }
-  const discovered = new Map();
-  for (const dir of dirs) {
-    let entries = [];
+  let entries = [];
+  if (extensionsDir) {
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs.readdir(extensionsDir, { withFileTypes: true });
     } catch (error) {
       if (error?.code !== 'ENOENT') onError('extensions', error);
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.') || discovered.has(entry.name)) continue;
-      const entryFile = path.join(dir, entry.name, 'index.js');
-      try {
-        await fs.access(entryFile);
-        discovered.set(entry.name, entryFile);
-      } catch {}
     }
   }
 
-  for (const [name, entryFile] of discovered) {
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    const entryFile = path.join(extensionsDir, entry.name, 'index.js');
+    try {
+      await fs.access(entryFile);
+    } catch {
+      continue;
+    }
     try {
       const mod = await import(pathToFileURL(entryFile).href);
       if (typeof mod?.startService !== 'function') continue;
-      const dataDir = path.join(dataRoot || path.dirname(path.dirname(entryFile)), name, 'data');
+      const dataDir = path.join(extensionsDir, entry.name, 'data');
       const service = await mod.startService({ dataDir });
-      if (service) active.set(name, service);
+      if (service) active.set(entry.name, service);
     } catch (error) {
-      onError(`extension:${name}`, error);
+      onError(`extension:${entry.name}`, error);
     }
   }
 

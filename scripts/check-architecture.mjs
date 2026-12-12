@@ -24,7 +24,7 @@ const isJs = file => /\.(?:m?js)$/.test(file);
 // 1. Backend modules must never import from public/.
 const backendFiles = [
   path.join(root, 'server.mjs'),
-  ...['core', 'features', 'routes', 'agent'].flatMap(dir => walk(path.join(root, dir), isJs)),
+  ...['core', 'features', 'routes', 'extensions'].flatMap(dir => walk(path.join(root, dir), isJs)),
 ];
 const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/gm;
 
@@ -183,14 +183,14 @@ if (fs.existsSync(jsconfigPath)) {
   }
 }
 
-// 9. Enforce strict bidirectional isolation between PiWeb host and Pi extensions (agent/extensions/*).
+// 9. Enforce strict bidirectional isolation between PiWeb host and Pi extensions (extensions/*).
 //    - Extensions must be self-contained and removable: never import PiWeb host modules or sibling extensions.
 //    - PiWeb host modules must never statically import or hardcode paths to specific extensions.
-const extensionFiles = walk(path.join(root, 'agent', 'extensions'), isJs);
+const extensionFiles = walk(path.join(root, 'extensions'), isJs);
 for (const file of extensionFiles) {
   const name = rel(file);
   const parts = name.split('/');
-  const ownRoot = parts.slice(0, 3).join('/') + '/';
+  const ownRoot = parts.slice(0, 2).join('/') + '/';
   const source = fs.readFileSync(file, 'utf8');
   for (const match of source.matchAll(importRe)) {
     const spec = match[1] || match[2];
@@ -207,7 +207,7 @@ const hostFiles = [
   ...['core', 'features', 'routes', 'shared'].flatMap(dir => walk(path.join(root, dir), isJs)),
   ...publicFiles,
 ];
-const hardcodedExtensionRefRe = /['"`][^'"`]*agent\/extensions\/[A-Za-z0-9._-]+[^'"`]*['"`]/g;
+const hardcodedExtensionRefRe = /['"`][^'"`]*(?:agent\/)?extensions\/[A-Za-z0-9._-]+[^'"`]*['"`]/g;
 for (const file of hostFiles) {
   const name = rel(file);
   const source = fs.readFileSync(file, 'utf8');
@@ -215,7 +215,7 @@ for (const file of hostFiles) {
     const spec = match[1] || match[2];
     if (!spec || !spec.startsWith('.')) continue;
     const resolved = rel(path.resolve(path.dirname(file), spec));
-    if (resolved.startsWith('agent/extensions/')) {
+    if (resolved.startsWith('extensions/') || resolved.startsWith('agent/extensions/')) {
       errors.push(`[extension-boundary] PiWeb host ${name} must not import extension "${resolved}"`);
     }
   }

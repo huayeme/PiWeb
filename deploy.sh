@@ -3,6 +3,7 @@ set -Eeuo pipefail
 umask 022
 
 root=/opt/piweb
+data=$root/data
 home=$root/home
 account=piweb
 unit=piweb.service
@@ -30,7 +31,7 @@ check_package() {
     [[ -f $file ]] || fail "Incomplete release: ${file#"$source_dir/"} is missing."
   done
   for ext in "${bundled_extensions[@]}"; do
-    for file in "$source_dir/agent/extensions/$ext/"{*.js,package.json,index.js}; do
+    for file in "$source_dir/extensions/$ext/"{*.js,package.json,index.js}; do
       [[ -f $file ]] || fail "Incomplete release: ${file#"$source_dir/"} is missing."
     done
   done
@@ -283,7 +284,7 @@ else
 fi
 
 # The browser extension has a separate dependency set and Chromium build.
-browser_path=agent/extensions/browser
+browser_path=extensions/browser
 browser_stage=$stage/browser
 browser_run() (
   cd "$browser_stage" || exit 1
@@ -300,7 +301,7 @@ check_browser() {
   '
 }
 reuse_browser() {
-  [[ -n $previous ]] && trusted_path "$previous/agent" && trusted_path "$previous/agent/extensions" \
+  [[ -n $previous ]] && trusted_path "$previous/extensions" \
     && trusted_path "$previous/$browser_path" && trusted_path "$previous/$browser_path/package.json" \
     && same_package_inputs "$previous/$browser_path" "$source_dir/$browser_path" browser \
     && trusted_tree "$previous/$browser_path/node_modules" && trusted_tree "$previous/$browser_path/.browsers" || return 1
@@ -338,20 +339,25 @@ if [[ -f $source_dir/README.md ]]; then install -m 0644 "$source_dir/README.md" 
 mkdir "$release/node_modules"
 rsync -rlt --safe-links "$npm_tree/" "$release/node_modules/"
 for ext in "${bundled_extensions[@]}"; do
-  install -d -m 0755 "$release/agent/extensions/$ext"
-  install -m 0644 "$source_dir/agent/extensions/$ext/"{*.js,package.json} "$release/agent/extensions/$ext/"
+  install -d -m 0755 "$release/extensions/$ext"
+  install -m 0644 "$source_dir/extensions/$ext/"{*.js,package.json} "$release/extensions/$ext/"
 done
 for dir in node_modules .browsers; do
-  mkdir "$release/agent/extensions/browser/$dir"
-  rsync -rlt --safe-links "$browser_stage/$dir/" "$release/agent/extensions/browser/$dir/"
+  mkdir "$release/extensions/browser/$dir"
+  rsync -rlt --safe-links "$browser_stage/$dir/" "$release/extensions/browser/$dir/"
 done
 
+if [[ ! -e $data && ! -L $data ]]; then
+  install -d -m 0700 -o "$account" -g "$group" "$data"
+fi
+[[ ! -L $data && -d $data ]] || fail "Invalid data directory: $data"
+as_piweb test -w "$data" || fail "Not writable by $account: $data"
 for dir in config sessions workspace agent .cache .tmp; do
-  if [[ ! -e $root/$dir && ! -L $root/$dir ]]; then
-    install -d -m 0700 -o "$account" -g "$group" "$root/$dir"
+  if [[ ! -e $data/$dir && ! -L $data/$dir ]]; then
+    install -d -m 0700 -o "$account" -g "$group" "$data/$dir"
   fi
-  [[ ! -L $root/$dir && -d $root/$dir ]] || fail "Invalid data directory: $root/$dir"
-  as_piweb test -w "$root/$dir" || fail "Not writable by $account: $root/$dir"
+  [[ ! -L $data/$dir && -d $data/$dir ]] || fail "Invalid data directory: $data/$dir"
+  as_piweb test -w "$data/$dir" || fail "Not writable by $account: $data/$dir"
 done
 if [[ ! -e $home && ! -L $home ]]; then
   install -d -m 0700 -o "$account" -g "$group" "$home"
@@ -359,15 +365,22 @@ fi
 [[ ! -L $home && -d $home && -z $(find "$home" -maxdepth 0 -perm /077 -print) ]] \
   && as_piweb bash -c '[[ -O $1 && -r $1 && -w $1 && -x $1 ]]' _ "$home" \
   || fail "Unsafe home directory: $home"
-extensions=$root/agent/extensions
-as_piweb bash -eu -c '
-  for dir in "$1" "$1/browser" "$1/schedule" "$1/schedule/data"; do
-    [[ ! -L $dir ]] || exit 1
-    mkdir -p -- "$dir"
-  done
-' _ "$extensions" || fail "Invalid bundled extension directories: $extensions"
-ln -sT -- "$extensions/schedule/data" "$release/agent/extensions/schedule/data"
-ln -sT -- "$root/.cache" "$release/.cache"
+
+# Extensions live strictly in $data/agent/extensions/ (Pi's canonical agentDir/extensions).
+# Fresh installs seed the bundled extensions; upgrades update only extensions the user kept.
+extensions=$data/agent/extensions
+fresh_extensions=0
+if [[ ! -e $extensions && ! -L $extensions ]]; then
+  fresh_extensions=1
+  as_piweb mkdir -p -- "$extensions"
+fi
+[[ ! -L $extensions && -d $extensions ]] || fail "Invalid extensions directory: $extensions"
+for ext in "${bundled_extensions[@]}"; do
+  if ((fresh_extensions)) || [[ -d $extensions/$ext && ! -L $extensions/$ext ]]; then
+    as_piweb mkdir -p -- "$extensions/$ext"
+    as_piweb rsync -rt --exclude 'data/' "$release/extensions/$ext/" "$extensions/$ext/"
+  fi
+done
 chmod 0755 "$release"
 
 cat >"$stage/$unit" <<UNIT
@@ -385,11 +398,11 @@ Environment=HOME=$home
 Environment=PATH=$node_bin:/usr/bin:/bin
 Environment=HOST=127.0.0.1
 Environment=PORT=$port
-Environment=PIWEB_DATA_DIR=$root
+Environment=PIWEB_DATA_DIR=$data
 Environment=PIWEB_UPDATE_SOCKET=/run/piweb-update/control.sock
 Environment=PIWEB_UPDATE_STATUS=$root/updates/status.json
 Environment=SIGNET_COOKIE_SECURE=1
-Environment=PIWEB_DIAGNOSTICS_LOG=$root/config/client-diagnostics.log
+Environment=PIWEB_DIAGNOSTICS_LOG=$data/config/client-diagnostics.log
 Delegate=memory
 OOMPolicy=stop
 ExecStart=/usr/bin/bash $current/deploy/start-managed.sh $node_bin/node $current/server.mjs
@@ -432,14 +445,6 @@ if [[ $previous_home == "$root" ]]; then
 fi
 link_entry root "$root/deploy.sh" "$current/deploy.sh"
 link_entry root "$root/deploy/nginx.conf" "$current/deploy/nginx.conf"
-for ext in "${bundled_extensions[@]}"; do
-  for file in "$release/agent/extensions/$ext/"{*.js,package.json}; do
-    link_entry "$account" "$extensions/$ext/${file##*/}" "$current/agent/extensions/$ext/${file##*/}"
-  done
-done
-for dir in node_modules .browsers; do
-  link_entry "$account" "$extensions/browser/$dir" "$current/agent/extensions/browser/$dir"
-done
 selector_touched=1
 switch_current "releases/$release_id"
 unit_touched=1

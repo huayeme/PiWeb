@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/agent/extensions/browser/.browsers
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/extensions/browser/.browsers
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Install Chromium for tests
-        working-directory: agent/extensions/browser
+        working-directory: extensions/browser
         run: |
           npm install --no-package-lock --ignore-scripts --omit=dev --no-audit --no-fund
           node node_modules/playwright/cli.js install --with-deps chromium

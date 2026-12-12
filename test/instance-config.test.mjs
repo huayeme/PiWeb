@@ -22,8 +22,8 @@ test('loads defaults when piweb.config.json is absent', t => {
   assert.equal(cfg.configExists, false);
   assert.equal(cfg.host, '127.0.0.1');
   assert.equal(cfg.port, 5599);
-  assert.equal(cfg.dataDir, path.resolve(dir));
-  assert.equal(cfg.workspaceDir, path.join(path.resolve(dir), 'workspace'));
+  assert.equal(cfg.dataDir, path.join(path.resolve(dir), 'data'));
+  assert.equal(cfg.workspaceDir, path.join(path.resolve(dir), 'data', 'workspace'));
   assert.match(cfg.instanceId, /^[0-9a-f]{8}$/);
   assert.equal(cfg.cookies.session, `sid_${cfg.instanceId}`);
   assert.equal(cfg.cookies.csrf, `csrf_${cfg.instanceId}`);

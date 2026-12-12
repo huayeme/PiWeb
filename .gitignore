@@ -1,10 +1,7 @@
-
 .cache/
 .tmp/
-
-
+data/
 node_modules/
-
 
 config/*
 !config/.gitkeep
@@ -14,15 +11,11 @@ sessions/
 /workspace/
 server.log
 *.log
-
-
 *.log.*
 
-
 .runtime/
-agent/*
-!agent/extensions/
-agent/extensions/browser/.browsers/
-agent/extensions/schedule/data/
+extensions/browser/.browsers/
+extensions/browser/node_modules/
+extensions/schedule/data/
 piweb.config.json
 .piweb.lock

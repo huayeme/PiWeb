@@ -438,8 +438,7 @@ async function bootstrap() {
 
   server.listen(PORT, HOST, async () => {
     extensionServices = await startExtensionServices({
-      searchDirs: [paths.extensionsDir, path.join(DIR, 'agent', 'extensions')],
-      dataRoot: paths.extensionsDir,
+      extensionsDir: paths.extensionsDir,
       onError: (source, error) => health.recordTransient(source, error),
     });
     idleSweep = setInterval(async () => {

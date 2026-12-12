@@ -74,7 +74,7 @@ test('Pi loads the bundled schedule extension through a deployment-style symlink
   const dir = await mkdtemp(join(tmpdir(), 'piweb-extension-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const extension = join(dir, 'schedule.js');
-  if (!await linkExtension(fileURLToPath(new URL('../agent/extensions/schedule/index.js', import.meta.url)), extension, t)) return;
+  if (!await linkExtension(fileURLToPath(new URL('../extensions/schedule/index.js', import.meta.url)), extension, t)) return;
   const loader = createPiAdapter().createResourceLoader({cwd:dir, agentDir:dir, additionalExtensionPaths:[extension]});
   await loader.reload();
   const {extensions, errors} = loader.getExtensions();
@@ -86,7 +86,7 @@ test('Pi loads the bundled browser extension cleanly through a deployment-style 
   const dir = await mkdtemp(join(tmpdir(), 'piweb-browser-extension-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const extension = join(dir, 'browser.js');
-  if (!await linkExtension(fileURLToPath(new URL('../agent/extensions/browser/index.js', import.meta.url)), extension, t)) return;
+  if (!await linkExtension(fileURLToPath(new URL('../extensions/browser/index.js', import.meta.url)), extension, t)) return;
   const loader = createPiAdapter().createResourceLoader({cwd:dir, agentDir:dir, additionalExtensionPaths:[extension]});
   await loader.reload();
   const {extensions, errors} = loader.getExtensions();
