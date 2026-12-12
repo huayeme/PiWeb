@@ -85,3 +85,5 @@ const voiceJobs = createVoiceJobs({
 });
 export const startVoiceJob = voiceJobs.start;
 export const watchVoiceJob = voiceJobs.watch;
+export const shutdownVoice = () => recognize.close();
+export const voiceRuntimeInfo = () => ({ busy: voiceJobs.busy, workerRunning: recognize.running(), ready, preparing });

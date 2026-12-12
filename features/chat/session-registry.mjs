@@ -40,7 +40,7 @@ export function createSessionRegistry({
   let selectedSlot = null, idleSelection = null;
 
   const isCurrent = record => liveSessions.get(record?.session?.sessionId) === record;
-  const { subscribe, disconnect, write, broadcast, sendFor, connectedPanels } = createSessionEvents({
+  const { subscribe, disconnect, write, broadcast, sendFor, closeAll, clientCount, connectedPanels } = createSessionEvents({
     initialClients, touchPanel, isCurrent, now,
     panelBinding: panel => chatPanels.get(panel),
   });
@@ -533,15 +533,41 @@ export function createSessionRegistry({
     if (context) bindPanel(context.panel, context.slot, {onlyIfAbsent:true});
   }
 
+  async function shutdown() {
+    closeAll();
+    const pending = [...idleClosures.values()];
+    if (pending.length) await Promise.allSettled(pending);
+    const records = [...liveSessions.values()];
+    liveSessions.clear();
+    chatPanels.clear();
+    selectedSlot = idleSelection = null;
+    await Promise.allSettled(records.map(async record => {
+      try { record.unsubscribe?.(); } catch {}
+      try { await record.session.closeIdleBrowser?.(); } catch {}
+      try { record.session.dispose?.(); } catch {}
+    }));
+  }
+
+  function metrics() {
+    let busySessions = 0;
+    for (const record of liveSessions.values()) if (tasks.busy(record)) busySessions++;
+    return {
+      liveSessions: liveSessions.size,
+      busySessions,
+      panels: chatPanels.size,
+      sseClients: clientCount(),
+    };
+  }
+
   return {
     // Queries and commands.
     readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId,
     readSettingsContext, managementOperations, commandOperations, captureOperationIdentity,
-    readCommands, clearCommandCaches, readModels, configuration, configure,
+    readCommands, clearCommandCaches, readModels, configuration, configure, metrics,
     // Event delivery and attachments.
     subscribe, disconnect, write, broadcast, notify, deliver, openDeliveredFile, uploadInput,
     // Session lifecycle.
-    assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle,
+    assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle, shutdown,
     hasBusySessions: () => [...liveSessions.values()].some(record => tasks.busy(record)),
     newSession, openLiveSession, switchSession, ensureDefaultSession, rebuildSession, resolve, invalidate,
     get selected() { return selectedSlot; },

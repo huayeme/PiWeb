@@ -72,7 +72,9 @@ export function createSessionIndex(directory, cacheFile = null) {
     if (!restored) { restored = true; await restore(); }
     const names = (await fs.readdir(directory).catch(e=>{if(e.code==='ENOENT')return [];throw e;})).filter(n=>n.endsWith('.jsonl'));
     const present = new Set(names);
-    for (const name of cache.keys()) if (!present.has(name)) cache.delete(name);
+    let dirty = false;
+    for (const name of cache.keys()) if (!present.has(name)) { cache.delete(name); dirty = true; }
+    for (const file of headers.keys()) if (!present.has(path.basename(file))) headers.delete(file);
     const results = new Array(names.length);
     let cursor = 0;
     await Promise.all(Array.from({length:Math.min(10,names.length)},async()=>{
@@ -83,16 +85,17 @@ export function createSessionIndex(directory, cacheFile = null) {
           if (saved?.signature === signature) { results[i] = saved.info; continue; }
           const info = await summarize(file,stats);
 
-          if (stamp(await fs.stat(file)) === signature) cache.set(name,{signature,info});
-          else cache.delete(name);
+          if (stamp(await fs.stat(file)) === signature) { cache.set(name,{signature,info}); dirty = true; }
+          else if (cache.delete(name)) dirty = true;
           results[i] = info;
         } catch (error) {
-          cache.delete(name);
+          if (cache.delete(name)) dirty = true;
+          headers.delete(file);
           if (!['ENOENT','EACCES','EPERM','EISDIR'].includes(error.code)) throw error;
         }
       }
     }));
-    await save();
+    if (dirty) await save();
     return results.filter(Boolean).sort((a,b)=>b.modified-a.modified);
   }
   async function find(id) {
@@ -151,6 +154,8 @@ export function createSessionIndex(directory, cacheFile = null) {
 
   async function latest(cwd, archived = new Set()) {
     const names = (await fs.readdir(directory).catch(e=>{if(e.code==='ENOENT')return [];throw e;})).filter(n=>n.endsWith('.jsonl'));
+    const present = new Set(names);
+    for (const file of headers.keys()) if (!present.has(path.basename(file))) headers.delete(file);
     let best = null, cursor = 0;
     await Promise.all(Array.from({length:Math.min(10,names.length)},async()=>{
       while (cursor < names.length) {

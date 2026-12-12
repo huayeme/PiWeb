@@ -63,7 +63,13 @@ const secureCookies = value => (Array.isArray(value) ? value : [value])
   .map(cookie => (/;\s*secure\s*(?:;|$)/i.test(cookie) ? cookie : cookie + '; Secure'));
 
 const serverEpoch = crypto.randomUUID();
+const MAX_LOG_ENTRIES = 100;
 const log = [];
+const pushLog = entry => {
+  log.push(entry);
+  if (log.length > MAX_LOG_ENTRIES) log.splice(0, log.length - MAX_LOG_ENTRIES);
+};
+let activeShutdown = null;
 
 const clientDiagnostics = createClientDiagnostics(paths.diagnosticsLog);
 const sessionIndex = createSessionIndex(paths.sessionsDir, paths.sessionIndexFile);
@@ -99,7 +105,7 @@ const settingsManager = createSettingsManager({
   canChange: () => !sessionRegistry.hasBusySessions(),
   onChanged: ({ applied }) => {
     sessionRegistry.invalidate();
-    log.push(`settings: ${applied.join(', ')}`);
+    pushLog(`settings: ${applied.join(', ')}`);
     send({ kind: 'model' });
   },
 });
@@ -181,7 +187,7 @@ sessionRegistry = createSessionRegistry({
   canReopen: canReopenSession,
   onRecoveryError: error => console.error('[session-recovery]', error.message),
   onReady: record => {
-    log.push('session ready');
+    pushLog('session ready');
     console.log('[PiWeb]', record.session.model?.id, 'in', record.session.sessionManager.getCwd());
   },
 });
@@ -245,13 +251,14 @@ async function bootstrap() {
   const { createSignet } = await import('node-signet');
   const schedule = await health.load('schedule', new URL('./agent/extensions/schedule/index.js', import.meta.url).href);
   fs.mkdirSync(paths.siteAuthDir, { recursive: true, mode: 0o700 });
+  const signet = createSignet({
+    dbPath: paths.siteAuthDb,
+    mode: 'single',
+    sessionCookie: cookies.session,
+    csrfCookie: cookies.csrf,
+  });
   const site = createSiteAccess({
-    signet: createSignet({
-      dbPath: paths.siteAuthDb,
-      mode: 'single',
-      sessionCookie: cookies.session,
-      csrfCookie: cookies.csrf,
-    }),
+    signet,
     csrfCookie: cookies.csrf,
     setupFile: paths.siteSetupFile,
     readJson,
@@ -375,24 +382,35 @@ async function bootstrap() {
     }
     idleSweep = setInterval(async () => {
       try { await sessionRegistry.sweepIdle(); }
-      catch (error) { health.record('sessionRegistry', error); }
+      catch (error) { health.recordTransient('sessionRegistry', error); }
     }, 30_000);
     idleSweep.unref();
     console.log(`[PiWeb] http://${HOST}:${server.address().port}`);
   });
 
   let shuttingDown = false;
-  const shutdown = () => {
+  const shutdown = async (code = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    const forceExit = setTimeout(() => {
+      releaseInstanceLock();
+      process.exit(code);
+    }, 5_000);
+    forceExit.unref();
     clearInterval(idleSweep);
-    scheduler?.stop();
-    server.close();
+    try { scheduler?.stop(); } catch {}
+    try { independentRequest.shutdown?.(); } catch {}
+    try { await sessionRegistry.shutdown(); } catch {}
+    try { signet.close?.(); } catch {}
+    try { server.closeIdleConnections?.(); } catch {}
+    await new Promise(resolve => server.close(() => resolve()));
+    clearTimeout(forceExit);
     releaseInstanceLock();
-    process.exit(0);
+    process.exit(code);
   };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
+  activeShutdown = shutdown;
+  process.once('SIGTERM', () => void shutdown(0));
+  process.once('SIGINT', () => void shutdown(0));
 }
 
 function startFallback() {
@@ -403,11 +421,15 @@ function startFallback() {
   server.listen(PORT, HOST, () => console.log(`[PiWeb] fallback mode http://${HOST}:${PORT}`));
 }
 
-process.on('uncaughtException', error => { console.error('[PiWeb] uncaughtException:', error); health.record('process', error); });
+process.on('uncaughtException', error => {
+  console.error('[PiWeb] uncaughtException:', error);
+  health.recordTransient('process', error);
+  if (activeShutdown) void activeShutdown(1);
+});
 process.on('unhandledRejection', reason => {
   const error = reason instanceof Error ? reason : new Error(String(reason));
   console.error('[PiWeb] unhandledRejection:', error);
-  health.record('process', error);
+  health.recordTransient('process', error);
 });
 
 health.subscribe(entry => {

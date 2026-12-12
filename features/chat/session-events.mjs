@@ -1,20 +1,44 @@
 import { configuredModel, projectModel } from './session-models.mjs';
 
-export function createSessionEvents({ initialClients, touchPanel, isCurrent, panelBinding, now }) {
+const DEFAULT_MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
+
+export function createSessionEvents({
+  initialClients, touchPanel, isCurrent, panelBinding, now,
+  maxBufferedBytes = DEFAULT_MAX_BUFFERED_BYTES,
+}) {
   const clients = new Map([...initialClients].map(res => [res, res.chatPanelId]));
   function disconnect(res) {
     if (!clients.has(res)) return;
     touchPanel(clients.get(res));
     clients.delete(res);
   }
+  function dropSlow(res) {
+    disconnect(res);
+    try { res.destroy?.(); } catch {}
+    return false;
+  }
   function write(res, line) {
-    try { if (res.destroyed) { disconnect(res); return false; } res.write(line); return true; }
-    catch { disconnect(res); return false; }
+    try {
+      if (res.destroyed || res.writableEnded) { disconnect(res); return false; }
+      if (Number(res.writableLength) > maxBufferedBytes) return dropSlow(res);
+      res.write(line);
+      if (Number(res.writableLength) > maxBufferedBytes) return dropSlow(res);
+      return true;
+    } catch {
+      disconnect(res);
+      return false;
+    }
   }
   function subscribe(res, panel) {
     clients.set(res, panel);
     touchPanel(panel);
     return () => disconnect(res);
+  }
+  function closeAll() {
+    for (const res of [...clients.keys()]) {
+      disconnect(res);
+      try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {}
+    }
   }
   function broadcast(payload) {
     const line = `data: ${JSON.stringify(payload)}\n\n`;
@@ -37,7 +61,8 @@ export function createSessionEvents({ initialClients, touchPanel, isCurrent, pan
   }
 
   return {
-    subscribe, disconnect, write, broadcast, sendFor,
+    subscribe, disconnect, write, broadcast, sendFor, closeAll,
+    clientCount: () => clients.size,
     connectedPanels: () => new Set(clients.values()),
   };
 }

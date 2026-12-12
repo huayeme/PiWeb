@@ -21,6 +21,8 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
   const prepareVoice = health.pick("voice", voiceModule, 'prepareVoice');
   const startVoiceJob = health.pick("voice", voiceModule, 'startVoiceJob');
   const watchVoiceJob = health.pick("voice", voiceModule, 'watchVoiceJob');
+  const shutdownVoice = typeof voiceModule?.shutdownVoice === 'function' ? voiceModule.shutdownVoice : () => {};
+  const voiceRuntimeInfo = typeof voiceModule?.voiceRuntimeInfo === 'function' ? voiceModule.voiceRuntimeInfo : () => null;
 
   const respondFailure = (res, module, error) => {
     if (res.headersSent) { res.end(); return true; }
@@ -34,7 +36,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
     }
   };
 
-  return async function handle(req, res, url, site) {
+  async function handle(req, res, url, site) {
     if (url.pathname === '/api/updates' || url.pathname === '/api/updates/check') {
       const check = url.pathname.endsWith('/check');
       try {
@@ -98,6 +100,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
       return use("voice", res, async () => {
         if (req.method === 'GET') return json(res, await voiceStatus());
         if (req.method === 'POST') { void prepareVoice(); return json(res, await voiceStatus()); }
+        return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET, POST' });
       });
     }
     if (req.method === 'GET' && url.pathname.startsWith('/api/voice/jobs/')) {
@@ -146,5 +149,9 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
       });
     }
     return false;
-  };
+  }
+
+  handle.shutdown = () => { try { shutdownVoice(); } catch {} };
+  handle.voiceRuntimeInfo = () => { try { return voiceRuntimeInfo(); } catch { return null; } };
+  return handle;
 }

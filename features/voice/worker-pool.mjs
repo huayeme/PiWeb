@@ -54,7 +54,7 @@ export function createVoiceWorker(directory, {
     return slot;
   }
 
-  return function recognize(audio, onProgress = () => {}) {
+  function recognize(audio, onProgress = () => {}) {
     const slot = worker ?? start();
     if (slot.request) return Promise.reject(new Error(t('voice.busy')));
     clearTimeout(slot.idle);
@@ -67,5 +67,10 @@ export function createVoiceWorker(directory, {
         });
       } catch { retire(slot, crashed()); }
     });
+  }
+  recognize.close = () => {
+    if (worker) retire(worker, crashed());
   };
+  recognize.running = () => worker !== null && worker !== undefined;
+  return recognize;
 }
