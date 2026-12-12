@@ -156,10 +156,11 @@ linuxTest('deployment sets a private writable account and service home without o
   const mode = path => statSync(join(root, path)).mode & 0o777;
   assert.equal(mode('.'), 0o755);
   assert.equal(mode('home'), 0o700);
-  assert.equal(mode('workspace'), 0o700);
-  assert.equal(mode('config'), 0o700);
-  assert.equal(mode('.cache'), 0o700);
-  assert.equal(mode('.tmp'), 0o700);
+  assert.equal(mode('data'), 0o700);
+  assert.equal(mode('data/workspace'), 0o700);
+  assert.equal(mode('data/config'), 0o700);
+  assert.equal(mode('data/.cache'), 0o700);
+  assert.equal(mode('data/.tmp'), 0o700);
   const key = 'credential.https://github.com.helper';
   const git = spawnSync('git', ['config', '--global', key, '!gh auth git-credential'], {
     encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
