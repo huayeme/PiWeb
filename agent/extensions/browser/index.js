@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {trackSessionBrowser} from '../../../core/browser-lifecycle.mjs';
+import { ensureBrowserCapacity, trackSessionBrowser } from '../../../core/browser-lifecycle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(here, '.browsers');
@@ -95,6 +95,7 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
     if (closing) await closing;
     if (page && !page.isClosed()) return page;
     if (context) { page = await context.newPage(); return page; }
+    await ensureBrowserCapacity(resource);
     browser = await launch();
     context = await browser.newContext({ acceptDownloads: true });
     context.on('page', register);

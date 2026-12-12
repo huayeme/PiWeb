@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import browserExtension from '../agent/extensions/browser/index.js';
-import { browserMetrics, closeIdleSessionBrowsers } from '../core/browser-lifecycle.mjs';
+import { browserMetrics, closeIdleSessionBrowsers, ensureBrowserCapacity, getMaxOpenBrowsers, trackSessionBrowser } from '../core/browser-lifecycle.mjs';
 import { assertSignetCompatibility } from '../core/instance-config.mjs';
 import { createJsonStore, createSyncJsonStore } from '../core/json-store.mjs';
 import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from '../core/logger.mjs';
@@ -365,4 +365,31 @@ test('canReopenSession allows reclaiming completely blank unsaved chats while pr
   const missingFile = path.join(os.tmpdir(), `piweb-nonexistent-${Date.now()}.jsonl`);
   assert.equal(canReopenSession({ getSessionFile: () => missingFile, getEntries: () => [], getLeafId: () => null }), true);
   assert.equal(canReopenSession({ getSessionFile: () => missingFile, getEntries: () => [{ id: 'e1' }], getLeafId: () => 'e1' }), false);
+});
+
+test('ensureBrowserCapacity evicts oldest idle browser and rejects when all active browsers are busy', async () => {
+  assert.equal(getMaxOpenBrowsers({ PIWEB_MAX_BROWSERS: '3' }), 3);
+  assert.equal(getMaxOpenBrowsers({ PIWEB_MAX_BROWSERS: '0' }), 4);
+
+  const m1 = {}, m2 = {};
+  let open1 = true, open2 = true, busy1 = false, busy2 = true;
+  const closed = [];
+  const b1 = { active: () => open1, busy: () => busy1, lastUsed: 100, close: async () => { open1 = false; closed.push('b1'); } };
+  const b2 = { active: () => open2, busy: () => busy2, lastUsed: 200, close: async () => { open2 = false; closed.push('b2'); } };
+  const u1 = trackSessionBrowser(m1, b1);
+  const u2 = trackSessionBrowser(m2, b2);
+  try {
+    await ensureBrowserCapacity(null, { maxOpen: 2 });
+    assert.deepEqual(closed, ['b1']);
+    assert.equal(open1, false);
+    assert.equal(open2, true);
+
+    // When all open browsers are busy, exceeding capacity rejects.
+    open1 = true;
+    busy1 = true;
+    await assert.rejects(() => ensureBrowserCapacity(null, { maxOpen: 2 }), /Browser concurrency limit/);
+  } finally {
+    u1();
+    u2();
+  }
 });

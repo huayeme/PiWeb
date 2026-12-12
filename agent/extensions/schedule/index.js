@@ -70,6 +70,7 @@ async function runTask(sessionsDirectory, task, payload, { signal } = {}) {
     if (!error.sessionId) error.sessionId = session.sessionId;
     throw error;
   } finally {
+    try { await session.closeIdleBrowser?.(); } catch {}
     session.dispose?.();
   }
 }

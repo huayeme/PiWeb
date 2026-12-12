@@ -47,6 +47,7 @@
  * @property {number} tracked
  * @property {number} open
  * @property {number} busy
+ * @property {number} maxOpen
  */
 
 /**

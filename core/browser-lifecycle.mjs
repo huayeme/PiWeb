@@ -46,6 +46,33 @@ export async function closeIdleSessionBrowsers(manager) {
   }
 }
 
+const DEFAULT_MAX_OPEN_BROWSERS = 4;
+
+export function getMaxOpenBrowsers(env = process.env) {
+  const parsed = Number.parseInt(String(env?.PIWEB_MAX_BROWSERS || ''), 10);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : DEFAULT_MAX_OPEN_BROWSERS;
+}
+
+export async function ensureBrowserCapacity(requester = null, { maxOpen = getMaxOpenBrowsers() } = {}) {
+  const active = [...tracked].filter(browser => browser !== requester && browser.active?.());
+  if (active.length < maxOpen) return;
+  const idle = active
+    .filter(browser => !browser.busy?.())
+    .sort((a, b) => (a.lastUsed ?? -Infinity) - (b.lastUsed ?? -Infinity));
+  let needed = active.length - maxOpen + 1;
+  for (const browser of idle) {
+    if (needed <= 0) break;
+    try {
+      await browser.close();
+      needed--;
+    } catch {}
+  }
+  const remaining = [...tracked].filter(browser => browser !== requester && browser.active?.()).length;
+  if (remaining >= maxOpen) {
+    throw new Error(`Browser concurrency limit reached (${maxOpen} active). Close an existing browser or try again later.`);
+  }
+}
+
 export function browserMetrics() {
   let open = 0;
   let busy = 0;
@@ -53,5 +80,5 @@ export function browserMetrics() {
     if (browser.active?.()) open++;
     if (browser.busy?.()) busy++;
   }
-  return { tracked: tracked.size, open, busy };
+  return { tracked: tracked.size, open, busy, maxOpen: getMaxOpenBrowsers() };
 }
