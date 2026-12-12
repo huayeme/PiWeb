@@ -1,24 +1,16 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
-import { PiI18n, t } from '../../shared/i18n.js';
-import { PiLocalPrefs } from '../core/local-prefs.js';
+import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 import { PiPromptSettings } from '../settings/prompt-settings.js';
+import { anchorMenu, createSessionRowBuilder } from './session-row.js';
+import { createSidebarShell } from './sidebar-shell.js';
 import { openWorkspacePicker } from './workspace-picker.js';
 
 export const PiWorkspaceUI = (() => {
   function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, onSessionCompact, onSessionExport, status:setStatus, error:systemError}) {
     const $ = selector => document.querySelector(selector);
-    const {escape:esc,shortPath} = ui;
-    
-    const rel = (stamp) => {
-      const d = (Date.now() - stamp) / 1000;
-      if (d < 60) return t('time.justNow');
-      if (d < 3600) return t('time.minutesAgo', { n: Math.floor(d / 60) });
-      if (d < 86400) return t('time.hoursAgo', { n: Math.floor(d / 3600) });
-      if (d < 7 * 86400) return t('time.daysAgo', { n: Math.floor(d / 86400) });
-      return new Date(stamp).toLocaleDateString(PiI18n.locale, {month:'numeric', day:'numeric'});
-    };
+    const {shortPath} = ui;
 
     let currentWorkspaceId = '';
     let lastDir = null;
@@ -87,151 +79,25 @@ export const PiWorkspaceUI = (() => {
       historyDialog?.close(); closeNav();
       return true;
     }
-    const sessEl = (s) => {
-      const b = document.createElement("button");
-      b.className = "sess ui-nav-row";
-      b.dataset.sessionId = s.id;
-      b.title = s.title || t('session.untitled');
-      if (s.current) b.setAttribute("aria-current", "true");
-      b.innerHTML = `<div class="t"><span class="session-title">${esc(s.title || t('session.untitled'))}</span></div>
-        <div class="s"><span>${esc(rel(s.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: s.messageCount }))}</span></div>`;
-      const select = () => openSession(s);
-      b.onclick = select;
-      const row = document.createElement('div'); row.className = 'session-row'; row.append(b);
-      if (s.running) {
-        const indicator = ui.element('span', 'session-busy');
-        indicator.setAttribute('role', 'img');
-        indicator.ariaLabel = t('session.running');
-        row.append(indicator);
-        return row;
-      }
-      const action = document.createElement('button'); action.type = 'button'; action.className = 'session-archive-action ui-icon';
-      action.title = action.ariaLabel = s.archived ? t('session.unarchive') : t('session.archive');
-      action.innerHTML = s.archived ? ui.icons.restore : ui.icons.archive;
-      action.disabled = !!s.running;
-      action.onclick = async () => {
-        action.disabled = true;
-        try {
-          const response = await chatFetch('/api/session/archive', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,archived:!s.archived})});
-          await expectApiJson(response, {fallback:'session.archiveFailed', validate:apiAcknowledged});
-          onArchive(s.id, !s.archived);
-          await Promise.all([refreshSessions(), refreshHistory()]);
-        } catch(error) { action.disabled = !!s.running; setStatus('error', error.message); }
-      };
-      if (s.archived) { row.append(action); return row; }
-      const star = document.createElement('button');
-      star.type = 'button'; star.className = 'session-star-action ui-icon';
-      const paintStar = () => {
-        star.title = star.ariaLabel = s.starred ? t('session.unstar') : t('session.star');
-        star.setAttribute('aria-pressed', String(!!s.starred));
-      };
-      star.innerHTML = ui.icons.star;
-      paintStar();
-      star.onclick = async () => {
-        star.disabled = true;
-        try {
-          const response = await chatFetch('/api/session/star', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,starred:!s.starred})});
-          const result = await expectApiJson(response, {fallback:'session.starFailed', validate:data => apiAcknowledged(data) && typeof data.starred === 'boolean'});
-          s.starred = result.starred; paintStar();
-          await Promise.all([refreshSessions(), refreshHistory()]);
-        } catch(error) { setStatus('error',error.message); }
-        finally { star.disabled = false; }
-      };
-      const rename = document.createElement('button');
-      rename.type = 'button'; rename.className = 'session-rename-action ui-icon';
-      rename.title = rename.ariaLabel = t('session.rename');
-      rename.innerHTML = ui.icons.rename;
-      rename.onclick = async () => {
-        const input = await PiUI.prompt(t('session.newName'), s.title || '');
-        if (input === null) return;
-        const name = input.trim();
-        if (!name || name.length > PiChatRules.sessionNameLength) { setStatus('error',t('common.nameError', { limit: PiChatRules.sessionNameLength })); return; }
-        rename.disabled = true;
-        try {
-          const response = await chatFetch('/api/session/rename', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:s.id,name})});
-          await expectApiJson(response, {fallback:'session.renameFailed', validate:apiAcknowledged});
-          await Promise.all([refreshSessions(), refreshHistory()]);
-        } catch(error) { setStatus('error',error.message); }
-        finally { rename.disabled = false; }
-      };
-      const menu = document.createElement('div');
-      menu.className = 'session-menu';
-      menu.setAttribute('popover', 'auto');
-      const trigger = ui.element('button', 'session-more ui-icon');
-      trigger.type = 'button';
-      trigger.title = trigger.ariaLabel = t('sidebar.sessionActions', {title:s.title || t('session.untitled')});
-      trigger.innerHTML = ui.icons.more;
-      const settings = ui.element('button', 'session-settings-action');
-      settings.type = 'button'; settings.title = settings.ariaLabel = t('sidebar.sessionSettings');
-      settings.innerHTML = ui.icons.workspaceSettings;
-      settings.onclick = async () => {
-        if (s.current) closeNav();
-        if (s.current || await select()) onSessionSettings?.(s.id, trigger);
-      };
-      const compact = ui.element('button', 'session-compact-action');
-      compact.type = 'button'; compact.title = compact.ariaLabel = t('manage.compact');
-      compact.innerHTML = ui.icons.compact;
-      compact.onclick = async () => {
-        if (s.current) closeNav();
-        if (s.current || await select()) await onSessionCompact?.(s.id);
-      };
-      const makeExport = (format, labelKey) => {
-        const btn = ui.element('button', `session-export-${format}-action`);
-        btn.type = 'button'; btn.title = btn.ariaLabel = t(labelKey);
-        btn.innerHTML = ui.icons.download;
-        btn.onclick = async () => {
-          if (s.current) closeNav();
-          if (s.current || await select()) await onSessionExport?.(s.id, format, s.title || '');
-        };
-        return btn;
-      };
-      const exportMd = makeExport('md', 'manage.exportMd');
-      const exportJson = makeExport('json', 'manage.exportJson');
-      for (const item of [settings, rename, star, null, compact, exportMd, exportJson, null, action]) {
-        if (!item) {
-          const sep = ui.element('div', 'session-menu-sep');
-          sep.setAttribute('role', 'separator');
-          menu.append(sep);
-          continue;
-        }
-        const label = ui.element('span', '', item.title);
-        item.classList.remove('ui-icon');
-        item.append(label);
-        item.addEventListener('click', () => menu.hidePopover(), {capture:true});
-        menu.append(item);
-      }
-      anchorMenu(trigger, menu);
-      row.append(trigger, menu);
-      return row;
-    };
-
-    function positionActionMenu(trigger, menu) {
-      const anchor = trigger.getBoundingClientRect();
-      const viewport = window.visualViewport;
-      const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
-      const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight;
-      const gap = 6, margin = 8;
-      const below = top + height - anchor.bottom - gap - margin;
-      const above = anchor.top - top - gap - margin;
-      const openBelow = below >= 280 || below >= above;
-      const coords = {
-        left: anchor.left,
-        'view-left': left + margin,
-        'view-right': left + width - margin,
-        'view-width': Math.max(0, width - margin * 2),
-        top: openBelow ? anchor.bottom + gap : null,
-        bottom: openBelow ? null : innerHeight - anchor.top + gap,
-        space: Math.max(0, openBelow ? below : above),
-      };
-      for (const [name, value] of Object.entries(coords)) menu.style.setProperty(`--action-menu-${name}`, value === null ? 'auto' : `${value}px`);
-    }
-
-    function anchorMenu(trigger, menu) {
-      trigger.popoverTargetElement = menu;
-      menu.addEventListener('beforetoggle', event => {
-        if (event.newState === 'open') positionActionMenu(trigger, menu);
-      });
-    }
+    const { closeNav } = createSidebarShell({
+      openButton: $('#nav'),
+      closeButton: $('#sideToggle'),
+      backdrop: $('#backdrop'),
+      side: $('#side'),
+      onCloseNav: closeSessionMenus,
+    });
+    const sessEl = createSessionRowBuilder({
+      ui,
+      request: chatFetch,
+      openSession,
+      closeNav,
+      onArchive,
+      onSessionSettings,
+      onSessionCompact,
+      onSessionExport,
+      refreshAll: () => Promise.all([refreshSessions(), refreshHistory()]),
+      setStatus,
+    });
 
     const recentHeader = ui.element('div', 'sidebar-section-header');
     const recentTitle = ui.element('h2', 'sidebar-section-title', t('sidebar.recent'));
@@ -418,93 +284,6 @@ export const PiWorkspaceUI = (() => {
     function openDirDialog(trigger) {
       openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger });
     }
-
-    const closeNav = () => { closeSessionMenus(); document.body.classList.remove('nav'); syncNav(); };
-
-    const narrow = matchMedia('(max-width: 820px)');
-    let rail = PiLocalPrefs.get('pi-rail') === "1";
-    function syncRailHandle() {
-      const handle = document.getElementById('side-resizer');
-      if (!handle) return;
-      handle.title = rail ? t('sidebar.expandHint') : t('sidebar.resizeHint');
-      handle.setAttribute('aria-label', rail ? t('sidebar.expand') : t('sidebar.resize'));
-    }
-    const openSide = $("#nav"), closeSide = $("#sideToggle");
-    function syncNav() {
-      const expanded = narrow.matches ? document.body.classList.contains('nav') : !rail;
-      openSide.setAttribute('aria-expanded', String(expanded));
-      openSide.title = openSide.ariaLabel = t('sidebar.expand');
-    }
-    function applyRail() {
-      document.body.classList.toggle('rail', rail);
-      if (!narrow.matches) closeNav();
-      syncNav();
-      syncRailHandle();
-    }
-    const setRail = value => { rail = value; PiLocalPrefs.set('pi-rail', value ? "1" : "0"); applyRail(); };
-    applyRail();
-    narrow.addEventListener("change", applyRail);
-
-    openSide.onclick = () => {
-      if (narrow.matches) { document.body.classList.add('nav'); syncNav(); }
-      else setRail(false);
-      closeSide.focus({preventScroll:true});
-    };
-    closeSide.onclick = () => {
-      if (narrow.matches) closeNav();
-      else setRail(true);
-      openSide.focus({preventScroll:true});
-    };
-    $("#backdrop").onclick = closeNav;
-
-    (() => {
-      const side = $("#side"), handle = document.createElement("div");
-      handle.id = "side-resizer"; handle.tabIndex = 0;
-      handle.setAttribute("role", "separator");
-      handle.setAttribute("aria-label", t('sidebar.resize'));
-      handle.setAttribute("aria-orientation", "vertical");
-      handle.title = t('sidebar.resizeHint');
-      side.append(handle);
-      let width = null, drag = null;
-      const desktop = matchMedia('(min-width:821px)');
-      const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const minimum = () => 16 * rem();
-      const maximum = () => Math.max(minimum(), Math.min(26 * rem(), innerWidth * 0.35));
-      const clampWidth = value => Math.max(minimum(), Math.min(maximum(), value));
-      function apply() {
-        if (width) document.documentElement.style.setProperty("--sidebar-width", `${clampWidth(width)}px`);
-        else document.documentElement.style.removeProperty("--sidebar-width");
-        handle.setAttribute("aria-valuemin", String(Math.round(minimum())));
-        handle.setAttribute("aria-valuemax", String(Math.round(maximum())));
-        handle.setAttribute("aria-valuenow", String(Math.round(side.getBoundingClientRect().width)));
-        dispatchEvent(new Event("workbenchresize"));
-      }
-      function setWidth(value) {
-        width = clampWidth(value); apply();
-      }
-      syncRailHandle();
-      handle.addEventListener("pointerdown", event => {
-        if (document.body.classList.contains("rail")) { if (event.button === 0) { event.preventDefault(); setRail(false); } return; }
-        if (event.button !== 0 || !desktop.matches) return;
-        event.preventDefault();
-        drag = { id:event.pointerId, x:event.clientX, width:side.getBoundingClientRect().width };
-        handle.setPointerCapture(event.pointerId); document.body.classList.add("side-dragging");
-      });
-      handle.addEventListener("pointermove", event => {
-        if (drag?.id === event.pointerId) setWidth(drag.width + event.clientX - drag.x);
-      });
-      const finish = () => { drag = null; document.body.classList.remove("side-dragging"); };
-      for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(name, finish);
-      handle.addEventListener("dblclick", () => { width = null; apply(); });
-      handle.addEventListener("keydown", event => {
-        if (document.body.classList.contains("rail")) { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setRail(false); } return; }
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        setWidth(event.key === "Home" ? minimum() : event.key === "End" ? maximum() : side.getBoundingClientRect().width + (event.key === "ArrowLeft" ? -16 : 16));
-      });
-      addEventListener("resize", () => { if (!desktop.matches) finish(); apply(); });
-      apply();
-    })();
 
     return {refresh:refreshSessions, refreshHistory, row:sessEl, closeNav, openSession};
   }

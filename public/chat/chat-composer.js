@@ -1,19 +1,20 @@
-import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiInputKeyboard } from '../core/input-keyboard.js';
-import { PiChatRules } from '../../shared/chat-rules.js';
 import { PiChatQuote } from './chat-quote.js';
 import { PiVoiceInput } from './voice-input.js';
 
 import { attachmentStrip } from './chat-messages.js';
+import { createComposerAttachments } from './composer-attachments.js';
+import { createComposerCommands } from './composer-commands.js';
 
 // Owns the input, per-session drafts, and optimistic delivery until messages are acknowledged.
 export function createChatComposer({stream, input, sendBtn, session, request, data, dataScope, capabilities,
   mentions, panels, messages, actions, randomId}) {
   const $ = selector => document.querySelector(selector);
-  const {icons:ICON,escape:esc} = PiUI;
+  const {icons:ICON} = PiUI;
   const {place: placePanel, forget: forgetPanel} = panels;
   const inputKeyboard = PiInputKeyboard.create(input);
   const {enterCreatesNewline, composingInput} = inputKeyboard;
@@ -83,17 +84,16 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     closeMentions();
     if (session.id()) {
       if (messageQuote) quoteDrafts.set(session.id(), messageQuote); else quoteDrafts.delete(session.id());
-      if (input.value || pending.length || pendingMentions.length) sessionDrafts.set(session.id(), { text: input.value, images: [...pending], mentions: [...pendingMentions] });
+      if (input.value || attachments.count() || pendingMentions.length) sessionDrafts.set(session.id(), { text: input.value, images: [...attachments.list()], mentions: [...pendingMentions] });
       else sessionDrafts.delete(session.id());
     }
     const draft = sessionDrafts.get(sessionId);
     input.value = draft?.text || "";
-    pending = [...(draft?.images || [])];
+    attachments.set(draft?.images || []);
     pendingMentions = [...(draft?.mentions || [])];
     setMessageQuote(quoteDrafts.get(sessionId) || null);
-    renderAtts();
     renderMentions();
-    closeCmds();
+    commands.close();
     resizeInput();
   }
 
@@ -124,235 +124,33 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   }
   renderEmojiMenu();
 
-  let CMDS = [], cmdOpen = false, cmdSel = 0, cmdFiltered = [];
-  const cmdEl = $("#cmdMenu");
-
-  const SOURCE_LABEL = { builtin: t('cmd.source.builtin'), extension: t('cmd.source.extension'), skill: t('cmd.source.skill'), prompt: t('cmd.source.prompt') };
-
-  const THINK_LEVELS = PiChatRules.thinkingLevels;
-
-  async function loadCommands() {
-    if (!capabilities.commands) { CMDS = []; return; }
-    try { CMDS = (await data.read('commands', {scope:dataScope()})).commands || []; }
-    catch (error) { if (error.name !== 'AbortError') CMDS = []; }
-  }
-
-  function matchCmds(q) {
-    const s = q.toLowerCase();
-    const hit = q ? CMDS.filter((c) => c.name.toLowerCase().includes(s)) : CMDS;
-    return hit.slice(0, 60);
-  }
-
-  // An uploaded file arrives as an absolute path, which starts with "/" like a command but
-  // ends in folders: a path is text to send, never a command to complete or run.
-  const isPathToken = token => token.includes('/');
-  function cmdQuery() {
-    const v = input.value, c = input.selectionStart ?? 0;
-    if (c !== (input.selectionEnd ?? c)) return null;
-    const before = v.slice(0, c);
-    if (!before.startsWith("/")) return null;
-    const first = before.split(/\s/)[0];
-    if (first !== before || isPathToken(first.slice(1))) return null;
-    return { q: before.slice(1), len: before.length };
-  }
-
-  function renderCmds() {
-    const q = cmdQuery();
-    if (!q) return closeCmds();
-    cmdFiltered = matchCmds(q.q);
-    cmdSel = Math.min(cmdSel, Math.max(0, cmdFiltered.length - 1));
-    cmdEl.innerHTML = "";
-    if (!cmdFiltered.length) {
-      const d = document.createElement("div");
-      d.className = "none";
-      d.textContent = q.q ? t('cmd.noSuch', { q: q.q }) : t('cmd.none');
-      cmdEl.appendChild(d);
-    } else {
-      cmdFiltered.forEach((c, i) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "item" + (i === cmdSel ? " sel" : "");
-        b.setAttribute("role", "option");
-        b.innerHTML = `<span class="cmd">/${esc(c.name)}${c.argumentHint ? ` <span class="hint">${esc(c.argumentHint)}</span>` : ""}</span>` +
-          `<span class="label">${esc(c.description || "")}</span>` +
-          `<span class="src">${SOURCE_LABEL[c.source] || ""}</span>`;
-        b.onmousedown = (e) => e.preventDefault();
-        b.onclick = () => pickCmd(i, true);
-        cmdEl.appendChild(b);
-      });
-    }
-    cmdEl.hidden = false;
-    placePanel(cmdEl, $(".composer"), { above: true, matchWidth: true });
-    cmdOpen = true;
-    const sel = cmdEl.querySelector(".item.sel");
-    if (sel) sel.scrollIntoView({ block: "nearest" });
-  }
-
-  function closeCmds() { forgetPanel(cmdEl); cmdOpen = false; cmdEl.hidden = true; cmdEl.innerHTML = ""; }
-
-  function pickCmd(i, use) {
-    const c = cmdFiltered[i];
-    if (!c) return;
-    const q = cmdQuery();
-    if (!q) return closeCmds();
-
-    const rest = input.value.slice(q.len);
-    input.value = "/" + c.name + rest;
-    input.setSelectionRange(input.value.length, input.value.length);
-    resizeInput();
-    if (use) { closeCmds(); input.focus(); }
-    else renderCmds();
-  }
-
-  async function runBuiltin(text) {
-    setAIStatus('executing');
-    let r;
-    try { r = await readApiJson(await request("/api/command", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }), {validate:data => typeof data.command === 'string'}); }
-    catch (e) { return setStatus('error', t('cmd.failed', { message: e?.message || e })); }
-    if (r.copy) { try { await navigator.clipboard.writeText(r.copy); } catch {} }
-    if (r.text) setStatus("notice", r.text);
-    else if (r.error) setStatus("error", r.error);
-    else setAIStatus(session.streaming() ? 'running' : 'idle');
-
-    if (r.open === "model") actions.openModel(r.query);
-    else if (r.open === "thinking") openThinkingMenu(r.levels);
-    else if (r.open === "tree") actions.openTree();
-    else if (r.open === "settings") actions.openSettings();
-    else if (r.open === "new") actions.newSession();
-    else if (r.open === "resume") document.body.classList.add("nav");
-    else if (r.open === "reload") { await loadCommands(); await actions.loadModels(); setStatus('notice', t('cmd.reloaded')); }
-
-    return r;
-  }
-
-  function openThinkingMenu(levels) {
-    const list = levels && levels.length ? levels : THINK_LEVELS;
-    cmdFiltered = list.map((l) => ({ name: `thinking ${l}`, description: l, source: "builtin", thinking: l }));
-    cmdEl.innerHTML = "";
-    cmdFiltered.forEach((c, i) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "item";
-      b.innerHTML = `<span class="cmd">/${esc(c.name)}</span><span class="label">${esc(t('cmd.thinkingLevel'))}</span><span class="src">${esc(t('cmd.pick'))}</span>`;
-      b.onmousedown = (e) => e.preventDefault();
-      b.onclick = () => { closeCmds(); runBuiltin(`/thinking ${c.thinking}`); };
-      cmdEl.appendChild(b);
-    });
-    cmdEl.hidden = false;
-    placePanel(cmdEl, $(".composer"), { above: true, matchWidth: true });
-    cmdOpen = true;
-  }
-
-  function routeCommand(text) {
-    const m = /^\/([^\s]+)/.exec(text);
-    if (!m || isPathToken(m[1])) return "send";
-
-    return CMDS.some((c) => c.source === "builtin" && c.name === m[1]) ? "builtin" : "send";
-  }
-
-  const composer = $(".composer"), attsEl = $("#atts"), imgInput = $("#imgInput"), fileInput = $("#fileInput");
-  let pending = [];
-
-  function renderAtts() {
-    attsEl.innerHTML = "";
-    attsEl.hidden = !pending.length;
-    if (pending.length) attsEl.appendChild(attachmentStrip(pending, (im) => { pending = pending.filter((p) => p !== im); renderAtts(); }));
-  }
-
-  async function downscale(file, max = 1568) {
-    const url = URL.createObjectURL(file);
-    try {
-      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
-      const c = document.createElement("canvas");
-      c.width = w; c.height = h;
-      c.getContext("2d").drawImage(img, 0, 0, w, h);
-      const mimeType = file.type === "image/png" && k === 1 ? "image/png" : "image/jpeg";
-      const dataUrl = c.toDataURL(mimeType, 0.9);
-      return { data: dataUrl.split(",")[1], mimeType, url: dataUrl };
-    } finally { URL.revokeObjectURL(url); }
-  }
-
-  function reportAttachmentFailures(failed) {
-    if (!failed.length) return;
-    const names = failed.map(item => item.name);
-    const detail = failed.length === 1
-      ? t('att.failedOne', { name: names[0], reason: failed[0].reason })
-      : t('att.summary', { names: names.slice(0, 3).join(t('common.listSep')) + (names.length > 3 ? t('common.etc') : ''), total: names.length });
-    setStatus('error', t('att.failed', { detail }));
-  }
-
-  async function addImages(files) {
-    const sessionId = session.id();
-    const failed = [];
-    for (const f of files) {
-      if (!f.type.startsWith("image/")) continue;
-      try {
-        const image = await downscale(f);
-        if (session.id() === sessionId) pending.push(image);
-        else {
-          const draft = sessionDrafts.get(sessionId) || { text: "", images: [] };
-          draft.images.push(image);
-          sessionDrafts.set(sessionId, draft);
-        }
-      } catch { failed.push({ name: f.name || t('att.image'), reason: t('att.imageOpenFailed') }); }
-    }
-    renderAtts();
-    reportAttachmentFailures(failed);
-  }
-
-  $("#pickImage").onclick = () => imgInput.click();
-  imgInput.onchange = () => { addImages([...imgInput.files]); imgInput.value = ""; };
-  input.addEventListener("paste", (e) => {
-    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
-    if (!files.length) return;
-    e.preventDefault();
-    addImages(files);
+  const composer = $(".composer");
+  const commands = createComposerCommands({
+    input,
+    cmdEl: $("#cmdMenu"),
+    composer,
+    session,
+    request,
+    data,
+    dataScope,
+    capabilities,
+    panels,
+    actions,
   });
-  for (const ev of ["dragenter", "dragover"]) document.addEventListener(ev, (e) => {
-    if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
-    e.preventDefault();
-    composer.classList.add("drop");
+  const attachments = createComposerAttachments({
+    composer,
+    attsEl: $("#atts"),
+    imgInput: $("#imgInput"),
+    fileInput: $("#fileInput"),
+    pickImageBtn: $("#pickImage"),
+    pickFileBtn: $("#pickFile"),
+    input,
+    session,
+    sessionDrafts,
+    request,
+    insertAt,
+    setStatus,
   });
-  document.addEventListener("dragleave", (e) => { if (e.relatedTarget === null) composer.classList.remove("drop"); });
-  document.addEventListener("drop", (e) => {
-    if (!e.dataTransfer?.files?.length) return;
-    e.preventDefault();
-    composer.classList.remove("drop");
-    sendFiles([...e.dataTransfer.files]);
-  });
-
-  $("#pickFile").onclick = () => fileInput.click();
-  fileInput.onchange = () => { sendFiles([...fileInput.files]); fileInput.value = ""; };
-
-  function sendFiles(files) {
-    if (session.archived()) return;
-    addImages(files.filter((f) => f.type.startsWith("image/")));
-    uploadFiles(files.filter((f) => !f.type.startsWith("image/")));
-  }
-
-  async function uploadFiles(files) {
-    const sessionId = session.id();
-    const paths = [], failed = [];
-    for (const f of files) {
-      try {
-        const r = await request(`/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", headers:{'x-session-id':sessionId}, body: f });
-        const d = await expectApiJson(r, {fallback:'att.serverRejected', validate:data => typeof data.path === 'string' && !!data.path});
-        paths.push(d.path);
-      } catch (error) { failed.push({ name: f.name || t('att.file'), reason: error.message || t('att.uploadFailed') }); }
-    }
-    reportAttachmentFailures(failed);
-    if (!paths.length) return;
-    if (sessionId !== session.id()) {
-      const draft = sessionDrafts.get(sessionId) || { text: "", images: [] };
-      draft.text += (draft.text && !draft.text.endsWith("\n") ? "\n" : "") + paths.join("\n");
-      sessionDrafts.set(sessionId, draft);
-      return;
-    }
-    insertAt(input, (input.value && !input.value.endsWith("\n") ? "\n" : "") + paths.join("\n"));
-    input.focus();
-  }
 
   const voiceUI = PiVoiceInput.create({input, request, session});
   function cancelVoice(){voiceUI.cancel();}
@@ -400,15 +198,15 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     if (session.streaming()) { setStatus('notice', t('chat.stopBeforeSend')); return; }
     let text = (typeof text0 === "string" ? text0 : input.value).trim();
 
-    if (!text && !pending.length && !pendingMentions.length) return;
+    if (!text && !attachments.count() && !pendingMentions.length) return;
 
-    if (!messageQuote && !pending.length && !pendingMentions.length && text.startsWith("/")) {
-      const route = routeCommand(text);
+    if (!messageQuote && !attachments.count() && !pendingMentions.length && text.startsWith("/")) {
+      const route = commands.route(text);
       if (route === "builtin" || route === "server") {
         input.value = "";
         input.style.height = "auto";
-        closeCmds();
-        return runBuiltin(text);
+        commands.close();
+        return commands.runBuiltin(text);
       }
     }
     const quoteImages = messageQuote?.images || [];
@@ -418,11 +216,11 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
       text = text ? `${prefix} ${text}` : prefix;
     }
     if (messageQuote) text = PiChatQuote.format(messageQuote.text, quoteImages.length, text);
-    const item = { id:randomId(), text, images:[...quoteImages, ...pending].map(({ data, mimeType }) => ({ data, mimeType })), sessionId:session.id(), branchLeafId:session.browsing() ? session.leaf() : null, timestamp:Date.now(), state:'sending' };
+    const item = { id:randomId(), text, images:[...quoteImages, ...attachments.list()].map(({ data, mimeType }) => ({ data, mimeType })), sessionId:session.id(), branchLeafId:session.browsing() ? session.leaf() : null, timestamp:Date.now(), state:'sending' };
     outgoingMessages.track(item);
     paintOutgoing(item);
     setMessageQuote(null); quoteDrafts.delete(session.id());
-    pending = []; pendingMentions = []; renderAtts(); renderMentions(); input.value = ''; resizeInput(); closeCmds();
+    attachments.clear(); pendingMentions = []; renderMentions(); input.value = ''; resizeInput(); commands.close();
     await deliverOutgoing(item);
 
   }
@@ -438,31 +236,12 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   sendBtn.onclick = () => (session.streaming() ? stopReply() : send());
   input.addEventListener("keydown", (e) => {
     if (composingInput(e) || (e.key === "Enter" && enterCreatesNewline())) return;
-
-    if (cmdOpen) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const n = cmdFiltered.length;
-        if (n) { cmdSel = (cmdSel + (e.key === "ArrowDown" ? 1 : n - 1)) % n; renderCmds(); }
-        return;
-      }
-      if (e.key === "Tab") { e.preventDefault(); if (cmdFiltered.length) pickCmd(cmdSel, true); return; }
-      if (e.key === "Enter" && !e.shiftKey) {
-
-        if (cmdFiltered.length && !input.value.slice(0, input.selectionStart ?? 0).includes(" ")) {
-          e.preventDefault();
-          pickCmd(cmdSel, true);
-          return;
-        }
-      }
-      if (e.key === "Escape") { e.preventDefault(); closeCmds(); return; }
-    }
+    if (commands.handleKeydown(e)) return;
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
   input.addEventListener("input", () => {
     resizeInput();
-    cmdSel = 0;
-    renderCmds();
+    commands.onInput();
   });
 
   const mentionMenu = $('#mentionMenu');
@@ -496,7 +275,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   async function updateMentions() {
     const q = mentionQuery(); if (!q || session.archived()) return closeMentions();
     const version = ++mentionVersion, sessionId = session.id();
-    closeCmds(); mentionItems = []; mentionSelected = 0;
+    commands.close(); mentionItems = []; mentionSelected = 0;
     try {
       const data = await mentions(q.query);
       if (version !== mentionVersion || sessionId !== session.id()) return;
@@ -582,8 +361,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   }
 
   function restoreDraft({text, images}) {
-    pending = [...(images || [])];
-    renderAtts();
+    attachments.set(images || []);
     input.value = text || "";
     resizeInput();
   }
@@ -594,12 +372,12 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   }
 
   return Object.freeze({
-    closeCmds, closeEmoji, cancelVoice, loadCommands, receiveUser, reconcileOutgoing,
+    closeCmds: commands.close, closeEmoji, cancelVoice, loadCommands: commands.load, receiveUser, reconcileOutgoing,
     restoreDraft, setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
     busy: outgoingMessages.busy,
     confirm: outgoingMessages.confirm,
-    hasDraft: () => Boolean(input.value.trim() || pending.length || pendingMentions.length),
+    hasDraft: () => Boolean(input.value.trim() || attachments.count() || pendingMentions.length),
     quote(value) { setMessageQuote(value); input.focus(); },
   });
 }
