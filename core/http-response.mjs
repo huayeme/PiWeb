@@ -2,7 +2,7 @@ import {gzip} from 'node:zlib';
 
 export function sendText(res, body, headers = {}, code = 200) {
   const data = Buffer.from(body);
-  const accepts = String(res.req?.headers['accept-encoding'] || '').split(',').some(part => {
+  const accepts = String(res.req?.headers?.['accept-encoding'] || '').split(',').some(part => {
     const [name, ...params] = part.trim().split(';');
     return name === 'gzip' && !params.some(p => /^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p));
   });

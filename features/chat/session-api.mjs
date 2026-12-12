@@ -306,10 +306,10 @@ export function createSessionApi({
     ['GET /api/file', deliveredFile],
     ['GET /api/workspace-files', listWorkspaceFiles],
     ['* /api/chat-management', (req, res) => manageChat(req, res, { json, readJson, management: sessionRegistry.managementOperations() })],
-    ['* /api/state', (req, res, url) => state(res, url)],
+    ['GET /api/state', (req, res, url) => state(res, url)],
     ['GET /api/targets', (req, res) => json(res, sessionRegistry.readTargets())],
-    ['* /api/models', async (req, res) => json(res, await sessionRegistry.readModels())],
-    ['* /api/commands', (req, res) => json(res, sessionRegistry.readCommands())],
+    ['GET /api/models', async (req, res) => json(res, await sessionRegistry.readModels())],
+    ['GET /api/commands', (req, res) => json(res, sessionRegistry.readCommands())],
     ['POST /api/dir', pickDir],
     ['POST /api/session', pickSession],
     ['GET /api/tree', (req, res) => json(res, sessionRegistry.readTree())],
@@ -324,7 +324,16 @@ export function createSessionApi({
     ['POST /api/new', startSession],
   ]);
 
-  const chatPaths = new Set([...chatRoutes.keys()].map(key => key.slice(key.indexOf(' ') + 1)));
+  const chatMethods = new Map();
+  for (const key of chatRoutes.keys()) {
+    const space = key.indexOf(' ');
+    const method = key.slice(0, space);
+    const route = key.slice(space + 1);
+    if (!chatMethods.has(route)) chatMethods.set(route, new Set());
+    if (method !== '*') chatMethods.get(route).add(method);
+  }
+  const chatPaths = new Set(chatMethods.keys());
+  const allowedChatMethods = pathname => [...(chatMethods.get(pathname) || [])].join(', ');
   const archivedWritePaths = new Set(['/api/chat-management', '/api/prompt', '/api/fork', '/api/tree', '/api/model', '/api/thinking', '/api/upload']);
 
   return {
@@ -336,6 +345,7 @@ export function createSessionApi({
     eventStream,
     chatRoutes,
     chatPaths,
+    allowedChatMethods,
     archivedWritePaths,
   };
 }

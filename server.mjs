@@ -13,6 +13,7 @@ import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createPromptLoader } from './core/prompt-loader.mjs';
 import { readJson } from './core/request-json.mjs';
 import { createStaticFileHandler } from './core/static-files.mjs';
+import { inspectUploads, sweepUploads } from './core/uploads-cleanup.mjs';
 
 import { createProviderAuthService } from './features/auth/provider-auth.mjs';
 import { applyManagement, savedManagement } from './features/chat/chat-management.mjs';
@@ -63,6 +64,7 @@ const secureCookies = value => (Array.isArray(value) ? value : [value])
   .map(cookie => (/;\s*secure\s*(?:;|$)/i.test(cookie) ? cookie : cookie + '; Secure'));
 
 const serverEpoch = crypto.randomUUID();
+const startedAt = Date.now();
 const MAX_LOG_ENTRIES = 100;
 const log = [];
 const pushLog = entry => {
@@ -273,10 +275,13 @@ async function bootstrap() {
   ];
 
   async function dispatch(req, res) {
+    let requestId = '';
+    let route = '';
     try {
       const requestStarted = performance.now();
       const url = new URL(req.url, 'http://localhost');
-      const requestId = crypto.randomUUID();
+      route = url.pathname;
+      requestId = crypto.randomUUID();
       let sessionMs = 0;
       res.setHeader('x-pi-request-id', requestId);
       res.setHeader('x-pi-csrf-cookie', cookies.csrf);
@@ -313,12 +318,34 @@ async function bootstrap() {
       res.once('finish', () => {
         const totalMs = performance.now() - requestStarted;
         if (totalMs > 1500 && url.pathname !== '/api/events') {
-          console.info('[http-slow]', JSON.stringify({ route: url.pathname, status: res.statusCode, totalMs: Math.round(totalMs), sessionMs: Math.round(sessionMs) }));
+          console.info('[http-slow]', JSON.stringify({
+            requestId, method: req.method, route: url.pathname, status: res.statusCode,
+            totalMs: Math.round(totalMs), sessionMs: Math.round(sessionMs),
+          }));
         }
       });
 
-      if (url.pathname === '/api/modules') return json(res, health.status());
-      if (url.pathname === '/api/events') return sessionApi.eventStream(req, res, url, site);
+      if (url.pathname === '/api/modules') {
+        if (req.method !== 'GET') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET' });
+        return json(res, health.status());
+      }
+      if (url.pathname === '/api/runtime') {
+        if (req.method !== 'GET') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET' });
+        const mem = process.memoryUsage();
+        const uploads = await inspectUploads(paths.uploadsDir);
+        return json(res, {
+          uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+          memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal },
+          sessions: sessionRegistry.metrics(),
+          voice: independentRequest.voiceRuntimeInfo?.() ?? null,
+          uploads,
+          modules: { ...health.status(), recentErrors: health.recentErrors() },
+        });
+      }
+      if (url.pathname === '/api/events') {
+        if (req.method !== 'GET') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET' });
+        return sessionApi.eventStream(req, res, url, site);
+      }
 
       const { handled: handledByGroup, failure } = await dispatchRouteGroups(routeGroups, req, res, url);
       if (handledByGroup) return;
@@ -326,6 +353,11 @@ async function bootstrap() {
         return failure && !res.headersSent
           ? json(res, { error: failure.message, code: failure.code, module: failure.module }, 503)
           : json(res, { error: t('error.noEndpoint') }, 404);
+      }
+      const chatHandler = sessionApi.chatRoutes.get(`${req.method} ${url.pathname}`) ?? sessionApi.chatRoutes.get(`* ${url.pathname}`);
+      if (!chatHandler) {
+        const allow = sessionApi.allowedChatMethods(url.pathname);
+        return json(res, { error: t('site.methodNotAllowed') }, 405, allow ? { allow } : {});
       }
 
       const fileSession = url.pathname === '/api/file' ? url.searchParams.get('sessionId') : null;
@@ -339,19 +371,19 @@ async function bootstrap() {
           return json(res, { error: t('error.archivedReadOnlyUnarchive') }, 403);
         }
         sessionRegistry.bindRequestPanel();
-        const handler = sessionApi.chatRoutes.get(`${req.method} ${url.pathname}`) ?? sessionApi.chatRoutes.get(`* ${url.pathname}`);
-        if (!handler) return res.writeHead(404).end('not found');
-        return handler(req, res, url);
+        return chatHandler(req, res, url);
       });
       if (!handled) return json(res, { error: t('error.sessionExpired') }, 409);
     } catch (error) {
       if (error?.code === 'MODULE_UNAVAILABLE') {
-        console.error('[PiWeb] module:', error.message);
+        console.error('[PiWeb] module:', JSON.stringify({ requestId, route, module: error.module, message: error.message }));
         if (!res.headersSent) return json(res, { error: error.message, code: error.code, module: error.module }, 503);
         return res.end();
       }
       const status = error.status || error.statusCode;
-      if (!status || status >= 500) console.error('[PiWeb] request:', error);
+      if (!status || status >= 500) {
+        console.error('[PiWeb] request:', JSON.stringify({ requestId, method: req.method, route, status: status || 500, message: error?.message || String(error) }), error);
+      }
       if (!res.headersSent) json(res, { error: error.message }, status || 500);
       else res.end();
     }
@@ -374,7 +406,7 @@ async function bootstrap() {
     console.error('[PiWeb] listen failed:', error.message);
   });
 
-  let scheduler, idleSweep;
+  let scheduler, idleSweep, uploadSweep;
   server.listen(PORT, HOST, () => {
     if (!health.failed('schedule')) {
       try { scheduler = schedule.startScheduler(paths.scheduleDataDir); }
@@ -385,6 +417,10 @@ async function bootstrap() {
       catch (error) { health.recordTransient('sessionRegistry', error); }
     }, 30_000);
     idleSweep.unref();
+    const cleanUploads = () => sweepUploads(paths.uploadsDir).catch(error => health.recordTransient('uploadsCleanup', error));
+    void cleanUploads();
+    uploadSweep = setInterval(cleanUploads, 60 * 60_000);
+    uploadSweep.unref();
     console.log(`[PiWeb] http://${HOST}:${server.address().port}`);
   });
 
@@ -398,6 +434,7 @@ async function bootstrap() {
     }, 5_000);
     forceExit.unref();
     clearInterval(idleSweep);
+    clearInterval(uploadSweep);
     try { scheduler?.stop(); } catch {}
     try { independentRequest.shutdown?.(); } catch {}
     try { await sessionRegistry.shutdown(); } catch {}

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PiI18n } from '../shared/i18n.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const errors = [];
@@ -109,10 +110,55 @@ for (const file of sourceFiles) {
   });
 }
 
+// 5. Verify all static i18n keys referenced in JS/MJS and HTML exist in shared/i18n.js.
+const i18nKeys = new Set(Object.keys(PiI18n.texts['zh-CN'] || {}));
+const tCallRe = /(?:^|[^\w.$])t\(\s*(['"])([A-Za-z0-9_.-]+)\1\s*(?:,|\))/gm;
+const htmlI18nRe = /data-i18n(?:-(?:placeholder|title|label))?="([A-Za-z0-9_.-]+)"/g;
+let checkedI18nRefs = 0;
+
+for (const file of sourceFiles) {
+  const name = rel(file);
+  if (name === 'shared/i18n.js') continue;
+  const source = fs.readFileSync(file, 'utf8');
+  for (const match of source.matchAll(tCallRe)) {
+    const key = match[2];
+    checkedI18nRefs++;
+    if (!i18nKeys.has(key)) {
+      errors.push(`[i18n] ${name} references unknown translation key "${key}"`);
+    }
+  }
+}
+
+const htmlFiles = walk(path.join(root, 'public'), file => file.endsWith('.html'));
+for (const file of htmlFiles) {
+  const name = rel(file);
+  const source = fs.readFileSync(file, 'utf8');
+  for (const match of source.matchAll(htmlI18nRe)) {
+    const key = match[1];
+    checkedI18nRefs++;
+    if (!i18nKeys.has(key)) {
+      errors.push(`[i18n] ${name} references unknown data-i18n key "${key}"`);
+    }
+  }
+}
+
+// 6. Guard against self-referential destructuring defaults (e.g. `{ foo = foo }`) which throw TDZ ReferenceError.
+const selfDefaultRe = /[{,]\s*(?:[A-Za-z_$][\w$]*\s*:\s*)?([A-Za-z_$][\w$]*)\s*=\s*\1(?=\s*[,}])/g;
+for (const file of sourceFiles) {
+  const name = rel(file);
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  lines.forEach((line, index) => {
+    const stripped = stripLiterals(line);
+    for (const match of stripped.matchAll(selfDefaultRe)) {
+      errors.push(`[tdz] ${name}:${index + 1} has self-referential default "${match[1]} = ${match[1]}"`);
+    }
+  });
+}
+
 if (errors.length) {
   console.error('Architecture check failed:');
   for (const error of errors) console.error(' - ' + error);
   process.exit(1);
 }
 
-console.log(`Architecture check passed: ${sourceFiles.length} JS/MJS files, ${sharedImportedByBrowser.size} shared browser assets.`);
+console.log(`Architecture check passed: ${sourceFiles.length} JS/MJS files, ${sharedImportedByBrowser.size} shared browser assets, ${checkedI18nRefs} i18n refs.`);

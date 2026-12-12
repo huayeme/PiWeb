@@ -1035,7 +1035,7 @@ for (const skip of [false, true]) {
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/setup.html');
     assert.match(await (await request('/setup.html')).text(), /site-install/);
-    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
+    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
       assert.equal((await fetch(backend + path)).status, 401);
     }

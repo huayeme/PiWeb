@@ -31,19 +31,32 @@ export function createGlobalRequestHandler({
     ['POST /api/session/archive', (req, res) => sessionApi.archiveSession(req, res)],
   ]);
 
+  const allowedMethods = new Map();
+  for (const key of routes.keys()) {
+    const space = key.indexOf(' ');
+    const method = key.slice(0, space);
+    const route = key.slice(space + 1);
+    if (!allowedMethods.has(route)) allowedMethods.set(route, new Set());
+    if (method !== '*') allowedMethods.get(route).add(method);
+  }
+
   return async function handle(req, res, url) {
     if (url.pathname === '/api/prompt-settings') {
       try {
         const dir = workspaces.workspaceForRequest(url, panelOf(req));
         if (req.method === 'GET') return json(res, promptSettings.read(url.searchParams.get('scope'), dir));
         if (req.method === 'POST') return json(res, promptSettings.save({ ...await readJson(req), dir }));
-        return json(res, { error: t('error.unsupportedAction') }, 405);
+        return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET, POST' });
       } catch (error) {
         return json(res, { error: error.message }, error.status || 500);
       }
     }
     const handler = routes.get(`${req.method} ${url.pathname}`) ?? routes.get(`* ${url.pathname}`);
-    if (!handler) return false;
+    if (!handler) {
+      const methods = allowedMethods.get(url.pathname);
+      if (methods?.size) return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: [...methods].join(', ') });
+      return false;
+    }
     return handler(req, res, url);
   };
 }

@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { gzip as gzipCallback } from 'node:zlib';
 import { PiWorkspaceLink } from '../shared/workspace-link.js';
+
+const gzip = promisify(gzipCallback);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -16,7 +20,71 @@ const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.svg', '.webmanifest']);
+const GZIP_MIN_BYTES = 1024;
+
 const mimeOf = file => MIME_TYPES[path.extname(file)] || 'application/octet-stream';
+const isCompressible = file => COMPRESSIBLE_EXTS.has(path.extname(file));
+const etagOf = stat => `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+
+function acceptsGzip(req) {
+  return String(req.headers?.['accept-encoding'] || '').split(',').some(part => {
+    const [name, ...params] = part.trim().split(';');
+    return name === 'gzip' && !params.some(p => /^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p));
+  });
+}
+
+function etagMatches(header, etag) {
+  if (typeof header !== 'string' || !header.trim()) return false;
+  if (header.trim() === '*') return true;
+  const normalized = etag.replace(/^W\//, '');
+  return header.split(',').some(token => token.trim().replace(/^W\//, '') === normalized);
+}
+
+async function serveFile(req, res, real, { contentType, cacheControl }) {
+  const stat = await fs.promises.stat(real);
+  if (!stat.isFile()) throw Object.assign(new Error('not a file'), { code: 'EISDIR' });
+  const etag = etagOf(stat);
+  const compressible = isCompressible(real);
+  const baseHeaders = {
+    etag,
+    'cache-control': cacheControl,
+    'x-content-type-options': 'nosniff',
+    ...(compressible ? { vary: 'Accept-Encoding' } : {}),
+  };
+
+  if (etagMatches(req.headers?.['if-none-match'], etag)) {
+    res.writeHead(304, baseHeaders).end();
+    return;
+  }
+
+  if (req.method === 'HEAD') {
+    res.writeHead(200, {
+      ...baseHeaders,
+      'content-type': contentType,
+      'content-length': stat.size,
+    }).end();
+    return;
+  }
+
+  const data = await fs.promises.readFile(real);
+  if (compressible && data.length >= GZIP_MIN_BYTES && acceptsGzip(req)) {
+    const compressed = await gzip(data, { level: 6 });
+    res.writeHead(200, {
+      ...baseHeaders,
+      'content-type': contentType,
+      'content-encoding': 'gzip',
+      'content-length': compressed.length,
+    }).end(compressed);
+    return;
+  }
+
+  res.writeHead(200, {
+    ...baseHeaders,
+    'content-type': contentType,
+    'content-length': data.length,
+  }).end(data);
+}
 
 export function createStaticFileHandler({ dir, publicDir }) {
   const signetStyle = (() => {
@@ -51,14 +119,7 @@ export function createStaticFileHandler({ dir, publicDir }) {
         if (!wanted.startsWith(katexRoot + path.sep)) throw Object.assign(new Error('forbidden'), { code: 'EACCES' });
         const real = await fs.promises.realpath(wanted);
         if (!real.startsWith(katexRoot + path.sep)) throw Object.assign(new Error('forbidden'), { code: 'EACCES' });
-        const data = await fs.promises.readFile(real);
-        res.writeHead(200, {
-          'content-type': mimeOf(real),
-          'content-length': data.length,
-          'cache-control': 'public, max-age=86400',
-          'x-content-type-options': 'nosniff',
-        });
-        res.end(req.method === 'HEAD' ? undefined : data);
+        await serveFile(req, res, real, { contentType: mimeOf(real), cacheControl: 'public, max-age=86400' });
       } catch (error) {
         res.writeHead(['EACCES', 'ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code) ? 404 : 500).end();
       }
@@ -80,15 +141,8 @@ export function createStaticFileHandler({ dir, publicDir }) {
         ? await fs.promises.realpath(path.dirname(path.resolve(dir, asset)))
         : await fs.promises.realpath(publicDir);
       if (!real.startsWith(allowed + path.sep)) { res.writeHead(403).end(); return true; }
-      const data = await fs.promises.readFile(real);
-      const cache = pathname.startsWith('/vendor/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-      res.writeHead(200, {
-        'content-type': mimeOf(file),
-        'content-length': data.length,
-        'cache-control': cache,
-        'x-content-type-options': 'nosniff',
-      });
-      res.end(req.method === 'HEAD' ? undefined : data);
+      const cacheControl = pathname.startsWith('/vendor/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+      await serveFile(req, res, real, { contentType: mimeOf(file), cacheControl });
     } catch (error) {
       res.writeHead(error instanceof URIError ? 400 : ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code) ? 404 : 500).end();
     }

@@ -2,12 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
+import { sendJson } from '../../core/http-response.mjs';
 
 export function sendSiteJson(res, status, value, headers = {}) {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff', ...headers,
-  }).end(JSON.stringify(value));
+  return sendJson(res, value, status, headers);
 }
 
 function validCsrf(req, csrfCookie) {
