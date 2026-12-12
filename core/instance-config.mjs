@@ -4,6 +4,8 @@ import path from 'node:path';
 import { DATA_SCHEMA_VERSION, expandHome, resolveInstancePaths } from './instance-paths.mjs';
 import { writeJsonFileAtomic } from './json-store.mjs';
 
+export const RELEASE_REF_RE = /^releases\/release\.[A-Za-z0-9._-]+$/;
+
 function readConfigFile(configPath) {
   let raw;
   try { raw = fs.readFileSync(configPath, 'utf8'); }
@@ -50,38 +52,100 @@ function parseDir(value, baseDir, source) {
   return path.resolve(baseDir, expandHome(value.trim()));
 }
 
-export function parseInstanceArg(argv = []) {
-  let value = null;
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (token === '--instance') {
-      const next = argv[i + 1];
-      if (typeof next !== 'string' || !next.trim() || next.startsWith('--')) {
-        throw new Error('Invalid CLI option (--instance): expected an instance directory path.');
-      }
-      value = next.trim();
-      i++;
-    } else if (token.startsWith('--instance=')) {
-      const rest = token.slice('--instance='.length).trim();
-      if (!rest) {
-        throw new Error('Invalid CLI option (--instance): expected an instance directory path.');
-      }
-      value = rest;
-    }
+/**
+ * Resolve the green installation root for a PiWeb app directory.
+ * - Explicit PIWEB_ROOT always wins.
+ * - Managed release layout (<root>/releases/<id> or <root>/current) resolves to <root>.
+ * - Direct source checkout resolves to appDir itself.
+ */
+export function resolveAppRoot(appDir, { env = process.env, cwd = process.cwd() } = {}) {
+  if (env.PIWEB_ROOT !== undefined && String(env.PIWEB_ROOT).trim() !== '') {
+    return parseDir(env.PIWEB_ROOT, cwd, 'PIWEB_ROOT');
   }
-  return value;
+  const resolved = path.resolve(appDir);
+  const base = path.basename(resolved);
+  const parent = path.dirname(resolved);
+  if (path.basename(parent) === 'releases') return path.dirname(parent);
+  if (base === 'current') return parent;
+  return resolved;
 }
 
-export function loadInstanceConfig(appDir, { argv = [], env = process.env, cwd = process.cwd() } = {}) {
-  const rootDir = path.resolve(appDir);
-  const cliInstance = parseInstanceArg(argv);
-  const instanceDir = cliInstance !== null
-    ? parseDir(cliInstance, cwd, '--instance')
-    : env.PIWEB_INSTANCE_DIR !== undefined
-      ? parseDir(env.PIWEB_INSTANCE_DIR, cwd, 'PIWEB_INSTANCE_DIR')
-      : path.join(rootDir, 'instances', 'default');
+export function isValidReleaseRef(value) {
+  return typeof value === 'string' && RELEASE_REF_RE.test(value) && !value.includes('..');
+}
 
-  const configPath = path.join(instanceDir, 'piweb.config.json');
+/**
+ * Read the active managed release under a green installation root.
+ * Checks current.json first (cross-platform, works without Windows symlink privileges),
+ * then falls back to the POSIX `current` symlink.
+ */
+export function readActiveRelease(rootDir) {
+  const root = path.resolve(rootDir);
+  const selectorFile = path.join(root, 'current.json');
+  try {
+    const parsed = JSON.parse(fs.readFileSync(selectorFile, 'utf8'));
+    if (isValidReleaseRef(parsed?.release)) {
+      const dir = path.join(root, parsed.release);
+      if (fs.existsSync(path.join(dir, 'server.mjs'))) {
+        return { rel: parsed.release, dir };
+      }
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      // Ignore corrupt selector only if symlink fallback exists; otherwise caller handles fallback.
+    }
+  }
+  try {
+    const target = fs.readlinkSync(path.join(root, 'current')).replaceAll('\\', '/');
+    if (isValidReleaseRef(target)) {
+      const dir = path.join(root, target);
+      if (fs.existsSync(path.join(dir, 'server.mjs'))) {
+        return { rel: target, dir };
+      }
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Atomically update the active release pointer for a green installation root.
+ * Pass null to revert to running directly from rootDir.
+ */
+export function writeActiveRelease(rootDir, releaseRel) {
+  const root = path.resolve(rootDir);
+  const selectorFile = path.join(root, 'current.json');
+  const linkPath = path.join(root, 'current');
+  if (releaseRel === null) {
+    fs.rmSync(selectorFile, { force: true });
+    try {
+      if (fs.lstatSync(linkPath).isSymbolicLink()) fs.rmSync(linkPath, { force: true });
+    } catch {}
+    return null;
+  }
+  if (!isValidReleaseRef(releaseRel)) {
+    throw new Error(`Invalid release reference: ${releaseRel}`);
+  }
+  const targetDir = path.join(root, releaseRel);
+  if (!fs.existsSync(path.join(targetDir, 'server.mjs'))) {
+    throw new Error(`Release entrypoint missing: ${path.join(targetDir, 'server.mjs')}`);
+  }
+  writeJsonFileAtomic(selectorFile, { release: releaseRel }, { mode: 0o644, indent: 2 });
+  if (process.platform !== 'win32') {
+    const tmpLink = path.join(root, `.current-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+    try {
+      fs.symlinkSync(releaseRel, tmpLink);
+      fs.renameSync(tmpLink, linkPath);
+    } finally {
+      fs.rmSync(tmpLink, { force: true });
+    }
+  }
+  return { rel: releaseRel, dir: targetDir };
+}
+
+export function loadInstanceConfig(appDir, { env = process.env, cwd = process.cwd() } = {}) {
+  const resolvedAppDir = path.resolve(appDir);
+  const rootDir = resolveAppRoot(resolvedAppDir, { env, cwd });
+  const configPath = path.join(rootDir, 'piweb.config.json');
   const { exists, data } = readConfigFile(configPath);
 
   const host = env.HOST !== undefined
@@ -93,8 +157,8 @@ export function loadInstanceConfig(appDir, { argv = [], env = process.env, cwd =
     : data.port !== undefined ? parsePort(data.port, 'piweb.config.json: port') : 5599;
 
   const dataDir = env.PIWEB_DATA_DIR !== undefined
-    ? parseDir(env.PIWEB_DATA_DIR, instanceDir, 'PIWEB_DATA_DIR')
-    : data.dataDir !== undefined ? parseDir(data.dataDir, instanceDir, 'piweb.config.json: dataDir') : path.join(instanceDir, 'data');
+    ? parseDir(env.PIWEB_DATA_DIR, rootDir, 'PIWEB_DATA_DIR')
+    : data.dataDir !== undefined ? parseDir(data.dataDir, rootDir, 'piweb.config.json: dataDir') : path.join(rootDir, 'data');
 
   const workspaceDir = env.PIWEB_CWD !== undefined
     ? parseDir(env.PIWEB_CWD, dataDir, 'PIWEB_CWD')
@@ -109,8 +173,8 @@ export function loadInstanceConfig(appDir, { argv = [], env = process.env, cwd =
     csrf: `csrf_${instanceId}`,
   });
   return {
-    appDir: rootDir,
-    instanceDir,
+    appDir: resolvedAppDir,
+    rootDir,
     configPath,
     configExists: exists,
     host,
@@ -166,8 +230,8 @@ export function acquireInstanceLock(dataDir, meta = {}) {
           ? `, app ${existing.appDir}${existing.appVersion ? ` v${existing.appVersion}` : ''}`
           : '';
         throw new Error(
-          `Data directory ${dataDir} is already in use by another PiWeb instance (PID ${existing.pid}${ownerApp}). ` +
-          'Stop the other instance or start with a different --instance directory.'
+          `Data directory ${dataDir} is already in use by another PiWeb process (PID ${existing.pid}${ownerApp}). ` +
+          'Stop the other process or run PiWeb from a separate directory.'
         );
       }
       fs.rmSync(lockFile, { force: true });
@@ -195,7 +259,7 @@ export function verifyInstanceSchema(dataDir, { appVersion = '', schemaVersion =
       const writer = typeof saved.appVersion === 'string' && saved.appVersion ? `v${saved.appVersion}` : 'a newer version';
       throw new Error(
         `Instance data at ${dataDir} uses schema v${savedSchema} (written by PiWeb ${writer}), ` +
-        `which is newer than this app's supported schema v${schemaVersion}. Start this instance with a newer PiWeb release.`
+        `which is newer than this app's supported schema v${schemaVersion}. Start with a newer PiWeb release.`
       );
     }
   }

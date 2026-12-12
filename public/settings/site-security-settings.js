@@ -62,6 +62,7 @@ export function appendMemoryLimitSettings(group, { ui, request: chatFetch, onVis
 export function appendUpdateSettings(group, { ui, request: chatFetch }) {
   const title = t('settings.section.softwareVersion');
   const check = ui.components.button(t('update.check'), { disabled: true });
+  const install = ui.components.button(t('update.install'), { kind: 'primary' });
   const installed = ui.element('span', 'set-note');
   const notice = ui.element('div', 'update-status');
   const icon = ui.element('span', 'update-status-icon');
@@ -71,15 +72,24 @@ export function appendUpdateSettings(group, { ui, request: chatFetch }) {
   notice.setAttribute('role', 'status');
   icon.setAttribute('aria-hidden', 'true');
   notice.append(icon, message, target);
-  const { item } = ui.components.field(title, { inline: true, control: ui.components.toolbar(installed, check) });
-  item.dataset.text = [title, check.textContent].join(' ');
+  install.hidden = true;
+  const { item } = ui.components.field(title, { inline: true, control: ui.components.toolbar(installed, check, install) });
+  item.dataset.text = [title, check.textContent, install.textContent].join(' ');
   item.append(notice);
   group.append(item);
 
-  const failureMessages = new Set(['update.error', 'update.checkFailed']);
+  const stages = new Map([
+    ['downloading', ['update.downloading', 'download']],
+    ['verifying', ['update.verifying', 'shieldCheck']],
+    ['installing', ['update.installing', 'package']],
+    ['restarting', ['update.restarting', 'retry']],
+  ]);
+  const failureMessages = new Set(['update.failed', 'update.error', 'update.checkFailed', 'update.statusUnknown']);
+  let selected = null;
+
   const say = (key, params, { symbol, tone, version } = {}) => {
     const failed = failureMessages.has(key);
-    const success = key === 'update.upToDate';
+    const success = key === 'update.upToDate' || key === 'update.success';
     const text = t(key, params);
     const targetText = version ? `v${version}` : '';
     symbol ??= failed ? 'alert' : success ? 'check' : key === 'update.checking' ? 'search' : 'info';
@@ -91,19 +101,69 @@ export function appendUpdateSettings(group, { ui, request: chatFetch }) {
     target.hidden = !targetText;
     notice.hidden = false;
   };
+  const showProgress = job => {
+    const [key, symbol] = stages.get(job.step) || ['update.running', 'history'];
+    say(key, {}, { symbol, tone: 'active', version: job.version });
+  };
   const showVersion = state => { installed.textContent = t('update.current', { version: state.version }); };
-  const get = async (path = '/api/updates') => {
-    const response = await chatFetch(path, { cache: 'no-store' });
+  const get = async (path = '/api/updates', options = {}) => {
+    const response = await chatFetch(path, { cache: 'no-store', ...options });
     const data = await readApiJson(response, {
-      validate: state => typeof state.version === 'string',
+      validate: state => typeof state.version === 'string' && (options.method !== 'POST' || typeof state.phase === 'string'),
     });
     if (!response.ok) throw new Error(data.code || 'updateUnavailable');
     return data;
+  };
+  const pause = () => new Promise(resolve => setTimeout(resolve, 1000));
+  const watch = async job => {
+    check.disabled = true;
+    install.hidden = true;
+    showProgress(job);
+    const version = job.version;
+    const deadline = Date.now() + 36 * 60 * 1000;
+    while (item.isConnected && Date.now() < deadline) {
+      await pause();
+      if (!item.isConnected) return;
+      try {
+        const state = await get('/api/updates', { signal: AbortSignal.timeout(5000) });
+        if (!item.isConnected) return;
+        if (state.job?.version !== version) continue;
+        if (state.job.phase === 'failed') {
+          showVersion(state);
+          say('update.failed');
+          check.disabled = false;
+          return;
+        }
+        if (state.job.phase === 'succeeded' && state.version === version) {
+          showVersion(state);
+          say('update.success');
+          await pause();
+          if (item.isConnected) location.reload();
+          return;
+        }
+        if (state.job.phase === 'updating') {
+          job = state.job;
+          showProgress(job);
+        }
+      } catch {
+        if (item.isConnected && job.step !== 'restarting') {
+          say('update.reconnecting', {}, { symbol: 'connection', tone: 'active', version });
+        }
+      }
+    }
+    if (item.isConnected) {
+      say('update.statusUnknown');
+      check.disabled = false;
+    }
   };
 
   void get().then(state => {
     if (!item.isConnected) return;
     showVersion(state);
+    if (state.job?.phase === 'updating') return watch(state.job);
+    if (state.job?.phase === 'failed') say('update.failed');
+    else if (!state.canInstall) say(state.unavailableReason === 'missingGh' ? 'update.missingGh' : 'update.manual');
+    else if (state.job?.phase === 'succeeded' && state.job.version === state.version) say('update.success');
     check.disabled = false;
   }).catch(() => {
     say('update.error');
@@ -112,18 +172,72 @@ export function appendUpdateSettings(group, { ui, request: chatFetch }) {
 
   check.onclick = async () => {
     check.disabled = true;
+    install.hidden = true;
+    selected = null;
     say('update.checking');
+    let watching = false;
     try {
       const state = await get('/api/updates/check');
       if (!item.isConnected) return;
       showVersion(state);
-      if (!state.latest) say('update.noRelease');
-      else if (!state.newer) say('update.upToDate');
-      else say('update.available', { version: state.latest }, { version: state.latest });
+      if (state.job?.phase === 'updating') {
+        watching = true;
+        void watch(state.job);
+      } else if (!state.latest) {
+        say('update.noRelease');
+      } else if (!state.newer) {
+        say('update.upToDate');
+      } else if (!state.canUpdate) {
+        say('update.noSignedPackage', { version: state.latest });
+      } else if (!state.canInstall) {
+        const key = state.unavailableReason === 'missingGh' ? 'update.missingGhAvailable' : 'update.manualAvailable';
+        say(key, { version: state.latest }, { version: state.latest });
+      } else {
+        selected = state.latest;
+        say('update.available', { version: selected }, { version: selected });
+        install.hidden = false;
+      }
     } catch {
       say('update.checkFailed');
     } finally {
-      check.disabled = false;
+      if (!watching) check.disabled = false;
+    }
+  };
+
+  install.onclick = async () => {
+    const version = selected;
+    if (!version) return;
+    install.disabled = true;
+    check.disabled = true;
+    let watching = false;
+    try {
+      const yes = await ui.confirmText(t('update.confirm', { version }), { title: t('update.install'), okText: t('update.install') });
+      if (!yes || !item.isConnected) return;
+      const job = await get('/api/updates', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ version }),
+      });
+      watching = true;
+      void watch(job);
+    } catch (error) {
+      install.hidden = true;
+      if (error.message === 'updateBusy') {
+        const state = await get().catch(() => null);
+        if (state?.job?.phase === 'updating') {
+          watching = true;
+          void watch(state.job);
+        } else {
+          say('update.error');
+        }
+      } else if (error.message === 'updateMissingGh') {
+        say('update.missingGh');
+      } else {
+        say(error.message === 'updateVersionChanged' ? 'update.checkAgain' : 'update.error');
+      }
+    } finally {
+      install.disabled = false;
+      if (!watching) check.disabled = false;
     }
   };
 }

@@ -8,11 +8,14 @@ const log = createLogger('routes');
 
 const UPDATE_ERROR_KEYS = {
   updateUnavailable: 'update.error',
+  updateMissingGh: 'update.missingGh',
   updateCheckFailed: 'update.checkFailed',
+  updateBusy: 'update.running',
+  updateVersionChanged: 'update.checkAgain',
 };
 const updateErrorPayload = code => ({ error: t(UPDATE_ERROR_KEYS[code] || 'update.error'), code });
 
-export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, clientDiagnostics, json, readJson, health }) {
+export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, updateConfig, clientDiagnostics, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {
     const namespace = await health.load(module, here(specifier));
@@ -22,7 +25,7 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   const appearance = await build("appearance", '../features/settings/appearance-store.mjs', m => m.createAppearanceStore(configDirectory));
   const account = await build("account", '../features/settings/account-store.mjs', m => m.createAccountStore(configDirectory));
   const memoryLimit = await build('memoryLimit', '../features/settings/memory-limit.mjs', m => m.createMemoryLimit(configDirectory));
-  const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates());
+  const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates(updateConfig));
 
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
   let voiceService = voiceModule;
@@ -52,14 +55,24 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   async function handle(req, res, url, site) {
     if (url.pathname === '/api/updates' || url.pathname === '/api/updates/check') {
       const check = url.pathname.endsWith('/check');
-      try {
-        if (req.method === 'GET') return json(res, await (check ? updates.check() : updates.state()), 200);
-        return json(res, updateErrorPayload('updateUnavailable'), 405, { allow: 'GET' });
-      } catch (error) {
-        log.error('updates-error', { message: error.message });
-        const code = check ? 'updateCheckFailed' : 'updateUnavailable';
-        return json(res, updateErrorPayload(code), check ? 502 : 503);
-      }
+      return use('updates', res, async () => {
+        try {
+          if (req.method === 'GET') return json(res, await (check ? updates.check() : updates.state()), 200);
+          if (!check && req.method === 'POST') {
+            const body = await readJson(req, { limit: 1024 });
+            const version = typeof body?.version === 'string' ? body.version.trim() : '';
+            return json(res, await updates.install(version), 202);
+          }
+          return json(res, updateErrorPayload('updateUnavailable'), 405, { allow: check ? 'GET' : 'GET, POST' });
+        } catch (error) {
+          if (error?.status && error?.code) {
+            return json(res, updateErrorPayload(error.code), error.status);
+          }
+          log.error('updates-error', { message: error.message });
+          const code = check ? 'updateCheckFailed' : 'updateUnavailable';
+          return json(res, updateErrorPayload(code), check ? 502 : 503);
+        }
+      });
     }
     if (url.pathname === '/api/memory-limit') {
       return use('memoryLimit', res, async () => {

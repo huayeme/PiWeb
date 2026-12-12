@@ -8,18 +8,18 @@ import { createMemoryLimit } from '../features/settings/memory-limit.mjs';
 
 function temporary(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-memory-limit-'));
-  t.after(() => rmSync(dir, { recursive:true, force:true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
 test('saving a memory limit does not change the active bound, and 0 removes the next bound', t => {
   const dir = temporary(t);
-  const settings = createMemoryLimit(dir, {active:'0'});
-  assert.deepEqual(settings.state(), {available:true, limitMiB:0, activeMiB:0, minMiB:256, maxMiB:999999});
+  const settings = createMemoryLimit(dir, { active: '0' });
+  assert.deepEqual(settings.state(), { available: true, limitMiB: 0, activeMiB: 0, minMiB: 256, maxMiB: 999999 });
   assert.equal(settings.save(512).limitMiB, 512);
   assert.equal(settings.state().activeMiB, 0);
   assert.equal(readFileSync(join(dir, 'memory-limit'), 'utf8'), '512\n');
-  const restarted = createMemoryLimit(dir, {active:'512'});
+  const restarted = createMemoryLimit(dir, { active: '512' });
   assert.equal(restarted.state().activeMiB, 512);
   assert.equal(restarted.save(0).limitMiB, 0);
   assert.equal(restarted.state().activeMiB, 512);
@@ -27,32 +27,36 @@ test('saving a memory limit does not change the active bound, and 0 removes the 
 
 test('memory limit rejects invalid values and does not save on unsupported installations', t => {
   const dir = temporary(t);
-  const supported = createMemoryLimit(dir, {active:'0'});
+  const supported = createMemoryLimit(dir, { active: '0' });
   for (const value of [undefined, null, true, '512', 255, 512.5, -1, 1e6]) {
-    assert.throws(() => supported.save(value), {status:400, code:'memoryLimitInvalid'});
+    assert.throws(() => supported.save(value), { status: 400, code: 'memoryLimitInvalid' });
   }
-  const unsupported = createMemoryLimit(dir, {active:''});
+  const unsupported = createMemoryLimit(dir, { active: '' });
   assert.equal(unsupported.state().available, false);
   assert.equal(unsupported.state().activeMiB, null);
-  assert.throws(() => unsupported.save(512), {status:409, code:'memoryLimitUnavailable'});
+  assert.throws(() => unsupported.save(512), { status: 409, code: 'memoryLimitUnavailable' });
   assert.equal(supported.state().limitMiB, 0);
 });
 
-test('managed start resolves --instance and enforces memory limit for piweb@<name>.service', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
+test('managed start resolves PIWEB_ROOT and enforces memory limit for user systemd piweb-<hash>.service', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
   const dir = temporary(t);
-  const groups = join(dir, 'cgroup'), unit = join(groups, 'system.slice/piweb@work.service');
-  const membership = join(dir, 'membership'), wrapper = join(dir, 'wrapper');
-  const instDir = join(dir, 'instances', 'work');
-  const config = join(instDir, 'data', 'config');
-  mkdirSync(unit, {recursive:true});
-  mkdirSync(config, {recursive:true});
-  writeFileSync(membership, '0::/system.slice/piweb@work.service\n');
+  const groups = join(dir, 'cgroup');
+  const unit = join(groups, 'user.slice/user-1000.slice/user@1000.service/app.slice/piweb-a1b2c3d4.service');
+  const membership = join(dir, 'membership');
+  const wrapper = join(dir, 'wrapper');
+  const rootDir = join(dir, 'my-piweb');
+  const config = join(rootDir, 'data', 'config');
+  mkdirSync(unit, { recursive: true });
+  mkdirSync(config, { recursive: true });
+  writeFileSync(membership, '0::/user.slice/user-1000.slice/user@1000.service/app.slice/piweb-a1b2c3d4.service\n');
   const script = readFileSync(new URL('../deploy/start-managed.sh', import.meta.url), 'utf8');
   writeFileSync(wrapper, script.replace('/proc/self/cgroup', `"${membership}"`).replace('/sys/fs/cgroup', `"${groups}"`));
   const start = () => spawnSync('bash', [
-    wrapper, 'bash', '-c', 'printf %s "${PIWEB_MEMORY_LIMIT_ACTIVE-unavailable}"', '--', '--instance', instDir,
+    wrapper, 'bash', '-c', 'printf %s "${PIWEB_MEMORY_LIMIT_ACTIVE-unavailable}"',
   ], {
-    encoding:'utf8', env:{...process.env, PIWEB_DATA_DIR:'', PIWEB_INSTANCE_DIR:'', PIWEB_MEMORY_LIMIT_ACTIVE:'777'}, timeout:5000,
+    encoding: 'utf8',
+    env: { ...process.env, PIWEB_DATA_DIR: '', PIWEB_ROOT: rootDir, PIWEB_MEMORY_LIMIT_ACTIVE: '777' },
+    timeout: 5000,
   });
   const limit = join(config, 'memory-limit');
   const controllers = join(unit, 'cgroup.controllers');

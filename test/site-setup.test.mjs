@@ -872,22 +872,65 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     } finally { await left.setViewportSize(viewport); }
   });
 
-  await t.test('software version check reports newer release in read-only mode', async () => {
+  await t.test('software version check supports in-page verified update flow and progress stages', async () => {
     const matcher = /\/api\/updates(?:\/check)?(?:\?|$)/;
+    const steps = [
+      { version: '0.2.0', canInstall: true, unavailableReason: null, job: { version: '9.0.0', phase: 'updating', step: 'verifying' } },
+      { version: '0.2.0', canInstall: true, unavailableReason: null, job: { version: '9.0.0', phase: 'updating', step: 'installing' } },
+      { version: '0.2.0', canInstall: true, unavailableReason: null, job: { version: '9.0.0', phase: 'failed' } },
+    ];
+    let started = false;
+    let pollIndex = 0;
     await left.route(matcher, route => {
-      const check = new URL(route.request().url()).pathname.endsWith('/check');
-      return route.fulfill({ json: check ? { version: '0.2.0', latest: '9.0.0', newer: true, url: 'https://github.com/huayeme/PiWeb/releases/tag/v9.0.0' } : { version: '0.2.0' } });
+      const req = route.request();
+      const pathname = new URL(req.url()).pathname;
+      if (pathname.endsWith('/check')) {
+        return route.fulfill({
+          json: {
+            version: '0.2.0',
+            latest: '9.0.0',
+            newer: true,
+            canUpdate: true,
+            canInstall: true,
+            unavailableReason: null,
+            url: 'https://github.com/huayeme/PiWeb/releases/tag/v9.0.0',
+            job: null,
+          },
+        });
+      }
+      if (req.method() === 'POST') {
+        started = true;
+        return route.fulfill({ status: 202, json: { version: '9.0.0', phase: 'updating', step: 'downloading' } });
+      }
+      if (started) {
+        const next = steps[Math.min(pollIndex++, steps.length - 1)];
+        return route.fulfill({ json: next });
+      }
+      return route.fulfill({ json: { version: '0.2.0', canInstall: true, unavailableReason: null, job: null } });
     });
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
     try {
       await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
       await settings.getByRole('navigation', {name:'设置分类'}).getByRole('button', {name:'站点与安全', exact:true}).click();
       const checkButton = settings.getByRole('button', {name:'检查更新', exact:true});
+      const installButton = settings.getByRole('button', {name:'更新并重启', exact:true});
       await checkButton.waitFor();
       await checkButton.click();
       const panel = settings.locator('.update-status');
-      await panel.locator('.update-status-text').getByText('发现新版 v9.0.0，请通过命令行更新。', {exact:true}).waitFor({timeout:5000});
+      await panel.locator('.update-status-text').getByText('发现新版 v9.0.0。', {exact:true}).waitFor({timeout:5000});
       assert.equal(await panel.locator('.update-status-target').textContent(), 'v9.0.0');
+      await installButton.waitFor({state:'visible'});
+      await installButton.click();
+      const confirm = left.getByRole('dialog', {name:'更新并重启', exact:true});
+      await confirm.waitFor();
+      await confirm.getByRole('button', {name:'更新并重启', exact:true}).click();
+      await panel.locator('.update-status-text').getByText('正在下载更新包…', {exact:true}).waitFor({timeout:5000});
+      await left.clock.fastForward(1100);
+      await panel.locator('.update-status-text').getByText('正在验证更新签名…', {exact:true}).waitFor({timeout:5000});
+      await left.clock.fastForward(1100);
+      await panel.locator('.update-status-text').getByText('正在安装更新…', {exact:true}).waitFor({timeout:5000});
+      await left.clock.fastForward(1100);
+      await panel.locator('.update-status-text').getByText('更新未完成，已自动回滚并保留当前版本。', {exact:true}).waitFor({timeout:5000});
       assert.equal(await checkButton.isEnabled(), true);
     } finally {
       if (await settings.isVisible()) await settings.getByRole('button', {name:'关闭', exact:true}).click();
@@ -1067,7 +1110,7 @@ for (const skip of [false, true]) {
     const { version } = await updates.json();
     assert.match(version, /^\d+\.\d+\.\d+$/);
     assert.equal((await request('/api/updates', { data: {version}, csrf: false })).status, 403);
-    assert.equal((await request('/api/updates', { data: {version} })).status, 405);
+    assert.equal((await request('/api/updates', { data: {version} })).status, 409);
     const cross = await request('/api/settings', { headers: { 'sec-fetch-site': 'same-site', origin: 'http://other.local' } });
     assert.equal(cross.status, 403);
     assert.equal(cross.headers.get('access-control-allow-origin'), null);

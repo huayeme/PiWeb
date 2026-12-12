@@ -40,13 +40,14 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')).version || '0.0.0';
 let instanceConfig;
 try {
-  instanceConfig = loadInstanceConfig(DIR, { argv: process.argv.slice(2), env: process.env });
+  instanceConfig = loadInstanceConfig(DIR, { env: process.env });
 } catch (error) {
   console.error(`[PiWeb] Invalid configuration: ${error.message}`);
   process.exit(1);
 }
 
 const { host: HOST, port: PORT, paths, cookies } = instanceConfig;
+let listeningPort = PORT;
 process.env.PIWEB_DATA_DIR = paths.dataDir;
 // Pin Pi kernel home strictly to this instance's agent/ dir; never inherit ~/.pi or global PI_CODING_AGENT_DIR.
 process.env.PI_CODING_AGENT_DIR = paths.agentDir;
@@ -229,6 +230,17 @@ const serveStatic = createStaticFileHandler({ dir: DIR, publicDir: path.join(DIR
 const independentRequest = await createIndependentRequestHandler({
   configDirectory: paths.configDir,
   voiceCacheDir: paths.voiceCacheDir,
+  updateConfig: {
+    version: APP_VERSION,
+    mode: process.env.PIWEB_UPDATE_MODE || 'unmanaged',
+    rootDir: instanceConfig.rootDir,
+    dataDir: paths.dataDir,
+    statusFile: paths.updateStatusFile,
+    lockFile: paths.updateLockFile,
+    restartNonceFile: paths.restartNonceFile,
+    host: HOST,
+    getPort: () => listeningPort,
+  },
   clientDiagnostics,
   json,
   readJson,
@@ -259,7 +271,7 @@ async function bootstrap() {
       port: PORT,
       appDir: DIR,
       appVersion: APP_VERSION,
-      instanceDir: instanceConfig.instanceDir,
+      rootDir: instanceConfig.rootDir,
     });
     verifyInstanceSchema(paths.dataDir, { appVersion: APP_VERSION });
   } catch (error) {
@@ -442,6 +454,7 @@ async function bootstrap() {
   runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
 
   server.listen(PORT, HOST, () => {
+    listeningPort = server.address().port;
     idleSweep = setInterval(async () => {
       try { await sessionRegistry.sweepIdle(); }
       catch (error) { health.recordTransient('sessionRegistry', error); }
@@ -451,7 +464,7 @@ async function bootstrap() {
     void cleanUploads();
     uploadSweep = setInterval(cleanUploads, 60 * 60_000);
     uploadSweep.unref();
-    console.log(`[PiWeb] http://${HOST}:${server.address().port} (v${APP_VERSION}, instance: ${instanceConfig.instanceDir})`);
+    console.log(`[PiWeb] http://${HOST}:${listeningPort} (v${APP_VERSION}, root: ${instanceConfig.rootDir})`);
   });
 
   let shuttingDown = false;
@@ -476,6 +489,11 @@ async function bootstrap() {
   activeShutdown = shutdown;
   process.once('SIGTERM', () => void shutdown(0));
   process.once('SIGINT', () => void shutdown(0));
+  process.on('message', message => {
+    if (message && typeof message === 'object' && message.type === 'piweb:shutdown') {
+      void shutdown(0);
+    }
+  });
 }
 
 function startFallback() {

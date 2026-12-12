@@ -24,7 +24,7 @@ const isJs = file => /\.(?:m?js)$/.test(file);
 // 1. Backend modules must never import from public/.
 const backendFiles = [
   path.join(root, 'server.mjs'),
-  path.join(root, 'cli.mjs'),
+  path.join(root, 'start.mjs'),
   ...['core', 'features', 'routes'].flatMap(dir => walk(path.join(root, dir), isJs)),
 ];
 const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/gm;
@@ -187,7 +187,7 @@ if (fs.existsSync(jsconfigPath)) {
 // 9. Enforce strict isolation: PiWeb host never bundles, imports, or hardcodes any Pi extension.
 const hostFiles = [
   path.join(root, 'server.mjs'),
-  path.join(root, 'cli.mjs'),
+  path.join(root, 'start.mjs'),
   ...['core', 'features', 'routes', 'shared'].flatMap(dir => walk(path.join(root, dir), isJs)),
   ...publicFiles,
 ];
