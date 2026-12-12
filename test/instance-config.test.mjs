@@ -62,7 +62,14 @@ test('rejects invalid JSON or invalid port in piweb.config.json', t => {
 
   fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 0 }));
   assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/);
+  for (const badPort of [true, false, null, '', '   ', [], [5599], ['5599'], {}, 1.5, '1.5']) {
+    fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: badPort }));
+    assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/, `expected rejection for port=${JSON.stringify(badPort)}`);
+  }
+  fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 5599 }));
   assert.throws(() => loadInstanceConfig(dir, { PORT: '' }), /Invalid port/);
+  assert.throws(() => loadInstanceConfig(dir, { PORT: '   ' }), /Invalid port/);
+  assert.throws(() => loadInstanceConfig(dir, { PORT: [] }), /Invalid port/);
 });
 
 test('every default writable runtime path stays inside WRITABLE_SUBDIRS and matches deploy.sh', t => {

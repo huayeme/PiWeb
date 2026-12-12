@@ -54,11 +54,19 @@ export function restoreFocus(target, allowTemporaryTabIndex = false) {
   return focused;
 }
 
+function closePopovers() {
+  for (const node of document.querySelectorAll('[popover]:popover-open')) {
+    if (node.classList.contains('toast-host') || node.classList.contains('menu')) continue;
+    try { node.hidePopover(); } catch {}
+  }
+}
+
 export function activateOverlay(back, focus, fallback) {
   const active = document.activeElement;
   const previous = active === document.body ? null : active;
   const scope = previous?.closest('[role="dialog"],main');
   closeSelect();
+  closePopovers();
   document.body.append(back);
   back.hidden = false;
   const entry = { back, focus };
@@ -74,6 +82,7 @@ export function activateOverlay(back, focus, fallback) {
     const wasTop = index === overlays.length - 1;
     overlays.splice(index, 1);
     closeSelect();
+    closePopovers();
     if (remove) back.remove();
     else back.hidden = true;
     PiToast.rehome();

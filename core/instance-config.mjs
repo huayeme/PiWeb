@@ -20,12 +20,16 @@ function readConfigFile(configPath) {
 }
 
 function parsePort(value, source, { allowZero = false } = {}) {
-  if (typeof value === 'string' && !value.trim()) {
-    throw new Error(`Invalid port (${source}): empty value. Expected an integer between ${allowZero ? 0 : 1} and 65535.`);
-  }
-  const num = Number(value);
   const min = allowZero ? 0 : 1;
-  if (typeof value === 'boolean' || value === null || !Number.isInteger(num) || num < min || num > 65535) {
+  if (typeof value === 'string' && !value.trim()) {
+    throw new Error(`Invalid port (${source}): empty value. Expected an integer between ${min} and 65535.`);
+  }
+  const num = typeof value === 'number'
+    ? value
+    : typeof value === 'string'
+      ? Number(value.trim())
+      : NaN;
+  if (!Number.isSafeInteger(num) || num < min || num > 65535) {
     throw new Error(`Invalid port (${source}): ${value}. Expected an integer between ${min} and 65535.`);
   }
   return num;

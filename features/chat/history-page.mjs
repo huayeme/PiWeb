@@ -4,7 +4,14 @@ import { t } from '../../core/i18n.mjs';
 // Find the window using only roles and IDs, before projecting bodies or reading reply timings.
 export function historyPage(entries, {rounds: count, before, from, preview}) {
   if (count == null || preview) return {entries};
-  const rounds = Math.max(1, Math.min(chatRules.history.maxRounds, Number(count) || chatRules.history.rounds));
+  const parsed = typeof count === 'number'
+    ? count
+    : typeof count === 'string' && count.trim() !== ''
+      ? Number(count.trim())
+      : NaN;
+  const rounds = Number.isSafeInteger(parsed) && parsed > 0
+    ? Math.min(chatRules.history.maxRounds, parsed)
+    : chatRules.history.rounds;
   const end = before ? entries.findIndex(entry => entry.id === before) : entries.length;
   if (end < 0) throw new Error(t('history.positionChanged'));
   const starts = [];

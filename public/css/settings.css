@@ -56,7 +56,7 @@
 :is(.set-desc,.set-note,.set-err){font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim);overflow-wrap:anywhere}
 .set-desc,.set-err{margin-block:var(--space-3) 0}
 .set-err{color:var(--red)}
-.stack{display:flex;flex-direction:column;gap:var(--space-3);width:100%}
+.set-ctl .stack{display:flex;flex-direction:column;gap:var(--space-3);width:100%}
 .set-acts{display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap;margin-top:var(--space-5)}
 .set-group>.set-item>.set-acts:first-child{margin-top:0}
 .settings-sheet .set-head>.set-ctl>.set-acts{margin-top:0}

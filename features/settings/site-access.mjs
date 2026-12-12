@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
 
 export function sendSiteJson(res, status, value, headers = {}) {
@@ -29,7 +29,13 @@ export function createSiteAccess({ signet, setupFile, readJson, runtime, saveDef
   const streams = new Set();
   function finish() {
     fs.mkdirSync(path.dirname(setupFile), { recursive: true });
-    fs.writeFileSync(setupFile, 'complete\n', { mode: 0o600 });
+    const temporary = `${setupFile}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temporary, 'complete\n', { flag: 'wx', mode: 0o600 });
+      fs.renameSync(temporary, setupFile);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
     complete = true;
   }
 

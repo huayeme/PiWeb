@@ -120,10 +120,14 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
       }
       for (const item of prepared) {
         if (item.file === piFile && item.original !== null) {
+          const bakTmp = `${piFile}.${crypto.randomUUID()}.bak-tmp`;
           try {
-            io.writeFileSync(piFile + ".bak-PiWeb", item.original, { mode: 0o600 });
+            io.writeFileSync(bakTmp, item.original, { flag: 'wx', mode: 0o600 });
+            io.renameSync(bakTmp, piFile + ".bak-PiWeb");
             io.chmodSync(piFile + ".bak-PiWeb", 0o600);
-          } catch {}
+          } catch {} finally {
+            try { io.unlinkSync(bakTmp); } catch {}
+          }
         }
         io.renameSync(item.tmp, item.file);
         committed.push(item);

@@ -10,7 +10,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 button:focus-visible{outline:none;box-shadow:var(--ring)}
 code,pre{font-family:var(--mono);font-size:var(--fs-control)}
-.wrap{width:100%;max-width:56rem;margin:0 auto;padding:0 3%}
+#chat-pane .wrap{width:100%;max-width:56rem;margin:0 auto;padding:0 3%}
 ::selection{background:color-mix(in srgb,var(--blue) 24%,transparent)}
 
 header{position:relative;z-index:30;flex:0 0 auto;display:flex;align-items:center;gap:var(--space-5);height:var(--app-header-height);padding:0 var(--space-8);border-bottom:1px solid var(--hair);background:var(--glass);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);-webkit-user-select:none;user-select:none;padding-left:max(calc(var(--space-8) - (var(--action-size) - var(--action-icon)) / 2),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
@@ -163,12 +163,12 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 #chat{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-behavior:auto;padding:var(--space-12) 0 30px;-webkit-mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%)}
 #chat::-webkit-scrollbar{display:none}
 .msg{display:flex;flex-direction:column;margin-bottom:var(--space-12);animation:fade .34s var(--ease) both}
-.col{display:flex;flex-direction:column;min-width:0}
+.msg .col{display:flex;flex-direction:column;min-width:0}
 .msg.assistant .col{width:calc(100% - var(--avatar) - 11px)}
 .msg.user .col{margin-left:auto;max-width:calc(100% - var(--avatar) - 11px)}
 .msg.assistant .speaker-name{font-size:var(--fs-caption);color:var(--dim);margin-bottom:var(--space-4)}
 .msg.assistant + .msg.assistant{margin-bottom:var(--space-9)}
-.line{display:flex;align-items:flex-start;gap:var(--space-6);min-width:0}
+.msg .line{display:flex;align-items:flex-start;gap:var(--space-6);min-width:0}
 .msg.user .line{flex-direction:row-reverse;max-width:100%}
 .msg.assistant .line{max-width:100%}
 .who{width:var(--avatar);height:var(--avatar);flex:0 0 auto;border-radius:var(--radius-circle);margin-top:calc(var(--pad) + var(--text-line)/2 - var(--avatar)/2);display:grid;place-items:center;overflow:hidden;background-size:contain;background-position:center;background-repeat:no-repeat}
@@ -284,7 +284,7 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .chat-with-tree #treePreview{flex-basis:var(--tree-width,clamp(18rem,22vw,22.5rem));max-width:min(32rem,40%)}
 .chat-with-tree .tree-backdrop{display:none}
 @container chatpanel (max-width:560px){
-  .wrap{padding-inline:3%}
+  #chat-pane .wrap{padding-inline:3%}
   .chat-with-tree .tree-backdrop:not([hidden]){display:block;position:absolute;inset:0;z-index:19;padding:0;border:0;border-radius:0;background:var(--scrim-medium);cursor:default}
   .chat-with-tree #treePreview{position:absolute;inset:0 0 0 auto;z-index:20;width:80%;max-width:none;background:var(--card);border-left:0;box-shadow:var(--shadow)}
   .chat-with-tree .tree-width-handle{display:none}
@@ -351,7 +351,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
   }
 }
 
-@media (min-width:1280px){.wrap{max-width:60rem}}
+@media (min-width:1280px){#chat-pane .wrap{max-width:60rem}}
 @media (min-width:821px){
   body{display:grid;grid-template:var(--app-header-height) minmax(0,1fr) / auto minmax(0,1fr)}
   body > main{display:contents}
@@ -375,13 +375,13 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
   #side:has(#sessions>.dir-group:first-child>.sidebar-section-title) .sidebar-controls{--next-title-inset:var(--space-2)}
   .sidebar-loading-heading{margin-block-start:calc((var(--sidebar-section-height) - var(--space-3))/2)}
   #backdrop{inset-block-start:calc(-1 * var(--app-header-height));z-index:35}
-  .wrap{padding:0 3%}
+  #chat-pane .wrap{padding:0 3%}
 }
 @media (max-width:560px){
   header{padding:0 var(--space-5);gap:var(--space-2)}
   header button.ghost{width:var(--action-size)}
   header>.header-actions{gap:var(--space-1)}
-  .wrap{padding:0 var(--space-6)}
+  #chat-pane .wrap{padding:0 var(--space-6)}
   #chat{padding:var(--space-9) 0 var(--space-12)}
   .msg{margin-bottom:var(--space-10)}
   .msg.assistant + .msg.assistant{margin-bottom:var(--space-7)}

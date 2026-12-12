@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createStateQuery} from '../features/chat/state-query.mjs';
+import {PiChatRules} from '../shared/chat-rules.js';
 
 const message = (id, role, extra = {}) => ({type:'message', id,
   message:{role, content:[{type:'text', text:id}], ...extra}});
@@ -50,4 +51,16 @@ test('paged rows still match tool results by call ID and exclude off-page bodies
   const older = await f.read({rounds:1, before:'u1'});
   assert.deepEqual(f.projected, ['u0','a0','r0']);
   assert.deepEqual(older.toolResults.map(tool => tool.toolCallId), ['old']);
+});
+
+test('non-integer, boolean, or non-positive rounds fall back to the default page size', async () => {
+  const defaultRounds = PiChatRules.history.rounds;
+  const entries = Array.from({length:defaultRounds + 10}, (_, i) => [message(`u${i}`, 'user'), message(`a${i}`, 'assistant')]).flat();
+  const f = fixture(entries);
+  for (const invalid of ['2.5', 2.5, '0', 0, -3, '-3', true, false, '', '   ', [], {}]) {
+    const page = await f.read({rounds:invalid});
+    assert.equal(page.history.rounds, defaultRounds, `expected default rounds for ${JSON.stringify(invalid)}`);
+    assert.equal(page.history.hasMore, true);
+    assert.equal(page.history.before, 'u10');
+  }
 });

@@ -649,7 +649,6 @@ export const PiSettingsUI = (() => {
         if (r.error) {
           refreshFoot();
           ui.showNotice(r.error, { level: 'error' });
-          footNote.classList.add("err");
           return;
         }
         updateInputDeviceSetting(r.values?.detectInputDevice);

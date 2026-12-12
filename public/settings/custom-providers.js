@@ -1,4 +1,5 @@
 import { expectApiJson, readApiJson } from '../core/api-json.js';
+import { formatUserError } from '../../shared/error-format.js';
 import { t } from '../../shared/i18n.js';
 
 export const PiCustomProviders = (() => {
@@ -29,7 +30,10 @@ export const PiCustomProviders = (() => {
       const options = {fallback:'custom.failed'};
       if (response.ok) return expectApiJson(response, {...options, validate:value => Array.isArray(value.providers)});
       const value = await readApiJson(response, options);
-      throw Object.assign(new Error(value.error || t('custom.failed')), {field:value.field});
+      const message = typeof value.error === 'string' && value.error.trim()
+        ? formatUserError(value.error, 'custom.failed')
+        : t('custom.failed');
+      throw Object.assign(new Error(message), {field:value.field});
     }
 
     function renderList(providers) {
