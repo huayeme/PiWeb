@@ -9,8 +9,6 @@ const log = createLogger('routes');
 const UPDATE_ERROR_KEYS = {
   updateUnavailable: 'update.error',
   updateCheckFailed: 'update.checkFailed',
-  updateVersionChanged: 'update.checkAgain',
-  updateBusy: 'update.running',
 };
 const updateErrorPayload = code => ({ error: t(UPDATE_ERROR_KEYS[code] || 'update.error'), code });
 
@@ -56,16 +54,8 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
       const check = url.pathname.endsWith('/check');
       try {
         if (req.method === 'GET') return json(res, await (check ? updates.check() : updates.state()), 200);
-        if (req.method === 'POST' && !check) {
-          const body = await readJson(req, { limit: 512 });
-          return json(res, await updates.install(body?.version), 202);
-        }
-        return json(res, updateErrorPayload('updateUnavailable'), 405, { allow: check ? 'GET' : 'GET, POST' });
+        return json(res, updateErrorPayload('updateUnavailable'), 405, { allow: 'GET' });
       } catch (error) {
-        if (error.status >= 400 && error.status < 500) {
-          const code = error.status === 409 ? error.code : 'updateUnavailable';
-          return json(res, updateErrorPayload(code), error.status);
-        }
         log.error('updates-error', { message: error.message });
         const code = check ? 'updateCheckFailed' : 'updateUnavailable';
         return json(res, updateErrorPayload(code), check ? 502 : 503);

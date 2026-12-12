@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Give PiWeb and its children a single memory budget without a privileged helper.
+# Give a PiWeb instance and its children a single memory budget without a privileged helper.
 # systemd owns the service cgroup; only the delegated child is changed here.
 setup_memory_group() {
   local group= hierarchy controllers leaf bytes=max
@@ -9,7 +9,7 @@ setup_memory_group() {
     [[ $hierarchy == 0 && -z $controllers ]] && break
     group=
   done </proc/self/cgroup
-  [[ $group == */piweb.service && $group != *..* ]] || return 1
+  [[ ( $group == */piweb@*.service || $group == */piweb.service ) && $group != *..* ]] || return 1
   group=/sys/fs/cgroup$group
   read -r controllers <"$group/cgroup.controllers" || return 1
   [[ " $controllers " == *' memory '* ]] || return 1
@@ -22,9 +22,37 @@ setup_memory_group() {
   printf '%s\n' "$bytes" >"$leaf/memory.max" || return 1
 }
 
+resolve_data_dir() {
+  if [[ -n ${PIWEB_DATA_DIR:-} ]]; then
+    printf '%s\n' "$PIWEB_DATA_DIR"
+    return 0
+  fi
+  if [[ -n ${PIWEB_INSTANCE_DIR:-} ]]; then
+    printf '%s/data\n' "$PIWEB_INSTANCE_DIR"
+    return 0
+  fi
+  local prev='' arg
+  for arg in "$@"; do
+    if [[ $prev == --instance ]]; then
+      printf '%s/data\n' "$arg"
+      return 0
+    fi
+    if [[ $arg == --instance=* ]]; then
+      printf '%s/data\n' "${arg#--instance=}"
+      return 0
+    fi
+    prev=$arg
+  done
+  return 1
+}
+
 unset PIWEB_MEMORY_LIMIT_ACTIVE
 limit=0
-file=${PIWEB_DATA_DIR:?}/config/memory-limit
+data_dir=$(resolve_data_dir "$@") || {
+  printf 'PiWeb: could not resolve instance data directory for memory limit.\n' >&2
+  exit 1
+}
+file=$data_dir/config/memory-limit
 if [[ -e $file || -L $file ]]; then
   if ! { [[ -f $file && ! -L $file ]] && IFS= read -r limit <"$file" &&
     [[ $limit == 0 || ( $limit =~ ^[1-9][0-9]{2,5}$ && $limit -ge 256 ) ]]; }; then

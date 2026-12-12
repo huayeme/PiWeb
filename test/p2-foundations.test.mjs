@@ -5,8 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import browserExtension, { browserPoolMetrics, closeAllBrowsers } from '../extensions/browser/index.js';
-import { startExtensionServices } from '../core/extension-services.mjs';
 import { assertSignetCompatibility } from '../core/instance-config.mjs';
 import { createJsonStore, createSyncJsonStore } from '../core/json-store.mjs';
 import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from '../core/logger.mjs';
@@ -274,36 +272,6 @@ test('assertSignetCompatibility passes for current node-signet and rejects outda
   );
 });
 
-test('browser tool close action untracks browser resource in its own pool without leaking', async () => {
-  await closeAllBrowsers();
-  const before = browserPoolMetrics().tracked;
-  const context = new EventEmitter();
-  const page = Object.assign(new EventEmitter(), {
-    isClosed: () => false,
-    setDefaultTimeout() {},
-    setDefaultNavigationTimeout() {},
-    goto: async () => {},
-    url: () => 'https://example.test/',
-    title: async () => 'Example',
-    locator: () => ({ innerText: async () => 'Example' }),
-  });
-  context.newPage = async () => {
-    context.emit('page', page);
-    return page;
-  };
-  let tool;
-  const browser = { newContext: async () => context, close: async () => {} };
-  browserExtension({ registerTool: value => { tool = value; }, on() {} }, { launch: async () => browser });
-
-  await tool.execute('t1', { action: 'open', url: 'https://example.test/' }, undefined, undefined, {});
-  assert.equal(browserPoolMetrics().tracked, before + 1);
-  assert.equal(browserPoolMetrics().open, 1);
-
-  await tool.execute('t2', { action: 'close' }, undefined, undefined, {});
-  assert.equal(browserPoolMetrics().tracked, before);
-  assert.equal(browserPoolMetrics().open, 0);
-});
-
 test('bindRequestContext preserves AsyncLocalStorage fields for external EventEmitter callbacks', () => {
   const entries = [];
   const sink = {
@@ -359,32 +327,4 @@ test('canReopenSession allows reclaiming completely blank unsaved chats while pr
   const missingFile = path.join(os.tmpdir(), `piweb-nonexistent-${Date.now()}.jsonl`);
   assert.equal(canReopenSession({ getSessionFile: () => missingFile, getEntries: () => [], getLeafId: () => null }), true);
   assert.equal(canReopenSession({ getSessionFile: () => missingFile, getEntries: () => [{ id: 'e1' }], getLeafId: () => 'e1' }), false);
-});
-
-test('startExtensionServices skips missing extensions dir and discovers optional extension services dynamically', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-ext-services-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  const errors = [];
-
-  // Missing directory must not error.
-  const missing = await startExtensionServices({
-    extensionsDir: path.join(dir, 'does-not-exist'),
-    onError: (src, err) => errors.push({ src, err }),
-  });
-  assert.deepEqual(missing.names(), []);
-  assert.deepEqual(missing.metrics(), {});
-  assert.deepEqual(errors, []);
-
-  // Present extension with startService is started, monitored, and stopped cleanly.
-  const extDir = path.join(dir, 'demo');
-  await fs.mkdir(extDir, { recursive: true });
-  await fs.writeFile(
-    path.join(extDir, 'index.js'),
-    'export function startService({ dataDir }) { let stopped = false; return { metrics: () => ({ dataDir, stopped }), stop: () => { stopped = true; } }; }\n'
-  );
-  const services = await startExtensionServices({ extensionsDir: dir, onError: (src, err) => errors.push({ src, err }) });
-  assert.deepEqual(services.names(), ['demo']);
-  assert.equal(services.metrics().demo.stopped, false);
-  await services.stop();
-  assert.deepEqual(errors, []);
 });

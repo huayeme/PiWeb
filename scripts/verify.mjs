@@ -39,7 +39,7 @@ function checkVersionSync() {
 checkVersionSync();
 
 if (process.platform !== 'win32') {
-  for (const script of ['deploy.sh', 'deploy/enable-updates.sh', 'deploy/start-managed.sh', 'start.sh']) {
+  for (const script of ['deploy.sh', 'deploy/start-managed.sh', 'start.sh']) {
     run(`Checking shell syntax: ${script}`, 'bash', ['-n', script]);
   }
   run('Checking release package manifest', 'bash', ['deploy.sh', '--check-package']);

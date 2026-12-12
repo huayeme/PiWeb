@@ -1,11 +1,7 @@
-data/
+instances/
 node_modules/
 deploy/url.txt
 server.log
 *.log
 *.log.*
 .runtime/
-extensions/browser/.browsers/
-extensions/browser/node_modules/
-extensions/schedule/data/
-piweb.config.json

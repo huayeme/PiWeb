@@ -1,19 +1,53 @@
-# PiWeb 安装与配置指南
+# PiWeb 安装与部署指南
 
 ## 环境要求
 
-- **Node.js ≥ 22.19**（Linux 生产脚本若检测到系统版本不足会自动下载专用 Node.js）
+- **Node.js ≥ 22.19**（Linux `deploy.sh` 若检测到系统版本不足会自动在安装根 `runtime/` 下下载专用 Node.js）
 - 现代浏览器（Chrome / Edge / Safari / Firefox）
 
 ---
 
-## Windows 安装与配置
+## 统一架构：程序（App）与实例（Instance）分离
 
-Windows 下直接以当前登录用户身份运行，不做 Linux 生产部署中的专用系统账号隔离及 POSIX 目录/文件权限控制（`0600`/`0700` 等），按需在会话设置中通过工具权限控制即可。
+PiWeb 在 Windows 与 Linux 下采用**完全一致的两层模型**：
+
+1. **程序本体（App）**：无状态、只读，可多版本并存（`releases/<version>/` + `current` 指针），也可直接从源码目录运行。
+2. **实例目录（Instance）**：自包含、位置无关，每个实例拥有独立的配置文件、会话、工作区、Pi 内核目录（`agent/`）、登录 Cookie 和进程锁，**多开无需复制代码或 `node_modules`**。
+
+```text
+<PIWEB_ROOT>/                       # Linux 生产: /opt/piweb     Windows / 本机开发: 项目目录
+├── runtime/                        # (可选，Linux) 专用 Node.js 运行时
+├── releases/                       # (可选，生产) 多个只读 App 版本
+│   ├── release.0.2.0.xxxxxxxx/
+│   └── release.0.3.0.xxxxxxxx/
+├── current -> releases/...         # 默认 App 版本指针
+└── instances/                      # 所有实例统一放在这里（互不干扰）
+    ├── default/                    # 默认实例
+    │   ├── piweb.config.json       # 该实例唯一启动配置（host / port / workspaceDir）
+    │   ├── home/                   # (Linux systemd) 该实例私有的 $HOME
+    │   └── data/                   # 6 个标准可写子目录（全平台统一）
+    │       ├── config/             # 站点密码与登录库、实例锁、schema 元数据、外观、索引
+    │       ├── sessions/           # 会话记录
+    │       ├── workspace/          # 默认工作区（项目级提示词放这里的 AGENTS.md）
+    │       ├── agent/              # PI_CODING_AGENT_DIR（独立于 ~/.pi）：settings/models/auth/skills/extensions
+    │       ├── .cache/             # 本地语音识别模型缓存
+    │       └── .tmp/               # 临时上传目录
+    └── work/                       # 第二个独立实例（不同端口，完全隔离）
+        ├── piweb.config.json
+        └── data/
+```
+
+### 三层边界：PiWeb / Pi / 扩展
+
+- **PiWeb 宿主**：只负责 Web 服务、站点安全认证、会话网关与实例运行，不内置、不预装、不耦合任何具体扩展。
+- **Pi 内核**：启动时自动将 `PI_CODING_AGENT_DIR` 固定到实例的 `data/agent/`，完全与宿主 `~/.pi` 隔离。
+- **Pi 扩展**：由用户按 Pi 官方规范自行安装或放入目标实例的 `data/agent/extensions/<name>/`，删目录即移除。
+
+---
+
+## Windows / 本机直接运行
 
 ### 1. 获取代码并安装依赖
-
-在项目目录打开 **PowerShell** 或 **命令提示符（CMD）**：
 
 ```powershell
 git clone https://github.com/huayeme/PiWeb.git
@@ -21,156 +55,129 @@ cd PiWeb
 npm.cmd ci
 ```
 
-> 若在 PowerShell 中直接输入 `npm` 提示「禁止运行脚本」，使用 `npm.cmd` 即可（或在 CMD 中直接运行 `npm ci`）。
+> 若在 PowerShell 中直接输入 `npm` 提示「禁止运行脚本」，使用 `npm.cmd` 即可（Linux / macOS 直接运行 `npm ci`）。
 
-### 2. 创建配置文件（推荐）
-
-复制根目录下的 `piweb.config.example.json` 为 `piweb.config.json`：
+### 2. 初始化并启动默认实例
 
 ```powershell
-Copy-Item piweb.config.example.json piweb.config.json
+node cli.mjs init default --port 5599
+node cli.mjs start default
 ```
 
-按需编辑 `piweb.config.json`：
+也可以直接运行 `node server.mjs`（不传 `--instance` 时默认使用 `./instances/default`）。启动后终端会打印访问地址（如 `http://127.0.0.1:5599`）和一次性安装码，详见「[首次进入](#首次进入)」。
 
-```json
-{
-  "host": "127.0.0.1",
-  "port": 5599,
-  "dataDir": "./data",
-  "workspaceDir": "./workspace"
-}
+### 3. 单份代码多开独立实例
+
+无需复制仓库或重复安装 `node_modules`，只需新增实例并指定不同端口：
+
+```powershell
+node cli.mjs init work --port 5600
+node cli.mjs start work
+node cli.mjs list
 ```
+
+也可以将实例目录放在任意路径：
+
+```powershell
+node cli.mjs init D:\PiWebData\team --port 5601
+node server.mjs --instance D:\PiWebData\team
+```
+
+每个实例的配置文件位于 `<instance>/piweb.config.json`（参考 [piweb.config.example.json](piweb.config.example.json)）：
 
 | 字段 | 说明 | 默认值 |
 | --- | --- | --- |
 | `host` | 监听地址（仅本机访问保持 `127.0.0.1`） | `"127.0.0.1"` |
 | `port` | 监听端口（`1`–`65535`） | `5599` |
-| `dataDir` | 实例数据目录（存放配置、会话、凭据、扩展等；支持相对路径或绝对路径） | `"./data"` |
-| `workspaceDir` | 默认工作区目录（相对路径以 `dataDir` 为基准） | `"./workspace"` |
+| `workspaceDir` | 默认工作区目录（相对路径以实例 `data/` 为基准） | `"./workspace"` |
 
-> 不创建 `piweb.config.json` 也可直接启动，程序会使用上述默认值；若配置文件存在但格式或端口非法，程序会直接报错并拒绝启动。
-
-### 3. 启动服务
-
-```powershell
-node server.mjs
-```
-
-（也可以运行 `npm.cmd start`）
-
-启动后终端会打印访问地址（如 `http://127.0.0.1:5599`）和首次使用的**一次性安装码**，接着按「[首次进入](#首次进入)」完成初始化。
-
-### 4. Windows 下运行多个独立实例
-
-把项目放到**不同目录**即可多开，每个实例拥有完全独立的配置、数据、会话、临时上传、语音缓存和浏览器登录 Cookie，互不干扰：
-
-1. 将 PiWeb 复制（或分别 `git clone`）到不同目录，例如 `D:\PiWeb-A`、`D:\PiWeb-B`。
-2. 在各自目录中分别执行 `npm.cmd ci`。
-3. 在各自目录创建 `piweb.config.json`，设置**不同的 `port`**（例如 `5599` 和 `5600`）：
-   - `D:\PiWeb-A\piweb.config.json`：`"port": 5599`
-   - `D:\PiWeb-B\piweb.config.json`：`"port": 5600`
-4. 在两个终端中分别运行 `node server.mjs`，在同一个浏览器直接分别打开 `http://127.0.0.1:5599` 和 `http://127.0.0.1:5600` 即可同时使用，登录态不会互相覆盖。
-5. 若误配置了相同端口或相同 `dataDir`，程序会检测 `config/.piweb.lock` 和端口占用，直接输出中文报错并拒绝启动。
+> 浏览器 Cookie 按实例 `data/` 绝对路径哈希自动隔离（`sid_<hash>` / `csrf_<hash>`），同一浏览器可同时登录多个端口实例而互不覆盖。
 
 ---
 
-## Linux 安装与配置
+## Linux 生产部署（systemd 多实例）
 
-### 方式 A：本机开发 / 单目录直接运行
-
-```sh
-git clone https://github.com/huayeme/PiWeb.git
-cd PiWeb
-npm ci
-cp piweb.config.example.json piweb.config.json   # 可选，按需改端口与目录
-npm start
-```
-
-打开 `http://127.0.0.1:5599`，按「[首次进入](#首次进入)」完成设置。Linux 本机多实例用法与 Windows 完全一致（不同目录 + 各自 `piweb.config.json` 设置不同 `port`）。
-
-### 方式 B：Linux 生产部署（systemd）
-
-在运行 systemd 的 Linux 服务器上，从 PiWeb **发布包**目录执行：
+在运行 systemd 的 Linux 服务器上，从 PiWeb 发布包目录执行：
 
 ```sh
 sudo bash deploy.sh
 ```
 
-脚本会完成以下操作：
-- 创建专用、无 sudo 权限的系统账号 `piweb`，安装到 `/opt/piweb`，安装依赖并启动验证 `piweb.service`。
-- 若 `/usr/bin` 没有兼容的 Node.js（≥ 22.19）和 npm，脚本会在 x86-64 或 arm64 上下载并校验 PiWeb 专用的 Node.js，不修改系统 Node（需能访问 npm 仓库和 nodejs.org；缺少 `curl`、`rsync` 等工具时会在安装前提示）。
-- 自动安装浏览器扩展的 Playwright、下载 Chromium 并试启动（需能访问 Playwright 下载源；若提示缺系统库，按 [Playwright 的系统依赖说明](https://playwright.dev/docs/browsers#install-system-dependencies)补齐后重试；脚本不会更改系统软件包）。升级时，主程序和浏览器扩展会复用当前版本中未变且兼容的依赖。
-- 权限隔离：`piweb` 的家目录是私有可写的 `/opt/piweb/home/`，实例数据统一存放在 `/opt/piweb/data/`，与只读程序目录 `/opt/piweb/current/` 分开；安装根目录仍由 `root` 管理。使用服务账号登录的凭据可被 PiWeb 智能体访问，请使用专用、最小权限的凭据。
+脚本会完成：
+- 安装到 `/opt/piweb/releases/release.<version>.<id>/` 并切换 `/opt/piweb/current` 软链；若 `/usr/bin/node` 不足 `22.19`，自动在 `/opt/piweb/runtime/` 下载并校验专用 Node.js。
+- 创建无 sudo 权限的系统账号 `piweb` 及模板服务 `/etc/systemd/system/piweb@.service`。
+- 首次安装自动初始化 `/opt/piweb/instances/default/` 并启动验活 `piweb@default.service`。
+- 升级时仅重启当前活跃且未锁定版本的 `piweb@*.service` 实例并逐一验活；若任意实例验活失败，自动回滚到旧版本。
 
-#### 常用运维命令（systemd）
+### Linux 多实例与多版本管理
 
 ```sh
-sudo systemctl status piweb.service          # 查看运行状态
-sudo systemctl restart piweb.service         # 重启服务
-sudo journalctl -u piweb.service -o cat -n 50 # 查看日志 / 获取安装码
+# 1. 创建并启动第二个独立实例（默认复用 piweb 账号，数据/端口/内存上限独立）
+sudo bash /opt/piweb/deploy.sh instance create work --port 5600
+
+# 如需文件系统级强隔离，可为实例指定专属系统账号（自动创建 0700 目录与 systemd drop-in）
+sudo bash /opt/piweb/deploy.sh instance create finance --port 5601 --user piweb-finance
+
+# 2. 查看所有实例及其跟踪的版本与运行状态
+sudo bash /opt/piweb/deploy.sh instance list
+
+# 3. 将单个实例锁定到特定历史版本（灰度验证或老版本保留），后续升级 current 不会影响它
+sudo bash /opt/piweb/deploy.sh instance pin work release.0.2.0.xxxxxxxx
+
+# 解除锁定，恢复跟随 current
+sudo bash /opt/piweb/deploy.sh instance pin work current
 ```
 
-#### 内存上限（cgroup v2）
+### 常用运维命令（systemd）
 
-在支持 cgroup v2 内存控制的 systemd 部署中，可在「设置 → 高级 → 内存上限（MiB）」填写数值（如 `512`，`0` 表示不限制）。保存不会立即重启服务，在下次启动时生效（含浏览器等子进程，不单独限制交换空间）。若上限过低导致无法进入设置，可在服务器上删除 `/opt/piweb/data/config/memory-limit` 后重启 `piweb.service`。
+```sh
+sudo systemctl status piweb@default.service          # 查看实例状态
+sudo systemctl restart piweb@default.service         # 重启实例
+sudo journalctl -u piweb@default.service -o cat -n 50 # 查看日志 / 获取首次安装码
+```
 
-#### 接入 HTTPS（Nginx 反向代理）
+### 内存上限（cgroup v2）
 
-部署成功后 PiWeb 监听 `127.0.0.1:5599`。在对应域名的 **HTTPS** `server` 块内引入参考配置：
+在支持 cgroup v2 内存控制的 systemd 部署中，可在「设置 → 高级 → 内存上限（MiB）」为每个实例独立配置上限（如 `512`，`0` 表示不限制），重启该实例后生效。若上限过低导致无法进入设置，删除 `/opt/piweb/instances/<name>/data/config/memory-limit` 后重启对应实例即可。
+
+### 接入 HTTPS（Nginx 反向代理）
+
+在对应域名的 **HTTPS** `server` 块内引入参考配置：
 
 ```nginx
 include /opt/piweb/deploy/nginx.conf;
 ```
 
-Nginx 不在同一台服务器上时，将 [deploy/nginx.conf](deploy/nginx.conf) 交给接入方并配置对应上游。模板采用 32 MiB 请求上限（与附件接口一致）；流式响应由 PiWeb 禁用缓冲并发送心跳，无需拉长 Nginx 读取超时。
+多实例时为不同域名或上游指向对应实例端口即可。模板采用 32 MiB 请求上限；流式响应由 PiWeb 禁用缓冲并发送心跳。经反代按真实 IP 限流时，须将 `CF-Connecting-IP` 覆盖为经验证的客户端地址并设置 `SIGNET_TRUSTED_PROXIES`。
 
-登录限流默认按 TCP 对端 IP 计数；经反代时若需按真实 IP 限流，反代须将 `CF-Connecting-IP` 覆盖为经验证的客户端地址，并给 PiWeb 设置 `SIGNET_TRUSTED_PROXIES`（本机反代如 `127.0.0.1/32`）。生产服务始终使用 `Secure` Cookie，本机明文 HTTP 仅用于反代与验活。
+---
+
+## 多 App 版本 / 多 App 位置安全护栏
+
+当同一台机器同时存在多个 App 版本（如 `releases/v0.2.0` 与 `releases/v0.3.0`）或多个 App 位置（如生产 `/opt/piweb` 与本地开发源码目录）时，以下机制保证互不破坏：
+
+1. **显式绑定启动**：任意 App 均通过 `node <app>/server.mjs --instance <instance-dir>` 驱动目标实例，App 本身完全无状态且不硬编码安装根目录。
+2. **跨 App 实例锁**：`data/config/.piweb.lock` 记录持有锁的 `pid`、`appDir` 与 `appVersion`，防止不同位置的 App 并发启动同一个实例。
+3. **数据 Schema 护栏**：`data/config/instance-meta.json` 记录 `schemaVersion`；若旧版 App 试图打开新版升级过的实例数据，程序会直接报错拒绝启动，避免静默损坏数据。
+4. **独立登录态**：浏览器 Cookie 名称绑定实例 `dataDir` 哈希，跨端口同时使用不串号。
 
 ---
 
 ## 首次进入
 
-1. 从本机终端（或 Linux 生产环境 `sudo journalctl -u piweb.service -o cat`）获取**一次性安装码**，在网页设置站点密码（生产环境请打开 HTTPS 地址；安装码 15 分钟内有效，请勿公开日志）。
-2. 选择服务商和模型，填写 API Key，点击「测试并保存」（会发一条短请求验证，可能计费）。也可点击「先跳过」，进入后在「设置 → 模型与服务商」中配置或添加自定义服务商。
-3. 之后登录只需输入站点密码。可在「设置 → 站点与安全」修改密码（改密会让其他浏览器下线，当前浏览器保持登录），在「设置 → 账户」配置全局头像与名称。
-
-> 语音输入支持最长 5 分钟录音；上传后在后台异步识别并通过 SSE 推送进度，模型单进程复用并在闲置 10 分钟后自动释放。
-
----
-
-## 数据目录结构
-
-每个实例的所有数据均存放在其 `dataDir` 下（本机默认 `./data/`；Linux 生产部署统一为 `/opt/piweb/data/`）：
-
-| 路径 | 用途 |
-| --- | --- |
-| `piweb.config.json` | 本实例启动配置（端口、监听地址、数据与工作区路径，位于程序目录） |
-| `data/config/` | 站点密码与登录库（`site-auth/signet.db`）、全局账户资料（`account.json`）、外观、工作区列表、会话索引/归档/星标 |
-| `data/sessions/` | 所有会话聊天记录 |
-| `data/agent/` | Pi 内核目录（`PI_CODING_AGENT_DIR`，独立于 `~/.pi`）：模型设置（`settings.json`）、自定义服务商（`models.json`）、凭据、系统提示词、`skills/` 以及**唯一的扩展目录 `extensions/`** |
-| `data/workspace/` | 默认工作区目录（项目提示词存放在各工作区的 `AGENTS.md`） |
-| `data/.cache/` / `data/.tmp/` | 本实例独立的语音模型缓存与临时上传目录 |
-
-> 扩展按 Pi 官方规范统一存放在 `<dataDir>/agent/extensions/`，删掉对应子目录即可移除该扩展。本机开发如需启用仓库附带的默认扩展，可将根目录 `extensions/` 下的子目录复制到 `data/agent/extensions/`。
-
----
-
-## 升级与备份（Linux 生产环境）
-
-在「设置 → 站点与安全 → 软件版本」点击「检查更新」，发现有签名的新稳定版后可确认「更新并重启」。服务器会校验 GitHub 发布包签名、构建工作流和版本后再安装重启；若新版启动或验活失败会自动回滚到旧版。
-
-站内更新仅支持 systemd 部署，需服务器安装 [GitHub CLI](https://github.com/cli/cli#installation)（`gh`，无需登录）；更新日志可通过 `sudo journalctl -u 'piweb-update@*.service'` 查看。通过验活的历史版本保留在 `/opt/piweb/releases/`。
-
-> 回滚不回退运行数据。升级前请备份 `/opt/piweb/data/`（及 `/opt/piweb/home/`，若存在）。手工配置的同名 systemd 服务不会被脚本接管。
+1. 从终端输出（或 Linux 生产环境 `sudo journalctl -u piweb@default.service -o cat`）获取**一次性安装码**，在网页设置站点密码（安装码 15 分钟内有效）。
+2. 选择服务商和模型，填写 API Key，点击「测试并保存」（也可先跳过，稍后在「设置 → 模型与服务商」配置）。
+3. 之后登录只需输入站点密码；可在「设置 → 站点与安全 → 软件版本」中检查是否有新稳定版发布。
 
 ---
 
 ## 开发验证
 
 ```sh
-npm run verify        # 完整校验（版本同步、脚本语法、CSS、全量测试、布局测试，与 CI 一致）
+npm run verify        # 完整校验（版本同步、脚本语法、CSS、架构边界、类型检查、全量测试、布局测试）
 npm test              # 运行 test/ 下全量单测与集成测试
+npm run check:arch    # 架构与边界规则检查
+npm run check:types   # JSDoc / TypeScript 静态检查
 npm run check:css     # CSS 规范检查
-npm run check:layout  # 浏览器布局回归测试
+npm run check:layout  # 浏览器布局回归测试（需先执行 npx playwright install chromium）
 ```

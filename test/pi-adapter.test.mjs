@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { createPiAdapter } from '../core/pi-adapter.mjs';
 import { createSavedChat } from '../features/chat/new-chat.mjs';
 import { createSessionCommands } from '../features/chat/session-commands.mjs';
@@ -58,42 +57,27 @@ test('session, storage and model runtime interoperate without exposing SDK insta
   } finally { session.dispose(); }
 });
 
-async function linkExtension(target, dest, t) {
-  try { await symlink(target, dest); }
-  catch (error) {
-    if (process.platform === 'win32' && error.code === 'EPERM') {
-      t.skip('Windows file symlinks require Developer Mode or elevated privileges');
-      return false;
-    }
-    throw error;
-  }
-  return true;
-}
-
-test('Pi loads the bundled schedule extension through a deployment-style symlink', async t => {
+test('Pi loads a user-supplied extension from agentDir without host coupling', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'piweb-extension-'));
-  t.after(() => rm(dir, {recursive:true, force:true}));
-  const extension = join(dir, 'schedule.js');
-  if (!await linkExtension(fileURLToPath(new URL('../extensions/schedule/index.js', import.meta.url)), extension, t)) return;
-  const loader = createPiAdapter().createResourceLoader({cwd:dir, agentDir:dir, additionalExtensionPaths:[extension]});
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const extension = join(dir, 'demo.js');
+  await writeFile(extension, `export default function (pi) {
+    pi.registerTool({
+      name: 'demo_ping',
+      label: 'Demo Ping',
+      description: 'Fixture extension tool',
+      parameters: { type: 'object', properties: {} },
+      async execute() { return { content: [{ type: 'text', text: 'pong' }] }; },
+    });
+  }\n`);
+  const loader = createPiAdapter().createResourceLoader({ cwd: dir, agentDir: dir, additionalExtensionPaths: [extension] });
   await loader.reload();
-  const {extensions, errors} = loader.getExtensions();
+  const { extensions, errors } = loader.getExtensions();
   assert.deepEqual(errors, []);
   assert.equal(extensions.length, 1);
-});
-
-test('Pi loads the bundled browser extension cleanly through a deployment-style symlink', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'piweb-browser-extension-'));
-  t.after(() => rm(dir, {recursive:true, force:true}));
-  const extension = join(dir, 'browser.js');
-  if (!await linkExtension(fileURLToPath(new URL('../extensions/browser/index.js', import.meta.url)), extension, t)) return;
-  const loader = createPiAdapter().createResourceLoader({cwd:dir, agentDir:dir, additionalExtensionPaths:[extension]});
-  await loader.reload();
-  const {extensions, errors} = loader.getExtensions();
-  assert.deepEqual(errors, []);
-  const browser = extensions[0].tools.get('browser').definition;
-  const result = await browser.execute('fixture', {action:'tabs'}, undefined, undefined, {});
-  assert.deepEqual(JSON.parse(result.content[0].text), {tabs:[]});
+  const tool = extensions[0].tools.get('demo_ping').definition;
+  const result = await tool.execute('fixture', {}, undefined, undefined, {});
+  assert.equal(result.content[0].text, 'pong');
 });
 
 test('web command list includes web actions and omits terminal-only commands', () => {

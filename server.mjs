@@ -5,10 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { startExtensionServices } from './core/extension-services.mjs';
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
-import { acquireInstanceLock, assertSignetCompatibility, loadInstanceConfig } from './core/instance-config.mjs';
+import { acquireInstanceLock, assertSignetCompatibility, loadInstanceConfig, verifyInstanceSchema } from './core/instance-config.mjs';
 import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
@@ -38,9 +37,10 @@ import { createGlobalRequestHandler } from './routes/global-routes.mjs';
 import { createIndependentRequestHandler } from './routes/independent-routes.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')).version || '0.0.0';
 let instanceConfig;
 try {
-  instanceConfig = loadInstanceConfig(DIR);
+  instanceConfig = loadInstanceConfig(DIR, { argv: process.argv.slice(2), env: process.env });
 } catch (error) {
   console.error(`[PiWeb] Invalid configuration: ${error.message}`);
   process.exit(1);
@@ -254,9 +254,17 @@ const globalRequest = createGlobalRequestHandler({
 async function bootstrap() {
   let releaseInstanceLock = () => {};
   try {
-    releaseInstanceLock = acquireInstanceLock(paths.dataDir, { host: HOST, port: PORT, dir: DIR });
+    releaseInstanceLock = acquireInstanceLock(paths.dataDir, {
+      host: HOST,
+      port: PORT,
+      appDir: DIR,
+      appVersion: APP_VERSION,
+      instanceDir: instanceConfig.instanceDir,
+    });
+    verifyInstanceSchema(paths.dataDir, { appVersion: APP_VERSION });
   } catch (error) {
     console.error(`[PiWeb] Startup failed: ${error.message}`);
+    releaseInstanceLock();
     process.exit(1);
   }
   process.once('exit', () => releaseInstanceLock());
@@ -429,19 +437,11 @@ async function bootstrap() {
     console.error('[PiWeb] listen failed:', error.message);
   });
 
-  let extensionServices = null, idleSweep, uploadSweep;
+  let idleSweep, uploadSweep;
   runtimeRegistry.register('sessions', { metrics: () => sessionRegistry.metrics(), shutdown: () => sessionRegistry.shutdown() });
   runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
-  runtimeRegistry.register('extensions', {
-    metrics: () => extensionServices?.metrics() ?? {},
-    shutdown: () => extensionServices?.stop(),
-  });
 
-  server.listen(PORT, HOST, async () => {
-    extensionServices = await startExtensionServices({
-      extensionsDir: paths.extensionsDir,
-      onError: (source, error) => health.recordTransient(source, error),
-    });
+  server.listen(PORT, HOST, () => {
     idleSweep = setInterval(async () => {
       try { await sessionRegistry.sweepIdle(); }
       catch (error) { health.recordTransient('sessionRegistry', error); }
@@ -451,7 +451,7 @@ async function bootstrap() {
     void cleanUploads();
     uploadSweep = setInterval(cleanUploads, 60 * 60_000);
     uploadSweep.unref();
-    console.log(`[PiWeb] http://${HOST}:${server.address().port}`);
+    console.log(`[PiWeb] http://${HOST}:${server.address().port} (v${APP_VERSION}, instance: ${instanceConfig.instanceDir})`);
   });
 
   let shuttingDown = false;

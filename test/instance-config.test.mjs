@@ -6,8 +6,9 @@ import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acquireInstanceLock, loadInstanceConfig } from '../core/instance-config.mjs';
-import { WRITABLE_SUBDIRS, resolveInstancePaths } from '../core/instance-paths.mjs';
+import { initInstance, listInstances, resolveDefaultRoot, resolveInstanceTarget } from '../cli.mjs';
+import { acquireInstanceLock, loadInstanceConfig, parseInstanceArg, verifyInstanceSchema } from '../core/instance-config.mjs';
+import { DATA_SCHEMA_VERSION, WRITABLE_SUBDIRS, resolveInstancePaths } from '../core/instance-paths.mjs';
 import { readJsonFile, writeJsonFileAtomic } from '../core/json-store.mjs';
 
 function makeTempDir(t) {
@@ -16,60 +17,77 @@ function makeTempDir(t) {
   return dir;
 }
 
-test('loads defaults when piweb.config.json is absent', t => {
-  const dir = makeTempDir(t);
-  const cfg = loadInstanceConfig(dir, {});
+test('loads defaults under instances/default when --instance and piweb.config.json are absent', t => {
+  const appDir = makeTempDir(t);
+  const cfg = loadInstanceConfig(appDir, { env: {}, cwd: appDir });
+  const expectedInstance = path.join(path.resolve(appDir), 'instances', 'default');
+  assert.equal(cfg.appDir, path.resolve(appDir));
+  assert.equal(cfg.instanceDir, expectedInstance);
+  assert.equal(cfg.configPath, path.join(expectedInstance, 'piweb.config.json'));
   assert.equal(cfg.configExists, false);
   assert.equal(cfg.host, '127.0.0.1');
   assert.equal(cfg.port, 5599);
-  assert.equal(cfg.dataDir, path.join(path.resolve(dir), 'data'));
-  assert.equal(cfg.workspaceDir, path.join(path.resolve(dir), 'data', 'workspace'));
+  assert.equal(cfg.dataDir, path.join(expectedInstance, 'data'));
+  assert.equal(cfg.workspaceDir, path.join(expectedInstance, 'data', 'workspace'));
   assert.match(cfg.instanceId, /^[0-9a-f]{8}$/);
   assert.equal(cfg.cookies.session, `sid_${cfg.instanceId}`);
   assert.equal(cfg.cookies.csrf, `csrf_${cfg.instanceId}`);
 });
 
-test('reads piweb.config.json and resolves relative directories, with env overrides', t => {
-  const dir = makeTempDir(t);
-  fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({
+test('resolves --instance, PIWEB_INSTANCE_DIR, piweb.config.json, and env overrides', t => {
+  const appDir = makeTempDir(t);
+  const instDir = makeTempDir(t);
+  fs.writeFileSync(path.join(instDir, 'piweb.config.json'), JSON.stringify({
     host: '127.0.0.2',
     port: 5600,
     dataDir: './my-data',
     workspaceDir: './projects',
   }));
-  const cfg = loadInstanceConfig(dir, {});
+
+  const cfg = loadInstanceConfig(appDir, { argv: ['--instance', instDir], env: {}, cwd: appDir });
+  assert.equal(cfg.instanceDir, path.resolve(instDir));
   assert.equal(cfg.configExists, true);
   assert.equal(cfg.host, '127.0.0.2');
   assert.equal(cfg.port, 5600);
-  assert.equal(cfg.dataDir, path.join(path.resolve(dir), 'my-data'));
-  assert.equal(cfg.workspaceDir, path.join(path.resolve(dir), 'my-data', 'projects'));
+  assert.equal(cfg.dataDir, path.join(path.resolve(instDir), 'my-data'));
+  assert.equal(cfg.workspaceDir, path.join(path.resolve(instDir), 'my-data', 'projects'));
 
-  const overridden = loadInstanceConfig(dir, { PORT: '5700', HOST: '127.0.0.3' });
-  assert.equal(overridden.port, 5700);
-  assert.equal(overridden.host, '127.0.0.3');
+  const byEq = loadInstanceConfig(appDir, { argv: [`--instance=${instDir}`], env: {}, cwd: appDir });
+  assert.equal(byEq.instanceDir, path.resolve(instDir));
 
-  const ephemeral = loadInstanceConfig(dir, { PORT: '0' });
+  const byEnv = loadInstanceConfig(appDir, { env: { PIWEB_INSTANCE_DIR: instDir, PORT: '5700', HOST: '127.0.0.3' }, cwd: appDir });
+  assert.equal(byEnv.instanceDir, path.resolve(instDir));
+  assert.equal(byEnv.port, 5700);
+  assert.equal(byEnv.host, '127.0.0.3');
+
+  const ephemeral = loadInstanceConfig(appDir, { argv: ['--instance', instDir], env: { PORT: '0' }, cwd: appDir });
   assert.equal(ephemeral.port, 0);
+
+  assert.throws(() => parseInstanceArg(['--instance']), /--instance/);
+  assert.throws(() => parseInstanceArg(['--instance=']), /--instance/);
 });
 
 test('rejects invalid JSON or invalid port in piweb.config.json', t => {
-  const dir = makeTempDir(t);
-  fs.writeFileSync(path.join(dir, 'piweb.config.json'), '{bad json');
-  assert.throws(() => loadInstanceConfig(dir, {}), /JSON/);
+  const appDir = makeTempDir(t);
+  const instDir = makeTempDir(t);
+  const opts = { argv: ['--instance', instDir], env: {}, cwd: appDir };
 
-  fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 99999 }));
-  assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/);
+  fs.writeFileSync(path.join(instDir, 'piweb.config.json'), '{bad json');
+  assert.throws(() => loadInstanceConfig(appDir, opts), /JSON/);
 
-  fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 0 }));
-  assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/);
+  fs.writeFileSync(path.join(instDir, 'piweb.config.json'), JSON.stringify({ port: 99999 }));
+  assert.throws(() => loadInstanceConfig(appDir, opts), /Invalid port/);
+
+  fs.writeFileSync(path.join(instDir, 'piweb.config.json'), JSON.stringify({ port: 0 }));
+  assert.throws(() => loadInstanceConfig(appDir, opts), /Invalid port/);
   for (const badPort of [true, false, null, '', '   ', [], [5599], ['5599'], {}, 1.5, '1.5']) {
-    fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: badPort }));
-    assert.throws(() => loadInstanceConfig(dir, {}), /Invalid port/, `expected rejection for port=${JSON.stringify(badPort)}`);
+    fs.writeFileSync(path.join(instDir, 'piweb.config.json'), JSON.stringify({ port: badPort }));
+    assert.throws(() => loadInstanceConfig(appDir, opts), /Invalid port/, `expected rejection for port=${JSON.stringify(badPort)}`);
   }
-  fs.writeFileSync(path.join(dir, 'piweb.config.json'), JSON.stringify({ port: 5599 }));
-  assert.throws(() => loadInstanceConfig(dir, { PORT: '' }), /Invalid port/);
-  assert.throws(() => loadInstanceConfig(dir, { PORT: '   ' }), /Invalid port/);
-  assert.throws(() => loadInstanceConfig(dir, { PORT: [] }), /Invalid port/);
+  fs.writeFileSync(path.join(instDir, 'piweb.config.json'), JSON.stringify({ port: 5599 }));
+  assert.throws(() => loadInstanceConfig(appDir, { ...opts, env: { PORT: '' } }), /Invalid port/);
+  assert.throws(() => loadInstanceConfig(appDir, { ...opts, env: { PORT: '   ' } }), /Invalid port/);
+  assert.throws(() => loadInstanceConfig(appDir, { ...opts, env: { PORT: [] } }), /Invalid port/);
 });
 
 test('every default writable runtime path stays inside WRITABLE_SUBDIRS and matches deploy.sh', t => {
@@ -89,7 +107,7 @@ test('every default writable runtime path stays inside WRITABLE_SUBDIRS and matc
   }
 
   const deployScript = fs.readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8');
-  const match = deployScript.match(/^for dir in (config [^;]+); do$/m);
+  const match = deployScript.match(/for dir in (config [^;]+); do/);
   assert.ok(match, 'deploy.sh must declare writable data subdirectories');
   assert.deepEqual(match[1].trim().split(/\s+/), [...WRITABLE_SUBDIRS]);
 });
@@ -103,22 +121,61 @@ test('json-store reads fallback on ENOENT and writes atomically without leftover
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['state.json']);
 });
 
-test('instance lock blocks live duplicate processes and cleans up stale locks', t => {
+test('instance lock blocks live duplicate processes (including cross-app) and cleans up stale locks', t => {
   const dir = makeTempDir(t);
   const configDir = path.join(dir, 'config');
   fs.mkdirSync(configDir, { recursive: true });
   const lockFile = path.join(configDir, '.piweb.lock');
   fs.writeFileSync(lockFile, JSON.stringify({ pid: 99999999 }) + '\n');
-  const release = acquireInstanceLock(dir, { host: '127.0.0.1', port: 5599 });
+  const release = acquireInstanceLock(dir, { host: '127.0.0.1', port: 5599, appDir: '/opt/piweb/releases/v0.2.0', appVersion: '0.2.0' });
   assert.equal(fs.existsSync(lockFile), true);
   release();
   assert.equal(fs.existsSync(lockFile), false);
 
   if (process.ppid && process.ppid !== process.pid) {
-    fs.writeFileSync(lockFile, JSON.stringify({ pid: process.ppid }) + '\n');
-    assert.throws(() => acquireInstanceLock(dir), /already in use by another PiWeb instance/);
+    fs.writeFileSync(lockFile, JSON.stringify({ pid: process.ppid, appDir: '/opt/piweb/releases/v0.3.0', appVersion: '0.3.0' }) + '\n');
+    assert.throws(() => acquireInstanceLock(dir), /already in use by another PiWeb instance.*v0\.3\.0/);
     fs.rmSync(lockFile, { force: true });
   }
+});
+
+test('verifyInstanceSchema records metadata and refuses older apps opening newer schema data', t => {
+  const dir = makeTempDir(t);
+  const metaFile = resolveInstancePaths(dir).metaFile;
+  const first = verifyInstanceSchema(dir, { appVersion: '0.2.0' });
+  assert.equal(first.schemaVersion, DATA_SCHEMA_VERSION);
+  assert.equal(first.appVersion, '0.2.0');
+  assert.equal(fs.existsSync(metaFile), true);
+
+  // Newer schema written by a future release must reject older app startup.
+  writeJsonFileAtomic(metaFile, { schemaVersion: DATA_SCHEMA_VERSION + 1, appVersion: '0.9.0' });
+  assert.throws(
+    () => verifyInstanceSchema(dir, { appVersion: '0.2.0', schemaVersion: DATA_SCHEMA_VERSION }),
+    /schema v2.*v0\.9\.0/
+  );
+
+  // Matching or newer app schema succeeds and updates metadata.
+  const upgraded = verifyInstanceSchema(dir, { appVersion: '0.9.0', schemaVersion: DATA_SCHEMA_VERSION + 1 });
+  assert.equal(upgraded.schemaVersion, DATA_SCHEMA_VERSION + 1);
+});
+
+test('cli initializes and lists multiple independent instances under one root', t => {
+  const rootDir = makeTempDir(t);
+  assert.equal(resolveDefaultRoot(path.join(rootDir, 'releases', 'v0.2.0')), path.resolve(rootDir));
+  assert.equal(resolveDefaultRoot(path.join(rootDir, 'current')), path.resolve(rootDir));
+  assert.equal(resolveInstanceTarget('work', { rootDir }), path.join(path.resolve(rootDir), 'instances', 'work'));
+
+  const instA = initInstance(resolveInstanceTarget('default', { rootDir }), { port: 5599 });
+  const instB = initInstance(resolveInstanceTarget('work', { rootDir }), { port: 5600 });
+  assert.throws(() => initInstance(instA.instanceDir, { port: 5599 }), /already exists/);
+  assert.ok(fs.existsSync(path.join(instA.dataDir, 'agent', 'extensions')));
+  assert.ok(fs.existsSync(path.join(instB.dataDir, 'config')));
+
+  const rows = listInstances(rootDir);
+  assert.deepEqual(rows.map(r => [r.name, r.port, r.running]), [
+    ['default', 5599, false],
+    ['work', 5600, false],
+  ]);
 });
 
 test('instance lock stays inside dataDir/config and works when dataDir root is read-only', {
@@ -197,14 +254,16 @@ test('PiApi ignores legacy bare csrf cookie and discovers instance csrf cookie b
   ]);
 });
 
-test('server.mjs boots and serves requests with a read-only dataDir root and writable WRITABLE_SUBDIRS', {
+test('server.mjs boots with --instance and serves requests with a read-only dataDir root', {
   skip: process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
     ? 'POSIX non-root permission check only'
     : false,
   timeout: 15000,
 }, async t => {
   const projectRoot = fileURLToPath(new URL('..', import.meta.url));
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-readonly-root-'));
+  const instDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-readonly-root-'));
+  const dataDir = path.join(instDir, 'data');
+  fs.mkdirSync(dataDir);
   for (const name of WRITABLE_SUBDIRS) fs.mkdirSync(path.join(dataDir, name), { mode: 0o700 });
   fs.chmodSync(dataDir, 0o555);
   let child = null;
@@ -215,18 +274,17 @@ test('server.mjs boots and serves requests with a read-only dataDir root and wri
       await exited;
     }
     try { fs.chmodSync(dataDir, 0o755); } catch {}
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(instDir, { recursive: true, force: true });
   });
 
   const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:PI_|PIWEB_|SIGNET_)/i.test(name)));
-  child = spawn(process.execPath, [path.join(projectRoot, 'server.mjs')], {
+  child = spawn(process.execPath, [path.join(projectRoot, 'server.mjs'), '--instance', instDir], {
     cwd: projectRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...baseEnv,
       HOST: '127.0.0.1',
       PORT: '0',
-      PIWEB_DATA_DIR: dataDir,
       SIGNET_BCRYPT_ROUNDS: '4',
       SIGNET_COOKIE_SECURE: '0',
     },

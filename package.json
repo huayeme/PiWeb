@@ -4,8 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Pi Web",
+  "bin": {
+    "piweb": "./cli.mjs"
+  },
   "scripts": {
     "start": "node server.mjs",
+    "piweb": "node cli.mjs",
     "test": "node scripts/run-tests.mjs",
     "check:css": "node scripts/check-css.mjs",
     "check:arch": "node scripts/check-architecture.mjs",
@@ -25,6 +29,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "playwright": "1.65.1",
     "typescript": "^7.0.2"
   }
 }

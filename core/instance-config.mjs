@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expandHome, resolveInstancePaths } from './instance-paths.mjs';
+import { DATA_SCHEMA_VERSION, expandHome, resolveInstancePaths } from './instance-paths.mjs';
+import { writeJsonFileAtomic } from './json-store.mjs';
 
 function readConfigFile(configPath) {
   let raw;
@@ -49,9 +50,38 @@ function parseDir(value, baseDir, source) {
   return path.resolve(baseDir, expandHome(value.trim()));
 }
 
-export function loadInstanceConfig(projectDir, env = process.env) {
-  const rootDir = path.resolve(projectDir);
-  const configPath = path.join(rootDir, 'piweb.config.json');
+export function parseInstanceArg(argv = []) {
+  let value = null;
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === '--instance') {
+      const next = argv[i + 1];
+      if (typeof next !== 'string' || !next.trim() || next.startsWith('--')) {
+        throw new Error('Invalid CLI option (--instance): expected an instance directory path.');
+      }
+      value = next.trim();
+      i++;
+    } else if (token.startsWith('--instance=')) {
+      const rest = token.slice('--instance='.length).trim();
+      if (!rest) {
+        throw new Error('Invalid CLI option (--instance): expected an instance directory path.');
+      }
+      value = rest;
+    }
+  }
+  return value;
+}
+
+export function loadInstanceConfig(appDir, { argv = [], env = process.env, cwd = process.cwd() } = {}) {
+  const rootDir = path.resolve(appDir);
+  const cliInstance = parseInstanceArg(argv);
+  const instanceDir = cliInstance !== null
+    ? parseDir(cliInstance, cwd, '--instance')
+    : env.PIWEB_INSTANCE_DIR !== undefined
+      ? parseDir(env.PIWEB_INSTANCE_DIR, cwd, 'PIWEB_INSTANCE_DIR')
+      : path.join(rootDir, 'instances', 'default');
+
+  const configPath = path.join(instanceDir, 'piweb.config.json');
   const { exists, data } = readConfigFile(configPath);
 
   const host = env.HOST !== undefined
@@ -63,8 +93,8 @@ export function loadInstanceConfig(projectDir, env = process.env) {
     : data.port !== undefined ? parsePort(data.port, 'piweb.config.json: port') : 5599;
 
   const dataDir = env.PIWEB_DATA_DIR !== undefined
-    ? parseDir(env.PIWEB_DATA_DIR, rootDir, 'PIWEB_DATA_DIR')
-    : data.dataDir !== undefined ? parseDir(data.dataDir, rootDir, 'piweb.config.json: dataDir') : path.join(rootDir, 'data');
+    ? parseDir(env.PIWEB_DATA_DIR, instanceDir, 'PIWEB_DATA_DIR')
+    : data.dataDir !== undefined ? parseDir(data.dataDir, instanceDir, 'piweb.config.json: dataDir') : path.join(instanceDir, 'data');
 
   const workspaceDir = env.PIWEB_CWD !== undefined
     ? parseDir(env.PIWEB_CWD, dataDir, 'PIWEB_CWD')
@@ -78,18 +108,41 @@ export function loadInstanceConfig(projectDir, env = process.env) {
     session: `sid_${instanceId}`,
     csrf: `csrf_${instanceId}`,
   });
-  return { configPath, configExists: exists, host, port, dataDir, workspaceDir, instanceId, paths, cookies };
+  return {
+    appDir: rootDir,
+    instanceDir,
+    configPath,
+    configExists: exists,
+    host,
+    port,
+    dataDir,
+    workspaceDir,
+    instanceId,
+    paths,
+    cookies,
+  };
 }
 
-function isProcessAlive(pid) {
+export function isProcessAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; }
   catch (error) { return error.code === 'EPERM'; }
 }
 
+export function readInstanceLock(dataDir) {
+  const lockFile = resolveInstancePaths(dataDir).lockFile;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return { ...parsed, alive: isProcessAlive(parsed.pid) };
+  } catch {
+    return null;
+  }
+}
+
 export function acquireInstanceLock(dataDir, meta = {}) {
   const lockFile = resolveInstancePaths(dataDir).lockFile;
-  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: 0o700 });
   const payload = JSON.stringify({ pid: process.pid, ...meta, startedAt: new Date().toISOString() }) + '\n';
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -109,12 +162,50 @@ export function acquireInstanceLock(dataDir, meta = {}) {
       let existing = null;
       try { existing = JSON.parse(fs.readFileSync(lockFile, 'utf8')); } catch {}
       if (existing && existing.pid !== process.pid && isProcessAlive(existing.pid)) {
-        throw new Error(`Data directory ${dataDir} is already in use by another PiWeb instance (PID ${existing.pid}). Change dataDir in piweb.config.json or stop the other instance.`);
+        const ownerApp = existing.appDir
+          ? `, app ${existing.appDir}${existing.appVersion ? ` v${existing.appVersion}` : ''}`
+          : '';
+        throw new Error(
+          `Data directory ${dataDir} is already in use by another PiWeb instance (PID ${existing.pid}${ownerApp}). ` +
+          'Stop the other instance or start with a different --instance directory.'
+        );
       }
       fs.rmSync(lockFile, { force: true });
     }
   }
   throw new Error(`Failed to acquire lock for data directory ${dataDir}. Please try again.`);
+}
+
+export function verifyInstanceSchema(dataDir, { appVersion = '', schemaVersion = DATA_SCHEMA_VERSION } = {}) {
+  const metaFile = resolveInstancePaths(dataDir).metaFile;
+  let saved = null;
+  try {
+    saved = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw new Error(`Failed to read instance metadata ${metaFile}: ${error.message}`);
+    }
+  }
+  if (saved !== null) {
+    const savedSchema = saved?.schemaVersion;
+    if (!Number.isSafeInteger(savedSchema) || savedSchema < 1) {
+      throw new Error(`Invalid schemaVersion in ${metaFile}: expected a positive integer.`);
+    }
+    if (savedSchema > schemaVersion) {
+      const writer = typeof saved.appVersion === 'string' && saved.appVersion ? `v${saved.appVersion}` : 'a newer version';
+      throw new Error(
+        `Instance data at ${dataDir} uses schema v${savedSchema} (written by PiWeb ${writer}), ` +
+        `which is newer than this app's supported schema v${schemaVersion}. Start this instance with a newer PiWeb release.`
+      );
+    }
+  }
+  const next = {
+    schemaVersion,
+    appVersion: String(appVersion || ''),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFileAtomic(metaFile, next, { mode: 0o600, indent: 2 });
+  return next;
 }
 
 export function assertSignetCompatibility(createSignet) {

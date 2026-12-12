@@ -1,18 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
 import { SETTINGS } from '../features/settings/settings-schema.mjs';
 
 const origin = 'http://piweb.test';
-const extension = new URL('../extensions/browser/', import.meta.url);
-const extensionBrowsers = fileURLToPath(new URL('.browsers', extension));
-if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined && existsSync(extensionBrowsers)) {
-  process.env.PLAYWRIGHT_BROWSERS_PATH = extensionBrowsers;
-}
-const { chromium } = createRequire(new URL('package.json', extension))('playwright');
 const publicDir = new URL('../public/', import.meta.url);
 const katexModule = new URL(import.meta.resolve('katex'));
 function scriptFile(path) {

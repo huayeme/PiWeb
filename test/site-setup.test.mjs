@@ -148,11 +148,8 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
 }
 
 function workspaceChromium() {
-  const extension = new URL('../extensions/browser/', import.meta.url);
-  const localBrowsers = fileURLToPath(new URL('.browsers', extension));
-  if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined && existsSync(localBrowsers)) process.env.PLAYWRIGHT_BROWSERS_PATH = localBrowsers;
   try {
-    const { chromium } = createRequire(new URL('package.json', extension))('playwright');
+    const { chromium } = createRequire(import.meta.url)('playwright');
     return existsSync(chromium.executablePath()) ? chromium : null;
   } catch (error) { if (error.code === 'MODULE_NOT_FOUND') return null; throw error; }
 }
@@ -875,43 +872,23 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     } finally { await left.setViewportSize(viewport); }
   });
 
-  await t.test('in-app update shows reported stages and recovers from temporary disconnection', async () => {
-    const matcher = /\/api\/updates(?:\?|$)/;
-    const job = { phase:'updating', version:'9.0.0' };
-    let offline = false;
-    await left.route(matcher, route => offline ? route.fulfill({status:503, json:{}}) : route.fulfill({json:{version:'0.1.4', canInstall:true, job}}));
+  await t.test('software version check reports newer release in read-only mode', async () => {
+    const matcher = /\/api\/updates(?:\/check)?(?:\?|$)/;
+    await left.route(matcher, route => {
+      const check = new URL(route.request().url()).pathname.endsWith('/check');
+      return route.fulfill({ json: check ? { version: '0.2.0', latest: '9.0.0', newer: true, url: 'https://github.com/huayeme/PiWeb/releases/tag/v9.0.0' } : { version: '0.2.0' } });
+    });
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
     try {
       await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
       await settings.getByRole('navigation', {name:'设置分类'}).getByRole('button', {name:'站点与安全', exact:true}).click();
+      const checkButton = settings.getByRole('button', {name:'检查更新', exact:true});
+      await checkButton.waitFor();
+      await checkButton.click();
       const panel = settings.locator('.update-status');
-      const label = panel.locator('.update-status-text');
-      const assertStatus = async (text, symbol) => {
-        await label.getByText(text, {exact:true}).waitFor({timeout:5000});
-        assert.equal(await panel.locator('.update-status-icon').getAttribute('data-symbol'), symbol);
-        assert.equal(await panel.locator('.update-status-icon svg[aria-hidden="true"]').count(), 1);
-      };
-      const pollStatus = async (text, symbol) => {
-        await left.clock.fastForward(1000); // Run the next production poll without spending a real second on it.
-        await assertStatus(text, symbol);
-      };
-      await assertStatus('更新进行中…', 'history');
+      await panel.locator('.update-status-text').getByText('发现新版 v9.0.0，请通过命令行更新。', {exact:true}).waitFor({timeout:5000});
       assert.equal(await panel.locator('.update-status-target').textContent(), 'v9.0.0');
-      job.step = 'downloading';
-      await pollStatus('正在下载更新包…', 'download');
-      job.step = 'verifying';
-      await pollStatus('正在验证更新签名…', 'shieldCheck');
-      offline = true;
-      await pollStatus('正在等待 PiWeb 重新连接…', 'connection');
-      offline = false;
-      job.step = 'installing';
-      await pollStatus('正在安装更新…', 'package');
-      job.step = 'restarting';
-      await pollStatus('正在重启服务，页面可能短暂离线。', 'retry');
-      job.phase = 'failed';
-      await pollStatus('更新未完成。请重新检查更新或查看服务日志。', 'alert');
-      assert.equal(await panel.getAttribute('data-tone'), 'error');
-      assert.equal(await settings.getByRole('button', {name:'检查更新', exact:true}).isEnabled(), true);
+      assert.equal(await checkButton.isEnabled(), true);
     } finally {
       if (await settings.isVisible()) await settings.getByRole('button', {name:'关闭', exact:true}).click();
       await left.unroute(matcher);
@@ -961,15 +938,12 @@ for (const skip of [false, true]) {
       await rm(dir, { recursive: true, force: true });
     });
     await copyFile(join(root, 'server.mjs'), join(dir, 'server.mjs'));
+    await copyFile(join(root, 'package.json'), join(dir, 'package.json'));
     for (const name of ['node_modules', 'shared', 'public', 'features', 'routes', 'core']) {
       await symlink(join(root, name), join(dir, name), process.platform === 'win32' ? 'junction' : 'dir');
     }
     const agent = join(dir, 'agent');
-    const schedule = join(agent, 'extensions', 'schedule');
-    await mkdir(schedule, {recursive:true});
-    for (const name of ['index.js','atomic-write.js','schedule.js','scheduler.js','store.js','package.json']) {
-      await copyFile(join(root, 'extensions', 'schedule', name), join(schedule, name));
-    }
+    await mkdir(agent, { recursive: true });
     let probes = 0;
     const provider = await listen(t, http.createServer(async (req, res) => {
       if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
@@ -1028,8 +1002,6 @@ for (const skip of [false, true]) {
     }
     const { code, backend } = await start({expectSetupCode:true});
     assert.ok(code);
-    const tasksFile = join(schedule, 'data', 'tasks.json');
-    assert.deepEqual(JSON.parse(await readFile(tasksFile, 'utf8')).tasks, [], 'worker starts before login or chat');
     const origin = backend;
     const request = browser(origin);
     const other = browser(origin);
@@ -1095,9 +1067,7 @@ for (const skip of [false, true]) {
     const { version } = await updates.json();
     assert.match(version, /^\d+\.\d+\.\d+$/);
     assert.equal((await request('/api/updates', { data: {version}, csrf: false })).status, 403);
-    const unchanged = await request('/api/updates', { data: {version} });
-    assert.equal(unchanged.status, 409);
-    assert.equal((await unchanged.json()).code, 'updateVersionChanged');
+    assert.equal((await request('/api/updates', { data: {version} })).status, 405);
     const cross = await request('/api/settings', { headers: { 'sec-fetch-site': 'same-site', origin: 'http://other.local' } });
     assert.equal(cross.status, 403);
     assert.equal(cross.headers.get('access-control-allow-origin'), null);
@@ -1128,12 +1098,8 @@ for (const skip of [false, true]) {
     const exited = once(child, 'exit');
     child.kill('SIGTERM');
     await exited;
-    const interrupted = {id:'interrupted-run', taskId:'fixture-task', status:'running', startedAt:0};
-    await writeFile(tasksFile, JSON.stringify({tasks:[], pending:[], active:interrupted}));
     const restarted = await start({ secure: true });
     assert.equal(restarted.code, undefined);
-    const oldRun = JSON.parse(await readFile(join(schedule, 'data', 'runs', 'interrupted-run.json'), 'utf8'));
-    assert.equal(oldRun.status, 'interrupted', 'restart recovers the task store before any chat request');
     const afterRestart = browser(restarted.backend);
     await afterRestart('/api/me');
     const secureLogin = await afterRestart('/api/login', { data: { password: newPassword } });

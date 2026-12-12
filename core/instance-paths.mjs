@@ -1,6 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
 
+export const DATA_SCHEMA_VERSION = 1;
+
 export const WRITABLE_SUBDIRS = Object.freeze([
   'config',
   'sessions',
@@ -20,7 +22,7 @@ function resolveOptionalOverride(raw, baseDir) {
 /**
  * Single source of truth for all runtime paths belonging to one PiWeb instance.
  * Every writable runtime path lives strictly inside one of WRITABLE_SUBDIRS,
- * never directly in dataDir root (which is root-owned read-only on Linux systemd).
+ * never directly in dataDir root (which may be read-only on hardened deployments).
  */
 export function resolveInstancePaths(dataDir, { workspaceDir = undefined, env = process.env } = {}) {
   const root = path.resolve(dataDir);
@@ -41,6 +43,7 @@ export function resolveInstancePaths(dataDir, { workspaceDir = undefined, env = 
     cacheDir,
     tmpDir,
     lockFile: path.join(configDir, '.piweb.lock'),
+    metaFile: path.join(configDir, 'instance-meta.json'),
     diagnosticsLog: resolveOptionalOverride(env.PIWEB_DIAGNOSTICS_LOG, root) ?? path.join(configDir, 'client-diagnostics.log'),
     siteAuthDir,
     siteAuthDb: path.join(siteAuthDir, 'signet.db'),

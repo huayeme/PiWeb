@@ -38,18 +38,21 @@ test('memory limit rejects invalid values and does not save on unsupported insta
   assert.equal(supported.state().limitMiB, 0);
 });
 
-test('managed start uses the saved limit before exec, including after switching back to unlimited', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
+test('managed start resolves --instance and enforces memory limit for piweb@<name>.service', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
   const dir = temporary(t);
-  const groups = join(dir, 'cgroup'), unit = join(groups, 'system.slice/piweb.service');
+  const groups = join(dir, 'cgroup'), unit = join(groups, 'system.slice/piweb@work.service');
   const membership = join(dir, 'membership'), wrapper = join(dir, 'wrapper');
-  const config = join(dir, 'config');
+  const instDir = join(dir, 'instances', 'work');
+  const config = join(instDir, 'data', 'config');
   mkdirSync(unit, {recursive:true});
-  mkdirSync(config);
-  writeFileSync(membership, '0::/system.slice/piweb.service\n');
+  mkdirSync(config, {recursive:true});
+  writeFileSync(membership, '0::/system.slice/piweb@work.service\n');
   const script = readFileSync(new URL('../deploy/start-managed.sh', import.meta.url), 'utf8');
   writeFileSync(wrapper, script.replace('/proc/self/cgroup', `"${membership}"`).replace('/sys/fs/cgroup', `"${groups}"`));
-  const start = () => spawnSync('bash', [wrapper, 'bash', '-c', 'printf %s "${PIWEB_MEMORY_LIMIT_ACTIVE-unavailable}"'], {
-    encoding:'utf8', env:{...process.env, PIWEB_DATA_DIR:dir, PIWEB_MEMORY_LIMIT_ACTIVE:'777'}, timeout:5000,
+  const start = () => spawnSync('bash', [
+    wrapper, 'bash', '-c', 'printf %s "${PIWEB_MEMORY_LIMIT_ACTIVE-unavailable}"', '--', '--instance', instDir,
+  ], {
+    encoding:'utf8', env:{...process.env, PIWEB_DATA_DIR:'', PIWEB_INSTANCE_DIR:'', PIWEB_MEMORY_LIMIT_ACTIVE:'777'}, timeout:5000,
   });
   const limit = join(config, 'memory-limit');
   const controllers = join(unit, 'cgroup.controllers');
