@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Pi Web",
   "scripts": {
-    "start": "node start.mjs",
-    "start:server": "node server.mjs",
+    "deploy": "node deploy.mjs",
+    "dev": "node server.mjs",
     "test": "node scripts/run-tests.mjs",
     "check:css": "node scripts/check-css.mjs",
     "check:arch": "node scripts/check-architecture.mjs",

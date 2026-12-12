@@ -52,7 +52,7 @@ jobs:
         shell: bash
         run: |
           safe_tag=${RELEASE_TAG//[^a-zA-Z0-9._-]/_}
-          archive="PiWeb-${safe_tag}-$(date -u +%Y%m%d)-linux-src.tar.gz"
+          archive="PiWeb-${safe_tag}-$(date -u +%Y%m%d)-src.tar.gz"
           mkdir dist
           git archive --format=tar --prefix=PiWeb/ HEAD | gzip -n > "dist/$archive"
           cd dist
@@ -60,7 +60,7 @@ jobs:
           trap 'rm -rf -- "$staging"' EXIT
           tar -xzf "$archive" -C "$staging"
           package="$staging/PiWeb"
-          bash "$package/deploy.sh" --check-package
+          node "$package/deploy.mjs" --check-package
           node --input-type=module - "$package" "$RELEASE_TAG" <<'NODE'
           import { readFileSync } from 'node:fs';
           import { join } from 'node:path';

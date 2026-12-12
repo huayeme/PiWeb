@@ -3,13 +3,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { readActiveRelease, writeActiveRelease } from '../core/instance-config.mjs';
 import { isNewer, isVersion, parseRelease, REPOSITORY } from '../features/updates/releases.mjs';
-import { createUpdates } from '../features/updates/service.mjs';
-import { applyUpdate, assertSafeTarListing, deploySupervisorRelease, writeUpdateStatus } from '../features/updates/updater.mjs';
+import { buildSystemdRunArgs, createUpdates } from '../features/updates/service.mjs';
+import {
+  applyUpdate,
+  assertSafeTarListing,
+  deployExtractedRelease,
+  writeUpdateStatus,
+} from '../features/updates/updater.mjs';
 
 const tag = 'v0.3.0';
-const archive = 'PiWeb-v0.3.0-20261212-linux-src.tar.gz';
+const archive = 'PiWeb-v0.3.0-20261212-src.tar.gz';
 const base = `https://github.com/${REPOSITORY}/releases/download/${tag}/`;
 const asset = (name, size = 1024, extra = {}) => ({
   name,
@@ -32,23 +36,6 @@ function makeTempDir(t) {
   return dir;
 }
 
-function createFakePackage(dir, version, depVersion = '1.0.0') {
-  for (const sub of ['core', 'features', 'public', 'routes', 'shared', 'vendor', 'deploy']) {
-    fs.mkdirSync(path.join(dir, sub), { recursive: true });
-  }
-  const manifest = { name: 'PiWeb', version, dependencies: { fixture: depVersion } };
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(manifest));
-  fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({
-    ...manifest,
-    lockfileVersion: 3,
-    packages: { '': manifest, 'node_modules/fixture': { version: depVersion } },
-  }));
-  for (const file of ['server.mjs', 'start.mjs', 'start.cmd', 'start.sh', 'deploy.sh', 'piweb.config.example.json']) {
-    fs.writeFileSync(path.join(dir, file), `// ${version} ${file}\n`);
-  }
-  fs.writeFileSync(path.join(dir, 'vendor/node-signet-1.0.0.tgz'), 'fixture-signet-tarball\n');
-}
-
 test('only newer stable signed releases from official download URLs are recognized', () => {
   assert.equal(isNewer('0.2.0', '0.1.20'), true);
   for (const version of ['0.1.1', '0.1.0', '01.1.2', '0.1.2-rc.1', '0.1.2\n', '../0.1.2']) {
@@ -68,9 +55,9 @@ test('only newer stable signed releases from official download URLs are recogniz
     },
   });
 
-  // Also accepts platform-neutral -src.tar.gz naming.
-  const neutral = 'PiWeb-v0.3.0-20261212-src.tar.gz';
-  assert.ok(parseRelease(metadata([asset(neutral, 2048), asset(`${neutral}.sigstore.json`, 256)])).files);
+  // Also accepts legacy -linux-src.tar.gz naming.
+  const legacy = 'PiWeb-v0.3.0-20261212-linux-src.tar.gz';
+  assert.ok(parseRelease(metadata([asset(legacy, 2048), asset(`${legacy}.sigstore.json`, 256)])).files);
 
   // Missing bundle, spoofed URL, or oversized bundle -> files: null.
   assert.equal(parseRelease(metadata([asset(archive, 4096)])).files, null);
@@ -83,25 +70,42 @@ test('only newer stable signed releases from official download URLs are recogniz
   assert.equal(parseRelease({ ...metadata(), tag_name: '0.3.0' }), null);
 });
 
+test('buildSystemdRunArgs forwards every PIWEB_UPDATE_* variable via --setenv', () => {
+  const args = buildSystemdRunArgs({
+    unit: 'piweb-update-12345678',
+    rootDir: '/home/u/PiWeb',
+    updateEnv: {
+      PIWEB_UPDATE_TARGET_TAG: 'v0.3.0',
+      PIWEB_UPDATE_ROOT: '/home/u/PiWeb',
+      PIWEB_UPDATE_DATA_DIR: '/home/u/PiWeb/data',
+    },
+    execPath: '/usr/bin/node',
+    script: '/home/u/PiWeb/features/updates/updater.mjs',
+  });
+  assert.ok(args.includes('--user'));
+  assert.ok(args.includes('--unit=piweb-update-12345678'));
+  assert.ok(args.includes('--setenv=PIWEB_UPDATE_TARGET_TAG=v0.3.0'));
+  assert.ok(args.includes('--setenv=PIWEB_UPDATE_ROOT=/home/u/PiWeb'));
+  assert.ok(args.includes('--setenv=PIWEB_UPDATE_DATA_DIR=/home/u/PiWeb/data'));
+  assert.equal(args.at(-2), '/usr/bin/node');
+  assert.equal(args.at(-1), '/home/u/PiWeb/features/updates/updater.mjs');
+});
+
 test('update service reports capability accurately, caches checks, and dispatches verified installs', async t => {
   const dir = makeTempDir(t);
   const statusFile = path.join(dir, 'update-status.json');
   const lockFile = path.join(dir, '.update.lock');
-  const restartNonceFile = path.join(dir, '.restart-nonce');
   let checks = 0;
   let now = 100_000;
   const launched = [];
 
   const updates = await createUpdates({
     version: '0.2.0',
-    mode: 'supervisor',
+    mode: 'managed',
     rootDir: dir,
     dataDir: dir,
     statusFile,
     lockFile,
-    restartNonceFile,
-    host: '127.0.0.1',
-    getPort: () => 5599,
     now: () => now,
     findGh: async () => '/usr/bin/gh',
     findRelease: async () => {
@@ -113,7 +117,7 @@ test('update service reports capability accurately, caches checks, and dispatche
 
   assert.deepEqual(await updates.state(), {
     version: '0.2.0',
-    mode: 'supervisor',
+    mode: 'managed',
     canInstall: true,
     unavailableReason: null,
     job: null,
@@ -136,7 +140,7 @@ test('update service reports capability accurately, caches checks, and dispatche
   assert.deepEqual(started, { version: '0.3.0', phase: 'updating', step: 'downloading' });
   assert.equal(launched.length, 1);
   assert.equal(launched[0].tag, 'v0.3.0');
-  assert.equal(launched[0].port, 5599);
+  assert.equal(launched[0].mode, 'managed');
 
   // Rejects concurrent install while updating.
   await assert.rejects(() => updates.install('0.3.0'), { status: 409, code: 'updateBusy' });
@@ -153,7 +157,7 @@ test('update service distinguishes missing gh CLI from unmanaged startup mode', 
 
   const missingGh = await createUpdates({
     version: '0.2.0',
-    mode: 'supervisor',
+    mode: 'managed',
     rootDir: dir,
     dataDir: dir,
     statusFile,
@@ -187,7 +191,7 @@ test('assertSafeTarListing blocks traversal, absolute paths, and entries outside
   }
 });
 
-test('applyUpdate executes download, attestation verification, extraction, and deploy in order', async t => {
+test('applyUpdate executes download, attestation verification, extraction, and unified deploy in order', async t => {
   const stage = makeTempDir(t);
   const steps = [];
   const calls = [];
@@ -197,7 +201,6 @@ test('applyUpdate executes download, attestation verification, extraction, and d
     current: '0.2.0',
     stage,
     rootDir: stage,
-    dataDir: stage,
     progress: async step => { steps.push(step); },
   }, {
     latest: async () => parseRelease(metadata()),
@@ -222,69 +225,41 @@ test('applyUpdate executes download, attestation verification, extraction, and d
   ]);
 });
 
-test('deploySupervisorRelease reuses unchanged node_modules, switches current.json, and rolls back on health check failure', async t => {
-  const root = makeTempDir(t);
-  const dataDir = path.join(root, 'data');
-  const stage = makeTempDir(t);
-  const restartNonceFile = path.join(dataDir, 'config', '.restart-nonce');
+test('deployExtractedRelease invokes extracted deploy.mjs with OTA env and receives restarting IPC progress', async t => {
+  const dir = makeTempDir(t);
+  const sourceDir = path.join(dir, 'extracted');
+  const rootDir = path.join(dir, 'target-root');
+  const recordFile = path.join(dir, 'invoked.json');
+  fs.mkdirSync(sourceDir, { recursive: true });
+  fs.mkdirSync(rootDir, { recursive: true });
 
-  // Seed v0.2.0 at root with node_modules/fixture installed.
-  createFakePackage(root, '0.2.0');
-  fs.mkdirSync(path.join(root, 'node_modules', 'fixture'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'node_modules', 'fixture', 'package.json'), '{"name":"fixture","version":"1.0.0"}');
+  fs.writeFileSync(path.join(sourceDir, 'deploy.mjs'), `
+    import fs from 'node:fs';
+    fs.writeFileSync(${JSON.stringify(recordFile)}, JSON.stringify({
+      argv: process.argv.slice(2),
+      root: process.env.PIWEB_ROOT,
+      base: process.env.PIWEB_OTA_BASE,
+      report: process.env.PIWEB_OTA_RESTART_REPORT,
+    }));
+    process.send?.({ type: 'piweb:ota-step', step: 'restarting' });
+  `);
 
-  // Stage v0.3.0 with identical dependencies (should reuse node_modules without npm ci).
-  const source030 = path.join(stage, 'PiWeb-030');
-  createFakePackage(source030, '0.3.0');
-
-  const progress = [];
-  const result = await deploySupervisorRelease({
-    sourceDir: source030,
-    rootDir: root,
-    dataDir,
-    restartNonceFile,
-    targetVersion: '0.3.0',
-    host: '127.0.0.1',
-    port: 5599,
-    stage,
-    progress: async step => { progress.push(step); },
-    waitHealthy: async ({ expectedVersion }) => expectedVersion === '0.3.0',
+  const steps = [];
+  await deployExtractedRelease({
+    sourceDir,
+    rootDir,
+    baseline: 'releases/release.0.2.0.12345678',
+    progress: async step => { steps.push(step); },
   });
 
-  assert.deepEqual(progress, ['restarting']);
-  assert.match(result.release, /^releases\/release\.0\.3\.0\.[0-9a-f]{8}$/);
-  assert.equal(readActiveRelease(root)?.rel, result.release);
-  assert.ok(fs.existsSync(path.join(root, result.release, 'node_modules', 'fixture', 'package.json')));
-  const firstNonce = fs.readFileSync(restartNonceFile, 'utf8').trim();
-  assert.ok(firstNonce.length > 0);
+  assert.deepEqual(steps, ['restarting']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(recordFile, 'utf8')), {
+    argv: ['--root', rootDir],
+    root: rootDir,
+    base: 'releases/release.0.2.0.12345678',
+    report: '1',
+  });
 
-  // Stage v0.4.0 that fails health check -> must automatically roll back to v0.3.0 and remove broken release dir.
-  const source040 = path.join(stage, 'PiWeb-040');
-  createFakePackage(source040, '0.4.0');
-  let healthCalls = 0;
-  await assert.rejects(() => deploySupervisorRelease({
-    sourceDir: source040,
-    rootDir: root,
-    dataDir,
-    restartNonceFile,
-    targetVersion: '0.4.0',
-    host: '127.0.0.1',
-    port: 5599,
-    stage,
-    waitHealthy: async () => {
-      healthCalls++;
-      // First check (new release) fails; second check (rollback verification) succeeds.
-      return healthCalls > 1;
-    },
-  }), /did not pass local health check/);
-
-  assert.equal(readActiveRelease(root)?.rel, result.release);
-  assert.notEqual(fs.readFileSync(restartNonceFile, 'utf8').trim(), firstNonce);
-  const remainingReleases = fs.readdirSync(path.join(root, 'releases'));
-  assert.deepEqual(remainingReleases, [path.basename(result.release)]);
-
-  // Verify writeActiveRelease(null) + writeUpdateStatus sanity.
-  writeUpdateStatus(path.join(dataDir, 'config', 'update-status.json'), { version: '0.4.0', phase: 'failed', at: Date.now() });
-  writeActiveRelease(root, null);
-  assert.equal(readActiveRelease(root), null);
+  writeUpdateStatus(path.join(dir, 'status.json'), { version: '0.3.0', phase: 'succeeded', at: Date.now() });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')).phase, 'succeeded');
 });

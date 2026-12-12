@@ -158,7 +158,7 @@ export function loadInstanceConfig(appDir, { env = process.env, cwd = process.cw
 
   const dataDir = env.PIWEB_DATA_DIR !== undefined
     ? parseDir(env.PIWEB_DATA_DIR, rootDir, 'PIWEB_DATA_DIR')
-    : data.dataDir !== undefined ? parseDir(data.dataDir, rootDir, 'piweb.config.json: dataDir') : path.join(rootDir, 'data');
+    : path.join(rootDir, 'data');
 
   const workspaceDir = env.PIWEB_CWD !== undefined
     ? parseDir(env.PIWEB_CWD, dataDir, 'PIWEB_CWD')
@@ -185,6 +185,13 @@ export function loadInstanceConfig(appDir, { env = process.env, cwd = process.cw
     paths,
     cookies,
   };
+}
+
+export function rootServiceId(rootDir) {
+  const resolved = path.resolve(rootDir);
+  let canonical = resolved;
+  try { canonical = fs.realpathSync(resolved); } catch {}
+  return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 8);
 }
 
 export function isProcessAlive(pid) {

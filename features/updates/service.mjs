@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isProcessAlive } from '../../core/instance-config.mjs';
 import { isNewer, isVersion, latestRelease } from './releases.mjs';
@@ -23,6 +22,27 @@ function readLiveLock(lockFile) {
   return null;
 }
 
+export function buildSystemdRunArgs({
+  unit,
+  rootDir,
+  updateEnv,
+  execPath = process.execPath,
+  script = updaterScript,
+}) {
+  return [
+    '--user',
+    '--quiet',
+    '--collect',
+    '--no-block',
+    `--unit=${unit}`,
+    `--property=WorkingDirectory=${rootDir}`,
+    '--property=RuntimeMaxSec=30min',
+    ...Object.entries(updateEnv).map(([key, value]) => `--setenv=${key}=${value}`),
+    execPath,
+    script,
+  ];
+}
+
 export async function spawnDetachedUpdater({
   tag,
   current,
@@ -31,44 +51,35 @@ export async function spawnDetachedUpdater({
   dataDir,
   statusFile,
   lockFile,
-  restartNonceFile,
-  host,
-  port,
   systemdRunPath,
 }) {
-  const updaterEnv = {
-    ...process.env,
+  const updateEnv = {
     PIWEB_UPDATE_TARGET_TAG: tag,
     PIWEB_UPDATE_CURRENT_VERSION: current,
     PIWEB_UPDATE_ROOT: rootDir,
     PIWEB_UPDATE_DATA_DIR: dataDir,
     PIWEB_UPDATE_STATUS_FILE: statusFile,
     PIWEB_UPDATE_LOCK_FILE: lockFile,
-    PIWEB_UPDATE_RESTART_NONCE_FILE: restartNonceFile,
     PIWEB_UPDATE_MODE: mode,
-    PIWEB_UPDATE_HOST: String(host),
-    PIWEB_UPDATE_PORT: String(port),
-    PIWEB_UPDATE_OLD_PID: String(process.pid),
   };
+  const childEnv = { ...process.env, ...updateEnv };
 
   if (mode === 'systemd') {
     const systemdRun = systemdRunPath || await findSystemdRun();
     if (!systemdRun) throw error(503, 'updateUnavailable');
     const unit = `piweb-update-${crypto.randomBytes(4).toString('hex')}`;
+    const args = buildSystemdRunArgs({
+      unit,
+      rootDir,
+      updateEnv: {
+        ...updateEnv,
+        ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
+      },
+    });
     await new Promise((resolve, reject) => {
-      const child = spawn(systemdRun, [
-        '--user',
-        '--quiet',
-        '--collect',
-        '--no-block',
-        `--unit=${unit}`,
-        `--property=WorkingDirectory=${rootDir}`,
-        '--property=RuntimeMaxSec=30min',
-        process.execPath,
-        updaterScript,
-      ], {
+      const child = spawn(systemdRun, args, {
         cwd: rootDir,
-        env: updaterEnv,
+        env: childEnv,
         stdio: 'ignore',
       });
       child.once('error', reject);
@@ -82,7 +93,7 @@ export async function spawnDetachedUpdater({
 
   const child = spawn(process.execPath, [updaterScript], {
     cwd: rootDir,
-    env: updaterEnv,
+    env: childEnv,
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -103,10 +114,6 @@ export async function createUpdates({
   dataDir = '',
   statusFile = '',
   lockFile = '',
-  restartNonceFile = '',
-  host = '127.0.0.1',
-  port = 5599,
-  getPort = () => port,
   findRelease = latestRelease,
   findGh = findGhExecutable,
   findSystemdRunner = findSystemdRun,
@@ -116,7 +123,7 @@ export async function createUpdates({
   version ??= JSON.parse(await readFile(packageFile, 'utf8')).version;
   if (!isVersion(version)) throw new Error('Invalid installed version');
 
-  const normalizedMode = mode === 'systemd' || mode === 'supervisor' ? mode : 'unmanaged';
+  const normalizedMode = mode === 'systemd' || mode === 'managed' ? mode : 'unmanaged';
   let cached = null;
   let checkedAt = -Infinity;
   let checking = null;
@@ -218,9 +225,6 @@ export async function createUpdates({
           dataDir,
           statusFile,
           lockFile,
-          restartNonceFile,
-          host,
-          port: getPort(),
           systemdRunPath: cap.systemdRunPath,
         });
       } catch (err) {

@@ -16,7 +16,7 @@ import {
 } from '../core/instance-config.mjs';
 import { DATA_SCHEMA_VERSION, WRITABLE_SUBDIRS, resolveInstancePaths } from '../core/instance-paths.mjs';
 import { readJsonFile, writeJsonFileAtomic } from '../core/json-store.mjs';
-import { resolveLaunchEntry, startSupervisor } from '../start.mjs';
+import { resolveLaunchEntry, startServiceHost } from '../deploy/service-host.mjs';
 
 function makeTempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-config-test-'));
@@ -47,14 +47,14 @@ test('resolves green root directly from appDir, managed releases, current, or PI
   assert.equal(cfg.cookies.csrf, `csrf_${cfg.instanceId}`);
 });
 
-test('loads piweb.config.json from green root and respects env overrides', t => {
+test('loads piweb.config.json from green root, fixes dataDir to root/data, and respects env overrides', t => {
   const root = makeTempDir(t);
   const relDir = path.join(root, 'releases', 'release.0.2.0.12345678');
   fs.mkdirSync(relDir, { recursive: true });
   fs.writeFileSync(path.join(root, 'piweb.config.json'), JSON.stringify({
     host: '127.0.0.2',
     port: 5600,
-    dataDir: './my-data',
+    dataDir: './ignored-legacy-data',
     workspaceDir: './projects',
   }));
 
@@ -63,8 +63,8 @@ test('loads piweb.config.json from green root and respects env overrides', t => 
   assert.equal(cfg.configExists, true);
   assert.equal(cfg.host, '127.0.0.2');
   assert.equal(cfg.port, 5600);
-  assert.equal(cfg.dataDir, path.join(path.resolve(root), 'my-data'));
-  assert.equal(cfg.workspaceDir, path.join(path.resolve(root), 'my-data', 'projects'));
+  assert.equal(cfg.dataDir, path.join(path.resolve(root), 'data'));
+  assert.equal(cfg.workspaceDir, path.join(path.resolve(root), 'data', 'projects'));
 
   const byEnv = loadInstanceConfig(relDir, { env: { PORT: '5700', HOST: '127.0.0.3' }, cwd: root });
   assert.equal(byEnv.port, 5700);
@@ -116,12 +116,17 @@ test('readActiveRelease, writeActiveRelease, and resolveLaunchEntry manage green
   assert.equal(resolveLaunchEntry(root).release, null);
 });
 
-test('supervisor restarts cleanly into a new release when restartNonceFile changes', { timeout: 15000 }, async t => {
+test('service host restarts on restartNonce, auto-restarts on crash, and stops cleanly on stopNonce', { timeout: 15000 }, async t => {
   const root = makeTempDir(t);
   const eventsFile = path.join(root, 'events.log');
-  const makeFakeServer = label => `
+  const crashOnceFlag = path.join(root, 'crash-once.flag');
+  const makeFakeServer = (label, { crashFirst = false } = {}) => `
     import fs from 'node:fs';
     fs.appendFileSync(${JSON.stringify(eventsFile)}, ${JSON.stringify(label)} + ':start:' + process.env.PIWEB_UPDATE_MODE + '\\n');
+    if (${JSON.stringify(crashFirst)} && !fs.existsSync(${JSON.stringify(crashOnceFlag)})) {
+      fs.writeFileSync(${JSON.stringify(crashOnceFlag)}, '1');
+      process.exit(2);
+    }
     const keepAlive = setInterval(() => {}, 1000);
     process.on('message', msg => {
       if (msg?.type === 'piweb:shutdown') {
@@ -131,48 +136,55 @@ test('supervisor restarts cleanly into a new release when restartNonceFile chang
       }
     });
   `;
-  fs.writeFileSync(path.join(root, 'server.mjs'), makeFakeServer('v1'));
+  fs.writeFileSync(path.join(root, 'server.mjs'), makeFakeServer('v1', { crashFirst: true }));
   const rel2 = 'releases/release.0.3.0.11223344';
   fs.mkdirSync(path.join(root, rel2), { recursive: true });
   fs.writeFileSync(path.join(root, rel2, 'server.mjs'), makeFakeServer('v2'));
 
-  const waitForLine = async expected => {
+  const waitForCount = async (expected, minCount = 1) => {
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
-      if (fs.existsSync(eventsFile) && fs.readFileSync(eventsFile, 'utf8').includes(expected)) return;
+      if (fs.existsSync(eventsFile)) {
+        const lines = fs.readFileSync(eventsFile, 'utf8').split(/\r?\n/).filter(line => line === expected);
+        if (lines.length >= minCount) return;
+      }
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    throw new Error(`Timed out waiting for "${expected}", got:\n${fs.existsSync(eventsFile) ? fs.readFileSync(eventsFile, 'utf8') : '(empty)'}`);
+    throw new Error(`Timed out waiting for "${expected}" x${minCount}, got:\n${fs.existsSync(eventsFile) ? fs.readFileSync(eventsFile, 'utf8') : '(empty)'}`);
   };
 
   let exitedCode = null;
   let resolveExit;
   const exited = new Promise(resolve => { resolveExit = resolve; });
-  const supervisor = startSupervisor({
+  const host = startServiceHost({
     rootDir: root,
     pollMs: 50,
+    restartBackoffMs: 100,
+    logFile: null,
     onExit: code => { exitedCode = code; resolveExit(code); },
   });
-  t.after(() => supervisor.shutdown());
+  t.after(() => host.shutdown());
 
-  await waitForLine('v1:start:supervisor');
+  // First boot crashes immediately with exit 2 -> host must automatically respawn it.
+  await waitForCount('v1:start:managed', 2);
 
   const paths = resolveInstancePaths(path.join(root, 'data'));
   fs.mkdirSync(path.dirname(paths.restartNonceFile), { recursive: true });
   writeActiveRelease(root, rel2);
   fs.writeFileSync(paths.restartNonceFile, 'nonce-1\n');
 
-  await waitForLine('v1:graceful');
-  await waitForLine('v2:start:supervisor');
+  await waitForCount('v1:graceful', 1);
+  await waitForCount('v2:start:managed', 1);
 
-  supervisor.shutdown();
+  fs.writeFileSync(paths.stopNonceFile, 'stop-1\n');
   await exited;
   assert.equal(exitedCode, 0);
   const log = fs.readFileSync(eventsFile, 'utf8');
   assert.ok(log.includes('v2:graceful'));
+  assert.equal(fs.existsSync(paths.hostLockFile), false);
 });
 
-test('every default writable runtime path stays inside WRITABLE_SUBDIRS and matches deploy.sh', t => {
+test('every default writable runtime path stays inside WRITABLE_SUBDIRS', t => {
   const dir = makeTempDir(t);
   const paths = resolveInstancePaths(dir, { env: {} });
   const allowedPrefixes = WRITABLE_SUBDIRS.map(name => path.join(paths.dataDir, name));
@@ -187,11 +199,6 @@ test('every default writable runtime path stays inside WRITABLE_SUBDIRS and matc
       assert.notEqual(path.dirname(value), paths.dataDir, `Path ${key} (${value}) must not write directly under dataDir root`);
     }
   }
-
-  const deployScript = fs.readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8');
-  const match = deployScript.match(/for dir in (config [^;]+); do/);
-  assert.ok(match, 'deploy.sh must declare writable data subdirectories');
-  assert.deepEqual(match[1].trim().split(/\s+/), [...WRITABLE_SUBDIRS]);
 });
 
 test('json-store reads fallback on ENOENT and writes atomically without leftover tmp files', t => {

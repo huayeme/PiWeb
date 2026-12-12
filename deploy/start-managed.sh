@@ -9,7 +9,7 @@ setup_memory_group() {
     [[ $hierarchy == 0 && -z $controllers ]] && break
     group=
   done </proc/self/cgroup
-  [[ ( $group == */piweb.service || $group == */piweb-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].service ) && $group != *..* ]] || return 1
+  [[ $group == */piweb-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].service && $group != *..* ]] || return 1
   group=/sys/fs/cgroup$group
   read -r controllers <"$group/cgroup.controllers" || return 1
   [[ " $controllers " == *' memory '* ]] || return 1

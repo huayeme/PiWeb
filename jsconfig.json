@@ -11,7 +11,8 @@
     "types": ["node"]
   },
   "include": [
-    "start.mjs",
+    "deploy.mjs",
+    "deploy/service-host.mjs",
     "shared/*.js",
     "core/http-response.mjs",
     "core/instance-config.mjs",

@@ -39,11 +39,11 @@ function checkVersionSync() {
 checkVersionSync();
 
 if (process.platform !== 'win32') {
-  for (const script of ['deploy.sh', 'deploy/start-managed.sh', 'start.sh']) {
+  for (const script of ['deploy.sh', 'deploy/start-managed.sh']) {
     run(`Checking shell syntax: ${script}`, 'bash', ['-n', script]);
   }
-  run('Checking release package manifest', 'bash', ['deploy.sh', '--check-package']);
 }
+run('Checking release package manifest', process.execPath, ['deploy.mjs', '--check-package']);
 
 run('Checking CSS rules', process.execPath, ['scripts/check-css.mjs']);
 run('Checking architecture boundaries', process.execPath, ['scripts/check-architecture.mjs']);

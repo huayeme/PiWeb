@@ -1,4 +1,4 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-node "%~dp0start.mjs" %*
+node "%~dp0deploy.mjs" %*
