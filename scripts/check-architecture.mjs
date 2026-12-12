@@ -155,6 +155,16 @@ for (const file of sourceFiles) {
   });
 }
 
+// 7. Enforce single canonical JSON response helper: sendSiteJson must stay internal to site-access.mjs.
+for (const file of backendFiles) {
+  const name = rel(file);
+  if (name === 'features/settings/site-access.mjs') continue;
+  const source = fs.readFileSync(file, 'utf8');
+  if (/\bsendSiteJson\b/.test(source)) {
+    errors.push(`[response-contract] ${name} uses sendSiteJson; use core/http-response.mjs sendJson instead`);
+  }
+}
+
 if (errors.length) {
   console.error('Architecture check failed:');
   for (const error of errors) console.error(' - ' + error);

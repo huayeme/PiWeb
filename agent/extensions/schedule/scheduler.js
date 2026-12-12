@@ -312,6 +312,9 @@ export function createScheduler({ directory, execute, now = Date.now, interval =
     emit,
     tick,
     list,
+    metrics() {
+      return { tasks: state.tasks.length, pending: state.pending.length, running: Boolean(active) };
+    },
     runs: records.all,
     runDetail: records.get,
     start() {

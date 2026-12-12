@@ -1,4 +1,7 @@
 import fs from 'node:fs/promises';
+import { createLogger } from '../../core/logger.mjs';
+
+const log = createLogger('client-diagnostics');
 const events = new Set(['sse-open','sse-error','reload-request','snapshot-read','render-start','render-end','render-skipped','reload-error']);
 export function createClientDiagnostics(file) {
   let queue = Promise.resolve();
@@ -17,7 +20,7 @@ export function createClientDiagnostics(file) {
         const size=await fs.stat(file).then(s=>s.size).catch(()=>0);
         if(size>2*1024*1024)await fs.rename(file,file+'.1').catch(()=>{});
         await fs.appendFile(file,rows.map(row=>JSON.stringify(row)).join('\n')+'\n',{mode:0o600});
-      }).catch(error=>console.error('[client-diagnostics]',error.message));
+      }).catch(error=>log.error('write-failed', { message: error.message }));
       await queue;
     }
     res.writeHead(204).end();

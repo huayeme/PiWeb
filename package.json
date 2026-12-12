@@ -6,7 +6,7 @@
   "description": "Pi Web",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test",
+    "test": "node scripts/run-tests.mjs",
     "check:css": "node scripts/check-css.mjs",
     "check:arch": "node scripts/check-architecture.mjs",
     "check:layout": "node --test scripts/check-workspace-layout.mjs",

@@ -5,13 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { browserMetrics } from './core/browser-lifecycle.mjs';
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
 import { acquireInstanceLock, loadInstanceConfig } from './core/instance-config.mjs';
+import { createLogger, isTraceEnabled, runWithRequestContext } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createPromptLoader } from './core/prompt-loader.mjs';
 import { readJson } from './core/request-json.mjs';
+import { createRuntimeRegistry } from './core/runtime-registry.mjs';
 import { createStaticFileHandler } from './core/static-files.mjs';
 import { inspectUploads, sweepUploads } from './core/uploads-cleanup.mjs';
 
@@ -74,9 +77,17 @@ const pushLog = entry => {
 let activeShutdown = null;
 
 const clientDiagnostics = createClientDiagnostics(paths.diagnosticsLog);
-const sessionIndex = createSessionIndex(paths.sessionsDir, paths.sessionIndexFile);
-const sessionArchive = createSessionArchive(paths.sessionArchiveFile);
-const sessionStars = createSessionArchive(paths.sessionStarsFile);
+const sessionIndex = createSessionIndex(paths.sessionsDir, paths.sessionIndexFile, {
+  onError: error => health.recordTransient('sessionIndex', error),
+});
+const sessionArchive = createSessionArchive(paths.sessionArchiveFile, {
+  onError: error => health.recordTransient('sessionArchive', error),
+});
+const sessionStars = createSessionArchive(paths.sessionStarsFile, {
+  onError: error => health.recordTransient('sessionStars', error),
+});
+const runtimeRegistry = createRuntimeRegistry();
+const serverLog = createLogger('http');
 const isArchivedSession = async id => (await sessionArchive.list()).has(id);
 
 let sessionRegistry;
@@ -282,6 +293,7 @@ async function bootstrap() {
       const url = new URL(req.url, 'http://localhost');
       route = url.pathname;
       requestId = crypto.randomUUID();
+      return await runWithRequestContext({ requestId, method: req.method, route }, async () => {
       let sessionMs = 0;
       res.setHeader('x-pi-request-id', requestId);
       res.setHeader('x-pi-csrf-cookie', cookies.csrf);
@@ -299,13 +311,17 @@ async function bootstrap() {
 
       let headersMs = 0;
       if (url.pathname === '/api/state') {
-        const transfer = phase => console.info('[http-transfer]', JSON.stringify({
-          time: new Date().toISOString(), requestId, route: url.pathname, phase, status: res.statusCode,
-          totalMs: Math.round(performance.now() - requestStarted), headersMs: Math.round(headersMs),
-          bytes: Number(res.getHeader('content-length')) || 0, encoding: res.getHeader('content-encoding') || 'identity',
-          finished: res.writableFinished, buffered: res.writableLength,
-        }));
-        transfer('start');
+        const trace = isTraceEnabled();
+        const transfer = phase => {
+          const totalMs = Math.round(performance.now() - requestStarted);
+          if (!trace && phase !== 'aborted' && totalMs <= 1500) return;
+          serverLog.info('http-transfer', {
+            phase, status: res.statusCode, totalMs, headersMs: Math.round(headersMs),
+            bytes: Number(res.getHeader('content-length')) || 0, encoding: res.getHeader('content-encoding') || 'identity',
+            finished: res.writableFinished, buffered: res.writableLength,
+          });
+        };
+        if (trace) transfer('start');
         res.once('finish', () => transfer('finish'));
         res.once('close', () => { if (!res.writableFinished) transfer('aborted'); });
       }
@@ -318,10 +334,9 @@ async function bootstrap() {
       res.once('finish', () => {
         const totalMs = performance.now() - requestStarted;
         if (totalMs > 1500 && url.pathname !== '/api/events') {
-          console.info('[http-slow]', JSON.stringify({
-            requestId, method: req.method, route: url.pathname, status: res.statusCode,
-            totalMs: Math.round(totalMs), sessionMs: Math.round(sessionMs),
-          }));
+          serverLog.warn('http-slow', {
+            status: res.statusCode, totalMs: Math.round(totalMs), sessionMs: Math.round(sessionMs),
+          });
         }
       });
 
@@ -333,11 +348,11 @@ async function bootstrap() {
         if (req.method !== 'GET') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET' });
         const mem = process.memoryUsage();
         const uploads = await inspectUploads(paths.uploadsDir);
+        const subsystems = runtimeRegistry.snapshot();
         return json(res, {
           uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
           memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal },
-          sessions: sessionRegistry.metrics(),
-          voice: independentRequest.voiceRuntimeInfo?.() ?? null,
+          ...subsystems,
           uploads,
           modules: { ...health.status(), recentErrors: health.recentErrors() },
         });
@@ -374,6 +389,7 @@ async function bootstrap() {
         return chatHandler(req, res, url);
       });
       if (!handled) return json(res, { error: t('error.sessionExpired') }, 409);
+      });
     } catch (error) {
       if (error?.code === 'MODULE_UNAVAILABLE') {
         console.error('[PiWeb] module:', JSON.stringify({ requestId, route, module: error.module, message: error.message }));
@@ -407,6 +423,11 @@ async function bootstrap() {
   });
 
   let scheduler, idleSweep, uploadSweep;
+  runtimeRegistry.register('sessions', { metrics: () => sessionRegistry.metrics(), shutdown: () => sessionRegistry.shutdown() });
+  runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
+  runtimeRegistry.register('browser', { metrics: () => browserMetrics() });
+  runtimeRegistry.register('schedule', { metrics: () => scheduler?.metrics?.() ?? null, shutdown: () => scheduler?.stop?.() });
+
   server.listen(PORT, HOST, () => {
     if (!health.failed('schedule')) {
       try { scheduler = schedule.startScheduler(paths.scheduleDataDir); }
@@ -435,9 +456,7 @@ async function bootstrap() {
     forceExit.unref();
     clearInterval(idleSweep);
     clearInterval(uploadSweep);
-    try { scheduler?.stop(); } catch {}
-    try { independentRequest.shutdown?.(); } catch {}
-    try { await sessionRegistry.shutdown(); } catch {}
+    try { await runtimeRegistry.shutdownAll(); } catch {}
     try { signet.close?.(); } catch {}
     try { server.closeIdleConnections?.(); } catch {}
     await new Promise(resolve => server.close(() => resolve()));

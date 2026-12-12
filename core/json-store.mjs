@@ -3,7 +3,38 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
 const resolveFallback = fallback => (typeof fallback === 'function' ? fallback() : fallback);
+
+function sleepSync(ms) {
+  Atomics.wait(sleepBuffer, 0, 0, ms);
+}
+
+function renameSyncWithRetry(src, dest, retries = 4) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(src, dest);
+      return;
+    } catch (error) {
+      if (attempt >= retries || !TRANSIENT_RENAME_CODES.has(error?.code)) throw error;
+      sleepSync(10 * (2 ** attempt));
+    }
+  }
+}
+
+async function renameAsyncWithRetry(src, dest, retries = 4) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fsp.rename(src, dest);
+      return;
+    } catch (error) {
+      if (attempt >= retries || !TRANSIENT_RENAME_CODES.has(error?.code)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 10 * (2 ** attempt)));
+    }
+  }
+}
 
 export function readJsonFile(file, fallback) {
   try {
@@ -20,7 +51,7 @@ export function writeJsonFileAtomic(file, value, { mode = 0o600, indent = 0, tra
   const text = JSON.stringify(value, null, indent || undefined) + (trailingNewline ? '\n' : '');
   try {
     fs.writeFileSync(temporary, text, { flag: 'wx', mode });
-    fs.renameSync(temporary, file);
+    renameSyncWithRetry(temporary, file);
   } finally {
     fs.rmSync(temporary, { force: true });
   }
@@ -41,8 +72,108 @@ export async function writeJsonFileAtomicAsync(file, value, { mode = 0o600, inde
   const text = JSON.stringify(value, null, indent || undefined) + (trailingNewline ? '\n' : '');
   try {
     await fsp.writeFile(temporary, text, { flag: 'wx', mode });
-    await fsp.rename(temporary, file);
+    await renameAsyncWithRetry(temporary, file);
   } finally {
     await fsp.rm(temporary, { force: true });
   }
+}
+
+export function createJsonStore({
+  file,
+  fallback,
+  validate = value => value,
+  mode = 0o600,
+  indent = 0,
+  trailingNewline = false,
+  onError = null,
+}) {
+  let queue = Promise.resolve();
+  let cached = null;
+  let loaded = false;
+
+  async function loadFromDisk() {
+    try {
+      const raw = await readJsonFileAsync(file, fallback);
+      const value = validate(raw);
+      cached = value;
+      loaded = true;
+      return value;
+    } catch (error) {
+      onError?.(error);
+      throw error;
+    }
+  }
+
+  async function read() {
+    await queue;
+    if (loaded) return cached;
+    return loadFromDisk();
+  }
+
+  function update(mutator) {
+    const task = queue.then(async () => {
+      const current = loaded ? cached : await loadFromDisk();
+      const next = await mutator(current);
+      const validated = validate(next);
+      await writeJsonFileAtomicAsync(file, validated, { mode, indent, trailingNewline });
+      cached = validated;
+      loaded = true;
+      return validated;
+    });
+    queue = task.catch(error => { onError?.(error); });
+    return task;
+  }
+
+  function invalidate() {
+    loaded = false;
+    cached = null;
+  }
+
+  return Object.freeze({ read, update, invalidate });
+}
+
+export function createSyncJsonStore({
+  file,
+  fallback,
+  validate = value => value,
+  mode = 0o600,
+  indent = 0,
+  trailingNewline = true,
+  onError = null,
+}) {
+  let cached = null;
+  let loaded = false;
+
+  function read() {
+    if (loaded) return cached;
+    try {
+      const raw = readJsonFile(file, fallback);
+      cached = validate(raw);
+      loaded = true;
+      return cached;
+    } catch (error) {
+      onError?.(error);
+      throw error;
+    }
+  }
+
+  function write(value) {
+    try {
+      const validated = validate(value);
+      writeJsonFileAtomic(file, validated, { mode, indent, trailingNewline });
+      cached = validated;
+      loaded = true;
+      return validated;
+    } catch (error) {
+      onError?.(error);
+      throw error;
+    }
+  }
+
+  function invalidate() {
+    loaded = false;
+    cached = null;
+  }
+
+  return Object.freeze({ read, write, invalidate });
 }

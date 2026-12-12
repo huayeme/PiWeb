@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
-import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
+import { createSyncJsonStore } from '../../core/json-store.mjs';
 import { validUserMember } from '../../core/member-identity.mjs';
 
-export function createAccountStore(directory) {
+export function createAccountStore(directory, { onError } = {}) {
   const file = path.join(directory, 'account.json');
   const defaults = () => ({ name: t('chat.userName'), avatar: '', hidden: false });
   const normalize = value => ({
@@ -11,12 +11,20 @@ export function createAccountStore(directory) {
     avatar: typeof value?.avatar === 'string' ? value.avatar : '',
     hidden: value?.hidden === true,
   });
-  return {
-    read() {
-      const raw = readJsonFile(file, null);
+  const store = createSyncJsonStore({
+    file,
+    fallback: () => null,
+    validate: raw => {
       if (raw === null) return defaults();
       const saved = normalize(raw);
       return validUserMember(saved) ? saved : defaults();
+    },
+    onError,
+  });
+
+  return {
+    read() {
+      return { ...store.read() };
     },
     write(input) {
       const next = {
@@ -29,8 +37,9 @@ export function createAccountStore(directory) {
         error.status = 400;
         throw error;
       }
-      writeJsonFileAtomic(file, next);
+      store.write(next);
       return next;
     },
+    invalidate: store.invalidate,
   };
 }

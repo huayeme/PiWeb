@@ -333,6 +333,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await checkAlignment();
     const viewport = left.viewportSize();
     await left.setViewportSize({width:360, height:740});
+    await left.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.ok(await picker.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth));
     await checkAlignment();
     await left.setViewportSize(viewport);

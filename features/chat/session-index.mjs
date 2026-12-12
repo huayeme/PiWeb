@@ -6,7 +6,7 @@ import { writeJsonFileAtomicAsync } from '../../core/json-store.mjs';
 
 const stamp = s => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 
-export function createSessionIndex(directory, cacheFile = null) {
+export function createSessionIndex(directory, cacheFile = null, { onError } = {}) {
   const cache = new Map();
   let pending = null, restored = false;
   const MESSAGE = Buffer.from('"type":"message"'), INFO = Buffer.from('"type":"session_info"'), USER = Buffer.from('"role":"user"');
@@ -61,12 +61,15 @@ export function createSessionIndex(directory, cacheFile = null) {
         if (!entry?.signature || !entry.info) continue;
         cache.set(name, {signature: entry.signature, info: {...entry.info, modified: new Date(entry.info.modified)}});
       }
-    } catch {}
+    } catch (error) {
+      if (error?.code !== 'ENOENT') onError?.(error);
+    }
   }
   async function save() {
     if (!cacheFile) return;
     const files = Object.fromEntries([...cache].filter(([,entry])=>entry.info).map(([name,entry])=>[name,{signature:entry.signature,info:entry.info}]));
-    try { await writeJsonFileAtomicAsync(cacheFile, {version:2, files}); } catch {}
+    try { await writeJsonFileAtomicAsync(cacheFile, {version:2, files}); }
+    catch (error) { onError?.(error); }
   }
   async function scan() {
     if (!restored) { restored = true; await restore(); }

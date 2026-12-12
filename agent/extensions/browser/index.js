@@ -51,7 +51,12 @@ export default function browserExtension(pi, {launch = launchBrowser} = {}) {
   let browser, context, page, closing, queued = 0, queue = Promise.resolve(), nextTabId = 1;
   let lastUsed = -Infinity;
   const tabs = new Map();
-  const resource = {busy:() => queued > 0 || Boolean(closing), get lastUsed() { return lastUsed; }, close};
+  const resource = {
+    busy: () => queued > 0 || Boolean(closing),
+    active: () => Boolean(browser),
+    get lastUsed() { return lastUsed; },
+    close,
+  };
 
   function register(p) {
     const id = String(nextTabId++);

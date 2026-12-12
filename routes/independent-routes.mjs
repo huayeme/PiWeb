@@ -1,8 +1,18 @@
 import { PiVoiceRules as voiceRules, voiceJobId } from '../shared/voice-rules.js';
 
-import { sendSiteJson } from '../features/settings/site-access.mjs';
+import { createLogger } from '../core/logger.mjs';
 import { moduleFailure } from '../core/module-health.mjs';
 import { t } from '../core/i18n.mjs';
+
+const log = createLogger('routes');
+
+const UPDATE_ERROR_KEYS = {
+  updateUnavailable: 'update.error',
+  updateCheckFailed: 'update.checkFailed',
+  updateVersionChanged: 'update.checkAgain',
+  updateBusy: 'update.running',
+};
+const updateErrorPayload = code => ({ error: t(UPDATE_ERROR_KEYS[code] || 'update.error'), code });
 
 export async function createIndependentRequestHandler({ configDirectory, clientDiagnostics, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
@@ -40,35 +50,37 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
     if (url.pathname === '/api/updates' || url.pathname === '/api/updates/check') {
       const check = url.pathname.endsWith('/check');
       try {
-        if (req.method === 'GET') return sendSiteJson(res, 200, await (check ? updates.check() : updates.state()));
+        if (req.method === 'GET') return json(res, await (check ? updates.check() : updates.state()), 200);
         if (req.method === 'POST' && !check) {
           const body = await readJson(req, { limit: 512 });
-          return sendSiteJson(res, 202, await updates.install(body?.version));
+          return json(res, await updates.install(body?.version), 202);
         }
-        return sendSiteJson(res, 405, { code: 'updateUnavailable' }, { allow: check ? 'GET' : 'GET, POST' });
+        return json(res, updateErrorPayload('updateUnavailable'), 405, { allow: check ? 'GET' : 'GET, POST' });
       } catch (error) {
         if (error.status >= 400 && error.status < 500) {
-          return sendSiteJson(res, error.status, { code: error.status === 409 ? error.code : 'updateUnavailable' });
+          const code = error.status === 409 ? error.code : 'updateUnavailable';
+          return json(res, updateErrorPayload(code), error.status);
         }
-        console.error('[PiWeb updates]', error.message);
-        return sendSiteJson(res, check ? 502 : 503, { code: check ? 'updateCheckFailed' : 'updateUnavailable' });
+        log.error('updates-error', { message: error.message });
+        const code = check ? 'updateCheckFailed' : 'updateUnavailable';
+        return json(res, updateErrorPayload(code), check ? 502 : 503);
       }
     }
     if (url.pathname === '/api/memory-limit') {
       return use('memoryLimit', res, async () => {
         try {
-          if (req.method === 'GET') return sendSiteJson(res, 200, memoryLimit.state());
+          if (req.method === 'GET') return json(res, memoryLimit.state(), 200);
           if (req.method === 'POST') {
             const {limitMiB} = await readJson(req, {limit:512});
-            return sendSiteJson(res, 200, memoryLimit.save(limitMiB));
+            return json(res, memoryLimit.save(limitMiB), 200);
           }
-          return sendSiteJson(res, 405, {error:t('site.methodNotAllowed')}, {allow:'GET, POST'});
+          return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET, POST'});
         } catch (err) {
           if (err.code === 'memoryLimitInvalid') {
             const {minMiB, maxMiB} = memoryLimit.state();
-            return sendSiteJson(res, 400, {error:t('memoryLimit.invalid', {minMiB, maxMiB})});
+            return json(res, {error:t('memoryLimit.invalid', {minMiB, maxMiB})}, 400);
           }
-          if (err.code === 'memoryLimitUnavailable') return sendSiteJson(res, 409, {error:t('memoryLimit.unavailable')});
+          if (err.code === 'memoryLimitUnavailable') return json(res, {error:t('memoryLimit.unavailable')}, 409);
           throw err;
         }
       });
@@ -93,7 +105,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
       });
     }
     if (req.method === 'POST' && url.pathname === '/api/client-diagnostics') {
-      try { await clientDiagnostics(req, res); } catch (error) { console.error('[client-diagnostics]', error.message); if (!res.headersSent) res.writeHead(500).end(); }
+      try { await clientDiagnostics(req, res); } catch (error) { log.error('client-diagnostics-error', { message: error.message }); if (!res.headersSent) res.writeHead(500).end(); }
       return;
     }
     if (url.pathname === '/api/voice') {
@@ -116,7 +128,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
           if (!res.write(frame)) res.destroy();
         };
         const job = voiceJobId.test(id) && watchVoiceJob(user, id, send);
-        if (!job) return sendSiteJson(res, 404, {error:t('voice.unavailable')});
+        if (!job) return json(res, {error:t('voice.unavailable')}, 404);
         res.writeHead(200, {
           'content-type':'text/event-stream; charset=utf-8', 'cache-control':'no-store',
           'x-content-type-options':'nosniff', 'x-accel-buffering':'no',
@@ -145,7 +157,7 @@ export async function createIndependentRequestHandler({ configDirectory, clientD
           chunks.push(chunk);
         }
         if (!req.complete || res.destroyed) return;
-        return sendSiteJson(res, 202, startVoiceJob(site.getUser(req)?.id, Buffer.concat(chunks, size)));
+        return json(res, startVoiceJob(site.getUser(req)?.id, Buffer.concat(chunks, size)), 202);
       });
     }
     return false;

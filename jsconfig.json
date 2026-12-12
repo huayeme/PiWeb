@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": [
+    "shared/contracts.js",
+    "core/json-store.mjs",
+    "core/logger.mjs",
+    "core/runtime-registry.mjs",
+    "core/browser-lifecycle.mjs"
+  ]
+}

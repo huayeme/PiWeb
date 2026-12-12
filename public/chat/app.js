@@ -9,6 +9,8 @@ import { PiData } from '../core/app-data.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiAppearance } from '../core/appearance.js';
 import { PiLocalPrefs } from '../core/local-prefs.js';
+import { createViewportLayout } from '../core/viewport-layout.js';
+import { createClientTrace } from '../core/client-trace.js';
 import { PiUserMember } from '../core/member-identity.js';
 import { PiWorkspaceUI } from './workspace-ui.js';
 import { PiSessionTree } from './session-tree.js';
@@ -63,82 +65,22 @@ PiLocalPrefs.subscribe("pi-tool-panel-default", next => {
 const appearance = PiAppearance.create();
 
 const chatPaintHidden = () => isChatHidden(chat);
-
-const floatingPanels = new Map();
-function placePanel(panel, anchor, { above = false, matchWidth = false, exactWidth = false, align = 'start' } = {}) {
-  floatingPanels.set(panel, { anchor, above, matchWidth, exactWidth, align });
-  const v = window.visualViewport;
-  const left = (v?.offsetLeft || 0) + 8, top = (v?.offsetTop || 0) + 8;
-  const width = Math.max(1, (v?.width || document.documentElement.clientWidth) - 16);
-  const height = Math.max(1, (v?.height || document.documentElement.clientHeight) - 16);
-  const a = anchor.getBoundingClientRect();
-  Object.assign(panel.style, { position: "fixed", right: "auto", bottom: "auto", minWidth: "0px", maxWidth: `${width}px`, maxHeight: `${Math.min(height, 340)}px` });
-  if (matchWidth) panel.style.width = `${Math.min(width, Math.max(280, a.width))}px`;
-  else if (exactWidth) {
-    panel.style.width = "auto";
-    const natural = panel.offsetWidth;
-    panel.style.width = `${Math.min(width, Math.max(a.width, natural))}px`;
-  }
-  const w = panel.offsetWidth, h = panel.offsetHeight;
-  const below = a.bottom + 6, upper = a.top - h - 6;
-  const y = above ? (upper >= top ? upper : below) : (below + h <= top + height ? below : upper);
-  const targetLeft = align === 'end' ? a.right - w : a.left;
-  panel.style.left = `${Math.max(left, Math.min(targetLeft, left + width - w))}px`;
-  panel.style.top = `${Math.max(top, Math.min(y, top + height - h))}px`;
-}
-function repositionPanels() {
-  for (const [panel, options] of floatingPanels) {
-    if (!panel.isConnected || !options.anchor.isConnected || getComputedStyle(panel).display === "none") floatingPanels.delete(panel);
-    else placePanel(panel, options.anchor, options);
-  }
-}
-function resizeInput() {
-  if (chatPaintHidden()) return;
-  const paneHeight = $("#chat-pane").clientHeight;
-  if (!paneHeight) return;
-  input.style.height = "auto";
-  const available = paneHeight;
-  const overhead = $("footer").offsetHeight - input.offsetHeight;
-  const chatStyle = getComputedStyle($("#chat"));
-  const reserve = Math.max(48, parseFloat(chatStyle.paddingTop) + parseFloat(chatStyle.paddingBottom) + 24);
-  const limit = Math.max(24, Math.min(200, available - overhead - reserve));
-  document.documentElement.style.setProperty("--input-max-height", `${limit}px`);
-  input.style.height = `${Math.min(input.scrollHeight, limit)}px`;
-}
-function refreshViewport() {
-  const v = window.visualViewport;
-  const root = document.documentElement;
-  const fit = v && Math.abs(v.scale - 1) < .01;
-  // Focusing the composer can pan the visual viewport as well as shrink it.
-  root.style.setProperty("--app-top", fit ? `${v.offsetTop}px` : "0px");
-  root.style.setProperty("--app-height", fit ? `${v.height}px` : "100dvh");
-  resizeInput();
-  repositionPanels();
-}
-addEventListener("resize", refreshViewport);
-addEventListener("workbenchresize", () => { resizeInput(); repositionPanels(); });
-window.visualViewport?.addEventListener("resize", refreshViewport);
-window.visualViewport?.addEventListener("scroll", refreshViewport);
-addEventListener("scroll", repositionPanels, true);
+const { placePanel, forgetPanel, repositionPanels, resizeInput, refreshViewport } = createViewportLayout({
+  chatPane: $("#chat-pane"),
+  chat,
+  footer: $("footer"),
+  input,
+  isHidden: chatPaintHidden,
+});
 
 const panelBridge = PiPanelBridge;
 const chatPanelId = panelBridge.panelId;
 const chatTransport = PiChatTransport.create({panelId: chatPanelId, sessionId: () => currentSessionId});
 let pendingViewMutations = 0;
-let diagnosticQueue = [], diagnosticTimer = null;
-function traceChat(event, details = {}) {
-  diagnosticQueue.push({event,monoMs:performance.now(),...details});
-  if (diagnosticQueue.length > 30) diagnosticQueue.shift();
-  if (diagnosticTimer === null) diagnosticTimer = setTimeout(flushChatTrace, 300);
-}
-function flushChatTrace() {
-  clearTimeout(diagnosticTimer); diagnosticTimer = null;
-  if (!diagnosticQueue.length) return;
-  const events = diagnosticQueue; diagnosticQueue = [];
-
-  PiApi.fetch('/api/client-diagnostics',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({events}),keepalive:true}).catch(()=>{});
-}
-window.addEventListener('pagehide',flushChatTrace);
+const { trace: traceChat } = createClientTrace({
+  send: PiApi.fetch,
+  enabled: () => PiLocalPrefs.get('pi-debug-trace') === '1',
+});
 const viewMutationRoutes = ['/api/new', '/api/session', '/api/dir'];
 const chatFetch = (url, options = {}) => {
   const route = new URL(String(url), location.origin).pathname;
@@ -180,7 +122,7 @@ const sessionView = {
   streaming: () => messages.streaming, browsing: () => historyView.browsing,
   loading: () => historyView.loading, started: () => historyView.started, leaf: () => historyView.leaf,
 };
-const panels = {place:placePanel, forget:panel => floatingPanels.delete(panel)};
+const panels = {place:placePanel, forget:forgetPanel};
 const messages = createChatMessages({stream, totalEl, katex, session:sessionView, panels,
   viewport:{scroll:() => historyView.scroll(), schedule:() => historyView.schedule(),
     hidden:chatPaintHidden, restoring:() => historyView.restoringScroll},
@@ -389,7 +331,7 @@ const openMenu = async (query) => {
 const closeMenu = () => {
   const menu = $("#modelMenu"), trigger = $("#model");
   const restoreFocus = menu.contains(document.activeElement);
-  floatingPanels.delete(menu);
+  forgetPanel(menu);
   $("#picker").classList.remove("open");
   trigger.setAttribute("aria-expanded", "false");
   if (restoreFocus) trigger.focus({preventScroll:true});

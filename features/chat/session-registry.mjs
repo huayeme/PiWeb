@@ -14,13 +14,14 @@ import { resolveRequestSession } from './session-routing.mjs';
 import { createSessionEvents } from './session-events.mjs';
 import { createSessionCommandOperations } from './session-command-operations.mjs';
 import { createSessionAttachments } from './session-attachments.mjs';
+import { createSessionLifecycle } from './session-lifecycle.mjs';
 
 export function createSessionRegistry({
   // Session lifecycle and storage.
   buildSession, recentUnarchived, getCurrentCwd, loadSession, reopenSession,
   onRecoveryError = () => {}, onReady = () => {}, existingSessionNames = null,
   managers = null, directory = null, attachmentDir = null, canReopen = () => true,
-  now = Date.now, idleMs = 10 * 60_000,
+  now = Date.now, idleMs = 10 * 60_000, maxLiveSessions = 20,
   // Read models and external services.
   stateQuery, treeQuery, targetsQuery, commandsQuery, modelsQuery,
   archived: archivedQuery = null, archivedSessions: archivedLookup = null,
@@ -33,7 +34,6 @@ export function createSessionRegistry({
   const tasks = createChatTasks();
   const sessionContext = new AsyncLocalStorage();
   const liveSessions = new Map();
-  const idleClosures = new Map();
   let settingsVersion = 0;
   const sessionSettingsVersions = new WeakMap();
   const chatPanels = new Map();
@@ -58,42 +58,21 @@ export function createSessionRegistry({
     return {sessionId, cwd, sequence};
   }
 
-  const inUse = record => record.requests || record.session.isIdle !== true || tasks.busy(record) || record.session.browserBusy;
-
-  function sweepIdle() {
-    const time = now(), cutoff = time - idleMs;
-    const connected = connectedPanels(), viewed = new Set();
-    for (const [panel, binding] of chatPanels) {
-      const record = liveSessions.get(binding.sessionId);
-      if (connected.has(panel)) {
-        binding.lastSeen = time;
-        viewed.add(binding.sessionId);
-      } else if (binding.lastSeen <= cutoff && !(record && inUse(record))) {
-        chatPanels.delete(panel);
-      }
-    }
-    if (connected.has(undefined) && selectedSlot) viewed.add(selectedSlot.session.sessionId);
-    for (const [id, record] of liveSessions) {
-      if (idleClosures.has(id)) continue;
-      if (viewed.has(id) || inUse(record)) { record.lastUsed = time; continue; }
-      // A new conversation may still have no transcript. Don't discard its unsaved state.
-      const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff &&
-        (record.session.browserLastUsed ?? -Infinity) <= cutoff && !inUse(record);
-      if (!stillIdle() || !canReopen(record.session.sessionManager)) continue;
-      const closing = Promise.resolve().then(async () => {
-        if (!stillIdle()) return;
-        await record.session.closeIdleBrowser?.();
-        // A reconnect can reserve this chat while the browser is closing.
-        if (!stillIdle() || !canReopen(record.session.sessionManager)) return;
-        const binding = remember(record);
-        if (selectedSlot === record) { idleSelection = binding; selectedSlot = null; }
-        liveSessions.delete(id);
-        record.unsubscribe(); record.session.dispose();
-      }).catch(onRecoveryError).finally(() => idleClosures.delete(id));
-      idleClosures.set(id, closing);
-    }
-    return Promise.all(idleClosures.values());
-  }
+  const lifecycle = createSessionLifecycle({
+    liveSessions,
+    chatPanels,
+    tasks,
+    connectedPanels,
+    getSelected: () => selectedSlot,
+    onEvictSelected: binding => { idleSelection = binding; selectedSlot = null; },
+    remember,
+    canReopen,
+    onRecoveryError,
+    now,
+    idleMs,
+    maxLiveSessions,
+  });
+  const { sweepIdle, evictOverflow } = lifecycle;
 
   function status(id) {
     const record = liveSessions.get(id);
@@ -125,7 +104,7 @@ export function createSessionRegistry({
     return true;
   }
   async function selectLoaded(id) {
-    if (idleClosures.has(id)) await idleClosures.get(id);
+    if (lifecycle.hasClosure(id)) await lifecycle.getClosure(id);
     const record = liveSessions.get(id);
     if (!record) return false;
     assertCurrent(record);
@@ -347,6 +326,7 @@ export function createSessionRegistry({
     const record = tasks.attach({session:agent, sequence:previous?.sequence || 0, requests:0, lastUsed:now()});
     liveSessions.set(agent.sessionId, record);
     if (selectedSlot?.session.sessionId === agent.sessionId) selectedSlot = record;
+    evictOverflow();
     const timing = createReplyTiming(agent.sessionManager, {onError:onRecoveryError});
     const liveToolResults = new Map();
     Object.defineProperty(record, 'liveToolResults', {value:liveToolResults});
@@ -383,7 +363,7 @@ export function createSessionRegistry({
   const openingSessions = new Map();
   async function openLiveSession(manager, cwd) {
     const id = manager.getSessionId();
-    if (idleClosures.has(id)) await idleClosures.get(id);
+    if (lifecycle.hasClosure(id)) await lifecycle.getClosure(id);
     if (liveSessions.has(id)) return liveSessions.get(id).session;
     if (!openingSessions.has(id)) {
       const promise = newSession(manager, cwd).then((agent) => {
@@ -451,7 +431,7 @@ export function createSessionRegistry({
       touchPanel(panel);
       const record = await resolveRequestSession({method, panel, requested, cwd, bound:panel === undefined ? null : panelBinding(panel),
         live:liveSessions, selected:selectedSlot, recover, latest:() => latestInWorkspace(cwd ?? getCurrentCwd())});
-      const closing = idleClosures.get(record?.session.sessionId);
+      const closing = lifecycle.getClosure(record?.session.sessionId);
       if (!closing) return record;
       // Keep the chat selected, but don't start work until its old browser is closed.
       record.lastUsed = now();
@@ -535,8 +515,7 @@ export function createSessionRegistry({
 
   async function shutdown() {
     closeAll();
-    const pending = [...idleClosures.values()];
-    if (pending.length) await Promise.allSettled(pending);
+    await lifecycle.waitPending();
     const records = [...liveSessions.values()];
     liveSessions.clear();
     chatPanels.clear();
@@ -553,6 +532,7 @@ export function createSessionRegistry({
     for (const record of liveSessions.values()) if (tasks.busy(record)) busySessions++;
     return {
       liveSessions: liveSessions.size,
+      maxLiveSessions,
       busySessions,
       panels: chatPanels.size,
       sseClients: clientCount(),

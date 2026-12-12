@@ -45,7 +45,7 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
       .filter(block => block.type === 'toolCall').map(block => block.id)));
     // A tool result can be persisted after the end of the requested window. Match its call ID,
     // not its position, while still avoiding projecting bodies for calls that aren't on the page.
-    const toolResults = entries.flatMap(entry => entry.type === 'message' && entry.message.role === 'toolResult' &&
+    const toolResults = calls && !calls.size ? [] : entries.flatMap(entry => entry.type === 'message' && entry.message.role === 'toolResult' &&
       (!calls || calls.has(entry.message.toolCallId)) ? sessionEntryToContextMessages(entry)
         .map(({toolCallId, content, isError}) => ({entryId:entry.id, toolCallId, content, isError})) : []);
     if (!entryId && !before && record.liveToolResults?.size) {
@@ -54,16 +54,15 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
         if ((!calls || calls.has(result.toolCallId)) && !savedCalls.has(result.toolCallId)) toolResults.push(result);
       }
     }
-    const snapshot = {
+    return {
       sessionId:agent.sessionId, management:savedManagement(agent), archived:isArchived,
       preview:!!entryId, leafId:manager.getLeafId(), viewLeafId:entryId ? entries.at(-1)?.id : manager.getLeafId(),
       model:configuredModel(agent)?.id ?? null, modelProvider:configuredModel(agent)?.provider ?? null, thinkingLevel:agent.thinkingLevel ?? null,
       workspaceId:workspaceIdFor(manager.getCwd()),
-      tools:agent.getActiveToolNames(), streaming:record.streaming, sequence:record.sequence,
+      tools:[...agent.getActiveToolNames()], streaming:record.streaming, sequence:record.sequence,
       toolResults, messages,
       ...(page.history ? {history:page.history, historyUsage:before ? undefined : visible.flatMap(({message}) =>
         message.role === 'assistant' && message.usage ? [message.usage] : [])} : {}),
     };
-    return structuredClone(snapshot);
   };
 }
