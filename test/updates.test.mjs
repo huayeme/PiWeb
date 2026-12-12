@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { isNewer, isVersion, parseRelease, REPOSITORY } from '../features/updates/releases.mjs';
 import { buildSystemdRunArgs, createUpdates } from '../features/updates/service.mjs';
 import {
@@ -172,6 +175,69 @@ test('update service distinguishes missing gh CLI from unmanaged startup mode', 
   assert.equal((await unmanaged.state()).canInstall, false);
   assert.equal((await unmanaged.state()).unavailableReason, 'unmanaged');
   await assert.rejects(() => unmanaged.install('0.3.0'), { status: 503, code: 'updateUnavailable' });
+});
+
+test('upgrade lets active work finish before launch and then pauses admissions', async t => {
+  const dir = makeTempDir(t);
+  const statusFile = path.join(dir, 'update-status.json');
+  const launched = Promise.withResolvers();
+  let active = true;
+  let started = false;
+  const updates = await createUpdates({
+    version: '0.2.0', mode: 'managed', rootDir: dir, statusFile, lockFile: path.join(dir, '.update.lock'),
+    findGh: async () => '/usr/bin/gh', findRelease: async () => parseRelease(metadata()),
+    hasActiveWork: () => active, pause: () => delay(5, undefined, {ref:false}),
+    enqueue: async () => { started = true; launched.resolve(); },
+  });
+  const existingRequest = updates.beginWork();
+  assert.deepEqual(await updates.install('0.3.0'), {version:'0.3.0',phase:'updating',step:'waiting'});
+  assert.equal((await updates.state()).job.step, 'waiting');
+  await assert.rejects(updates.install('0.3.0'), {code:'updateBusy'});
+  active = false;
+  await delay(20);
+  assert.equal(started, false);
+  existingRequest();
+  const deadline = setTimeout(() => launched.reject(new Error('Upgrade did not start after work finished')), 1000);
+  try { await launched.promise; } finally { clearTimeout(deadline); }
+  assert.equal(started, true);
+  assert.equal((await updates.state()).job.step, 'downloading');
+  assert.throws(() => updates.beginWork(), {code:'updateDraining'});
+  writeUpdateStatus(statusFile, {version:'0.3.0',phase:'failed',at:Date.now()});
+  await delay(30);
+  updates.beginWork()();
+});
+
+test('a delayed updater recognizes its release and stops when the request is no longer active', t => {
+  const root = makeTempDir(t);
+  const release = 'releases/release.0.2.1.audit';
+  const app = path.join(root, release);
+  const scripts = path.join(app, 'features', 'updates');
+  const run = path.join(root, 'data', 'run');
+  fs.mkdirSync(scripts, {recursive:true});
+  fs.mkdirSync(run, {recursive:true});
+  fs.symlinkSync(fileURLToPath(new URL('../core', import.meta.url)), path.join(app, 'core'),
+    process.platform === 'win32' ? 'junction' : 'dir');
+  fs.copyFileSync(new URL('../features/updates/updater.mjs', import.meta.url), path.join(scripts, 'updater.mjs'));
+  fs.writeFileSync(path.join(scripts, 'releases.mjs'), `
+    export const REPOSITORY = '', SIGNER_WORKFLOW = '';
+    export const isVersion = () => true, isNewer = () => true;
+    export function latestRelease() { throw new Error('Unexpected release lookup'); }
+    export const releaseCommit = latestRelease;
+  `);
+  fs.writeFileSync(path.join(app, 'package.json'), '{"type":"module","version":"0.2.1"}');
+  fs.writeFileSync(path.join(app, 'server.mjs'), '');
+  fs.writeFileSync(path.join(root, 'piweb.config.json'), '{}');
+  fs.writeFileSync(path.join(root, 'current.json'), JSON.stringify({release,backend:'managed'}));
+  const status = path.join(run, 'update-status.json');
+  const original = JSON.stringify({version:'0.3.0',phase:'failed',at:Date.now()});
+  fs.writeFileSync(status, original);
+  const worker = spawnSync(process.execPath, [path.join(scripts, 'updater.mjs'), 'v0.3.0'], {
+    cwd: root, encoding:'utf8', timeout:5000, windowsHide:true,
+  });
+  assert.equal(worker.status, 1, worker.stderr);
+  assert.match(worker.stderr, /no longer waiting for this updater/);
+  assert.equal(fs.readFileSync(status, 'utf8'), original);
+  assert.equal(fs.existsSync(path.join(run, '.update.lock')), false);
 });
 
 test('assertSafeTarListing blocks traversal, absolute paths, and entries outside PiWeb/', () => {

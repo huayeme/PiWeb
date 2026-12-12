@@ -1,15 +1,18 @@
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { t } from '../../core/i18n.mjs';
 import { readPidLock } from '../../core/process-lock.mjs';
 import { isNewer, isVersion, latestRelease } from './releases.mjs';
-import { findGhExecutable, findSystemdRun, writeUpdateStatus } from './updater.mjs';
+import { acquireUpdateLock, findGhExecutable, findSystemdRun, writeUpdateStatus } from './updater.mjs';
 
 const packageFile = new URL('../../package.json', import.meta.url);
 const updaterScript = fileURLToPath(new URL('./updater.mjs', import.meta.url));
 const MAX_UPDATING_MS = 35 * 60 * 1000;
-const UPDATE_STEPS = new Set(['downloading', 'verifying', 'installing', 'restarting']);
+const UPDATER_START_MS = 30_000;
+const UPDATE_STEPS = new Set(['waiting', 'downloading', 'verifying', 'installing', 'restarting']);
 const error = (status, code) => Object.assign(new Error(code), { status, code });
 
 function readLiveLock(lockFile) {
@@ -93,6 +96,8 @@ export async function createUpdates({
   findGh = findGhExecutable,
   findSystemdRunner = findSystemdRun,
   enqueue = spawnDetachedUpdater,
+  hasActiveWork = () => false,
+  pause = () => delay(250, undefined, { ref: false }),
   now = Date.now,
 } = {}) {
   version ??= JSON.parse(await readFile(packageFile, 'utf8')).version;
@@ -102,6 +107,25 @@ export async function createUpdates({
   let cached = null;
   let checkedAt = -Infinity;
   let checking = null;
+  let submitting = false;
+  let waiting = null;
+  let draining = null;
+  let workRequests = 0;
+
+  function beginWork() {
+    if (draining) {
+      const blocked = error(409, 'updateDraining');
+      blocked.message = t('update.draining');
+      throw blocked;
+    }
+    workRequests++;
+    return () => { workRequests--; };
+  }
+
+  const busy = () => workRequests > 0 || hasActiveWork();
+  const writeJob = (target, phase, step) => writeUpdateStatus(statusFile, {
+    version: target, phase, ...(step ? {step} : {}), at: now(),
+  });
 
   const latest = () => {
     if (now() - checkedAt < 60000) return cached;
@@ -140,7 +164,7 @@ export async function createUpdates({
     return { canInstall: true, unavailableReason: null, ghPath, systemdRunPath: null };
   };
 
-  const status = async () => {
+  const status = async ({ expire = true } = {}) => {
     if (!statusFile) return null;
     let saved;
     try { saved = JSON.parse(await readFile(statusFile, 'utf8')); }
@@ -151,11 +175,89 @@ export async function createUpdates({
     if (!['updating', 'succeeded', 'failed'].includes(saved?.phase) || !isVersion(saved.version) || !Number.isFinite(saved.at)) {
       return null;
     }
-    const stale = saved.phase === 'updating' && now() - saved.at >= MAX_UPDATING_MS;
+    const abandoned = saved.step === 'waiting' && waiting !== saved.version;
+    const stale = expire && saved.phase === 'updating' && (saved.step === 'waiting'
+      ? abandoned : now() - saved.at >= MAX_UPDATING_MS);
     const job = { phase: stale ? 'failed' : saved.phase, version: saved.version };
     if (UPDATE_STEPS.has(saved.step)) job.step = saved.step;
     return job;
   };
+
+  async function releaseWhenFinished(target) {
+    const startDeadline = now() + UPDATER_START_MS;
+    let started = false;
+    try {
+      for (;;) {
+        await pause();
+        const lock = readLiveLock(lockFile);
+        const job = await status({expire:false}).catch(() => null);
+        if (job?.version === target && job.phase === 'succeeded') return;
+        if (lock) {
+          started = true;
+          continue;
+        }
+        if (job?.version === target && job.phase === 'failed') return;
+        if (started || now() >= startDeadline) {
+          let release;
+          try { release = acquireUpdateLock(lockFile, target); }
+          catch {
+            if (readLiveLock(lockFile)) continue;
+            return;
+          }
+          try {
+            const last = await status({expire:false}).catch(() => null);
+            if (last?.version === target && last.phase === 'updating') writeJob(target, 'failed');
+          } finally {
+            release();
+          }
+          return;
+        }
+      }
+    } finally {
+      if (draining === target) draining = null;
+    }
+  }
+
+  async function launch(target, args) {
+    // Reserve the idle window before any await. New work must not race the detached updater.
+    draining = target;
+    try {
+      writeJob(target, 'updating', 'downloading');
+      await enqueue(args);
+    } catch (err) {
+      if (readLiveLock(lockFile)) {
+        void releaseWhenFinished(target).catch(() => {});
+        throw error(409, 'updateBusy');
+      }
+      draining = null;
+      try { writeJob(target, 'failed'); } catch {}
+      throw err;
+    }
+    void releaseWhenFinished(target).catch(() => {});
+  }
+
+  async function launchWhenIdle(target, args) {
+    try {
+      while (busy()) await pause();
+      if (readLiveLock(lockFile)) return;
+      await launch(target, args);
+    } catch {
+      if (!readLiveLock(lockFile)) {
+        try { writeJob(target, 'failed'); } catch {}
+      }
+    } finally {
+      waiting = null;
+    }
+  }
+
+  // During the new process's health check, keep work paused until the updater commits or rolls back.
+  if (normalizedMode !== 'unmanaged' && readLiveLock(lockFile)) {
+    const job = await status().catch(() => null);
+    if (job?.phase === 'updating') {
+      draining = job.version;
+      void releaseWhenFinished(job.version).catch(() => {});
+    }
+  }
 
   const state = async () => {
     const cap = await capability();
@@ -170,6 +272,7 @@ export async function createUpdates({
 
   return {
     state,
+    beginWork,
     async check() {
       const release = await latest();
       const newer = Boolean(release && isNewer(release.version, version));
@@ -183,27 +286,31 @@ export async function createUpdates({
     },
     async install(target) {
       if (!isNewer(target, version)) throw error(409, 'updateVersionChanged');
-      const cap = await capability();
-      if (!cap.canInstall) throw error(503, cap.unavailableReason === 'missingGh' ? 'updateMissingGh' : 'updateUnavailable');
-      if (readLiveLock(lockFile) || (await status())?.phase === 'updating') throw error(409, 'updateBusy');
-      const release = await latest();
-      if (!release?.files || release.version !== target) throw error(409, 'updateVersionChanged');
-
-      const initialJob = { version: target, phase: 'updating', step: 'downloading', at: now() };
-      writeUpdateStatus(statusFile, initialJob);
+      if (submitting || waiting || draining) throw error(409, 'updateBusy');
+      submitting = true;
       try {
-        await enqueue({
+        const cap = await capability();
+        if (!cap.canInstall) throw error(503, cap.unavailableReason === 'missingGh' ? 'updateMissingGh' : 'updateUnavailable');
+        if (readLiveLock(lockFile) || (await status())?.phase === 'updating') throw error(409, 'updateBusy');
+        const release = await latest();
+        if (!release?.files || release.version !== target) throw error(409, 'updateVersionChanged');
+        const args = {
           tag: release.tag,
           mode: normalizedMode,
           rootDir,
           systemdRunPath: cap.systemdRunPath,
-        });
-      } catch (err) {
-        if (readLiveLock(lockFile)) throw error(409, 'updateBusy');
-        try { writeUpdateStatus(statusFile, { version: target, phase: 'failed', at: now() }); } catch {}
-        throw err;
+        };
+        if (busy()) {
+          writeJob(target, 'updating', 'waiting');
+          waiting = target;
+          void launchWhenIdle(target, args);
+          return { version: target, phase: 'updating', step: 'waiting' };
+        }
+        await launch(target, args);
+        return { version: target, phase: 'updating', step: 'downloading' };
+      } finally {
+        submitting = false;
       }
-      return { version: target, phase: 'updating', step: 'downloading' };
     },
   };
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import { canonicalizePath } from '../../core/instance-paths.mjs';
 import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 
@@ -73,24 +74,64 @@ export function saveWorkspaceDirectories(file, state) {
 export function loadWorkspaceDirectories(file, defaultWorkspace) {
   const saved = readJsonFile(file, () => ({}));
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid workspace registry');
-  const dirs = [...new Set((Array.isArray(saved.dirs) ? saved.dirs : [defaultWorkspace])
-    .filter(dir => typeof dir === 'string' && dir).map(dir => path.resolve(dir)))];
-  if (!dirs.includes(defaultWorkspace)) dirs.push(defaultWorkspace);
-  const used = new Set();
-  const ids = Object.fromEntries(dirs.map(dir => {
-    let id = saved.ids?.[dir];
-    if (!PiWorkspaceLink.isId(id) || used.has(id)) {
-      do { id = randomUUID(); } while (used.has(id));
+  const previous = {
+    dirs: Array.isArray(saved.dirs) ? saved.dirs : [],
+    labels: saved.labels ?? {}, ids: saved.ids ?? {}, settings: saved.settings ?? {},
+    pathAliases: saved.pathAliases ?? {}, idAliases: saved.idAliases ?? {},
+  };
+  const groups = new Map();
+  for (const original of new Set([...previous.dirs, defaultWorkspace])) {
+    if (typeof original !== 'string' || !original) continue;
+    const dir = canonicalizePath(original);
+    if (!groups.has(dir)) groups.set(dir, []);
+    const group = groups.get(dir);
+    if (original === dir) group.unshift(original);
+    else group.push(original);
+  }
+
+  const dirs = [...groups.keys()];
+  const ids = {}, labels = {}, settings = {}, pathAliases = {}, idAliases = {};
+  const primaryIds = new Set();
+  const reservedIds = new Set([...Object.values(previous.ids), ...Object.keys(previous.idAliases)]);
+  for (const [dir, group] of groups) {
+    // Keep the real directory's own record first. A legacy alias can fill in missing fields.
+    let id = group.map(original => previous.ids[original])
+      .find(candidate => PiWorkspaceLink.isId(candidate) && !primaryIds.has(candidate));
+    if (!id) {
+      do { id = randomUUID(); } while (reservedIds.has(id));
+      reservedIds.add(id);
     }
-    used.add(id);
-    return [dir, id];
-  }));
-  const labels = Object.fromEntries(Object.entries(saved.labels || {}).filter(([dir, name]) => dirs.includes(dir) && typeof name === 'string'));
-  const hiddenHistory = [...new Set((Array.isArray(saved.hiddenHistory) ? saved.hiddenHistory : [])
-    .filter(value => typeof value === 'string' && path.isAbsolute(value)).map(value => path.resolve(value)))];
-  const state = {dirs, labels, ids, hiddenHistory};
-  // Persist new IDs before returning them to clients. Unavailable directories keep their IDs.
-  if (dirs.some(dir => saved.ids?.[dir] !== ids[dir])) saveWorkspaceDirectories(file, state);
+    ids[dir] = id;
+    primaryIds.add(id);
+    const label = group.map(original => previous.labels[original]).find(value => typeof value === 'string');
+    if (label !== undefined) labels[dir] = label;
+    const readParentAgents = group.map(original => previous.settings[original]?.readParentAgents)
+      .find(value => typeof value === 'boolean');
+    if (readParentAgents !== undefined) settings[dir] = {readParentAgents};
+  }
+
+  // Keep old URLs and session headers readable even after a redundant directory link is removed.
+  for (const [alias, target] of Object.entries(previous.pathAliases)) {
+    if (!path.isAbsolute(alias) || typeof target !== 'string' || !path.isAbsolute(target)) continue;
+    const original = path.resolve(alias), dir = canonicalizePath(target);
+    if (original !== dir && !groups.has(original)) pathAliases[original] = dir;
+  }
+  for (const [id, target] of Object.entries(previous.idAliases)) {
+    if (!PiWorkspaceLink.isId(id) || primaryIds.has(id) || typeof target !== 'string' || !path.isAbsolute(target)) continue;
+    const dir = canonicalizePath(target);
+    if (groups.has(dir)) idAliases[id] = dir;
+  }
+  for (const [dir, group] of groups) {
+    for (const original of group) {
+      const alias = path.resolve(original);
+      if (alias !== dir) pathAliases[alias] = dir;
+      const id = previous.ids[original];
+      if (PiWorkspaceLink.isId(id) && !primaryIds.has(id) && !Object.hasOwn(idAliases, id)) idAliases[id] = dir;
+    }
+  }
+
+  const state = {dirs, labels, ids, settings, pathAliases, idAliases};
+  if (JSON.stringify(previous) !== JSON.stringify(state)) saveWorkspaceDirectories(file, state);
   return state;
 }
 
@@ -98,4 +139,9 @@ export function removeWorkspaceDirectory(state, dir) {
   state.dirs = state.dirs.filter(value => value !== dir);
   delete state.ids[dir];
   delete state.labels[dir];
+  delete state.settings[dir];
+  // Removing a workspace only unregisters it. Historical session headers may still use its old paths.
+  for (const [alias, target] of Object.entries(state.idAliases)) {
+    if (target === dir) delete state.idAliases[alias];
+  }
 }

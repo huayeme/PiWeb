@@ -19,13 +19,12 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {
     const namespace = await health.load(module, here(specifier));
-    try { return factory(namespace); } catch (error) { health.record(module, error); return health.stub(module); }
+    try { return await factory(namespace); } catch (error) { health.record(module, error); return health.stub(module); }
   };
 
   const appearance = await build("appearance", '../features/settings/appearance-store.mjs', m => m.createAppearanceStore(configDirectory));
   const account = await build("account", '../features/settings/account-store.mjs', m => m.createAccountStore(configDirectory));
   const memoryLimit = await build('memoryLimit', '../features/settings/memory-limit.mjs', m => m.createMemoryLimit(memoryConfig?.rootDir ?? configDirectory, { active: memoryConfig?.active }));
-  const updates = await build('updates', '../features/updates/service.mjs', m => m.createUpdates(updateConfig));
 
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
   let voiceService = voiceModule;
@@ -39,6 +38,18 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   const watchVoiceJob = health.pick("voice", voiceService, 'watchVoiceJob');
   const shutdownVoice = typeof voiceService?.shutdownVoice === 'function' ? voiceService.shutdownVoice : () => {};
   const voiceRuntimeInfo = typeof voiceService?.voiceRuntimeInfo === 'function' ? voiceService.voiceRuntimeInfo : () => null;
+  let beginWork = () => () => {};
+  const updates = await build('updates', '../features/updates/service.mjs', async m => {
+    const service = await m.createUpdates({
+      ...updateConfig,
+      hasActiveWork: () => {
+        const voice = voiceRuntimeInfo();
+        return !!(voice?.busy || voice?.preparing || updateConfig?.hasActiveWork?.());
+      },
+    });
+    if (typeof service.beginWork === 'function') beginWork = service.beginWork;
+    return service;
+  });
 
   const respondFailure = (res, module, error) => {
     if (res.headersSent) { res.end(); return true; }
@@ -172,6 +183,7 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   }
 
   handle.readAppearance = () => appearance.read();
+  handle.beginWork = () => beginWork();
   handle.shutdown = () => { try { shutdownVoice(); } catch {} };
   handle.voiceRuntimeInfo = () => { try { return voiceRuntimeInfo(); } catch { return null; } };
   return handle;

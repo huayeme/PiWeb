@@ -3,45 +3,59 @@ import { t } from '../../core/i18n.mjs';
 
 const terminal = state => state.phase === 'succeeded' || state.phase === 'failed';
 
-export function createVoiceJobs({ validate, recognize, resultTtlMs = 5 * 60_000, maxResults = 16, log = console.error }) {
+export function createVoiceJobs({ validate, recognize, resultTtlMs = 5 * 60_000, maxResults = 16, maxQueued = 2, log = console.error }) {
   const jobs = new Map();
-  let busy = false;
+  const queue = [];
+  const completed = new Set();
+  let active = null;
+
+  function publish(job, state) {
+    job.state = state;
+    for (const listener of job.listeners) {
+      try { listener(state); } catch (error) { log('[voice events]', error.message); }
+    }
+  }
+
+  function forget(id) {
+    clearTimeout(jobs.get(id)?.expires);
+    completed.delete(id);
+    jobs.delete(id);
+  }
+
+  function startNext() {
+    if (active || !queue.length) return;
+    const job = active = queue.shift();
+    publish(job, { phase:'preparing' });
+    // Accept uploads promptly, then use the shared recognizer for one job at a time.
+    setImmediate(async () => {
+      try {
+        const text = await recognize(job.audio, percent => publish(job, { phase:'running', percent }));
+        publish(job, { phase:'succeeded', text });
+      } catch (error) {
+        publish(job, { phase:'failed', error:error.message || t('voice.transcribeFailed') });
+      } finally {
+        job.audio = null;
+        job.listeners.clear();
+        completed.add(job.id);
+        job.expires = setTimeout(() => forget(job.id), resultTtlMs).unref();
+        while (completed.size > maxResults) forget(completed.values().next().value);
+        active = null;
+        startNext();
+      }
+    });
+  }
 
   return {
-    get busy() { return busy; },
+    get busy() { return active !== null || queue.length > 0; },
     start(owner, audio) {
       if (owner == null) throw Object.assign(new Error(t('site.signInRequired')), { status:401 });
-      if (busy) throw Object.assign(new Error(t('voice.busy')), { status:409 });
+      if (active && queue.length >= maxQueued) throw Object.assign(new Error(t('voice.queueFull')), { status:409 });
       validate(audio);
-      busy = true;
       const jobId = randomUUID();
-      const job = { owner, state:{ phase:'preparing' }, listeners:new Set() };
+      const job = { id:jobId, owner, audio, state:{ phase:'queued' }, listeners:new Set() };
       jobs.set(jobId, job);
-      function publish(state) {
-        job.state = state;
-        for (const listener of job.listeners) {
-          try { listener(state); } catch (error) { log('[voice events]', error.message); }
-        }
-      }
-      // Yield so the upload can be acknowledged before loading the model.
-      setImmediate(async () => {
-        try {
-          const text = await recognize(audio, percent => publish({ phase:'running', percent }));
-          publish({ phase:'succeeded', text });
-        } catch (error) {
-          publish({ phase:'failed', error:error.message || t('voice.transcribeFailed') });
-        } finally {
-          audio = null;
-          busy = false;
-          job.listeners.clear();
-          job.expires = setTimeout(() => jobs.delete(jobId), resultTtlMs).unref();
-          while (jobs.size > maxResults) {
-            const [id, old] = jobs.entries().next().value;
-            clearTimeout(old.expires);
-            jobs.delete(id);
-          }
-        }
-      });
+      queue.push(job);
+      startNext();
       return { jobId };
     },
     watch(owner, jobId, listener) {

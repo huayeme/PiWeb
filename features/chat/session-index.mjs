@@ -6,10 +6,22 @@ import { writeJsonFileAtomicAsync } from '../../core/json-store.mjs';
 
 const stamp = s => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 
-export function createSessionIndex(directory, cacheFile = null, { onError } = {}) {
+export function createSessionIndex(directory, cacheFile = null, { onError, resolveWorkspace = path.resolve, defaultWorkspace = '' } = {}) {
   const cache = new Map();
   let pending = null, restored = false;
   const MESSAGE = Buffer.from('"type":"message"'), INFO = Buffer.from('"type":"session_info"'), USER = Buffer.from('"role":"user"');
+
+  const resolveCwd = (cwd, fallback = defaultWorkspace) => {
+    const target = typeof cwd === 'string' && cwd ? cwd : fallback;
+    return target ? resolveWorkspace(target) : '';
+  };
+  function workspaceLookup(fallback = defaultWorkspace) {
+    const resolved = new Map();
+    return cwd => {
+      if (!resolved.has(cwd)) resolved.set(cwd, resolveCwd(cwd, fallback));
+      return resolved.get(cwd);
+    };
+  }
 
   const tagged = (line, tag, limit = 48) => line.subarray(0, Math.min(limit, line.length)).indexOf(tag) !== -1;
   async function summarize(file, stats) {
@@ -109,7 +121,7 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
         for await (const line of lines) {
           const entry = JSON.parse(line);
           return entry?.type === 'session' && entry.id === id
-            ? {id, path:file, cwd:typeof entry.cwd === 'string' ? entry.cwd : ''} : null;
+            ? {id, path:file, cwd:resolveCwd(entry.cwd)} : null;
         }
         return null;
       } catch (error) {
@@ -155,6 +167,8 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
   }
 
   async function latest(cwd, archived = new Set()) {
+    const current = resolveCwd(cwd);
+    const workspaceFor = workspaceLookup(defaultWorkspace || current);
     const names = (await fs.readdir(directory).catch(e=>{if(e.code==='ENOENT')return [];throw e;})).filter(n=>n.endsWith('.jsonl'));
     const present = new Set(names);
     for (const name of cache.keys()) if (!present.has(name)) cache.delete(name);
@@ -167,8 +181,8 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
           if (best && stats.mtimeMs <= best.modified) continue;
           const entry = await readHeader(name, file, stats);
           if (!entry || archived.has(entry.id)) continue;
-          if (path.resolve(entry.cwd || cwd) !== cwd) continue;
-          if (!best || stats.mtimeMs > best.modified) best = {path:file, id:entry.id, cwd:entry.cwd || cwd, modified:stats.mtimeMs};
+          if (workspaceFor(entry.cwd) !== current) continue;
+          if (!best || stats.mtimeMs > best.modified) best = {path:file, id:entry.id, cwd:current, modified:stats.mtimeMs};
         } catch (error) {
           if (!['ENOENT','EACCES','EPERM','EISDIR'].includes(error.code)) throw error;
         }
@@ -180,7 +194,11 @@ export function createSessionIndex(directory, cacheFile = null, { onError } = {}
     find,
     latest,
     list() {
-      if (!pending) pending = scan().finally(()=>{pending=null;});
+      if (!pending) pending = scan().then(items => {
+        // Preserve the original header in the cache. Resolve old paths when exposing sessions.
+        const workspaceFor = workspaceLookup();
+        return items.map(item => ({...item, cwd:workspaceFor(item.cwd)}));
+      }).finally(()=>{pending=null;});
       return pending;
     },
   };

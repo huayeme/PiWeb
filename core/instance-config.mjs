@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_SCHEMA_VERSION, expandHome, resolveInstancePaths } from './instance-paths.mjs';
+import { canonicalizePath as resolveFilesystemPath, DATA_SCHEMA_VERSION, expandHome, resolveInstancePaths } from './instance-paths.mjs';
 import { writeJsonFileAtomic, writeTextFileAtomic } from './json-store.mjs';
 import { acquirePidLock, isProcessAlive, readPidLock } from './process-lock.mjs';
 
@@ -9,20 +9,9 @@ export { isProcessAlive };
 export const RELEASE_REF_RE = /^releases\/release\.[A-Za-z0-9._-]+$/;
 export const VALID_BACKENDS = new Set(['systemd', 'managed']);
 
+// Preserve the path spelling used by existing installation IDs and login cookies.
 export function canonicalizePath(target) {
-  let current = path.resolve(target);
-  const tail = [];
-  while (true) {
-    try {
-      const real = fs.realpathSync(current);
-      return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return path.resolve(target);
-      tail.push(path.basename(current));
-      current = parent;
-    }
-  }
+  return resolveFilesystemPath(target, fs.realpathSync);
 }
 
 function readConfigFile(configPath) {
@@ -217,7 +206,7 @@ export function loadInstanceConfig(appDir) {
   const host = parseHost(values.host, 'piweb.config.json: host');
   const port = parsePort(values.port, 'piweb.config.json: port');
   const dataDir = canonicalizePath(parseDir(values.dataDir, rootDir, 'piweb.config.json: dataDir'));
-  const workspaceDir = parseDir(values.workspaceDir, dataDir, 'piweb.config.json: workspaceDir');
+  const workspaceDir = resolveFilesystemPath(parseDir(values.workspaceDir, dataDir, 'piweb.config.json: workspaceDir'));
   if (values.backend !== 'auto' && !VALID_BACKENDS.has(values.backend)) {
     throw new Error('Invalid backend in piweb.config.json (expected auto, systemd, or managed).');
   }

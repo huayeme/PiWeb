@@ -1,4 +1,4 @@
-import { expectApiJson } from '../core/api-json.js';
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiPromptRules } from '../../shared/prompt-rules.js';
@@ -20,6 +20,15 @@ export const PiPromptSettings = (() => {
     const state = ui.element('span', 'foot-note', t('prompt.reading')); state.setAttribute('role', 'status');
     const sourceGroup = c.group();
     const sourceRow = (label, value) => c.field(label, {inline:true, control:ui.element('span', 'set-note', value)}).item;
+    const inheritance = system ? null : c.select({
+      label: t('settings.readParentAgents.label'),
+      options: [
+        { value: 'inherit', text: t('workspace.useGlobalDefault') },
+        { value: 'on', text: t('common.on') },
+        { value: 'off', text: t('common.off') },
+      ],
+      onChange: saveInheritance,
+    });
     const editorPane = ui.element('section', 'set-sec prompt-edit-pane');
     const sourcesPane = ui.element('section','prompt-sources');
     sourcesPane.append(ui.element('h3','prompt-sources-title',t('prompt.currentSource')));
@@ -62,13 +71,13 @@ export const PiPromptSettings = (() => {
     editorHead.append(heading, c.toolbar(reset, save));
     const retry = c.button(t('common.retry'), {onClick:load}); retry.hidden = true;
     text.hidden = true;
-    editorPane.append(editorHead, state, retry, editorLoading, text, sourcesPane);
+    editorPane.append(editorHead, ui.element('p', 'set-note settings-scope-note', t(system ? 'prompt.systemScope' : 'settings.scope.workspace')), state, retry, editorLoading, text, sourcesPane);
     sourcesPane.append(sourceGroup);
     sourcesPane.hidden = true;
     form.append(editorPane);
     if (general) {
       const generalPage = ui.element('div', 'ui-preferences settings-content');
-      generalPage.append(general);
+      generalPage.append(ui.element('p', 'set-note settings-scope-note', t('settings.scope.workspace')), general);
       view.body.append(generalPage, form);
       c.settingsNavigator({...view, pages:[
         {title:'workspace.general', icon:'settings', content:generalPage},
@@ -84,24 +93,63 @@ export const PiPromptSettings = (() => {
       for (const button of [view.close, retry, reset]) button.disabled = value;
       text.disabled = value || !saved;
       reset.disabled = value || !saved?.exists;
+      if (inheritance) inheritance.disabled = value || !saved;
       changed();
     }
-    function render(data) {
-      saved = data; text.value = data.content; baseline = text.value;
-      sourceGroup.replaceChildren(
-        sourceRow(t('prompt.workspace'), data.dir),
-        sourceRow(t('settings.readParentAgents.label'), t(data.readParentAgents ? 'common.on' : 'common.off')),
-      );
+    function inheritanceSelection(data) {
+      return data.readParentAgentsOverride == null ? 'inherit' : data.readParentAgentsOverride ? 'on' : 'off';
+    }
+    function renderSources(data) {
+      sourceGroup.replaceChildren(sourceRow(t('prompt.workspace'), data.dir));
+      const effective = t(data.readParentAgents ? 'common.on' : 'common.off');
+      if (inheritance) {
+        inheritance.value = inheritanceSelection(data);
+        sourceGroup.append(c.field(t('settings.readParentAgents.label'), {
+          inline: true,
+          control: inheritance,
+          description: t('workspace.promptInheritanceEffective', { value: effective }),
+        }).item);
+      } else {
+        sourceGroup.append(sourceRow(t('settings.readParentAgents.label'), effective));
+      }
       for (const source of data.sources) {
         const label = source.kind === 'system' ? t('prompt.system') : t('prompt.project');
         sourceGroup.append(sourceRow(label, source.path || t('prompt.piDefault')));
       }
+    }
+    function render(data) {
+      saved = data; text.value = data.content; baseline = text.value;
+      renderSources(data);
       state.textContent = system && !data.exists ? t('prompt.usingDefault') : '';
       if (data.content.length > maxLength) state.textContent = t('prompt.tooLongNow', { max: maxLength });
     }
     async function call(options) {
       const response = await request('/api/prompt-settings' + (options ? '' : '?' + new URLSearchParams({scope})), options);
       return expectApiJson(response, {fallback:'prompt.opFailed', validate:data => typeof data.content === 'string' && Array.isArray(data.sources)});
+    }
+    async function saveInheritance(choice) {
+      if (busy || !saved || !inheritance) return;
+      lock(true);
+      try {
+        const readParentAgents = choice === 'inherit' ? null : choice === 'on';
+        const response = await request('/api/workspace/settings', {
+          method: 'POST',
+          headers: {'content-type':'application/json'},
+          body: JSON.stringify({readParentAgents}),
+        });
+        const result = await expectApiJson(response, {fallback:'prompt.opFailed', validate:apiAcknowledged});
+        saved.readParentAgentsOverride = result.readParentAgentsOverride;
+        // Refresh the source list without replacing an unsaved prompt draft or its revision.
+        const latest = await call();
+        saved.readParentAgentsOverride = latest.readParentAgentsOverride;
+        renderSources(latest);
+        ui.showNotice(t('workspace.promptInheritanceSaved'), {level:'success'});
+      } catch (error) {
+        inheritance.value = inheritanceSelection(saved);
+        ui.showNotice(error.message, {level:'error'});
+      } finally {
+        lock(false);
+      }
     }
     async function load() {
       if (busy) return;
@@ -154,6 +202,7 @@ export const PiPromptSettings = (() => {
     const c = PiUI.components;
     const button = c.button(t('prompt.editSystem'), {onClick:() => open({request, scope:'system'})});
     const {item} = c.field(t('prompt.system'), {inline:true, control:button});
+    item.append(PiUI.element('div', 'set-note', t('settings.scope.piGlobal')));
     item.dataset.text = [t('prompt.section'), t('prompt.system'), button.textContent, 'system prompt'].join(' ');
     return item;
   }

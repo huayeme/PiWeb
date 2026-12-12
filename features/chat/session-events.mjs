@@ -1,9 +1,10 @@
 import { configuredModel, projectModel } from './session-models.mjs';
 
 const DEFAULT_MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
+const workspaceEvents = new Set(['streaming', 'done', 'session', 'archive']);
 
 export function createSessionEvents({
-  initialClients, touchPanel, isCurrent, panelBinding, now,
+  initialClients, touchPanel, isCurrent, panelBinding, now, getDefaultCwd = () => undefined,
   maxBufferedBytes = DEFAULT_MAX_BUFFERED_BYTES,
 }) {
   const clients = new Map([...initialClients].map(res => [res, res.chatPanelId]));
@@ -45,6 +46,14 @@ export function createSessionEvents({
     for (const res of clients.keys()) write(res, line);
   }
 
+  const workspaceOf = panel => panel === undefined ? getDefaultCwd() : panelBinding(panel)?.cwd;
+  function broadcastWorkspace(cwd, payload) {
+    const line = `data: ${JSON.stringify(payload)}\n\n`;
+    for (const [res, panel] of clients) {
+      if (workspaceOf(panel) === cwd) write(res, line);
+    }
+  }
+
   function sendFor(record, payload) {
     if (!isCurrent(record)) return false;
     record.lastUsed = now();
@@ -54,14 +63,18 @@ export function createSessionEvents({
       if (payload.kind === 'reset' && payload.panelId && panel !== undefined && panel !== payload.panelId) continue;
 
       const binding = panel === undefined ? null : panelBinding(panel);
-      if (panel !== undefined && (!binding || (binding.sessionId !== record.session.sessionId && !['streaming', 'done', 'session', 'archive'].includes(payload.kind)))) continue;
+      if (panel !== undefined && !binding) continue;
+      if (binding?.sessionId !== record.session.sessionId) {
+        const cwd = record.session.sessionManager.getCwd();
+        if (workspaceOf(panel) !== cwd || (panel !== undefined && !workspaceEvents.has(payload.kind))) continue;
+      }
       write(res, line);
     }
     return true;
   }
 
   return {
-    subscribe, disconnect, write, broadcast, sendFor, closeAll,
+    subscribe, disconnect, write, broadcast, broadcastWorkspace, sendFor, closeAll,
     clientCount: () => clients.size,
     connectedPanels: () => new Set(clients.values()),
   };

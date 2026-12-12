@@ -237,9 +237,9 @@ test('state stores cache reads and appearance always reads the configuration fil
 
   const appearance = createAppearanceStore(dir);
   appearance.write({ theme: 'dark' });
-  assert.deepEqual(appearance.read(), { theme: 'dark', style: 'bubble', sidebarCollapsed: false });
-  await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({ theme: 'light', style: 'bare' }));
-  assert.deepEqual(appearance.write({ sidebarCollapsed: true }), { theme: 'light', style: 'bare', sidebarCollapsed: true });
+  assert.deepEqual(appearance.read(), { theme: 'dark', style: 'bubble' });
+  await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({ theme: 'light', style: 'bare', sidebarCollapsed: true }));
+  assert.deepEqual(appearance.write({ theme: 'system' }), { theme: 'system', style: 'bare' });
 });
 
 test('createClientTrace gates routine events unless debug trace is enabled, while reporting errors and slow renders', () => {

@@ -25,11 +25,10 @@ export function createGlobalRequestHandler({
     ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
     ['POST /api/dirs/add', (req, res) => workspaces.addDir(req, res)],
     ['POST /api/dirs/rename', (req, res) => workspaces.renameDir(req, res)],
-    ['POST /api/dirs/history', (req, res) => workspaces.hideHistory(req, res)],
     ['POST /api/dirs/remove', (req, res) => workspaces.removeDir(req, res)],
-    ['POST /api/session/star', (req, res) => sessionApi.starSession(req, res)],
-    ['POST /api/session/rename', (req, res) => sessionApi.renameSession(req, res)],
-    ['POST /api/session/archive', (req, res) => sessionApi.archiveSession(req, res)],
+    ['POST /api/session/star', (req, res, url) => sessionApi.starSession(req, res, url)],
+    ['POST /api/session/rename', (req, res, url) => sessionApi.renameSession(req, res, url)],
+    ['POST /api/session/archive', (req, res, url) => sessionApi.archiveSession(req, res, url)],
   ]);
 
   const allowedMethods = new Map();
@@ -42,6 +41,16 @@ export function createGlobalRequestHandler({
   }
 
   return async function handle(req, res, url) {
+    if (url.pathname === '/api/workspace/settings') {
+      try {
+        if (req.method !== 'POST') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'POST' });
+        const input = await readJson(req);
+        const dir = workspaces.workspaceForRequest(url, panelOf(req));
+        return json(res, workspaces.saveSettings(dir, input));
+      } catch (error) {
+        return json(res, { error: error.message }, error.status || 500);
+      }
+    }
     if (url.pathname === '/api/prompt-settings') {
       try {
         const dir = workspaces.workspaceForRequest(url, panelOf(req));

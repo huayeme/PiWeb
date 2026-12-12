@@ -10,9 +10,8 @@ export const PiAppearance = (() => {
     const modes = ['light', 'dark', 'system'];
     const labels = { light:t('appearance.light'), dark:t('appearance.dark'), system:t('appearance.system') };
     const styleOptions = [{ value:'bare', text:t('appearance.bare') }, { value:'bubble', text:t('appearance.bubble') }];
-    let values = { theme: 'system', style: 'bubble', sidebarCollapsed: false };
+    let values = { theme: 'system', style: 'bubble' };
     let queue = Promise.resolve();
-    const listeners = new Set();
     const themeSeg = PiUI.components.segmented({
       label:t('appearance.theme'), options:modes.map(value => ({ value, text:labels[value] })),
       value:values.theme, onChange:theme => save({ theme }),
@@ -29,15 +28,13 @@ export const PiAppearance = (() => {
       document.documentElement.dataset.style = values.style;
       themeSeg.value = values.theme;
       styleSeg.value = values.style;
-      for (const listener of listeners) listener(values.sidebarCollapsed);
     }
     function request(options) {
       queue = queue.then(async () => {
         const response = await PiApi.fetch('/api/appearance', { cache:'no-store', ...options });
         values = await expectApiJson(response, {
           fallback:'appearance.unavailable',
-          validate: data => modes.includes(data.theme) && styleOptions.some(option => option.value === data.style)
-            && typeof data.sidebarCollapsed === 'boolean',
+          validate: data => modes.includes(data.theme) && styleOptions.some(option => option.value === data.style),
         });
         apply();
       }).catch(error => {
@@ -65,14 +62,7 @@ export const PiAppearance = (() => {
         row('appearance.chatStyle', styleSeg, styleOptions.map(option => option.text)),
       ];
     }
-    return {
-      settingsRows,
-      saveSidebar: sidebarCollapsed => save({ sidebarCollapsed }),
-      onSidebarChange(listener) {
-        listeners.add(listener);
-        listener(values.sidebarCollapsed);
-      },
-    };
+    return { settingsRows };
   }
   return { create };
 })();

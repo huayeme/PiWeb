@@ -81,6 +81,12 @@ const chatFetch = (url, options = {}) => {
   return chatTransport.request(url, options).then(async response => {
     // Registering a directory for another tab does not change this tab's data.
     if (route === '/api/dirs/add') return response;
+    if (route === '/api/settings') {
+      if (response.ok && options.method === 'POST') appData.invalidate(['settings']);
+      return response;
+    }
+    // Prompt edits take effect on the next turn and leave the active chat intact.
+    if (route === '/api/workspace/settings' || route === '/api/prompt-settings') return response;
 
     if (response.ok && viewMutation) await expectApiJson(response.clone(), {validate:apiAcknowledged});
     if (response.ok && options.method === "POST" && route !== '/api/tree' && (!delivery || originSession === currentSessionId)) {
@@ -131,12 +137,16 @@ const historyView = createChatHistory({chat, stream, sendBtn, session:sessionVie
 const {load:loadState, failed:stateLoadFailed} = historyView;
 const {loadCommands, updateInputDeviceSetting} = composer;
 
+function applyViewPreferences(values) {
+  updateInputDeviceSetting(values?.detectInputDevice);
+  updateThinkingVisibility(values?.showThinking);
+  updateToolPanelDefault(values?.toolPanelDefault);
+}
+
 appData.read('settings').then(data => {
   if (!data.error) {
     traceEnabled = data.trace === true;
-    updateInputDeviceSetting(data.flat?.detectInputDevice ?? data.values?.detectInputDevice);
-    updateThinkingVisibility(data.flat?.showThinking ?? data.values?.showThinking);
-    updateToolPanelDefault(data.flat?.toolPanelDefault ?? data.values?.toolPanelDefault);
+    applyViewPreferences(data.flat ?? data.values);
   }
 }).catch(() => {});
 
@@ -184,7 +194,7 @@ function setStreaming(value) {
 }
 
 const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appData, bridge:panelBridge,
-  panelId:chatPanelId, capabilities:chatTransport.capabilities, appearance, status:setStatus, error:messages.systemError,
+  panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus, error:messages.systemError,
   onArchive:(id,value)=>{if(id===currentSessionId)setArchivedView(value);},
   onSessionSettings:(id,trigger)=>{if(id===currentSessionId)void chatManagement.open(trigger);},
   onSessionCompact:(id)=>{if(id===currentSessionId)return chatManagement.compact();},
@@ -472,6 +482,11 @@ function scheduleSummaryRefresh(targets = false) {
 function receiveSessionEvent(d) {
   if (d.kind === 'connection-state') return;
   if (d.kind === 'module-error') { reportModuleFault(d); return; }
+  if (d.kind === 'view-settings') {
+    appData.invalidate(['settings']);
+    applyViewPreferences(d.preferences);
+    return;
+  }
   if (d.kind === 'reset' && d.panelId && d.panelId !== chatPanelId) return;
   if (d.kind === 'archive') {
     if (d.archiveSessionId === currentSessionId) setArchivedView(d.archived);
@@ -497,7 +512,7 @@ function receiveSessionEvent(d) {
       return;
     }
 
-    appData.invalidate(['models','commands']); void loadModels(); void loadCommands(); return;
+    appData.invalidate(['models','commands','settings']); void loadModels(); void loadCommands(); return;
   }
   if (!historyView.started && chatPaintHidden()) {
 

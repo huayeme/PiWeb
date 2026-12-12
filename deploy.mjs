@@ -14,7 +14,7 @@ import {
   resolveControlPaths,
   writeActiveRelease,
 } from './core/instance-config.mjs';
-import { WRITABLE_SUBDIRS } from './core/instance-paths.mjs';
+import { isEntrypoint, WRITABLE_SUBDIRS } from './core/instance-paths.mjs';
 import { removeDirWithRetries } from './core/json-store.mjs';
 import { acquirePidLock } from './core/process-lock.mjs';
 import { checkPortFree, waitServerHealthy } from './deploy/health.mjs';
@@ -329,8 +329,7 @@ function usage() {
   ].join('\n'));
 }
 
-const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isEntrypoint) {
+if (isEntrypoint(import.meta.url)) {
   (async () => {
     const [action, ...extra] = process.argv.slice(2);
     if (extra.length) fail('Expected one action. Configure PiWeb in piweb.config.json.');

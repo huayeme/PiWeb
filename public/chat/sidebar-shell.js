@@ -1,7 +1,7 @@
 import { t } from '../../shared/i18n.js';
 
 // Owns the sidebar mobile drawer, desktop rail toggle, and drag/keyboard width resizer.
-export function createSidebarShell({ openButton, closeButton, backdrop, side, onCloseNav, appearance }) {
+export function createSidebarShell({ openButton, closeButton, backdrop, side, onCloseNav }) {
   const narrow = matchMedia('(max-width: 820px)');
   let rail = false;
 
@@ -34,14 +34,8 @@ export function createSidebarShell({ openButton, closeButton, backdrop, side, on
   const setRail = value => {
     rail = value;
     applyRail();
-    appearance.saveSidebar(value);
   };
 
-  appearance.onSidebarChange(value => {
-    if (rail === value) return;
-    rail = value;
-    applyRail();
-  });
   applyRail();
   narrow.addEventListener('change', applyRail);
 

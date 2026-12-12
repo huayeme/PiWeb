@@ -45,6 +45,24 @@ function makeTempDir(t) {
   return dir;
 }
 
+test('deployment entry scripts still run when opened through an installation link', t => {
+  const dir = makeTempDir(t);
+  const source = fileURLToPath(new URL('..', import.meta.url));
+  const link = join(dir, 'PiWeb link');
+  symlinkSync(source, link, process.platform === 'win32' ? 'junction' : 'dir');
+  for (const [file, status, message] of [
+    ['deploy.mjs', 0, /Usage: node deploy/],
+    ['deploy/service-host.mjs', 1, /Configure PiWeb/],
+    ['features/updates/updater.mjs', 1, /Missing required update tag/],
+  ]) {
+    const run = spawnSync(process.execPath, [join(link, file), '--help'], {
+      cwd: dir, encoding: 'utf8', timeout: 5000, windowsHide: true,
+    });
+    assert.equal(run.status, status, file);
+    assert.match(run.stdout + run.stderr, message, file);
+  }
+});
+
 function writeConfig(root, values) {
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, 'piweb.config.json'), JSON.stringify(values));

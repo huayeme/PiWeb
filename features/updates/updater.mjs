@@ -6,6 +6,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadInstanceConfig, readActiveRelease } from '../../core/instance-config.mjs';
+import { isEntrypoint, sameFilesystemPath } from '../../core/instance-paths.mjs';
 import { removeDirWithRetries, writeJsonFileAtomic } from '../../core/json-store.mjs';
 import { acquirePidLock } from '../../core/process-lock.mjs';
 import { isNewer, isVersion, latestRelease, releaseCommit, REPOSITORY, SIGNER_WORKFLOW } from './releases.mjs';
@@ -266,16 +267,16 @@ async function runUpdate(tag) {
   if (typeof tag !== 'string' || !tag.startsWith('v') || !isVersion(tag.slice(1))) {
     throw new Error('Missing required update tag');
   }
-  const appDir = fileURLToPath(new URL('../..', import.meta.url));
-  const { rootDir, paths } = loadInstanceConfig(appDir);
+  // Compare canonical paths: the module URL for the release directory ends in a separator.
+  const { appDir, rootDir, paths } = loadInstanceConfig(fileURLToPath(new URL('../..', import.meta.url)));
   const { tmpDir: tmpBase, updateStatusFile: statusFile, updateLockFile: lockFile } = paths;
   const current = JSON.parse(await readFile(path.join(appDir, 'package.json'), 'utf8')).version;
   const active = readActiveRelease(rootDir);
-  if (active?.dir !== appDir || !active?.backend) throw new Error('The active release changed before updating.');
+  if (!active?.backend || !sameFilesystemPath(active.dir, appDir)) throw new Error('The active release changed before updating.');
   const version = tag.slice(1);
   const releaseLock = acquireUpdateLock(lockFile, version);
-  await mkdir(tmpBase, { recursive: true, mode: 0o700 });
-  const stage = await mkdtemp(path.join(tmpBase, 'update-'));
+  let stage;
+  let authorized = false;
   const report = async (phase, step) => {
     const payload = { version, phase, at: Date.now() };
     if (step) payload.step = step;
@@ -283,6 +284,14 @@ async function runUpdate(tag) {
   };
 
   try {
+    // A delayed process must still have a live request from the server before it can restart it.
+    const request = JSON.parse(await readFile(statusFile, 'utf8'));
+    if (request.version !== version || request.phase !== 'updating' || request.step !== 'downloading') {
+      throw new Error('The server is no longer waiting for this updater.');
+    }
+    authorized = true;
+    await mkdir(tmpBase, { recursive: true, mode: 0o700 });
+    stage = await mkdtemp(path.join(tmpBase, 'update-'));
     const baseline = active.rel;
     await report('updating', 'downloading');
     await applyUpdate({
@@ -296,16 +305,20 @@ async function runUpdate(tag) {
     await report('succeeded');
   } catch (error) {
     console.error('[PiWeb update failed]', error?.stack || error?.message || error);
-    try { await report('failed'); } catch {}
+    if (authorized) {
+      try { await report('failed'); } catch {}
+    }
     process.exitCode = 1;
   } finally {
-    await removeDirWithRetries(stage);
-    releaseLock();
+    try {
+      if (stage) await removeDirWithRetries(stage);
+    } finally {
+      releaseLock();
+    }
   }
 }
 
-const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isEntrypoint) {
+if (isEntrypoint(import.meta.url)) {
   runUpdate(process.argv[2]).catch(error => {
     console.error('[PiWeb updater fatal]', error?.message || error);
     process.exit(1);

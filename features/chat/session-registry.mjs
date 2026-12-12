@@ -40,8 +40,8 @@ export function createSessionRegistry({
   let selectedSlot = null, idleSelection = null;
 
   const isCurrent = record => liveSessions.get(record?.session?.sessionId) === record;
-  const { subscribe, disconnect, write, broadcast, sendFor, closeAll, clientCount, connectedPanels } = createSessionEvents({
-    initialClients, touchPanel, isCurrent, now,
+  const { subscribe, disconnect, write, broadcast, broadcastWorkspace, sendFor, closeAll, clientCount, connectedPanels } = createSessionEvents({
+    initialClients, touchPanel, isCurrent, now, getDefaultCwd: getCurrentCwd,
     panelBinding: panel => chatPanels.get(panel),
   });
 
@@ -552,10 +552,15 @@ export function createSessionRegistry({
     readSettingsContext, managementOperations, commandOperations, captureOperationIdentity,
     readCommands, clearCommandCaches, readModels, configuration, configure, metrics,
     // Event delivery and attachments.
-    subscribe, disconnect, write, broadcast, notify, deliver, openDeliveredFile, uploadInput,
+    subscribe, disconnect, write, broadcast, broadcastWorkspace, notify, deliver, openDeliveredFile, uploadInput,
     // Session lifecycle.
     assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle, shutdown,
-    hasBusySessions: () => [...liveSessions.values()].some(record => tasks.busy(record)),
+    hasBusySessions: providerId => [...liveSessions.values()].some(record => {
+      if (!tasks.busy(record)) return false;
+      const model = configuredModel(record.session);
+      // A virtual model can route a request to a different provider.
+      return !providerId || !model || model.provider === providerId || model.api === 'pi-virtual';
+    }),
     newSession, openLiveSession, switchSession, ensureDefaultSession, rebuildSession, resolve, invalidate,
     get selected() { return selectedSlot; },
     // Request-scoped operations.

@@ -75,15 +75,18 @@ export function createProviderAuthService({
       if (req.method === 'GET') return json(res, { providers: customProviders.list() }, 200);
       if (req.method !== 'POST' && req.method !== 'DELETE') return json(res, { error: t('error.noEndpoint') }, 405, { allow: 'GET, POST, DELETE' });
       const body = await readJson(req, { limit: 128 * 1024 });
-      if (savingCustomProviders || registry.hasBusySessions()) return json(res, { error: t('settings.error.busy') }, 409);
+      if (savingCustomProviders) return json(res, { error: t('custom.saving') }, 409);
       savingCustomProviders = true;
       try {
         const rt = await runtime();
-        if (registry.hasBusySessions()) return json(res, { error: t('settings.error.busy') }, 409);
+        // Adding a provider cannot change a model already in use. Edits only affect the target provider.
+        if (isManagedProvider(body?.id) && registry.hasBusySessions(body.id)) {
+          return json(res, { error: t('custom.providerBusy') }, 409);
+        }
         const saved = req.method === 'DELETE' ? customProviders.remove(body) : customProviders.save(body);
         modelsStamp = modelsMtime();
         let pending = false;
-        try { await rt.refresh({ allowNetwork: false }); }
+        try { await rt.refresh({ allowNetwork: false, providers: [saved.id ?? saved.deleted] }); }
         catch {
           pending = true;
           modelsStamp = null;

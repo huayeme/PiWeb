@@ -8,6 +8,7 @@ import {
   readActiveRelease,
   resolveAppRoot,
 } from '../core/instance-config.mjs';
+import { isEntrypoint } from '../core/instance-paths.mjs';
 import { renameSyncWithRetry } from '../core/json-store.mjs';
 import { acquirePidLock, readPidLock } from '../core/process-lock.mjs';
 
@@ -285,8 +286,7 @@ export function startServiceHost({
   return { shutdown, getChild: () => child, duplicate: false };
 }
 
-const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isEntrypoint) {
+if (isEntrypoint(import.meta.url)) {
   if (process.argv.length !== 2) throw new Error('Configure PiWeb in piweb.config.json.');
   const host = startServiceHost();
   process.once('SIGINT', () => host.shutdown());

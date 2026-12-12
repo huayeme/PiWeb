@@ -21,7 +21,7 @@ export function createSessionApi({
   workspaces,
   readJson,
   json,
-  broadcast,
+  broadcastWorkspace,
   health,
   serverEpoch,
   log,
@@ -56,14 +56,15 @@ export function createSessionApi({
 
   async function dirList(panel, cwd, archived) {
     const matches = (await sessionList(panel)).filter(s => s.archived === archived);
-    const list = archived ? matches.slice(0, chatRules.sessionListLimit) : matches;
     const labels = workspaces.labels();
-    return workspaces.dirs().map(dir => ({
+    // The history dialog belongs to the active workspace. Apply the limit after scoping.
+    const dirs = archived ? [cwd] : workspaces.dirs();
+    return dirs.map(dir => ({
       id: workspaces.workspaceIdFor(dir),
       dir,
       label: labels[dir] || path.basename(dir) || dir,
       current: dir === cwd,
-      sessions: list.filter(s => s.workspaceId === workspaces.workspaceIdFor(dir)).slice(0, chatRules.sessionListLimit),
+      sessions: matches.filter(s => s.workspaceId === workspaces.workspaceIdFor(dir)).slice(0, chatRules.sessionListLimit),
     }));
   }
 
@@ -74,7 +75,6 @@ export function createSessionApi({
       dirs: await dirList(panel, cwd, url.searchParams.get('archived') === '1'),
       current: workspaces.workspaceIdFor(cwd),
       suggestions: workspaces.suggest(),
-      hiddenHistory: workspaces.hiddenHistory(),
     });
   }
 
@@ -86,20 +86,22 @@ export function createSessionApi({
       return json(res, { error: t('workspace.wrongTab') }, 409);
     }
     switchSession(await openLiveSession(await recentUnarchived(cwd), cwd));
-    json(res, { ok: true, workspaceId });
+    json(res, { ok: true, workspaceId: workspaces.workspaceIdFor(cwd) });
   }
 
-  async function starSession(req, res) {
+  async function starSession(req, res, url) {
     const { id, starred } = await readJson(req);
     if (typeof id !== 'string' || typeof starred !== 'boolean') return json(res, { error: t('session.invalidStar') }, 400);
     const target = await sessionIndex.find(id);
     if (!target) return json(res, { error: t('error.sessionMissing') }, 404);
+    const cwd = workspaces.workspaceForRequest(url, panelOf(req));
+    if (path.resolve(target.cwd || defaultWorkspace) !== cwd) return json(res, { error: t('workspace.wrongTab') }, 409);
     await sessionStars.set(id, starred);
-    broadcast({ kind: 'star', starSessionId: id, starred });
+    broadcastWorkspace(cwd, { kind: 'star', starSessionId: id, starred });
     return json(res, { ok: true, starred });
   }
 
-  async function renameSession(req, res) {
+  async function renameSession(req, res, url) {
     const { id, name } = await readJson(req);
     if (typeof id !== 'string' || typeof name !== 'string' || !name.trim() || name.trim().length > chatRules.sessionNameLength) {
       return json(res, { error: t('common.nameError', { limit: chatRules.sessionNameLength }) }, 400);
@@ -108,24 +110,28 @@ export function createSessionApi({
     if (!target || !workspaces.dirs().includes(path.resolve(target.cwd || defaultWorkspace))) {
       return json(res, { error: t('error.sessionMissing') }, 404);
     }
+    const cwd = workspaces.workspaceForRequest(url, panelOf(req));
+    if (path.resolve(target.cwd || defaultWorkspace) !== cwd) return json(res, { error: t('workspace.wrongTab') }, 409);
     if (!sessionRegistry.renameLoaded(id, name.trim())) {
       SessionManager.open(target.path, sessionsDir, target.cwd).appendSessionInfo(name.trim());
     }
-    broadcast({ kind: 'session' });
+    broadcastWorkspace(cwd, { kind: 'session' });
     return json(res, { ok: true });
   }
 
-  async function archiveSession(req, res) {
+  async function archiveSession(req, res, url) {
     const { id, archived } = await readJson(req);
     if (typeof id !== 'string' || typeof archived !== 'boolean') return json(res, { error: t('session.invalidArchive') }, 400);
     const target = await sessionIndex.find(id);
     if (!target || !workspaces.dirs().includes(path.resolve(target.cwd || defaultWorkspace))) {
       return json(res, { error: t('error.sessionMissing') }, 404);
     }
+    const cwd = workspaces.workspaceForRequest(url, panelOf(req));
+    if (path.resolve(target.cwd || defaultWorkspace) !== cwd) return json(res, { error: t('workspace.wrongTab') }, 409);
     const identity = sessionRegistry.status(id);
     if (identity?.busy) return json(res, { error: t('session.waitBeforeArchive') }, 409);
     await sessionArchive.set(id, archived);
-    broadcast({ kind: 'archive', archiveSessionId: id, archived });
+    broadcastWorkspace(cwd, { kind: 'archive', archiveSessionId: id, archived });
     json(res, { ok: true, archived });
   }
 
@@ -275,7 +281,7 @@ export function createSessionApi({
     const { workspaceId } = await readJson(req);
     const cwd = sessionRegistry.readRequestContext().cwd;
     const id = workspaces.workspaceIdFor(cwd);
-    if (workspaceId != null && workspaceId !== id) return json(res, { error: t('workspace.wrongTab') }, 409);
+    if (workspaceId != null && workspaces.directoryForId(workspaceId) !== cwd) return json(res, { error: t('workspace.wrongTab') }, 409);
     // Keep a fresh chat in memory until the first message is sent so abandoned empty chats never persist.
     switchSession(await newSession(SessionManager.create(cwd, sessionsDir), cwd));
     return json(res, { ok: true, workspaceId: id });

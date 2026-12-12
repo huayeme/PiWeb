@@ -87,11 +87,36 @@ test('recognition pushes progress, restricts streams to the owner and replays th
   assert.deepEqual(await nextState(), {phase:'preparing'});
   report(35);
   assert.deepEqual(await nextState(), {phase:'running', percent:35});
-  assert.equal((await send(port, 100, {'Content-Length':100}))[0], 409);
   await reader.cancel();
   finished.resolve('识别结果');
   const replay = await fetch(url);
   assert.equal(replay.status, 200);
   assert.equal(await replay.text(), 'data: {"phase":"succeeded","text":"识别结果"}\n\n');
+  assert.equal(jobs.busy, false);
+});
+
+test('voice recognition queues another owner and rejects only when the queue is full', async ctx => {
+  const first = Promise.withResolvers(), second = Promise.withResolvers();
+  const started = [];
+  const jobs = createVoiceJobs({
+    maxQueued: 1, validate() {},
+    recognize(audio) { started.push(audio[0]); return audio[0] === 1 ? first.promise : second.promise; },
+  });
+  const a = jobs.start('a', Buffer.from([1]));
+  const b = jobs.start('b', Buffer.from([2]));
+  assert.deepEqual(jobs.watch('b', b.jobId, () => {}).state, {phase:'queued'});
+  assert.equal(jobs.watch('a', b.jobId, () => {}), null);
+  assert.throws(() => jobs.start('c', Buffer.from([3])), {status:409, message:t('voice.queueFull')});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, [1]);
+  first.resolve('one');
+  const finished = Promise.withResolvers();
+  jobs.watch('b', b.jobId, state => { if (state.phase === 'succeeded') finished.resolve(state); });
+  await new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+  assert.deepEqual(jobs.watch('a', a.jobId, () => {}).state, {phase:'succeeded',text:'one'});
+  assert.deepEqual(started, [1,2]);
+  assert.equal(jobs.busy, true);
+  second.resolve('two');
+  assert.deepEqual(await finished.promise, {phase:'succeeded',text:'two'});
   assert.equal(jobs.busy, false);
 });

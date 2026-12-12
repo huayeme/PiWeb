@@ -79,6 +79,7 @@ export function appendUpdateSettings(group, { ui, request: chatFetch }) {
   group.append(item);
 
   const stages = new Map([
+    ['waiting', ['update.waiting', 'history']],
     ['downloading', ['update.downloading', 'download']],
     ['verifying', ['update.verifying', 'shieldCheck']],
     ['installing', ['update.installing', 'package']],
@@ -120,8 +121,8 @@ export function appendUpdateSettings(group, { ui, request: chatFetch }) {
     install.hidden = true;
     showProgress(job);
     const version = job.version;
-    const deadline = Date.now() + 36 * 60 * 1000;
-    while (item.isConnected && Date.now() < deadline) {
+    let deadline = Date.now() + 36 * 60 * 1000;
+    while (item.isConnected && (job.step === 'waiting' || Date.now() < deadline)) {
       await pause();
       if (!item.isConnected) return;
       try {
@@ -142,6 +143,7 @@ export function appendUpdateSettings(group, { ui, request: chatFetch }) {
           return;
         }
         if (state.job.phase === 'updating') {
+          if (job.step === 'waiting' && state.job.step !== 'waiting') deadline = Date.now() + 36 * 60 * 1000;
           job = state.job;
           showProgress(job);
         }

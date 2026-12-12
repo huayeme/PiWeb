@@ -195,15 +195,17 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, onProv
   function buildRow(s, rebuildAll) {
     const inline = ['switch', 'number', 'model', 'provider', 'select'].includes(s.type);
     const description = ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
-    const { item, head, control: ctl } = ui.components.field(s.label, { inline, description });
+    const { item, head, label, control: ctl } = ui.components.field(s.label, { inline, description });
+    const owner = t(s.owner === 'pi' ? 'settings.scope.pi' : 'settings.scope.piweb');
+    const scopeNote = s.workspaceOverride ? t('settings.scope.workspaceOverride', {owner}) : owner;
+    const copy = ui.element('div', 'settings-row-copy');
+    copy.append(label, ui.element('div', 'set-note', scopeNote));
     if (inline) {
-      const copy = ui.element('div', 'settings-row-copy');
-      copy.append(head.firstElementChild);
       const desc = item.querySelector('.set-desc');
       if (desc) copy.append(desc);
-      head.prepend(copy);
       item.classList.add('settings-inline-row');
     }
+    head.prepend(copy);
     item.dataset.key = s.key;
 
     const rebuild = () => {

@@ -7,7 +7,7 @@ import { PiPromptRules } from '../../shared/prompt-rules.js';
 const {maxLength} = PiPromptRules;
 const fail = (message, status=400) => Object.assign(new Error(message), {status});
 
-export function createPromptSettings({context, allowedDirs, currentDir, readParentAgents}) {
+export function createPromptSettings({context, allowedDirs, currentDir, promptPreferences}) {
   function workspace(dir, scope) {
     const selected = dir ?? currentDir();
     const globalFallback = scope === 'system' && selected === currentDir();
@@ -19,8 +19,9 @@ export function createPromptSettings({context, allowedDirs, currentDir, readPare
   }
   function snapshot(scope, dir) {
     if (!['system', 'project'].includes(scope)) throw fail(t('prompt.invalidScope'));
-    const cwd = workspace(dir, scope), inherit = readParentAgents();
-    const loaded = context(cwd, {readParentAgents:inherit});
+    const cwd = workspace(dir, scope);
+    const preferences = promptPreferences(cwd);
+    const loaded = context(cwd, preferences);
 
     const project = loaded.contextFiles.find(file => path.resolve(path.dirname(file.path)) === cwd);
     const file = scope === 'system' ? loaded.systemFile : project?.path || path.join(cwd, 'AGENTS.md');
@@ -34,7 +35,7 @@ export function createPromptSettings({context, allowedDirs, currentDir, readPare
     const revision = createHash('sha256').update(JSON.stringify([file, exists, content])).digest('hex');
     const sources = [{kind:'system', path:loaded.systemPrompt ? loaded.systemFile : null},
       ...loaded.contextFiles.map(entry => ({kind:'project', path:entry.path}))];
-    return {scope, dir:cwd, content, exists, revision, readParentAgents:inherit, sources, file, mode};
+    return {scope, dir:cwd, content, exists, revision, ...preferences, sources, file, mode};
   }
   const publicSnapshot = value => {
     const {file, mode, ...data} = value;

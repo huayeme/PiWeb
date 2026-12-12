@@ -111,6 +111,31 @@ test('session-events disconnects stalled clients exceeding buffer cap and closes
   assert.equal(events.clientCount(), 0);
 });
 
+test('session events reach the current conversation and its workspace summaries', () => {
+  const log = new Map();
+  const bindings = new Map([
+    ['same-session', {cwd:'project-a', sessionId:'session-a'}],
+    ['same-workspace', {cwd:'project-a', sessionId:'session-a2'}],
+    ['other-workspace', {cwd:'project-b', sessionId:'session-b'}],
+  ]);
+  const events = createSessionEvents({
+    initialClients: [], touchPanel() {}, isCurrent: () => true, now: () => 0,
+    panelBinding: panel => bindings.get(panel), getDefaultCwd: () => 'project-a',
+  });
+  for (const panel of bindings.keys()) {
+    log.set(panel, []);
+    events.subscribe({write: line => log.get(panel).push(JSON.parse(line.slice(6)).kind)}, panel);
+  }
+  const record = {session:{sessionId:'session-a', sessionManager:{getCwd:() => 'project-a'}}, sequence:0};
+  events.sendFor(record, {kind:'event'});
+  events.sendFor(record, {kind:'done'});
+  events.broadcastWorkspace('project-a', {kind:'archive'});
+  events.broadcast({kind:'view-settings'});
+  assert.deepEqual(log.get('same-session'), ['event','done','archive','view-settings']);
+  assert.deepEqual(log.get('same-workspace'), ['done','archive','view-settings']);
+  assert.deepEqual(log.get('other-workspace'), ['view-settings']);
+});
+
 test('voice worker pool close() terminates active worker cleanly', async () => {
   let killed = false;
   const recognize = createVoiceWorker('/tmp/unused', {

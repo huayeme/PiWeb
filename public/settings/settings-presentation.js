@@ -10,13 +10,13 @@ export const PiSettingsPresentation = (() => {
     {id:'advanced', title:'settings.page.advanced', icon:'settings'},
   ];
   const groups = {
-    display: ['appearance.title', 'appearance'],
+    display: ['appearance.title', 'appearance', 'settings.scope.piweb'],
     input: ['settings.section.input', 'appearance'],
     images: ['settings.section.images', 'appearance'],
     context: ['settings.section.context', 'appearance'],
-    account: ['account.profile', 'account'],
-    accounts: [null, 'model'],
-    customProviders: [null, 'model'],
+    account: ['account.profile', 'account', 'settings.scope.piweb'],
+    accounts: [null, 'model', 'settings.scope.piGlobal'],
+    customProviders: [null, 'model', 'settings.scope.piGlobal'],
     model: ['settings.section.modelSelection', 'model'],
     tuning: ['settings.section.thinking', 'model'],
     cache: ['settings.section.cache', 'model'],
@@ -24,11 +24,11 @@ export const PiSettingsPresentation = (() => {
     tools: ['settings.section.permissions', 'agent'],
     execution: ['settings.section.execution', 'agent'],
     extensions: ['settings.section.extensions', 'agent'],
-    security: ['site.security', 'security'],
-    updates: ['update.title', 'security'],
+    security: ['site.security', 'security', 'settings.scope.piweb'],
+    updates: ['update.title', 'security', 'settings.scope.piweb'],
     network: ['settings.section.connection', 'advanced'],
     retry: ['settings.section.retry', 'advanced'],
-    system: ['settings.page.system', 'advanced'],
+    system: ['settings.page.system', 'advanced', 'settings.scope.piweb'],
     reset: ['settings.resetDefault', 'advanced'],
   };
   // Navigation order is independent of schema order; only populated groups are displayed.

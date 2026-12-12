@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
 import { acquireInstanceLock, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, rootServiceId, verifyInstanceSchema } from './core/instance-config.mjs';
+import { sameFilesystemPath } from './core/instance-paths.mjs';
 import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
@@ -51,7 +52,8 @@ const { host: HOST, port: PORT, paths, cookies } = instanceConfig;
 let listeningPort = PORT;
 setTraceEnabled(instanceConfig.trace);
 const activeRelease = readActiveRelease(instanceConfig.rootDir);
-const updateMode = activeRelease?.dir === instanceConfig.appDir ? activeRelease.backend : null;
+const updateMode = activeRelease && sameFilesystemPath(activeRelease.dir, instanceConfig.appDir)
+  ? activeRelease.backend : null;
 const activeMemoryLimit = updateMode === 'systemd'
   ? readActiveMemoryLimit(`piweb-${rootServiceId(instanceConfig.rootDir)}.service`)
   : undefined;
@@ -84,9 +86,6 @@ const pushLog = entry => {
 let activeShutdown = null;
 
 const clientDiagnostics = createClientDiagnostics(paths.diagnosticsLog);
-const sessionIndex = createSessionIndex(paths.sessionsDir, paths.sessionIndexFile, {
-  onError: error => health.recordTransient('sessionIndex', error),
-});
 const sessionArchive = createSessionArchive(paths.sessionArchiveFile, {
   onError: error => health.recordTransient('sessionArchive', error),
 });
@@ -109,12 +108,17 @@ const workspaces = createWorkspaceService({
   json,
 });
 
+const sessionIndex = createSessionIndex(paths.sessionsDir, paths.sessionIndexFile, {
+  defaultWorkspace: workspaces.defaultCwd(),
+  resolveWorkspace: workspaces.resolveDirectory,
+  onError: error => health.recordTransient('sessionIndex', error),
+});
 const sessionFiles = createSessionFiles({
   index: sessionIndex,
   archive: sessionArchive,
   managers: SessionManager,
   directory: paths.sessionsDir,
-  defaultWorkspace: paths.workspaceDir,
+  defaultWorkspace: workspaces.defaultCwd(),
   getAllowedDirs: workspaces.dirs,
   getCurrentCwd: workspaces.defaultCwd,
 });
@@ -123,18 +127,29 @@ const settingsManager = createSettingsManager({
   piFile: paths.settingsFile,
   localFile: paths.localSettingsFile,
   canChange: () => !sessionRegistry.hasBusySessions(),
-  onChanged: ({ applied }) => {
-    sessionRegistry.invalidate();
+  onChanged: ({ applied, piChanged, viewPreferences }) => {
     pushLog(`settings: ${applied.join(', ')}`);
-    send({ kind: 'model' });
+    if (piChanged) {
+      sessionRegistry.invalidate();
+      broadcast({ kind: 'model' });
+    }
+    if (viewPreferences) broadcast({ kind: 'view-settings', preferences: viewPreferences });
   },
 });
+
+function promptPreferences(cwd) {
+  const readParentAgentsOverride = workspaces.readParentAgentsOverride(cwd);
+  return {
+    readParentAgents: readParentAgentsOverride ?? (settingsManager.readLocal().readParentAgents !== false),
+    readParentAgentsOverride,
+  };
+}
 
 const promptSettings = createPromptSettings({
   context: promptContext,
   allowedDirs: workspaces.dirs,
   currentDir: workspaces.defaultCwd,
-  readParentAgents: () => settingsManager.readLocal().readParentAgents !== false,
+  promptPreferences,
 });
 
 const providerAuth = createProviderAuthService({
@@ -150,11 +165,11 @@ const providerAuth = createProviderAuthService({
 });
 
 async function buildSession(manager, cwd = workspaces.defaultCwd()) {
-  const readParentAgents = settingsManager.readLocal().readParentAgents !== false;
   const loader = resourceLoader(cwd, {
-    readParentAgents,
+    readParentAgents: promptPreferences(cwd).readParentAgents,
+    // Resolve the workspace preference for every new turn without replacing live sessions.
     beforeAgentStart: () => ({
-      ...promptContext(cwd, { readParentAgents }),
+      ...promptContext(cwd, promptPreferences(cwd)),
       appendPrompt: savedManagement({ sessionManager: manager }).prompt,
     }),
   });
@@ -220,14 +235,16 @@ const sessionApi = createSessionApi({
   workspaces,
   readJson,
   json,
-  broadcast,
+  broadcastWorkspace: (cwd, payload) => sessionRegistry.broadcastWorkspace(cwd, payload),
   health,
   serverEpoch,
   log,
   syncModels: providerAuth.syncModels,
 });
 
-const serveStatic = createStaticFileHandler({ dir: DIR, publicDir: path.join(DIR, 'public') });
+const serveStatic = createStaticFileHandler({
+  dir: DIR, publicDir: path.join(DIR, 'public'), workspaceIdForBookmark: workspaces.workspaceIdForBookmark,
+});
 
 const independentRequest = await createIndependentRequestHandler({
   configDirectory: paths.configDir,
@@ -239,6 +256,7 @@ const independentRequest = await createIndependentRequestHandler({
     rootDir: instanceConfig.rootDir,
     statusFile: paths.updateStatusFile,
     lockFile: paths.updateLockFile,
+    hasActiveWork: () => sessionRegistry.hasBusySessions(),
   },
   clientDiagnostics,
   json,
@@ -316,10 +334,12 @@ async function bootstrap() {
     ['independentRoutes', (req, res, url) => independentRequest(req, res, url, site)],
     ['globalRoutes', globalRequest],
   ];
+  const workRoutes = new Set(['/api/prompt', '/api/command', '/api/chat-management', '/api/voice', '/api/voice/transcribe']);
 
   async function dispatch(req, res) {
     let requestId = '';
     let route = '';
+    let endWork;
     try {
       const requestStarted = performance.now();
       const url = new URL(req.url, 'http://localhost');
@@ -340,6 +360,7 @@ async function bootstrap() {
 
       if (!url.pathname.startsWith('/api/') && await serveStatic(req, res, url, site)) return;
       if (await site.handle(req, res, url.pathname)) return;
+      if (req.method === 'POST' && workRoutes.has(route)) endWork = independentRequest.beginWork();
 
       let headersMs = 0;
       if (url.pathname === '/api/state') {
@@ -423,6 +444,10 @@ async function bootstrap() {
       if (!handled) return json(res, { error: t('error.sessionExpired') }, 409);
       });
     } catch (error) {
+      if (error?.code === 'updateDraining') {
+        req.resume();
+        return json(res, { error: error.message, code: error.code }, error.status);
+      }
       if (error?.code === 'MODULE_UNAVAILABLE') {
         serverLog.error('module-unavailable', { requestId, route, module: error.module, message: error.message });
         if (!res.headersSent) return json(res, { error: error.message, code: error.code, module: error.module }, 503);
@@ -434,6 +459,8 @@ async function bootstrap() {
       }
       if (!res.headersSent) json(res, { error: error.message }, status || 500);
       else res.end();
+    } finally {
+      endWork?.();
     }
   }
 

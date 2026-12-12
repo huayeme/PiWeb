@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -54,7 +55,7 @@ function workspaceRequest(path, workspace) {
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-async function checkWorkspaceRoutes(request, a, b, dir) {
+async function checkWorkspaceRoutes(request, a, b, dir, legacy) {
   const source = { 'x-chat-panel': 'workspace-a' };
   const target = { 'x-chat-panel': 'workspace-b' };
   const state = async (workspace, headers) => {
@@ -67,13 +68,15 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
   assert.match(aId, workspaceIdPattern);
   assert.ok(!JSON.stringify(initial).includes(a), 'state does not expose the working directory');
   assert.equal((await state(a, source)).workspaceId, aId, 'a registered legacy URL resolves to the new ID');
+  assert.equal((await state(legacy.path, source)).workspaceId, aId);
+  assert.equal((await state(legacy.id, source)).workspaceId, aId);
   assert.equal((await request(workspaceRequest('/api/state', b), { headers:target })).status, 404, 'an unregistered directory never falls back');
   const registered = await request(workspaceRequest('/api/dirs/add', aId), { headers:source, data:{dir:b} });
   assert.equal(registered.status, 200);
   const {workspaceId:bId} = await registered.json();
   assert.match(bId, workspaceIdPattern);
   assert.notEqual(bId, aId);
-  assert.deepEqual(await (await request('/api/dirs/add', { data:{dir:b} })).json(), {ok:true,workspaceId:bId});
+  assert.deepEqual(await (await request('/api/dirs/add', { data:{dir:b} })).json(), {ok:true,workspaceId:bId,dir:b});
   assert.equal((await state(aId, source)).sessionId, initial.sessionId);
   const events = new URL(workspaceRequest('/api/events', bId), 'http://fixture');
   events.searchParams.set('panel', target['x-chat-panel']);
@@ -104,7 +107,7 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
   assert.equal((await request(workspaceRequest('/api/dirs/rename', bId), {...bScope,data:{workspaceId:bId,name:'Workspace B'}})).status, 200);
   const search = (id, scope) => request(workspaceRequest('/api/sessions?q=scope-needle', id), scope);
   await mkdir(join(dir, 'sessions'), {recursive:true});
-  const fixtures = [['search-a', a], ['search-b', b], ['search-archived', b]];
+  const fixtures = [['search-a', legacy.path], ['search-b', b], ['search-archived', b]];
   for (const [id, cwd] of fixtures) {
     const entries = [
       {type:'session', id, cwd},
@@ -113,6 +116,10 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
     ];
     await writeFile(join(dir, 'sessions', `${id}.jsonl`), entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
   }
+  const bookmarked = await state(legacy.id, {'x-chat-panel':'legacy-reopen','x-session-id':'search-a'});
+  assert.equal(bookmarked.sessionId, 'search-a');
+  assert.equal(bookmarked.workspaceId, aId);
+  assert.equal((await request('/api/session/archive', {...aScope, data:{id:'search-archived', archived:true}})).status, 409);
   assert.equal((await request('/api/session/archive', {...bScope, data:{id:'search-archived', archived:true}})).status, 200);
   for (const [id, scope, expected] of [[aId, aScope, 'search-a'], [bId, bScope, 'search-b']]) {
     const response = await search(id, scope);
@@ -128,6 +135,27 @@ async function checkWorkspaceRoutes(request, a, b, dir) {
   const savedPrompt = await request(prompt, {...bScope, data:{scope:'project', revision:firstPrompt.revision, action:'save', content:'Fixture rules'}});
   assert.equal(savedPrompt.status, 200, await savedPrompt.text());
   assert.equal(await readFile(join(b, 'AGENTS.md'), 'utf8'), 'Fixture rules');
+  const workspaceSettings = workspaceRequest('/api/workspace/settings', bId);
+  const setInheritance = (value, options = bScope) => request(workspaceSettings, {...options, data:{readParentAgents:value}});
+  const readPrompt = async (id, options) => (await request(workspaceRequest('/api/prompt-settings?scope=project', id), options)).json();
+  assert.equal((await setInheritance(false, aScope)).status, 409);
+  assert.equal((await setInheritance('false')).status, 400);
+  await writeFile(join(dir, 'AGENTS.md'), 'Parent workspace rules');
+  const parentSource = data => data.sources.some(source => source.path === join(dir, 'AGENTS.md'));
+  assert.equal(parentSource(await readPrompt(bId, bScope)), true);
+  assert.equal((await setInheritance(false)).status, 200);
+  assert.equal(parentSource(await readPrompt(bId, bScope)), false);
+  assert.equal(parentSource(await readPrompt(aId, aScope)), true);
+  const storedDirectories = JSON.parse(await readFile(join(dir, 'config', 'directories.json'), 'utf8'));
+  assert.deepEqual(storedDirectories.settings, {[b]:{readParentAgents:false}});
+  assert.equal((await request('/api/settings', {data:{patch:{readParentAgents:false}}})).status, 200);
+  assert.equal((await setInheritance(true)).status, 200);
+  assert.equal(parentSource(await readPrompt(aId, aScope)), false);
+  assert.equal(parentSource(await readPrompt(bId, bScope)), true);
+  assert.equal((await setInheritance(null)).status, 200);
+  assert.equal(parentSource(await readPrompt(bId, bScope)), false);
+  assert.equal((await request('/api/settings', {data:{remove:['readParentAgents']}})).status, 200);
+  assert.equal(parentSource(await readPrompt(bId, bScope)), true);
   assert.equal((await request(workspaceRequest('/api/new', bId), {...bScope, data:{workspaceId:bId}})).status, 200);
   const session = await state(bId, target);
   for (const [id, dir, expected, headers] of [[aId, a, 'Legacy workspace', source], [bId, b, 'Workspace B', target]]) {
@@ -411,6 +439,41 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await page.locator('.msg.user').getByText(foreign, {exact:true}).count(), 0);
   }
 
+  await t.test('sidebar and hidden workspace rows stay in the current tab until reload', async () => {
+    const defaultWorkspaceRow = picker => picker.locator('.workspace-picker-row:has(.workspace-picker-name:text-is("Legacy workspace"))');
+
+    await left.bringToFront();
+    await left.locator('#sideToggle').click();
+    await left.locator('body.rail').waitFor();
+    assert.equal(await right.locator('body.rail').count(), 0);
+    await left.locator('#nav').click();
+
+    let picker = await openWorkspacePicker(left);
+    await defaultWorkspaceRow(picker).getByRole('button', {name:'隐藏', exact:true}).click();
+    await left.getByRole('dialog', {name:'隐藏', exact:true}).getByRole('button', {name:'隐藏', exact:true}).click();
+    await defaultWorkspaceRow(picker).waitFor({state:'detached'});
+    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+    picker = await openWorkspacePicker(left);
+    await picker.locator('.workspace-picker-current').waitFor();
+    assert.equal(await defaultWorkspaceRow(picker).count(), 0);
+    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+
+    await right.bringToFront();
+    picker = await openWorkspacePicker(right);
+    await defaultWorkspaceRow(picker).waitFor();
+    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+
+    await left.bringToFront();
+    await left.locator('#sideToggle').click();
+    await left.locator('body.rail').waitFor();
+    await left.reload();
+    await ready(left, a, aId);
+    assert.equal(await left.locator('body.rail').count(), 0);
+    picker = await openWorkspacePicker(left);
+    await defaultWorkspaceRow(picker).waitFor();
+    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+  });
+
   await t.test('creating a session on a phone reveals the new chat and closes the sidebar', async t => {
     const phone = await engine.newContext({
       storageState: await context.storageState(), viewport:{width:390,height:760},
@@ -516,6 +579,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await dialog.locator('.prompt-editor-head').getByRole('button', {name:'保存提示词'}).count(), 1);
     await assertSourceInsets(dialog);
     await editor.fill('未保存的提示词');
+    const inheritance = dialog.getByRole('combobox', {name:'读取上级目录提示词'});
+    assert.equal(await inheritance.inputValue(), 'inherit');
+    await inheritance.selectOption('off');
+    await dialog.getByText(i18n('workspace.promptInheritanceEffective', {value:i18n('common.off')}), {exact:true}).waitFor();
+    assert.equal(await editor.inputValue(), '未保存的提示词');
+    await inheritance.selectOption('inherit');
+    await dialog.getByText(i18n('workspace.promptInheritanceEffective', {value:i18n('common.on')}), {exact:true}).waitFor();
     await close.click();
     await discard.getByText('工作区名称、项目提示词尚未保存。关闭后会丢失这些修改。', {exact:true}).waitFor();
     await discard.getByRole('button', {name:'放弃修改'}).click();
@@ -875,6 +945,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   await t.test('software version check supports in-page verified update flow and progress stages', async () => {
     const matcher = /\/api\/updates(?:\/check)?(?:\?|$)/;
     const steps = [
+      { version: '0.2.0', canInstall: true, unavailableReason: null, job: { version: '9.0.0', phase: 'updating', step: 'downloading' } },
       { version: '0.2.0', canInstall: true, unavailableReason: null, job: { version: '9.0.0', phase: 'updating', step: 'verifying' } },
       { version: '0.2.0', canInstall: true, unavailableReason: null, job: { version: '9.0.0', phase: 'updating', step: 'installing' } },
       { version: '0.2.0', canInstall: true, unavailableReason: null, job: { version: '9.0.0', phase: 'failed' } },
@@ -900,7 +971,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       }
       if (req.method() === 'POST') {
         started = true;
-        return route.fulfill({ status: 202, json: { version: '9.0.0', phase: 'updating', step: 'downloading' } });
+        return route.fulfill({ status: 202, json: { version: '9.0.0', phase: 'updating', step: 'waiting' } });
       }
       if (started) {
         const next = steps[Math.min(pollIndex++, steps.length - 1)];
@@ -924,6 +995,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       const confirm = left.getByRole('dialog', {name:'更新并重启', exact:true});
       await confirm.waitFor();
       await confirm.getByRole('button', {name:'更新并重启', exact:true}).click();
+      await panel.locator('.update-status-text').getByText(i18n('update.waiting'), {exact:true}).waitFor({timeout:5000});
+      await left.clock.fastForward(1100);
       await panel.locator('.update-status-text').getByText('正在下载更新包…', {exact:true}).waitFor({timeout:5000});
       await left.clock.fastForward(1100);
       await panel.locator('.update-status-text').getByText('正在验证更新签名…', {exact:true}).waitFor({timeout:5000});
@@ -999,10 +1072,16 @@ for (const skip of [false, true]) {
       const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'test', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
       res.end(chunk({ role: 'assistant', content: 'OK' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
     }));
+    const legacy = { path:join(dir, 'Workspace link'), id:randomUUID(), canonicalId:randomUUID() };
     if (!skip) {
       const dirA = join(dir, 'workspace');
+      await mkdir(dirA);
+      await symlink(dirA, legacy.path, process.platform === 'win32' ? 'junction' : 'dir');
       await mkdir(join(dir, 'config'));
-      await writeFile(join(dir, 'config', 'directories.json'), JSON.stringify({dirs:[dirA], labels:{[dirA]:'Legacy workspace'}, current:dirA}));
+      await writeFile(join(dir, 'config', 'directories.json'), JSON.stringify({
+        dirs:[dirA, legacy.path], ids:{[dirA]:legacy.canonicalId, [legacy.path]:legacy.id},
+        labels:{[dirA]:'Legacy workspace'}, current:dirA,
+      }));
     }
     const modelsPath = join(agent, 'models.json');
     await writeFile(modelsPath, JSON.stringify({ providers: { fixture: {
@@ -1050,6 +1129,12 @@ for (const skip of [false, true]) {
     const first = await request('/');
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/setup.html');
+    if (!skip) {
+      await rm(legacy.path, {force:true});
+      const bookmarked = await request(workspaceRequest('/?session=search-a', legacy.path));
+      const query = new URLSearchParams({workspace:legacy.canonicalId, session:'search-a'});
+      assert.equal(bookmarked.headers.get('location'), `/setup.html?${query}`);
+    }
     assert.match(await (await request('/setup.html')).text(), /site-install/);
     for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
@@ -1110,7 +1195,7 @@ for (const skip of [false, true]) {
     if (!skip) {
       const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
       await mkdir(b);
-      await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
+      await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir, legacy); });
       // Use a fresh directory so the browser also exercises first-time registration.
       const fresh = join(dir, '新工作区 B + &');
       await mkdir(fresh);

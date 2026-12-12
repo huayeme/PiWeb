@@ -86,7 +86,7 @@ async function serveFile(req, res, real, { contentType, cacheControl }) {
   }).end(data);
 }
 
-export function createStaticFileHandler({ dir, publicDir }) {
+export function createStaticFileHandler({ dir, publicDir, workspaceIdForBookmark }) {
   const signetStyle = (() => {
     try { return fileURLToPath(new URL('./public/style.css', import.meta.resolve('node-signet'))); }
     catch { return null; }
@@ -129,7 +129,10 @@ export function createStaticFileHandler({ dir, publicDir }) {
       const decoded = decodeURIComponent(pathname);
       if (decoded === '/' || path.resolve(publicDir, '.' + decoded) === path.join(publicDir, 'index.html')) {
         if (!site.getUser(req) || !site.complete) {
-          res.writeHead(303, { location: '/setup.html' + PiWorkspaceLink.search(search), 'cache-control': 'no-store' }).end();
+          const bookmark = new URLSearchParams(search);
+          const workspaceId = workspaceIdForBookmark?.(bookmark.get('workspace'));
+          if (workspaceId) bookmark.set('workspace', workspaceId);
+          res.writeHead(303, { location: '/setup.html' + PiWorkspaceLink.search(bookmark), 'cache-control': 'no-store' }).end();
           return true;
         }
       }

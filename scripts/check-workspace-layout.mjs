@@ -49,7 +49,6 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     }));
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
-      appearance: { onSidebarChange: listener => listener(false), saveSidebar() {} },
       request:async () => Response.json({content:'样例提示词',revision:'test',exists:true,dir:cwd,sources:[]}),
       capabilities: { workspaces: true },
       data: {

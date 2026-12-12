@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { readActiveRelease, readInstanceLock, rootServiceId, writeActiveRelease } from '../../core/instance-config.mjs';
+import { sameFilesystemPath } from '../../core/instance-paths.mjs';
 import { writeTextFileAtomic } from '../../core/json-store.mjs';
 import { connectHostFor, waitProcessGone } from '../health.mjs';
 import { quoteWindowsArg } from '../package-release.mjs';
@@ -200,7 +201,7 @@ export function createHostBackend({ autostartApi = null } = {}) {
           const failedLock = readInstanceLock(dataDir);
           const prevHostScript = path.join(previousActive.dir, 'deploy', 'service-host.mjs');
           const currentHost = readHostLock(paths.hostLockFile);
-          if (currentHost?.alive && path.resolve(currentHost.hostScript || '') === path.resolve(prevHostScript)) {
+          if (currentHost?.alive && currentHost.hostScript && sameFilesystemPath(currentHost.hostScript, prevHostScript)) {
             await writeNonceAtomic(paths.restartNonceFile);
           } else {
             if (currentHost?.alive) {
@@ -219,7 +220,8 @@ export function createHostBackend({ autostartApi = null } = {}) {
         });
       }
 
-      const needsHostReplacement = Boolean(hostLock?.alive && path.resolve(hostLock.hostScript || '') !== path.resolve(nextHostScript));
+      const needsHostReplacement = Boolean(hostLock?.alive &&
+        (!hostLock.hostScript || !sameFilesystemPath(hostLock.hostScript, nextHostScript)));
       if (needsHostReplacement) {
         const gone = await stopHostIfAlive(paths);
         if (!gone) fail(`Existing PiWeb host (PID ${hostLock.pid}) did not stop in time.`);

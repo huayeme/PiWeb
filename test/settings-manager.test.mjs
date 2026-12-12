@@ -57,3 +57,31 @@ test('Pi and PiWeb settings are read only from their assigned files', t => {
   const saved = manager.save({ patch: { showThinking: true } });
   assert.deepEqual(saved.values, { defaultModel: 'real-model', showThinking: true, detectInputDevice: false });
 });
+
+test('view preferences save while Pi is busy and mixed changes stay atomic', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-live-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const piFile = join(dir, 'settings.json');
+  const localFile = join(dir, 'PiWeb.json');
+  const changes = [];
+  let busy = true;
+  writeFileSync(piFile, JSON.stringify({ defaultModel: 'current-model' }));
+  const manager = createSettingsManager({ piFile, localFile, canChange: () => !busy, onChanged: change => changes.push(change) });
+
+  assert.equal(manager.save({ patch: { defaultModel: 'current-model', showThinking: false } }).piChanged, false);
+  assert.deepEqual(changes, [{
+    applied: ['showThinking'], piChanged: false,
+    viewPreferences: {showThinking: false, toolPanelDefault: 'collapsed', detectInputDevice: true},
+  }]);
+  assert.throws(() => manager.save({ patch: { defaultModel: 'next-model', showThinking: true } }), {status:409});
+  assert.deepEqual(manager.payload().values, {defaultModel:'current-model', showThinking:false});
+  assert.equal(changes.length, 1);
+  assert.equal(manager.save({ patch: { readParentAgents: false } }).piChanged, false);
+  assert.deepEqual(changes.at(-1), {applied:['readParentAgents'], piChanged:false, viewPreferences:null});
+  assert.equal(manager.save({ remove: ['showThinking'] }).piChanged, false);
+  assert.equal(changes.at(-1).viewPreferences.showThinking, true);
+
+  busy = false;
+  assert.equal(manager.save({ patch: { defaultModel: 'next-model' } }).piChanged, true);
+  assert.equal(changes.at(-1).viewPreferences, null);
+});

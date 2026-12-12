@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import {
   loadInstanceConfig,
   readActiveRelease,
   resolveAppRoot,
+  rootServiceId,
   verifyInstanceSchema,
   writeActiveRelease,
 } from '../core/instance-config.mjs';
@@ -78,6 +80,27 @@ test('loads piweb.config.json from green root, uses only file settings even when
   } finally {
     process.env = oldEnv;
   }
+});
+
+test('workspace paths use the real directory without changing instance or login identifiers', t => {
+  const dir = makeTempDir(t);
+  const install = path.join(dir, 'PiWeb Install');
+  const data = path.join(dir, 'PiWeb Data');
+  const project = path.join(dir, 'Project');
+  const link = path.join(dir, 'Project link');
+  for (const folder of [install, data, project]) fs.mkdirSync(folder);
+  fs.symlinkSync(project, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const alternateInstall = path.join(dir, 'piweb install');
+  const alternateData = path.join(dir, 'piweb data');
+  const appDir = fs.existsSync(alternateInstall) ? alternateInstall : install;
+  const dataDir = fs.existsSync(alternateData) ? alternateData : data;
+  fs.writeFileSync(path.join(install, 'piweb.config.json'), JSON.stringify({dataDir, workspaceDir:link}));
+
+  const legacyId = value => createHash('sha256').update(fs.realpathSync(value)).digest('hex').slice(0, 8);
+  const config = loadInstanceConfig(appDir);
+  assert.equal(config.workspaceDir, fs.realpathSync.native(project));
+  assert.equal(config.cookies.session, `sid_${legacyId(dataDir)}`);
+  assert.equal(rootServiceId(appDir), legacyId(appDir));
 });
 
 test('rejects invalid JSON or invalid port in piweb.config.json', t => {

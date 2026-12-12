@@ -16,7 +16,7 @@ async function voiceJson(request, url, options, fallback) {
   try { data = await readApiJson(response); }
   catch { throw requestError('voice.unavailable'); }
   if (!response.ok) {
-    if (response.status === 409) throw requestError('voice.busy');
+    if (response.status === 409) throw new VoiceRequestError(data.error || t('voice.busy'));
     if (response.status === 400 && url === '/api/voice/transcribe') {
       throw new VoiceRequestError(t('voice.badRecording', {minutes:rules.maxSeconds / 60}));
     }
@@ -149,7 +149,8 @@ export const PiVoiceInput = {
           touch();
           let state;
           try { state = JSON.parse(data); } catch { /* Invalid status frame. */ }
-          if (state?.phase === 'preparing') show(t('voice.loadingModel'));
+          if (state?.phase === 'queued') show(t('voice.queued'));
+          else if (state?.phase === 'preparing') show(t('voice.loadingModel'));
           else if (state?.phase === 'running' && Number.isInteger(state.percent) && state.percent >= 0 && state.percent < 100) {
             show(state.percent ? t('voice.recognitionProgress', {percent:state.percent}) : t('voice.transcribing'));
           } else if ((state?.phase === 'succeeded' && typeof state.text === 'string') ||

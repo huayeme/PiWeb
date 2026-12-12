@@ -2,13 +2,12 @@ import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js
 import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
-export function openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger }) {
+export function openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger, hiddenDirectories }) {
   const { shortPath } = ui;
   const c = ui.components;
   const view = c.modal({ title: t('workspace.switch'), className: 'workspace-picker ui-dialog' });
   const { dialog } = view;
   let busy = false, expanded = false, entries = [], prepared = null;
-  let hidden = new Set();
 
   const list = ui.element('div', 'workspace-picker-list');
   const history = c.section(t('workspace.history'));
@@ -121,7 +120,6 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     target.opener = null;
     dialog.close();
     closeNav();
-
   }
 
   async function openWorkspace(value, action, { create = false } = {}) {
@@ -147,7 +145,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
       } else {
         result = await expectApiJson(response, {
           fallback: 'workspace.openFailed',
-          validate: data => apiAcknowledged(data) && typeof data.workspaceId === 'string' && !!data.workspaceId,
+          validate: data => apiAcknowledged(data) && typeof data.workspaceId === 'string' && !!data.workspaceId && typeof data.dir === 'string',
         });
       }
     } catch (failure) { error = failure.message; }
@@ -166,13 +164,14 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     }
     if (error) { showError(error); (action === open ? input : action).focus(); return; }
     appData.invalidate(['dirs']);
+    if (hiddenDirectories.delete(result.dir)) render();
     openTab({ dir, id: result.workspaceId, action });
   }
 
   function render() {
     if (prepared && prepared.action !== open) clearPrepared();
     const query = search.input.value.trim().toLocaleLowerCase();
-    const matches = entries.filter(entry => ((entry.id && entry.id === currentWorkspaceId) || !hidden.has(entry.dir)) &&
+    const matches = entries.filter(entry => ((entry.id && entry.id === currentWorkspaceId) || !hiddenDirectories.has(entry.dir)) &&
       (!query || `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query)));
     const limit = PiChatRules.workspaceHistoryPreview;
     const visible = query || expanded ? matches : matches.slice(0, limit);
@@ -201,17 +200,8 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
         remove.innerHTML = ui.icons.close;
         remove.onclick = async () => {
           if (!await ui.confirmText(t('workspace.removeConfirm', { label: entry.label }), { title: t('workspace.removeHistory'), okText: t('workspace.removeHistory') })) return;
-          try {
-            const response = await chatFetch('/api/dirs/history', {
-              method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ dir: entry.dir }),
-            });
-            await expectApiJson(response, { fallback: 'workspace.historySaveFailed', validate: apiAcknowledged });
-          } catch (error) {
-            showError(error.message);
-            return;
-          }
-          hidden.add(entry.dir);
+          if (!dialog.open) return;
+          hiddenDirectories.add(entry.dir);
           render();
           ui.showNotice(t('workspace.removed'), { level: 'success' });
           search.input.focus();
@@ -241,7 +231,6 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
   list.append(loading);
   void appData.read('dirs').then(data => {
     if (!dialog.open) return;
-    hidden = new Set(data.hiddenHistory || []);
     const known = new Map(data.dirs.map(entry => [entry.dir, entry]));
     for (const dir of data.suggestions || []) {
       if (!known.has(dir)) known.set(dir, { dir, label: dir.split('/').filter(Boolean).at(-1) || dir });
@@ -256,7 +245,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     failure.append(message, c.button(t('common.retry'), {
       onClick: () => {
         dialog.close();
-        openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger });
+        openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger, hiddenDirectories });
       },
     }));
     list.replaceChildren(failure);

@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const DATA_SCHEMA_VERSION = 1;
 
@@ -14,6 +16,32 @@ export const WRITABLE_SUBDIRS = Object.freeze([
 ]);
 
 export const expandHome = value => String(value).replace(/^~(?=$|[\\/])/, os.homedir());
+
+// Resolve links and filesystem casing, even when only the parent of a new path exists.
+export function canonicalizePath(target, realpath = fs.realpathSync.native) {
+  let current = path.resolve(target);
+  const tail = [];
+  while (true) {
+    try {
+      const real = realpath(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(target);
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+export function sameFilesystemPath(left, right) {
+  return canonicalizePath(left) === canonicalizePath(right);
+}
+
+// Node may keep a link in argv while reporting the real file in import.meta.url.
+export function isEntrypoint(moduleUrl, entry = process.argv[1]) {
+  return Boolean(entry && sameFilesystemPath(entry, fileURLToPath(moduleUrl)));
+}
 
 /**
  * Single source of truth for all runtime paths belonging to one PiWeb instance.

@@ -15,7 +15,6 @@ export function createAppearanceStore(directory) {
     return {
       theme: themes.has(saved.theme) ? saved.theme : 'system',
       style: styles.has(saved.style) ? saved.style : 'bubble',
-      sidebarCollapsed: saved.sidebarCollapsed === true,
     };
   }
   function write(patch) {
@@ -23,9 +22,7 @@ export function createAppearanceStore(directory) {
       throw Object.assign(new Error(t('appearance.invalidPreference')), { status: 400 });
     }
     for (const [key, value] of Object.entries(patch)) {
-      const valid = key === 'theme' ? themes.has(value)
-        : key === 'style' ? styles.has(value)
-        : key === 'sidebarCollapsed' && typeof value === 'boolean';
+      const valid = key === 'theme' ? themes.has(value) : key === 'style' && styles.has(value);
       if (!valid) throw Object.assign(new Error(t('appearance.invalidPreference')), { status: 400 });
     }
     const next = { ...read(), ...patch };

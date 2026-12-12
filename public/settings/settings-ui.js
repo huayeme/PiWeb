@@ -113,7 +113,7 @@ export const PiSettingsUI = (() => {
       const content = ui.element('div', 'ui-preferences settings-content');
       const searchHeading = ui.element('h2', 'settings-heading', t('settings.searchResults'));
       searchHeading.hidden = true;
-      content.append(searchHeading);
+      content.append(ui.element('p', 'set-note settings-scope-note', t('settings.scope.global')), searchHeading);
       body.append(content);
 
       const note = ui.element('div', 'foot-note');
@@ -127,13 +127,13 @@ export const PiSettingsUI = (() => {
       const none = ui.element('div', 'ui-empty', t('settings.noMatch'));
       const sections = [];
       const rowGroups = new Map();
-      for (const [id, [titleKey, pageId]] of Object.entries(groups)) {
+      for (const [id, [titleKey, pageId, scopeKey]] of Object.entries(groups)) {
         const groupTitle = titleKey ? t(titleKey) : '';
-        const section = ui.components.section(groupTitle);
+        const section = ui.components.section(groupTitle, { note: scopeKey ? t(scopeKey) : '' });
         const rows = ui.components.group();
         section.append(rows);
         content.append(section);
-        sections.push({ section, page: pageById.get(pageId), groupTitle, head: section.querySelector('.set-sec-head') });
+        sections.push({ section, page: pageById.get(pageId), groupTitle, scopeKey, head: section.querySelector('.set-sec-head') });
         rowGroups.set(id, rows);
       }
       content.append(loading, none);
@@ -147,10 +147,11 @@ export const PiSettingsUI = (() => {
         detailTitle.textContent = t(selected.title);
         const pending = loading.isConnected;
         let visible = 0;
-        for (const { section, page, groupTitle, head: secHead } of sections) {
+        for (const { section, page, groupTitle, scopeKey, head: secHead } of sections) {
           const category = t(page.title);
           const groupHit = !!q && [groupTitle, category].some(text => text.toLowerCase().includes(q));
-          secHead.hidden = !q && !groupTitle;
+          secHead.hidden = !q && !groupTitle && !scopeKey;
+          secHead.firstElementChild.hidden = !q && !groupTitle;
           secHead.firstElementChild.textContent = q
             ? (groupTitle ? t('settings.searchPath', { category, group: groupTitle }) : category)
             : groupTitle;
@@ -370,8 +371,10 @@ export const PiSettingsUI = (() => {
         renderRows();
         refreshFoot();
         ui.showNotice(t('settings.resetDone'), { level: 'success' });
-        await loadModels();
-        await loadCommands();
+        if (r.piChanged) {
+          await loadModels();
+          await loadCommands();
+        }
       };
 
       renderRows();
@@ -414,8 +417,10 @@ export const PiSettingsUI = (() => {
         if (pendingSettings().length) refreshFoot();
         else closeSettings();
         ui.showNotice(t('settings.saved'), { level: 'success' });
-        await loadModels();
-        await loadCommands();
+        if (r.piChanged) {
+          await loadModels();
+          await loadCommands();
+        }
       };
     }
 

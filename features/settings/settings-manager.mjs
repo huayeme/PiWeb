@@ -160,7 +160,7 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   const piValues=flattenPatch(pi),localValues=flattenPatch(local);
   const flat=Object.create(null),values={};
   for(const [key,spec] of SCHEMA) {
-   const source=spec.local?localValues:piValues;
+   const source=spec.owner==='piweb'?localValues:piValues;
    if(!Object.hasOwn(source,key))continue;
    flat[key]=source[key];
    setKey(values,key,source[key]);
@@ -181,22 +181,32 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   for(const [key,raw] of Object.entries(patch)) {
    const spec=SCHEMA.get(key);if(!spec)throw fail(t('settings.error.unknownKey',{key}));
    const {value,error}=coerce(spec,raw);if(error)throw fail(t('settings.error.invalidValue',{key,message:error}));
-   if(value===undefined)delKey(spec.local?nextLocal:nextPi,key);else setKey(spec.local?nextLocal:nextPi,key,value);
+   if(value===undefined)delKey(spec.owner==='piweb'?nextLocal:nextPi,key);else setKey(spec.owner==='piweb'?nextLocal:nextPi,key,value);
    applied.push(key);
   }
   for(const key of remove) {
    const spec=SCHEMA.get(key);if(!spec)throw fail(t('settings.error.unknownKey',{key}));
-   delKey(spec.local?nextLocal:nextPi,key);applied.push(key);
+   delKey(spec.owner==='piweb'?nextLocal:nextPi,key);applied.push(key);
   }
   if(!applied.length)throw fail(t('settings.error.nothingToChange'));
-  if(!canChange())throw fail(t('settings.error.busy'),409);
+  const piChanged = !sameValue(beforePi, nextPi);
+  const localChanged = !sameValue(beforeLocal, nextLocal);
+  const {flat: before} = exposedSettings(beforePi, beforeLocal);
+  const {flat: after, values} = exposedSettings(nextPi, nextLocal);
+  if (!piChanged && !localChanged) return {ok:true,applied,values,unchanged:true,piChanged};
+
+  // Only a Pi runtime change needs idle sessions. Keep mixed saves atomic.
+  if (piChanged && !canChange()) throw fail(t('settings.error.busy'),409);
   const changes=[];
-  if(!sameValue(beforePi,nextPi))changes.push([piFile,nextPi]);
-  if(!sameValue(beforeLocal,nextLocal))changes.push([localFile,nextLocal]);
-  if(!changes.length)return {ok:true,applied,values:exposedSettings(nextPi,nextLocal).values,unchanged:true};
+  if (piChanged) changes.push([piFile,nextPi]);
+  if (localChanged) changes.push([localFile,nextLocal]);
   persist(changes);
-  onChanged(Object.freeze({applied:Object.freeze([...applied])}));
-  return {ok:true,applied,values:exposedSettings(readPi(),readLocal()).values};
+  const changed = [...new Set(applied)].filter(key => !sameValue(before[key], after[key]));
+  const viewPreferences = changed.some(key => SCHEMA.get(key)?.view)
+    ? Object.fromEntries(SETTINGS.filter(spec => spec.view).map(spec => [spec.key, after[spec.key] ?? spec.default]))
+    : null;
+  onChanged({ applied: changed, piChanged, viewPreferences });
+  return {ok:true,applied,values,piChanged};
  }
  function deviceId() {
   const values=readPi();if(values.deviceId)return values.deviceId;

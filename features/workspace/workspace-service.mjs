@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
+import { canonicalizePath } from '../../core/instance-paths.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import {
   browseWorkspaceDirectories,
@@ -14,6 +15,7 @@ import {
 } from './workspace-directories.mjs';
 
 export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json }) {
+  defaultWorkspace = canonicalizePath(defaultWorkspace);
   let state = loadWorkspaceDirectories(dirsFile, defaultWorkspace);
 
   function update(mutator) {
@@ -25,24 +27,48 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
 
   const dirs = () => state.dirs;
   const labels = () => state.labels;
-  const hiddenHistory = () => [...state.hiddenHistory];
+  const registeredDirectory = dir => Object.hasOwn(state.ids, dir) ? dir : state.pathAliases[dir];
+  function resolveDirectory(cwd) {
+    const dir = path.resolve(cwd);
+    return registeredDirectory(dir) ?? canonicalizePath(dir);
+  }
   const workspaceIdFor = cwd => state.ids[cwd];
-  const directoryForId = id => typeof id === 'string' && state.dirs.find(dir => workspaceIdFor(dir) === id);
+  // Before login, translate only paths already recorded by this installation.
+  const workspaceIdForBookmark = value => typeof value === 'string' && path.isAbsolute(value)
+    ? workspaceIdFor(registeredDirectory(path.resolve(value))) : undefined;
+  const directoryForId = id => typeof id === 'string' &&
+    (Object.hasOwn(state.idAliases, id) ? state.idAliases[id] : state.dirs.find(dir => workspaceIdFor(dir) === id));
   const defaultCwd = () => defaultWorkspace;
   const unavailableWorkspace = () => Object.assign(new Error(t('workspace.unavailable')), { status: 404 });
+  const readParentAgentsOverride = cwd => state.settings[cwd]?.readParentAgents ?? null;
+
+  function saveSettings(cwd, input) {
+    const value = input?.readParentAgents;
+    if (value !== null && typeof value !== 'boolean') {
+      throw Object.assign(new Error(t('workspace.invalidPromptInheritance')), { status: 400 });
+    }
+    if (value !== readParentAgentsOverride(cwd)) {
+      update(next => {
+        if (value === null) delete next.settings[cwd];
+        else next.settings[cwd] = { readParentAgents: value };
+      });
+    }
+    return { ok: true, readParentAgentsOverride: value };
+  }
 
   function workspaceForRequest(url, panel) {
     const requested = url.searchParams.get('workspace');
     const bound = getPanelCwd(panel);
     // Old bookmarks may name a registered directory. The first snapshot replaces it with its ID.
     const cwd = requested === null ? bound ?? defaultCwd()
-      : directoryForId(requested) || (state.dirs.includes(requested) ? requested : null);
+      : directoryForId(requested) || (path.isAbsolute(requested) ? resolveDirectory(requested) : null);
     if (!cwd || !state.dirs.includes(cwd) || !isWorkspaceDirectory(cwd)) throw unavailableWorkspace();
     if (panel && bound && bound !== cwd) throw Object.assign(new Error(t('workspace.wrongTab')), { status: 409 });
     return cwd;
   }
 
   function registerDirectory(cwd) {
+    cwd = canonicalizePath(cwd);
     if (!workspaceIdFor(cwd)) {
       update(next => {
         next.dirs.push(cwd);
@@ -55,7 +81,9 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   function suggest() {
     const out = [...state.dirs];
     for (const candidate of ['projects', 'code'].map(name => path.join(os.homedir(), name))) {
-      if (fs.existsSync(candidate) && !out.includes(candidate)) out.push(candidate);
+      if (!isWorkspaceDirectory(candidate)) continue;
+      const dir = canonicalizePath(candidate);
+      if (!out.includes(dir)) out.push(dir);
     }
     return out;
   }
@@ -69,29 +97,16 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     const raw = body?.dir;
     const create = body?.create === true;
     if (typeof raw !== 'string' || !raw.trim()) return json(res, { error: t('workspace.emptyPath') }, 400);
-    const cwd = expandWorkspacePath(raw);
-    if (!isWorkspaceDirectory(cwd)) {
-      if (fs.existsSync(cwd)) return json(res, { error: t('workspace.missingPath', { path: cwd }) }, 400);
-      if (!create) return json(res, { error: t('workspace.missingPath', { path: cwd }), code: 'DIR_NOT_FOUND', path: cwd }, 400);
-      try { fs.mkdirSync(cwd, { recursive: true }); }
+    const directory = expandWorkspacePath(raw);
+    if (!isWorkspaceDirectory(directory)) {
+      if (fs.existsSync(directory)) return json(res, { error: t('workspace.missingPath', { path: directory }) }, 400);
+      if (!create) return json(res, { error: t('workspace.missingPath', { path: directory }), code: 'DIR_NOT_FOUND', path: directory }, 400);
+      try { fs.mkdirSync(directory, { recursive: true }); }
       catch (error) { return json(res, { error: t('workspace.createFailed', { message: error.message }) }, 400); }
-      if (!isWorkspaceDirectory(cwd)) return json(res, { error: t('workspace.missingPath', { path: cwd }) }, 400);
+      if (!isWorkspaceDirectory(directory)) return json(res, { error: t('workspace.missingPath', { path: directory }) }, 400);
     }
-    const workspaceId = registerDirectory(cwd);
-    if (state.hiddenHistory.includes(cwd)) {
-      update(next => { next.hiddenHistory = next.hiddenHistory.filter(dir => dir !== cwd); });
-    }
-    json(res, { ok: true, workspaceId });
-  }
-
-  async function hideHistory(req, res) {
-    const { dir } = await readJson(req);
-    if (typeof dir !== 'string' || !path.isAbsolute(dir)) {
-      return json(res, { error: t('workspace.historySaveFailed') }, 400);
-    }
-    const cwd = path.resolve(dir);
-    if (!state.hiddenHistory.includes(cwd)) update(next => { next.hiddenHistory.push(cwd); });
-    return json(res, { ok: true });
+    const workspaceId = registerDirectory(directory);
+    json(res, { ok: true, workspaceId, dir: directoryForId(workspaceId) });
   }
 
   async function renameDir(req, res) {
@@ -119,17 +134,19 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   return {
     dirs,
     labels,
-    hiddenHistory,
+    resolveDirectory,
     workspaceIdFor,
+    workspaceIdForBookmark,
     directoryForId,
     defaultCwd,
     unavailableWorkspace,
     workspaceForRequest,
+    readParentAgentsOverride,
+    saveSettings,
     registerDirectory,
     suggest,
     browseDirs,
     addDir,
-    hideHistory,
     renameDir,
     removeDir,
   };

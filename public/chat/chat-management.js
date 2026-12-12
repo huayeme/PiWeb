@@ -43,6 +43,7 @@ function create({ request, session, changed }) {
 
   const form = PiUI.element('form', 'ui-preferences ui-preferences-flat settings-content settings-form-content');
   form.id = 'member-editor';
+  form.append(PiUI.element('p', 'set-note settings-scope-note', t('settings.scope.session')));
   const section = (title, group) => {
     const block = c.section(t(title));
     block.append(group);

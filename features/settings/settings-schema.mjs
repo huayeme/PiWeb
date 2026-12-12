@@ -1,6 +1,6 @@
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 
-export const SETTINGS = [
+const definitions = [
   {
     "key": "defaultProvider",
     "type": "provider"
@@ -212,7 +212,8 @@ export const SETTINGS = [
     "key": "showThinking",
     "type": "switch",
     "default": true,
-    "local": true
+    "owner": "piweb",
+    "view": true
   },
   {
     "key": "toolPanelDefault",
@@ -222,19 +223,24 @@ export const SETTINGS = [
       "expanded"
     ],
     "default": "collapsed",
-    "local": true
+    "owner": "piweb",
+    "view": true
   },
   {
     "key": "detectInputDevice",
     "type": "switch",
     "default": true,
-    "local": true
+    "owner": "piweb",
+    "view": true
   },
   {
     "key": "readParentAgents",
     "type": "switch",
     "default": true,
-    "local": true
+    "owner": "piweb",
+    "workspaceOverride": true
   }
 ];
+// This schema describes the global settings form. Pi handles trusted project overrides itself.
+export const SETTINGS = definitions.map(spec => ({ owner: 'pi', ...spec }));
 export const SCHEMA = new Map(SETTINGS.map(s => [s.key, s]));

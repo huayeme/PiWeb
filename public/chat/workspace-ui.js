@@ -8,12 +8,13 @@ import { createSidebarShell } from './sidebar-shell.js';
 import { openWorkspacePicker } from './workspace-picker.js';
 
 export const PiWorkspaceUI = (() => {
-  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, appearance, onArchive, onSessionSettings, onSessionCompact, onSessionExport, status:setStatus, error:systemError}) {
+  function create({ui, request:chatFetch, data:appData, bridge:panelBridge, panelId:chatPanelId, capabilities, onArchive, onSessionSettings, onSessionCompact, onSessionExport, status:setStatus, error:systemError}) {
     const $ = selector => document.querySelector(selector);
     const {shortPath} = ui;
 
     let currentWorkspaceId = '';
     let lastDir = null;
+    const hiddenDirectories = new Set();
     const workspacePage = (id, sessionId) => {
       const url = new URL('/', location.origin);
       url.searchParams.set('workspace', id);
@@ -31,7 +32,7 @@ export const PiWorkspaceUI = (() => {
     function renderHistory(dialog, data) {
       const list = dialog.querySelector('.history-list');
       const rows = document.createDocumentFragment();
-      const sessions = data.dirs.flatMap(d => d.sessions || []).sort((a,b) => b.modified - a.modified);
+      const sessions = data.dirs.find(dir => dir.current)?.sessions || [];
       for (const session of sessions) rows.append(sessEl(session));
       if (!sessions.length) rows.append(document.createTextNode(t('history.noneArchived')));
       list.replaceChildren(rows);
@@ -85,7 +86,6 @@ export const PiWorkspaceUI = (() => {
       backdrop: $('#backdrop'),
       side: $('#side'),
       onCloseNav: closeSessionMenus,
-      appearance,
     });
     const sessEl = createSessionRowBuilder({
       ui,
@@ -283,7 +283,7 @@ export const PiWorkspaceUI = (() => {
     }
 
     function openDirDialog(trigger) {
-      openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger });
+      openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger, hiddenDirectories });
     }
 
     return {refresh:refreshSessions, refreshHistory, row:sessEl, closeNav, openSession};
