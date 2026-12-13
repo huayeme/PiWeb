@@ -229,6 +229,13 @@ test('state stores cache reads and appearance always reads the configuration fil
   const copy = account.read();
   copy.name = 'Mutated';
   assert.equal(account.read().name, 'Alice');
+  assert.deepEqual(account.read(), {name:'Alice',avatar:'',hidden:false});
+  const profile = {name:'林夏',avatar:'data:image/png;base64,YQ==',hidden:true};
+  assert.deepEqual(account.write({...profile,name:' 林夏 '}), profile);
+  assert.throws(() => account.write({...profile,avatar:'data:image/svg+xml;base64,YQ=='}), {status:400});
+  assert.throws(() => account.write({...profile,name:' '.repeat(25)}), {status:400});
+  assert.throws(() => account.write({...profile,hidden:'true'}), {status:400});
+  assert.deepEqual(createAccountStore(dir).read(), profile);
 
   const appearance = createAppearanceStore(dir);
   await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({theme:'dark'}));

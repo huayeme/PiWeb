@@ -95,7 +95,8 @@ const composer = createChatComposer({stream, input, sendBtn, session:sessionView
   outboxKey:'pi-chat-outbox:v2',
   data:appData, dataScope, capabilities:chatTransport.capabilities, mentions:chatTransport.mentions, panels, messages, randomId,
   actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query),
-    openSettings:() => $("#settings").click(), newSession:() => newSession(), loadModels:() => loadModels()},
+    openSettings:() => $("#settings").click(), newSession:() => newSession(),
+    loadModels:() => Promise.all([loadModels(), refreshViewPreferences()])},
 });
 const historyView = createChatHistory({chat, stream, sendBtn, session:sessionView, appData, chatPanelId, messages,
   viewActions:{observeSnapshot, selectSnapshot, afterMessages, status:setStatus, refreshSessions,
@@ -111,15 +112,26 @@ const modelPicker = createModelPicker({
 });
 const {open:openMenu, close:closeMenu, load:loadModels, applySelectedModel} = modelPicker;
 
-function applyViewPreferences(values) {
+function applyViewPreferences({values, effectiveImageAutoResize}) {
   updateInputDeviceSetting(values?.detectInputDevice);
   updateThinkingVisibility(values?.showThinking);
   updateToolPanelDefault(values?.toolPanelDefault);
+  composer.updateImageAutoResize(effectiveImageAutoResize ?? values?.imageAutoResize);
 }
 
-appData.read('settings').then(data => {
-  if (!data.error) applyViewPreferences(data.values);
-}).catch(() => {});
+function loadViewPreferences() {
+  const workspaceId = view.workspaceId;
+  const revision = appData.revision('settings');
+  return appData.read('settings', {scope:workspaceId ?? ''}).then(data => {
+    if (view.workspaceId === workspaceId && revision === appData.revision('settings')) applyViewPreferences(data);
+  }).catch(() => {});
+}
+
+function refreshViewPreferences() {
+  appData.invalidate(['settings']);
+  return loadViewPreferences();
+}
+void loadViewPreferences();
 
 function setArchivedView(archived) {
   view.setArchived(archived);
@@ -182,7 +194,8 @@ function setSteering(steer, runId) {
 const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appData,
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus,
   onArchive:(id,value)=>{if(id===view.id)setArchivedView(value);},
-  onTrustChange:loadCommands, listDrafts:composer.listDrafts, currentSession:() => view.id,
+  onTrustChange:() => Promise.all([loadCommands(), refreshViewPreferences()]),
+  listDrafts:composer.listDrafts, currentSession:() => view.id,
   currentWorkspaceId:() => view.workspaceId, recoverableDrafts:composer.recoverableDrafts, recoverDraft:composer.recoverDraft, createSession,
 });
 const closeNav = workspaceUI.closeNav;
@@ -207,7 +220,10 @@ function selectSnapshot(snapshot) {
   setArchivedView(snapshot.archived);
   modelPicker.snapshot(snapshot);
   applyThinkingLevel(snapshot);
-  if (workspaceChanged) void settingsUI.refreshAgent();
+  if (workspaceChanged) {
+    void loadViewPreferences();
+    void settingsUI.refreshAgent();
+  }
   void loadCommands().then(settingsUI.refreshAgent);
 }
 
@@ -248,6 +264,7 @@ const chatEvents = createChatEvents({
   reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
   applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel,
   refreshAgentSettings: () => settingsUI.refreshAgent(),
+  refreshViewPreferences,
   handleAuth:event => {
     accountsUI.handleEvent(event);
     if (event.type === 'done') settingsUI.refreshModels();
@@ -274,6 +291,11 @@ const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setSt
   reload:loadState, reloadModels:() => { appData.invalidate(['models']); return loadModels(); },
 });
 const settingsUI = PiSettingsUI.create({ui:PiUI, appearance, request:chatFetch, accounts:accountsUI,
+  onPreferences:(data, workspaceId) => {
+    appData.invalidate(['settings']);
+    if (workspaceId === view.workspaceId) applyViewPreferences(data);
+    else void loadViewPreferences();
+  },
   currentWorkspaceId:() => view.workspaceId, status:setStatus, onLogout:composer.clearDrafts});
 
 mountGlobalSearch({

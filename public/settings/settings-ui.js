@@ -1,5 +1,6 @@
 import { createChatPreferences } from './chat-preferences.js';
 import { createAgentSettings } from './agent-settings.js';
+import { createAccountSettings } from './account-settings.js';
 import { PiCustomProviders } from './custom-providers.js';
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
@@ -8,12 +9,20 @@ import { openPasswordSettings } from './site-security-settings.js';
 import { createUpdateSettings } from './update-settings.js';
 
 export const PiSettingsUI = {
-  create({ ui, request, accounts, status, appearance, onLogout, currentWorkspaceId = () => null }) {
+  create({ ui, request, accounts, status, appearance, onLogout, onPreferences = (_result, _workspaceId) => {}, currentWorkspaceId = () => null }) {
     const { button, field, group, section } = ui.components;
     const { icons } = ui;
     const trigger = document.getElementById('settings');
     const agentSettings = createAgentSettings({ ui, request, status, currentWorkspaceId });
+    const profile = createAccountSettings({ ui, request });
     let shell, closePassword, preferences;
+    let preferenceQueue = Promise.resolve();
+
+    function queuePreference(operation) {
+      const result = preferenceQueue.then(operation);
+      preferenceQueue = result.catch(() => {});
+      return result;
+    }
 
     function close() {
       if (closePassword?.() === false) return;
@@ -42,15 +51,15 @@ export const PiSettingsUI = {
       const updateSettings = createUpdateSettings({ ui, request });
       const updates = section(t('settings.release'));
       updates.append(group(updateSettings.element));
-      preferences = createChatPreferences({ ui, request, status, appearance });
+      preferences = createChatPreferences({ ui, request, status, appearance, onPreferences, currentWorkspaceId, queuePreference });
       const customProviders = PiCustomProviders.create({
         ui, request,
         reloadModels: () => Promise.all([accounts.refreshChat(), preferences?.refreshModels()]),
       });
 
       const categories = [
-        { id: 'accounts', name: t('settings.accounts'), icon: icons.user, sections: [providers, customProviders.section, preferences.defaultModel] },
-        { id: 'agent', name: t('agentSettings.title'), icon: icons.ai, sections: agentSettings.sections },
+        { id: 'accounts', name: t('settings.accounts'), icon: icons.user, sections: [profile.section, providers, customProviders.section, preferences.defaultModel] },
+        { id: 'agent', name: t('agentSettings.title'), icon: icons.ai, sections: [...agentSettings.sections, preferences.projectContext] },
         { id: 'appearance', name: t('settings.appearance'), icon: icons.systemTheme, sections: preferences.appearanceSections },
         { id: 'security', name: t('site.security'), icon: icons.shieldCheck, sections: [security] },
         { id: 'updates', name: t('update.title'), icon: icons.download, sections: [updates] },
@@ -58,7 +67,10 @@ export const PiSettingsUI = {
       shell = createSettingsShell({
         ui, title: t('settings.title'), className: 'system-settings', onClose: close, categories,
         fallback: () => trigger,
-        onCategoryChange: id => agentSettings.setVisible(id === 'agent'),
+        onCategoryChange: id => {
+          agentSettings.setVisible(id === 'agent');
+          if (id === 'accounts') void profile.load();
+        },
       });
       shell.open(category);
       accounts.append(providers);

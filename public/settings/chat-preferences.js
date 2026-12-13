@@ -1,8 +1,9 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { closeSelect } from '../core/select.js';
 import { t } from '../../shared/i18n.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 
-export function createChatPreferences({ ui, request, status, appearance }) {
+export function createChatPreferences({ ui, request, status, appearance, onPreferences, currentWorkspaceId, queuePreference }) {
   const { button, field, group, section, select } = ui.components;
   const { element, enhanceSelect, syncSelects } = ui;
   const endpoint = '/api/settings/default-model';
@@ -23,8 +24,34 @@ export function createChatPreferences({ ui, request, status, appearance }) {
   feedback.append(failure, retry);
   feedback.hidden = true;
   model.item.append(feedback);
-  const defaultModel = section(modelLabel);
-  defaultModel.append(group(model.item));
+  const defaultModel = section(t('settings.newChatDefaults'));
+  const modelRows = group(model.item);
+  defaultModel.append(modelRows);
+
+  let siteRead;
+  const site = {
+    ready() {
+      siteRead ??= queuePreference(() => request('/api/settings', {cache:'no-store'})
+        .then(response => expectApiJson(response, {validate:data => !!data.values}))
+        .then(data => data.values, error => {
+          if (defaultModel.isConnected) status('error', error.message);
+          return null;
+        }));
+      return siteRead;
+    },
+    save(patch) {
+      return queuePreference(async () => {
+        const workspaceId = currentWorkspaceId();
+        const response = await request('/api/settings', {
+          method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(patch),
+        });
+        const result = await expectApiJson(response, {validate:data => !!data.values});
+        siteRead = Promise.resolve(result.values);
+        onPreferences(result, workspaceId);
+        return result.values;
+      });
+    },
+  };
 
   let version = 0, savingModel = false, availableModels = [];
   async function refreshModels() {
@@ -98,7 +125,7 @@ export function createChatPreferences({ ui, request, status, appearance }) {
     }
   };
 
-  function preference(label, key, options = null) {
+  function preference(label, key, options = null, store = appearance) {
     const toggle = !options;
     const entry = toggle ? ui.components.switch(label) : null;
     const input = entry?.input ?? select({
@@ -109,11 +136,11 @@ export function createChatPreferences({ ui, request, status, appearance }) {
     const { item } = field(label, { inline: true, control });
     const focusControl = toggle ? input : enhanceSelect(input);
 
-    void appearance.ready().then(values => {
-      if (!item.isConnected) return;
+    void store.ready().then(values => {
+      if (!values || !item.isConnected) return;
       function show(value) {
         if (toggle) input.checked = value;
-        else input.value = value;
+        else input.value = value ?? '';
         syncSelects(item);
       }
       let saved = values[key];
@@ -124,7 +151,7 @@ export function createChatPreferences({ ui, request, status, appearance }) {
         const returnFocus = toggle ? document.activeElement === input : focusControl.getAttribute('aria-expanded') === 'true';
         input.disabled = true;
         try {
-          const next = await appearance.save({ [key]: toggle ? input.checked : input.value });
+          const next = await store.save({ [key]: toggle ? input.checked : input.value || null });
           saved = next[key];
         } catch (error) {
           status('error', error.message);
@@ -137,6 +164,13 @@ export function createChatPreferences({ ui, request, status, appearance }) {
     });
     return item;
   }
+
+  const thinking = preference(t('settings.defaultThinkingLevel.label'), 'defaultThinkingLevel', [
+    ['', t('resources.inherit')],
+    ...PiChatRules.thinkingLevels.map(level =>
+      [level, t('settings.defaultThinkingLevel.labels.' + level)]),
+  ], site);
+  modelRows.append(thinking);
 
   function chatStylePreference() {
     const label = t('appearance.chatStyle');
@@ -195,9 +229,23 @@ export function createChatPreferences({ ui, request, status, appearance }) {
     preference(t('settings.textSize'), 'textSize', [
       ['standard', t('settings.standard')], ['large', t('settings.large')],
     ]),
+    preference(t('settings.showThinking.label'), 'showThinking', null, site),
+    preference(t('settings.toolPanelDefault.label'), 'toolPanelDefault', [
+      ['collapsed', t('settings.toolPanelDefault.labels.collapsed')],
+      ['expanded', t('settings.toolPanelDefault.labels.expanded')],
+    ], site),
   ));
   const input = section(t('settings.input'));
-  input.append(group(preference(t('settings.showVoice'), 'showVoice')));
+  input.append(group(
+    preference(t('settings.showVoice'), 'showVoice'),
+    preference(t('settings.detectInputDevice.label'), 'detectInputDevice', null, site),
+  ));
+  const images = section(t('settings.images'));
+  images.append(group(preference(t('settings.images.autoResize.label'), 'imageAutoResize', null, site)));
+  images.append(element('p', 'set-note settings-appearance-note', t('settings.images.autoResize.hint')));
+  const projectContext = section(t('settings.projectContext'));
+  projectContext.append(group(preference(t('settings.readParentAgents.label'), 'readParentAgents', null, site)));
+  projectContext.append(element('p', 'set-note settings-appearance-note', t('settings.readParentAgents.hint')));
   const scope = element('p', 'set-note settings-appearance-note', t('settings.allDevices'));
-  return { defaultModel, appearanceSections: [display, input, scope], refreshModels };
+  return { defaultModel, projectContext, appearanceSections: [display, input, images, scope], refreshModels };
 }

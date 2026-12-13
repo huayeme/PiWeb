@@ -47,8 +47,11 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
       });
     }
     if (url.pathname === '/api/account') {
-      if (req.method !== 'GET') return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET'});
-      return use('account', res, () => json(res, account.read()));
+      return use('account', res, async () => {
+        if (req.method === 'GET') return json(res, account.read());
+        if (req.method === 'POST') return json(res, account.write(await readJson(req, {limit:2 * 1024 * 1024})));
+        return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET, POST'});
+      });
     }
     if (url.pathname === '/api/voice') {
       return use("voice", res, async () => {

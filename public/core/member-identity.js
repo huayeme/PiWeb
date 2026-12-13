@@ -16,12 +16,12 @@ export const PiUserMember = (() => {
       if (!image) {
         image = document.createElement('img');
         image.dataset.memberAvatar = 'true';
-        image.alt = member.name;
         image.className = 'avatar-picture';
         image.onload = () => who.classList.add('avatar-ready');
         image.onerror = () => who.classList.remove('avatar-ready');
         who.prepend(image);
       }
+      image.alt = member.name;
       if (image.getAttribute('src') !== member.avatar) image.src = member.avatar;
     }
     who.parentElement?.querySelector('.body > .speaker-name[data-human-member]')?.remove();

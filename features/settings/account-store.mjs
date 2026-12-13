@@ -26,5 +26,17 @@ export function createAccountStore(directory, { onError = null } = {}) {
     read() {
       return { ...store.read() };
     },
+    write(input) {
+      const next = {
+        name: typeof input?.name === 'string' ? input.name.trim() : '',
+        avatar: input?.avatar === undefined ? '' : input.avatar,
+        hidden: input?.hidden === undefined ? false : input.hidden,
+      };
+      if (!validUserMember(next)) {
+        throw Object.assign(new Error(t('account.invalidProfile')), {status:400});
+      }
+      store.write(next);
+      return next;
+    },
   };
 }

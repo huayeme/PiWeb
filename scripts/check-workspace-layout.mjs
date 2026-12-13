@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createStaticFileHandler } from '../core/static-files.mjs';
 import { createAppearanceStore } from '../features/settings/appearance-store.mjs';
+import { createAccountStore } from '../features/settings/account-store.mjs';
 
 const origin = 'http://piweb.test';
 const publicDir = new URL('../public/', import.meta.url);
@@ -56,6 +57,10 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     let workspaceName = 'PiWeb';
     let trustOverride = null;
     let currentSession = 'recent';
+    let parentOverride = null;
+    let promptReads = 0;
+    let promptRevision = 'fixture-prompt-initial';
+    let promptContent = '已有项目说明';
     window.workspaceWrites = [];
     Object.defineProperty(navigator, 'clipboard', {value:{
       async writeText(value) { window.copiedWorkspacePath = value; },
@@ -94,6 +99,36 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
           return options?.method === 'POST'
             ? Response.json({ok:true, archived:2, skipped:1})
             : Response.json({total:2, skipped:1, revision:'fixture-revision'});
+        }
+        if (pathname === '/api/workspace/project-prompt') {
+          if (options?.method === 'POST') {
+            if (payload.content === '我的冲突编辑') {
+              promptRevision = 'fixture-prompt-external';
+              promptContent = '磁盘最新说明';
+              return Response.json({error:'项目文件在编辑期间已修改。请重新读取后再保存。'}, {status:409});
+            }
+            if (payload.revision !== promptRevision) return Response.json({error:'Unexpected project revision'}, {status:409});
+            promptContent = payload.content;
+            promptRevision = 'fixture-prompt-saved';
+          } else if (++promptReads === 1) {
+            return Response.json({error:'临时读取失败'}, {status:503});
+          }
+          const editPath = cwd + '/CLAUDE.md';
+          const sources = [{path:editPath, scope:'project'}];
+          if (parentOverride !== false) sources.unshift({path:'/fixture/AGENTS.md', scope:'parent'});
+          return Response.json({ok:true, content:promptContent, editPath, revision:promptRevision, exists:true, sources});
+        }
+        if (pathname === '/api/workspace/settings') {
+          if (options?.method === 'POST') parentOverride = payload.readParentAgents;
+          else if (!window.promptPreferenceReadStarted) {
+            window.promptPreferenceReadStarted = true;
+            await new Promise(resolve => options.signal.addEventListener('abort', () => {
+              window.promptPreferenceReadAborted = true;
+              resolve(undefined);
+            }, {once:true}));
+          }
+          return Response.json({ok:true, readParentAgents:parentOverride !== false,
+            readParentAgentsDefault:true, readParentAgentsOverride:parentOverride});
         }
         return Response.json({error:'Unexpected workspace request'}, {status:404});
       },
@@ -347,7 +382,14 @@ test('deployed fonts render chat, input and settings while chat style survives a
   const openAppearance = async () => {
     if (page.viewportSize().width < 761 && await page.locator('#nav').getAttribute('aria-expanded') !== 'true') await page.locator('#nav').click();
     await trigger.click();
-    await settings.getByRole('button',{name:'外观与输入',exact:true}).click();
+    const category = settings.getByRole('button',{name:'外观与输入',exact:true});
+    assert.deepEqual(await typography(category), {size:'13px',weight:'400'});
+    if (page.viewportSize().width < 761) {
+      await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
+      assert.deepEqual(await typography(category), {size:'14.625px',weight:'400'});
+      await page.evaluate(() => { document.documentElement.dataset.textSize = 'standard'; });
+    }
+    await category.click();
     return settings.getByRole('radiogroup',{name:'聊天样式',exact:true});
   };
   const style = await openAppearance();
@@ -357,8 +399,9 @@ test('deployed fonts render chat, input and settings while chat style survives a
   await page.evaluate(() => document.fonts.ready);
   await usingFonts('.settings-sheet .sheet-title', cjk);
   await usingFonts('.settings-sheet .settings-nav-item[aria-current="page"] .settings-nav-label', cjk);
+  assert.ok((await fontsFor('.settings-sheet .settings-nav-item[aria-current="page"] .settings-nav-label'))
+    .some(font => font.isCustomFont && font.postScriptName === 'HarmonyOS_Sans_SC'));
   assert.deepEqual(await typography(settings.locator('.sheet-title')), {size:'17px',weight:'600'});
-  assert.deepEqual(await typography(settings.getByRole('button',{name:'外观与输入',exact:true})), {size:'13px',weight:'500'});
   for (const file of [
     'inter-latin-wght-normal.woff2', 'jetbrains-mono-latin-wght-normal.woff2',
     'HarmonyOS_Sans_SC_Regular.woff2', 'HarmonyOS_Sans_SC_Medium.woff2', 'HarmonyOS_Sans_SC_Bold.woff2',
@@ -533,7 +576,7 @@ for (const [mode, viewport, isMobile, theme] of [
     const workspaceBody = workspaceDialog.locator('.sheet-body');
     const generalCategory = workspaceNav.getByRole('button', {name:'常规', exact:true});
     const trustCategory = workspaceNav.getByRole('button', {name:'项目信任', exact:true});
-    assert.deepEqual(await workspaceNav.getByRole('button').allTextContents(), ['常规','项目信任']);
+    assert.deepEqual(await workspaceNav.getByRole('button').allTextContents(), ['常规','项目提示词','项目信任']);
     assert.equal(await workspaceBody.isVisible(), !isMobile);
     if (isMobile) {
       await activate(generalCategory);
@@ -548,7 +591,6 @@ for (const [mode, viewport, isMobile, theme] of [
     await workspaceDialog.getByRole('heading', {name:'基本信息', exact:true}).waitFor();
     const general = workspaceDialog.locator('.workspace-general');
     assert.ok((await general.textContent()).includes(cwd));
-    assert.match(await workspaceDialog.locator('.workspace-project-instructions').textContent(), /AGENTS\.md/);
     await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
     await activate(general.locator('.workspace-copy'));
     assert.equal(await page.evaluate(() => window.copiedWorkspacePath), cwd);
@@ -653,6 +695,78 @@ for (const [mode, viewport, isMobile, theme] of [
   });
 }
 
+for (const [width, mobile] of [[320, true], [1280, false]]) {
+  test(`workspace project prompt retries, preserves conflicts and protects edits at ${width}px`, {timeout:20000}, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport:{width,height:760}, isMobile:mobile, hasTouch:mobile, reducedMotion:'reduce'});
+    page.setDefaultTimeout(5000);
+    const activate = locator => mobile ? locator.tap() : locator.click();
+    await loadWorkspace(page, mobile ? 'dark' : 'light');
+    if (mobile) await activate(page.locator('#nav'));
+    const trigger = page.getByRole('button', {name:'工作区设置',exact:true});
+    const settings = page.getByRole('dialog', {name:'工作区设置',exact:true});
+    const category = settings.getByRole('navigation').getByRole('button', {name:'项目提示词',exact:true});
+    const close = settings.getByRole('button', {name:'关闭',exact:true});
+    const editor = settings.getByRole('textbox', {name:'项目提示词',exact:true});
+    const save = settings.getByRole('button', {name:'保存项目文件',exact:true});
+    const discard = page.getByRole('dialog', {name:'放弃提示词修改？',exact:true});
+
+    await activate(trigger);
+    await activate(category);
+    await page.waitForFunction(() => window.promptPreferenceReadStarted);
+    await settings.getByRole('alert').filter({hasText:'临时读取失败'}).waitFor();
+    await activate(settings.locator('.workspace-prompt').getByRole('button', {name:'重试',exact:true}));
+    await editor.waitFor();
+    await activate(close);
+    await settings.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(() => window.promptPreferenceReadAborted), true);
+    assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+
+    await activate(trigger);
+    await activate(category);
+    await editor.waitFor();
+    assert.equal(await editor.inputValue(), '已有项目说明');
+    assert.equal(await settings.locator('.workspace-prompt-form .workspace-prompt-path').textContent(), cwd + '/CLAUDE.md');
+    await assertFits(settings.locator('.sheet-body'), width);
+    await editor.fill('我的冲突编辑');
+    const inheritance = settings.locator('.workspace-prompt-inheritance');
+    await activate(inheritance.getByRole('button', {name:'读取上级目录说明',exact:true}));
+    await activate(page.getByRole('option', {name:'关闭',exact:true}));
+    await inheritance.getByText('当前为关闭，全局默认为开启。', {exact:true}).waitFor();
+    await inheritance.getByText('/fixture/AGENTS.md', {exact:true}).waitFor({state:'hidden'});
+    assert.equal(await editor.inputValue(), '我的冲突编辑');
+    await activate(save);
+    await settings.getByRole('alert').filter({hasText:'项目文件在编辑期间已修改'}).waitFor();
+    assert.equal(await editor.inputValue(), '我的冲突编辑');
+    await activate(close);
+    await activate(discard.getByRole('button', {name:'取消',exact:true}));
+    assert.equal(await editor.inputValue(), '我的冲突编辑');
+    await activate(settings.getByRole('button', {name:'重新读取项目文件',exact:true}));
+    await activate(discard.getByRole('button', {name:'放弃修改',exact:true}));
+    await page.waitForFunction(() => document.querySelector('.workspace-prompt textarea').value === '磁盘最新说明');
+    await editor.fill('解决冲突后保存');
+    await activate(save);
+    await settings.getByText('项目文件已保存，从下一条消息起生效。', {exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
+      pathname:'/api/workspace/project-prompt', queryWorkspace:workspaceId,
+      payload:{action:'save', revision:'fixture-prompt-external', content:'解决冲突后保存'},
+    });
+
+    const leave = mobile ? settings.locator('.settings-back') : settings.getByRole('button', {name:'常规',exact:true});
+    await editor.fill('将要放弃的说明');
+    await activate(leave);
+    await activate(discard.getByRole('button', {name:'取消',exact:true}));
+    assert.equal(await editor.inputValue(), '将要放弃的说明');
+    await activate(leave);
+    await activate(discard.getByRole('button', {name:'放弃修改',exact:true}));
+    await editor.waitFor({state:'hidden'});
+    await activate(category);
+    await editor.waitFor();
+    assert.equal(await editor.inputValue(), '解决冲突后保存');
+  });
+}
+
 test('system settings categories, writes and focus work across viewports and themes', {timeout:30000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -677,7 +791,12 @@ test('system settings categories, writes and focus work across viewports and the
       const {PiSettingsUI} = await import('/settings/settings-ui.js');
       let current = defaults[0];
       let appearanceValues = {theme, style:'bubble', textSize:'standard', showVoice:true};
+      let preferences = {
+        showThinking:true, toolPanelDefault:'collapsed', detectInputDevice:true,
+        readParentAgents:true, imageAutoResize:true, defaultThinkingLevel:null,
+      };
       window.settingsWrites = [];
+      window.appliedPreferences = [];
       const request = async (path, options) => {
         if (path === '/api/auth') return Response.json({providers:[
           {id:'fixture',name:provider,apiKey:true,status:{configured:true,stored:true,type:'api_key',source:'stored'}},
@@ -690,6 +809,15 @@ test('system settings categories, writes and focus work across viewports and the
             return Response.json({ok:true});
           }
           return Response.json({current,models:defaults});
+        }
+        if (path === '/api/settings') {
+          if (options?.method === 'POST') {
+            const patch = JSON.parse(options.body);
+            if ('showThinking' in patch) await new Promise(resolve => setTimeout(resolve, 100));
+            window.settingsWrites.push(patch);
+            preferences = {...preferences,...patch};
+          }
+          return Response.json({values:preferences,effectiveImageAutoResize:preferences.imageAutoResize});
         }
         if (path === '/api/custom-providers') return Response.json({providers:[]});
         if (path === '/api/updates') return Response.json({version:'0.2.1',canInstall:true});
@@ -708,7 +836,8 @@ test('system settings categories, writes and focus work across viewports and the
       };
       const status = () => {};
       const accounts = PiAccountsUI.create({ui:PiUI, request, status});
-      const settings = PiSettingsUI.create({ui:PiUI, request, accounts, status, appearance});
+      const settings = PiSettingsUI.create({ui:PiUI, request, accounts, status, appearance,
+        onPreferences:result => window.appliedPreferences.push(result.values)});
       window.openFixtureSettings = settings.open;
     }, {theme, provider, defaults});
     if (mobile) await page.locator('#nav').tap();
@@ -749,6 +878,12 @@ test('system settings categories, writes and focus work across viewports and the
     await modelMenu.getByRole('option', {name:'fixture / ' + modelName,exact:true}).click();
     await model.getByText('fixture / ' + modelName, {exact:true}).waitFor();
     await assertFits(sheetBody, width);
+    const thinking = settings.getByRole('button', {name:'默认思考级别',exact:true});
+    await thinking.click();
+    await settings.getByRole('option', {name:'低',exact:true}).click();
+    await thinking.getByText('低', {exact:true}).waitFor();
+    await thinking.click();
+    await settings.getByRole('option', {name:'跟随 Pi',exact:true}).click();
 
     const add = settings.getByRole('button', {name:'添加',exact:true});
     await add.click();
@@ -779,11 +914,28 @@ test('system settings categories, writes and focus work across viewports and the
     assert.equal(await voice.isChecked(), true);
     await voice.click();
     assert.equal(await voice.isChecked(), false);
+    await settings.getByRole('switch', {name:'显示思考过程',exact:true}).click();
+    await settings.getByRole('switch', {name:'手机和平板上按回车换行',exact:true}).click();
+    await settings.getByRole('switch', {name:'自动缩放图片',exact:true}).click();
+    await settings.getByRole('button', {name:'工具面板',exact:true}).click();
+    await settings.getByRole('option', {name:'默认展开',exact:true}).click();
+    await page.waitForFunction(() => window.appliedPreferences.at(-1)?.toolPanelDefault === 'expanded');
+    const applied = await page.evaluate(() => window.appliedPreferences.at(-1));
+    assert.deepEqual(applied, {
+      showThinking:false, toolPanelDefault:'expanded', detectInputDevice:false,
+      readParentAgents:true, imageAutoResize:false, defaultThinkingLevel:null,
+    });
     assert.deepEqual(await page.evaluate(() => window.settingsWrites), [
       {provider:'fixture',id:'second'},
+      {defaultThinkingLevel:'low'},
+      {defaultThinkingLevel:null},
       {theme:nextTheme},
       {style:'bare'},
       {showVoice:false},
+      {showThinking:false},
+      {detectInputDevice:false},
+      {imageAutoResize:false},
+      {toolPanelDefault:'expanded'},
     ]);
     if (mobile) {
       await back.click();
@@ -887,6 +1039,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
         '/api/auth':{providers:[]},
         '/api/custom-providers':{providers:[]},
         '/api/settings/default-model':{models:[],current:null},
+        '/api/settings':{values:{readParentAgents:true}},
         '/api/updates':{version:'0.2.1',canInstall:true},
       };
       if (pathname.startsWith('/api/')) return route.fulfill({json:responses[pathname] || {}});
@@ -914,7 +1067,8 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     const read = detail.getByRole('switch', {name:'read',exact:true});
     await read.waitFor();
     assert.deepEqual(reads, [workspaceId,workspaceId]);
-    assert.deepEqual(await detail.getByRole('heading').allTextContents(), ['内置工具','扩展','技能']);
+    assert.deepEqual(await detail.getByRole('heading').allTextContents(), ['内置工具','扩展','技能','项目说明']);
+    assert.equal(await detail.getByRole('switch', {name:'读取上级目录说明',exact:true}).isChecked(), true);
     assert.deepEqual(await detail.locator('code').allTextContents(), agentData.tools.map(item => item.name));
     await detail.getByText('读取文件内容', {exact:true}).waitFor();
     const extensionRow = detail.locator('.agent-setting-row').filter({hasText:extensionName});
@@ -1002,6 +1156,152 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
 }
 
 for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
+  test(`the account profile saves names and avatars and handles failures at ${width}px`, {timeout:30000}, async t => {
+    const temporary = await mkdtemp(join(tmpdir(), 'piweb-account-layout-'));
+    t.after(() => rm(temporary, {recursive:true,force:true}));
+    await writeFile(join(temporary, 'account.json'), JSON.stringify({name:'旧名称'}));
+    const store = createAccountStore(temporary);
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const mobile = width < 761;
+    const page = await browser.newPage({
+      viewport:{width,height:mobile ? 680 : 820}, isMobile:mobile, hasTouch:mobile,
+      colorScheme:theme, reducedMotion:'reduce',
+    });
+    page.setDefaultTimeout(5000);
+    await installChatEvents(page);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const shell = (await readFile(new URL('index.html', publicDir), 'utf8'))
+      .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
+    const snapshot = {sessionId:'profile',workspaceId,streaming:false,serverEpoch:'fixture',sequence:1,history:{hasMore:false},
+      messages:[{role:'user',entryId:'question',timestamp:Date.now(),content:[{type:'text',text:'查看聊天头像'}]}]};
+    const allowAvatar = Promise.withResolvers();
+    t.after(() => allowAvatar.resolve());
+    let holdAvatar = true;
+    await page.route(`${origin}/**`, async route => {
+      const {pathname} = new URL(route.request().url());
+      if (pathname === '/') return route.fulfill({contentType:'text/html',body:shell});
+      if (pathname === '/api/account') {
+        if (route.request().method() === 'GET') return route.fulfill({json:store.read()});
+        const profile = route.request().postDataJSON();
+        if (profile.name === '保存失败的名称') {
+          return route.fulfill({status:409,json:{error:'个人资料暂时无法保存。'}});
+        }
+        if (holdAvatar && profile.avatar) {
+          holdAvatar = false;
+          await allowAvatar.promise;
+        }
+        return route.fulfill({json:store.write(profile)});
+      }
+      const responses = {
+        '/api/state':snapshot,
+        '/api/settings':{values:{showThinking:true,toolPanelDefault:'collapsed',detectInputDevice:true,
+          defaultThinkingLevel:null,imageAutoResize:true,readParentAgents:true}},
+        '/api/sessions':{titles:[],messages:[]},
+        '/api/dirs':{dirs:[{id:workspaceId,dir:cwd,label:'PiWeb',current:true,sessions:[]}],current:workspaceId},
+        '/api/models':{models:[]},
+        '/api/commands':{commands:[]},
+        '/api/auth':{providers:[]},
+        '/api/custom-providers':{providers:[]},
+        '/api/settings/default-model':{models:[],current:null},
+        '/api/updates':{version:'0.2.1',canInstall:true},
+      };
+      if (pathname.startsWith('/api/')) return route.fulfill({json:responses[pathname] || {}});
+      return fulfillAsset(route, pathname);
+    });
+    const sidebarName = page.locator('#sidebarAccountName');
+    const sidebarAvatar = page.locator('.sidebar-account-avatar .ui-avatar-image');
+    const sender = page.locator('.msg.user .who');
+    const settings = page.getByRole('dialog',{name:'系统设置',exact:true});
+    const openAccount = async () => {
+      if (mobile && await page.locator('#nav').getAttribute('aria-expanded') === 'false') await page.locator('#nav').tap();
+      await page.locator('#settings').click();
+      if (mobile) await settings.getByRole('button',{name:'账号与模型',exact:true}).click();
+      return settings.locator('.set-sec').filter({has:page.getByRole('heading',{name:'个人资料',exact:true})});
+    };
+    await page.goto(origin);
+    await page.locator('body:not(.app-booting)').waitFor();
+    assert.equal(await sidebarName.textContent(), '旧名称');
+    const profile = await openAccount();
+    const name = profile.getByRole('textbox',{name:'显示名称',exact:true});
+    const showAvatar = profile.getByRole('switch',{name:'在对话中显示头像',exact:true});
+    const picker = profile.locator('input[type="file"]');
+    const preview = profile.locator('.account-avatar-preview .ui-avatar-image');
+    const clear = profile.getByRole('button',{name:'移除头像',exact:true});
+    assert.equal(await name.inputValue(), '旧名称');
+    assert.equal(await showAvatar.isChecked(), true);
+    assert.equal(await clear.isDisabled(), true);
+    await assertFits(settings.locator('.sheet-body'), width);
+    if (mobile) {
+      await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
+      await assertFits(settings.locator('.sheet-body'), width);
+      await page.evaluate(() => { document.documentElement.dataset.textSize = 'standard'; });
+    }
+
+    await name.fill('保存失败的名称');
+    await name.press('Enter');
+    await page.getByText('个人资料暂时无法保存。',{exact:true}).waitFor();
+    assert.equal(await name.inputValue(), '旧名称');
+    assert.equal(await sidebarName.textContent(), '旧名称');
+    assert.equal(await name.evaluate(el => el === document.activeElement), true);
+    await name.fill(' 新名称林夏 ');
+    await name.press('Enter');
+    await sidebarName.filter({hasText:'新名称林夏'}).waitFor();
+    assert.equal(await sender.getAttribute('title'), '新名称林夏');
+    assert.equal(store.read().name, '新名称林夏');
+
+    await picker.setInputFiles({name:'wrong.txt',mimeType:'text/plain',buffer:Buffer.from('fixture')});
+    await page.getByText(/请选择 10 MiB 以内/).waitFor();
+    assert.equal(store.read().avatar, '');
+    const image = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 180;
+      canvas.height = 140;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#0071e3';
+      context.fillRect(0,0,180,140);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await picker.setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+    await preview.waitFor();
+    assert.equal(await preview.evaluate(el => el.naturalWidth), 128);
+    assert.equal(await sidebarAvatar.isVisible(), false, 'draft preview does not alter a saved avatar');
+    allowAvatar.resolve();
+    await sidebarAvatar.waitFor();
+    await sender.locator('img[data-member-avatar]').waitFor();
+    assert.equal(await sender.locator('img').getAttribute('alt'), '新名称林夏');
+    const savedAvatar = store.read().avatar;
+    assert.match(savedAvatar, /^data:image\/png;base64,/);
+
+    await showAvatar.click();
+    await sender.waitFor({state:'hidden'});
+    assert.equal(await sidebarAvatar.isVisible(), true);
+    assert.equal(store.read().hidden, true);
+    await page.reload();
+    await page.locator('body:not(.app-booting)').waitFor();
+    assert.equal(await sender.isVisible(), false);
+    await page.locator('#globalSearch').click();
+    const search = page.getByRole('dialog',{name:'全局搜索',exact:true});
+    await search.getByRole('combobox').fill('显示名称');
+    await search.getByRole('option',{name:/显示名称.*账号与模型/}).click();
+    await profile.waitFor();
+    assert.equal(await showAvatar.isChecked(), false);
+    assert.equal(await preview.getAttribute('src'), savedAvatar);
+    await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/account' && response.request().method() === 'POST'),
+      clear.click(),
+    ]);
+    await sidebarAvatar.waitFor({state:'hidden'});
+    assert.deepEqual(store.read(), {name:'新名称林夏', avatar:'', hidden:true});
+    assert.equal(await sidebarAvatar.isVisible(), false);
+    assert.equal(await profile.getByRole('button',{name:'选择头像',exact:true}).evaluate(el => el === document.activeElement), true);
+    await showAvatar.click();
+    await sender.waitFor();
+    assert.equal(await sender.locator('img').count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
   test(`custom provider editor and model refresh work at ${width}px`, {timeout:30000}, async t => {
     const browser = await chromium.launch();
     t.after(() => browser.close());
@@ -1064,6 +1364,8 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
         '/api/models':{models,current:builtin.id,currentProvider:builtin.provider},
         '/api/commands':{commands:[]},
         '/api/account':{name:'测试用户'},
+        '/api/settings':{values:{showThinking:true,toolPanelDefault:'collapsed',detectInputDevice:true,
+          defaultThinkingLevel:null,imageAutoResize:true,readParentAgents:true}},
         '/api/auth':{providers:[{id:builtin.provider,name:builtin.providerName,apiKey:true,
           status:{configured:true,stored:true,type:'api_key',source:'stored'}}]},
         '/api/appearance':{theme:'system',style:'bubble',textSize:'standard',showVoice:true},
@@ -1181,6 +1483,55 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     assert.deepEqual(errors, []);
   });
 }
+
+test('image attachments keep their bytes when resizing is off and retain transparency when resized', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:680},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (iPhone)'});
+  await loadWorkspace(page, 'light');
+  const image = await page.evaluate(async () => {
+    const {prepareImageAttachment} = await import('/chat/composer-attachments.js');
+    const {PiInputKeyboard} = await import('/core/input-keyboard.js');
+    const input = document.createElement('textarea');
+    const keyboard = PiInputKeyboard.create(input);
+    const enterDefault = keyboard.enterCreatesNewline();
+    keyboard.update(false);
+    const keyboardAfter = [keyboard.enterCreatesNewline(),input.enterKeyHint];
+    const canvas = document.createElement('canvas');
+    canvas.width = 1800;
+    canvas.height = 40;
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'red';
+    context.fillRect(400, 0, 1000, 40);
+    const file = new File([await new Promise(resolve => canvas.toBlob(resolve,'image/png'))], 'transparent.png', {type:'image/png'});
+    const signal = new AbortController().signal;
+    const resized = await prepareImageAttachment(file, true, signal);
+    const original = await prepareImageAttachment(file, false, signal);
+    const decode = async ({mimeType,data}) => {
+      const preview = new Image();
+      preview.src = `data:${mimeType};base64,${data}`;
+      await preview.decode();
+      const view = document.createElement('canvas');
+      view.width = preview.width; view.height = preview.height;
+      const target = view.getContext('2d');
+      target.drawImage(preview,0,0);
+      return {width:preview.width, alpha:target.getImageData(0,0,1,1).data[3], mimeType};
+    };
+    const originalBytes = new Uint8Array(await file.arrayBuffer());
+    const sameFile = Uint8Array.from(atob(original.data), byte => byte.charCodeAt(0));
+    return {
+      enterDefault, keyboardAfter,
+      original:await decode(original), resized:await decode(resized),
+      originalBytes:sameFile.length === originalBytes.length && sameFile.every((byte,index) => byte === originalBytes[index]),
+    };
+  });
+  assert.deepEqual(image, {
+    enterDefault:true, keyboardAfter:[false,'send'],
+    original:{width:1800,alpha:0,mimeType:'image/png'},
+    resized:{width:1568,alpha:0,mimeType:'image/png'},
+    originalBytes:true,
+  });
+});
 
 test('short assistant bubbles fit their content on phones', {timeout:20000}, t => checkBubbleWidth(t, 390, true));
 test('short assistant bubbles fit their content on desktops', {timeout:20000}, t => checkBubbleWidth(t, 1280, false));

@@ -158,4 +158,9 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
  #thinkingLevel,#model{padding-inline:var(--space-2)}
  #model .name{max-width:96px}
 }
+@container composerlayout (max-width:285px){
+ .composer-model #picker{min-width:2.65rem}
+ #thinkingLevel,#model{padding-inline:var(--space-1)}
+ #send,#steer{padding-inline:var(--space-3)}
+}
 @container chatpanel (max-width:560px){#input{font-size:var(--input-fs-mobile)}}

@@ -106,7 +106,7 @@ test('global routes return 405 with Allow header for unsupported methods on know
   const handled = await handle({ method: 'DELETE' }, {}, new URL('http://localhost/api/settings'));
   assert.notEqual(handled, false);
   assert.equal(captured.status, 405);
-  assert.equal(captured.headers.allow, 'GET');
+  assert.equal(captured.headers.allow, 'GET, POST');
   assert.ok(typeof captured.data.error === 'string' && captured.data.error.length > 0);
 
   const unknown = await handle({ method: 'GET' }, {}, new URL('http://localhost/api/nonexistent'));

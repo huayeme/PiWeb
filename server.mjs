@@ -12,6 +12,7 @@ import { createLogger, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createPiResources } from './features/workspace/pi-resources.mjs';
+import { createPromptSettings } from './features/settings/prompt-settings.mjs';
 import { createAgentSessionService } from './core/agent-session-service.mjs';
 import { readJson } from './core/request-json.mjs';
 import { createRuntimeRegistry } from './core/runtime-registry.mjs';
@@ -243,10 +244,17 @@ const globalRequest = createGlobalRequestHandler({
   json,
   readJson,
   piResources:agentSessions.resources,
+  projectPrompts:createPromptSettings({context:agentSessions.projectContext, agentDir:paths.agentDir}),
+  projectPreferences:agentSessions.projectPreferences,
   workspaces,
   providerAuth,
   sessionApi,
   settings:settingsManager,
+  effectiveImageAutoResize:cwd => {
+    const trusted = pi.projectTrust(cwd, paths.agentDir, agentSessions.resources.policy(cwd).trust);
+    return pi.imageAutoResize(cwd, paths.agentDir, trusted);
+  },
+  reloadImagePreferences:() => agentSessions.reloadResources(),
   panelOf,
 });
 

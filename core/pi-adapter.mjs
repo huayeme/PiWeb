@@ -235,8 +235,12 @@ export function createPiAdapter(health = createModuleHealth()) {
           input: [], contextWindow: 0, maxTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         };
       }
-      if (manager && draftThinking.has(manager) && !manager.getBranch().some(entry => entry.type === 'message' && ['user', 'assistant'].includes(entry.message.role))) {
-        options.thinkingLevel = draftThinking.get(manager);
+      const branch = manager?.getBranch();
+      if (options.thinkingLevel === undefined && branch && !branch.some(entry =>
+        entry.type === 'message' && ['user', 'assistant'].includes(entry.message.role))) {
+        // Pi only resumes thinking from the transcript after a message. Keep the level an open draft already received.
+        options.thinkingLevel = draftThinking.get(manager)
+          ?? branch.findLast(entry => entry.type === 'thinking_level_change')?.thinkingLevel;
       }
       if (settingsManager && options.tools === undefined && !options.noTools) {
         const modifiers = configuredToolModifiers(settingsManager);
@@ -296,6 +300,10 @@ export function createPiAdapter(health = createModuleHealth()) {
     invalidateResourceReports:resources.invalidateResourceReports,
     builtinTools() {
       return {names:[...toolNames()], defaults:[...toolSettings().DEFAULT_TOOL_NAMES]};
+    },
+    thinkingLevels: () => sdkModule('core/defaults.js').THINKING_LEVEL_OPTIONS,
+    imageAutoResize(cwd, agentDir, trusted) {
+      return kernel().SettingsManager.create(cwd, agentDir, {projectTrusted:trusted}).getImageAutoResize();
     },
     resolveDefaultTools(defaultTools) {
       const settings = kernel().SettingsManager.inMemory({defaultTools});

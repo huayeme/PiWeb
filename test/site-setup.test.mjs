@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 import { t as i18n } from '../shared/i18n.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -249,6 +250,168 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   assert.equal(prefs.global.skills[user.path], false);
   assert.deepEqual(prefs.workspaces[bId], {trust:true, extensions:{[project.path]:false}});
   assert.equal(prefs.workspaces[aId], undefined);
+}
+
+function testImage(width) {
+  const chunk = (name, content) => {
+    const tag = Buffer.from(name), header = Buffer.alloc(4), checksum = Buffer.alloc(4);
+    header.writeUInt32BE(content.length);
+    checksum.writeUInt32BE(crc32(content, crc32(tag)));
+    return Buffer.concat([header, tag, content, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(2, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc((4 * width + 1) * 2))), chunk('IEND', Buffer.alloc(0)),
+  ]).toString('base64');
+}
+
+async function checkConversationPreferences(t, request, {agent, workspace, aId, bId, waitForModel}) {
+  const settings = '/api/settings';
+  const before = {'x-chat-panel':'conversation-before'};
+  const after = {'x-chat-panel':'conversation-after'};
+  const project = {'x-chat-panel':'conversation-images'};
+  const json = async (path, workspaceId, headers, data) => {
+    const response = await request(workspaceRequest(path, workspaceId), {headers,data});
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    return JSON.parse(body);
+  };
+  const old = await json('/api/state', aId, before);
+  const nativeFile = join(agent, 'settings.json');
+  const nativeBefore = JSON.parse(await readFile(nativeFile, 'utf8'));
+  assert.notEqual(old.thinkingLevel, 'low');
+  assert.equal((await json(settings, aId, before, {defaultThinkingLevel:'low'})).values.defaultThinkingLevel, 'low');
+  const created = await json('/api/new', aId, after, {workspaceId:aId});
+  const fresh = await json('/api/state', aId, after);
+  assert.equal(fresh.sessionId, created.sessionId);
+  assert.equal(fresh.thinkingLevel, 'low');
+  assert.equal((await json('/api/state', aId, before)).thinkingLevel, old.thinkingLevel);
+  assert.equal((await json(settings, aId, after, {defaultThinkingLevel:null})).values.defaultThinkingLevel, null);
+  assert.deepEqual(JSON.parse(await readFile(nativeFile, 'utf8')), nativeBefore);
+
+  const projectSettings = join(workspace, '.pi', 'settings.json');
+  await mkdir(join(workspace, '.pi'), {recursive:true});
+  const previousProject = await readFile(projectSettings, 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  await writeFile(projectSettings, JSON.stringify({...JSON.parse(previousProject ?? '{}'), images:{autoResize:false}}));
+  t.after(async () => {
+    if (previousProject === null) await rm(projectSettings, {force:true});
+    else await writeFile(projectSettings, previousProject);
+  });
+  const setTrust = value => json('/api/workspace/pi-resources', bId, project, {action:'trust',value});
+  const image = {data:testImage(2100), mimeType:'image/png'};
+  const original = 'data:image/png;base64,' + image.data;
+  const imageAt = body => body.messages.filter(row => row.role === 'user').at(-1).content
+    .find(part => part.type === 'image_url').image_url.url;
+  const sendImage = (workspaceId, headers, check) => checkLocalReply(
+    waitForModel('/v1/chat/completions'),
+    () => json('/api/prompt', workspaceId, headers, {message:'Image resizing fixture', images:[image], requestId:randomUUID()}),
+    () => json('/api/state', workspaceId, headers),
+    body => check(imageAt(body)),
+  );
+  await json('/api/new', bId, project, {workspaceId:bId});
+  await setTrust(false);
+  assert.equal((await json(settings, bId, project)).effectiveImageAutoResize, true);
+  await sendImage(bId, project, actual => assert.notEqual(actual, original));
+
+  await setTrust(true);
+  const projectView = await json(settings, bId, project);
+  assert.equal(projectView.values.imageAutoResize, true);
+  assert.equal(projectView.effectiveImageAutoResize, false);
+  await sendImage(bId, project, actual => assert.equal(actual, original));
+
+  const disabled = await json(settings, aId, after, {imageAutoResize:false});
+  assert.equal(disabled.effectiveImageAutoResize, false);
+  await sendImage(aId, after, actual => assert.equal(actual, original));
+  assert.equal((await json('/api/state', aId, after)).thinkingLevel, 'low');
+  await json(settings, aId, after, {imageAutoResize:true});
+}
+
+async function checkProjectPromptRoutes(t, request, {dir, aId, waitForModel}) {
+  const parent = join(dir, 'project-prompt-fixture');
+  const workspace = join(parent, 'project');
+  const parentFile = join(parent, 'AGENTS.md');
+  const projectFile = join(workspace, 'CLAUDE.md');
+  const parentText = 'ParentPromptFixtureRule';
+  const projectText = 'UpdatedProjectPromptFixtureRule';
+  await mkdir(workspace, {recursive:true});
+  await writeFile(parentFile, parentText);
+  await writeFile(projectFile, 'Initial project fixture rule');
+  const opened = await request('/api/dirs/add', {data:{dir:workspace}});
+  assert.equal(opened.status, 200);
+  const {workspaceId} = await opened.json();
+  const headers = {'x-chat-panel':'project-prompt-test'};
+  const other = {'x-chat-panel':'project-prompt-other'};
+  const editor = workspaceRequest('/api/workspace/project-prompt', workspaceId);
+  const preferences = workspaceRequest('/api/workspace/settings', workspaceId);
+  const statePath = workspaceRequest('/api/state', workspaceId);
+  const expectJson = async (path, options = {}, status = 200) => {
+    const response = await request(path, {headers,...options});
+    const body = await response.text();
+    assert.equal(response.status, status, body);
+    return JSON.parse(body);
+  };
+  const {values} = await expectJson('/api/settings');
+  t.after(async () => {
+    await request('/api/settings', {data:{readParentAgents:values.readParentAgents}});
+  });
+  await expectJson(editor, {}, 404);
+  const state = await expectJson(statePath);
+  await expectJson(workspaceRequest('/api/state', aId), {headers:other});
+  await expectJson(editor, {headers:other}, 409);
+  await expectJson('/api/workspace/project-prompt', {}, 404);
+  const original = await expectJson(editor);
+  assert.equal(original.editPath, projectFile);
+  assert.equal(original.content, 'Initial project fixture rule');
+
+  const update = {action:'save', revision:original.revision, content:projectText};
+  await expectJson(editor, {data:update, csrf:false}, 403);
+  await expectJson(editor, {data:{...update, path:parentFile}}, 400);
+  await writeFile(projectFile, 'External editor update');
+  await expectJson(editor, {data:update}, 409);
+  assert.equal(await readFile(projectFile, 'utf8'), 'External editor update');
+  const latest = await expectJson(editor);
+  const saved = await expectJson(editor, {data:{...update,revision:latest.revision}});
+  assert.equal(saved.content, projectText);
+  assert.equal(await readFile(projectFile, 'utf8'), projectText);
+  assert.equal(existsSync(join(workspace, 'AGENTS.md')), false);
+
+  await expectJson('/api/settings', {data:{readParentAgents:false}});
+  assert.deepEqual(await expectJson(preferences), {
+    readParentAgents:false, readParentAgentsDefault:false, readParentAgentsOverride:null,
+  });
+  assert.equal((await expectJson(editor)).sources.some(item => item.path === parentFile), false);
+  await expectJson(preferences, {data:{readParentAgents:'on'}}, 400);
+  await expectJson(preferences, {data:{readParentAgents:true},headers:other}, 409);
+  await expectJson(preferences, {data:{readParentAgents:true}});
+  assert.equal((await expectJson(editor)).sources.some(item => item.path === parentFile && item.scope === 'parent'), true);
+
+  async function checkReply(parentIncluded) {
+    await checkLocalReply(waitForModel('/v1/chat/completions'),
+      () => request(workspaceRequest('/api/prompt', workspaceId), {
+        headers, data:{sessionId:state.sessionId, requestId:randomUUID(), message:'Check saved project instructions'},
+      }),
+      () => expectJson(statePath),
+      body => {
+        const messages = JSON.stringify(body.messages);
+        assert.ok(messages.includes(projectText));
+        assert.equal(messages.includes(parentText), parentIncluded);
+      });
+  }
+  await checkReply(true);
+  await expectJson(preferences, {data:{readParentAgents:null}});
+  assert.deepEqual(await expectJson(preferences), {
+    readParentAgents:false, readParentAgentsDefault:false, readParentAgentsOverride:null,
+  });
+  await checkReply(false);
+  assert.equal((await expectJson(statePath)).sessionId, state.sessionId);
 }
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -874,7 +1037,8 @@ for (const skip of [false, true]) {
     }));
     const modelsPath = join(agent, 'models.json');
     await writeFile(modelsPath, JSON.stringify({ providers: { fixture: {
-      baseUrl: `${provider}/v1`, api: 'openai-completions', authHeader: true, models: [{ id: 'fixture-model' }],
+      baseUrl: `${provider}/v1`, api: 'openai-completions', authHeader: true,
+      models: [{ id: 'fixture-model', reasoning:true, input:['text', 'image'] }],
     } } }));
 
     async function start({ secure = false, expectSetupCode = false } = {}) {
@@ -964,7 +1128,10 @@ for (const skip of [false, true]) {
     const settingsResponse = await request('/api/settings');
     assert.equal(settingsResponse.status, 200);
     const { values } = await settingsResponse.json();
-    assert.deepEqual(Object.keys(values).sort(), ['detectInputDevice', 'showThinking', 'toolPanelDefault']);
+    assert.deepEqual(values, {
+      detectInputDevice:true, showThinking:true, toolPanelDefault:'collapsed', readParentAgents:true,
+      defaultThinkingLevel:null, imageAutoResize:true,
+    });
     const updateResponse = await request('/api/updates');
     assert.equal(updateResponse.status, 200);
     const update = await updateResponse.json();
@@ -980,10 +1147,19 @@ for (const skip of [false, true]) {
     assert.equal((await request('/api/appearance', {data:{theme:'invalid'}})).status, 400);
     assert.equal((await request('/api/appearance', {data:{theme:'light'}})).status, 200);
     assert.equal((await (await request('/api/appearance')).json()).theme, 'light');
-    for (const path of ['/api/settings', '/api/account']) {
-      assert.equal((await request(path, {data:{}, csrf:false})).status, 403);
-      assert.equal((await request(path, {data:{}})).status, 405);
-    }
+    const profile = {name:'测试者', avatar:'', hidden:true};
+    assert.equal((await request('/api/account', {data:profile, csrf:false})).status, 403);
+    const profileSaved = await request('/api/account', {data:{...profile, name:'  测试者  '}});
+    assert.equal(profileSaved.status, 200);
+    assert.deepEqual(await profileSaved.json(), profile);
+    assert.equal((await request('/api/account', {data:{...profile, avatar:'https://example.invalid/avatar.png'}})).status, 400);
+    assert.deepEqual(await (await request('/api/account')).json(), profile);
+    assert.equal((await request('/api/settings', {data:{showThinking:false}, csrf:false})).status, 403);
+    assert.equal((await request('/api/settings', {data:{showThinking:false, readParentAgents:false}})).status, 400);
+    const settingsPatch = {toolPanelDefault:'expanded'};
+    assert.equal((await (await request('/api/settings', {data:settingsPatch})).json()).values.toolPanelDefault, 'expanded');
+    assert.equal((await (await request('/api/settings')).json()).values.toolPanelDefault, 'expanded');
+    await request('/api/settings', {data:{toolPanelDefault:'collapsed'}});
     const cross = await request('/api/settings', { headers: { 'sec-fetch-site': 'same-site', origin: 'http://other.local' } });
     assert.equal(cross.status, 403);
     assert.equal(cross.headers.get('access-control-allow-origin'), null);
@@ -998,11 +1174,15 @@ for (const skip of [false, true]) {
         t => checkHistoryApis(t, request, {dir,workspace:b,aId:workspaces.aId,bId:workspaces.bId}));
       await t.test('agent settings preserve scope, reload Pi resources and apply tool switches to an existing conversation', {timeout:20000},
         () => checkAgentSettingsRoutes(request, {dir, agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
+      await t.test('project prompts are bound to the active workspace and update the next request', {timeout:20000},
+        t => checkProjectPromptRoutes(t, request, {dir, aId:workspaces.aId, waitForModel}));
       const fresh = join(dir, '新工作区 B + &');
       await mkdir(fresh);
       const chromium = workspaceChromium();
       await t.test('opening and reloading two real tabs keeps their drafts, messages and sidebars separate', {skip:!chromium},
         t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh, provider));
+      await t.test('system defaults affect new thinking levels and Pi applies scoped image resize', {timeout:20000},
+        t => checkConversationPreferences(t, request, {agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
     }
     await other('/api/me');
     const proxied = await other('/api/login', { data: { password }, headers: { 'x-forwarded-proto': 'https' } });
@@ -1025,6 +1205,7 @@ for (const skip of [false, true]) {
     assert.equal(secureLogin.status, 200);
     assert.ok(secureLogin.headers.getSetCookie().length && secureLogin.headers.getSetCookie().every(cookie => /;\s*secure/i.test(cookie)));
     assert.equal((await afterRestart('/api/site/access')).status, 204);
+    assert.deepEqual(await (await afterRestart('/api/account')).json(), profile);
     if (workspaces) {
       const {aId,bId,sessionId,emptySessionId} = workspaces;
       const registry = JSON.parse(await readFile(join(dir, 'config', 'directories.json'), 'utf8'));

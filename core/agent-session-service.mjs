@@ -23,15 +23,20 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
     busy:cwd => getRegistry().hasBusySessions(cwd) || getRegistry().hasActiveRequests(cwd),
   });
 
+  function projectPreferences(cwd) {
+    const readParentAgentsOverride = workspaces.readParentAgentsOverride(cwd);
+    const readParentAgentsDefault = settings.readLocal().readParentAgents !== false;
+    return {
+      readParentAgentsOverride, readParentAgentsDefault,
+      readParentAgents:readParentAgentsOverride ?? readParentAgentsDefault,
+    };
+  }
+  const projectContext = cwd => contextFiles(cwd, projectPreferences(cwd));
+
   async function build(manager, cwd) {
     const loader = resourceLoader(cwd, {
       resourcePolicy:resources.policy(cwd),
-      beforeAgentStart:() => {
-        const readParentAgents = workspaces.readParentAgentsOverride(cwd) ?? (settings.readLocal().readParentAgents !== false);
-        return {
-          contextFiles:contextFiles(cwd, {readParentAgents}),
-        };
-      },
+      beforeAgentStart:() => ({contextFiles:projectContext(cwd)}),
     });
     await loader.reload();
     const {session} = await pi.createAgentSession({
@@ -40,5 +45,5 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
     return session;
   }
 
-  return {build, reloadResources, resources};
+  return {build, reloadResources, resources, projectContext, projectPreferences};
 }

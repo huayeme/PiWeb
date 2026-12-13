@@ -1,7 +1,7 @@
 import { closeSelect } from '../core/select.js';
 import { t } from '../../shared/i18n.js';
 
-export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, fallback }) {
+export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, canLeaveCategory = undefined, fallback }) {
   const { button, sheet } = ui.components;
   const { element, icons } = ui;
   const compact = matchMedia('(max-width:760px)');
@@ -24,7 +24,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
   head.after(layout);
   layout.append(sidebar, body);
 
-  let dismiss, detailOpen = false;
+  let dismiss, detailOpen = false, leaving = false;
   const entries = categories.map(({ id, name, icon, sections }) => {
     const page = element('div', 'settings-page');
     page.id = className + '-page-' + id;
@@ -61,21 +61,34 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     if (dismiss) onCategoryChange(body.hidden ? null : selected.id);
   }
 
+  function navigate(move) {
+    if (!dismiss || body.hidden || !canLeaveCategory) { move(); return; }
+    if (leaving) return;
+    leaving = true;
+    void Promise.resolve(canLeaveCategory(selected.id)).then(allowed => {
+      if (dismiss && allowed) move();
+    }).finally(() => { leaving = false; });
+  }
+
   function select(id, focus) {
     const next = entries.find(entry => entry.id === id);
     if (!next) return;
-    selected = next;
-    detailOpen = true;
-    syncLayout();
-    body.scrollTop = 0;
-    if (focus) heading.focus({ preventScroll: true });
+    const move = () => {
+      selected = next;
+      detailOpen = true;
+      syncLayout();
+      body.scrollTop = 0;
+      if (focus) heading.focus({ preventScroll: true });
+    };
+    if (next === selected) move();
+    else navigate(move);
   }
 
-  back.onclick = () => {
+  back.onclick = () => navigate(() => {
     detailOpen = false;
     syncLayout();
     selected.item.focus({ preventScroll: true });
-  };
+  });
   dialog.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || back.hidden || event.defaultPrevented) return;
     event.preventDefault();

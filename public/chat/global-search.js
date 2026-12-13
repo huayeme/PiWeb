@@ -4,9 +4,13 @@ import { restoreFocus } from '../core/overlay.js';
 
 /** @type {[string, string, string[]][]} */
 const settingPages = [
-  ['accounts', 'settings.accounts', ['settings.providerAccounts', 'custom.title', 'settings.defaultModel']],
-  ['agent', 'agentSettings.title', ['agentSettings.tools', 'agentSettings.extensions', 'agentSettings.skills']],
-  ['appearance', 'settings.appearance', ['settings.theme', 'appearance.chatStyle', 'settings.textSize', 'settings.showVoice']],
+  ['accounts', 'settings.accounts', ['account.profile', 'account.avatar', 'account.name', 'account.showAvatar',
+    'settings.providerAccounts', 'custom.title', 'settings.defaultModel', 'settings.defaultThinkingLevel.label']],
+  ['agent', 'agentSettings.title', ['agentSettings.tools', 'agentSettings.extensions', 'agentSettings.skills', 'settings.readParentAgents.label']],
+  ['appearance', 'settings.appearance', [
+    'settings.theme', 'appearance.chatStyle', 'settings.textSize', 'settings.showThinking.label',
+    'settings.toolPanelDefault.label', 'settings.showVoice', 'settings.detectInputDevice.label', 'settings.images.autoResize.label',
+  ]],
   ['security', 'site.security', ['site.password', 'site.logout']],
   ['updates', 'update.title', ['settings.release']],
 ];

@@ -1,7 +1,7 @@
 import { t } from './i18n.mjs';
+import { PiChatRules } from '../shared/chat-rules.js';
 
 const JSON_LIMIT = 1048576;
-const MEDIA_JSON_LIMIT = 30 * JSON_LIMIT;
 const requestError = (message, status) => Object.assign(new Error(message), {status});
 
 export function readJson(req, {limit = jsonLimit(req.url)} = {}) {
@@ -42,5 +42,5 @@ export function readJson(req, {limit = jsonLimit(req.url)} = {}) {
 
 function jsonLimit(url = '/') {
   const pathname = new URL(url, 'http://localhost').pathname;
-  return pathname === '/api/prompt' ? MEDIA_JSON_LIMIT : JSON_LIMIT;
+  return pathname === '/api/prompt' ? PiChatRules.maxPromptJsonBytes : JSON_LIMIT;
 }

@@ -454,6 +454,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     seedDraft, recoverableDrafts:recovery.choices, recoverDraft,
     setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
+    updateImageAutoResize: attachments.updateImageAutoResize,
     receiveUser(message) {
       delivery.receiveUser(message);
       reconcileSteer(message.requestId, 'accepted');

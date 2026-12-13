@@ -45,7 +45,7 @@
 .settings-sheet .settings-layout{flex:1;display:grid;grid-template-columns:minmax(0,12.5rem) minmax(0,1fr);min-height:0}
 .settings-sheet .settings-sidebar{display:flex;min-width:0;min-height:0;border-inline-end:1px solid var(--hair);background:color-mix(in srgb,var(--card) 70%,var(--bg))}
 .settings-sheet .settings-nav{flex:1;display:flex;flex-direction:column;gap:var(--space-2);overflow:auto;overscroll-behavior:contain;padding:var(--space-6)}
-.settings-sheet .settings-nav-item{display:flex;flex:none;align-items:center;gap:var(--space-4);width:100%;min-height:var(--control-height);padding:var(--space-3) var(--space-5);font:500 var(--fs-control)/var(--lh-control) var(--font)}
+.settings-sheet .settings-nav-item{display:flex;flex:none;align-items:center;gap:var(--space-4);width:100%;min-height:var(--control-height);padding:var(--space-3) var(--space-5);font:400 var(--fs-control)/var(--lh-control) var(--font)}
 .settings-sheet .settings-nav-item:focus-visible{outline:none;box-shadow:var(--ring)}
 .settings-sheet .settings-nav-label{min-width:0;overflow-wrap:anywhere}
 .settings-sheet :is(.settings-nav-icon,.settings-nav-arrow){display:grid;place-items:center;flex:none;color:var(--dim)}
@@ -67,6 +67,9 @@
 .system-settings .menu .item .label{white-space:normal;overflow-wrap:anywhere}
 .system-settings .acc-list .acc-empty{min-height:var(--control-height);align-items:flex-start;padding:var(--space-4) 0;text-align:start}
 .system-settings .acc-list>.ui-error{margin-block:var(--space-3) var(--space-5)}
+.settings-sheet .account-avatar-row{gap:var(--space-4)}
+.settings-sheet .account-name-row .set-ctl{flex:0 1 min(66%,16rem)}
+.account-name-input{width:100%}
 .settings-model-feedback{display:flex;align-items:baseline;gap:var(--space-5);flex-wrap:wrap;margin-block-start:var(--space-3)}
 .settings-model-feedback>.set-err{margin:0;flex:1 1 12rem}
 .settings-appearance-note{margin-block:var(--space-6) 0}
@@ -80,14 +83,21 @@
 .appearance-style input:disabled+span{opacity:.6}
 @media(forced-colors:active){.appearance-style input:checked+span{outline:1px solid Highlight;outline-offset:-1px}}
 .settings-update-status{margin-block-start:var(--space-5);padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);background:var(--fill);color:var(--dim);font-size:var(--fs-control);line-height:var(--lh-note)}
-.workspace-directory{font:var(--fs-caption)/var(--lh-note) var(--mono);color:var(--dim);overflow-wrap:anywhere;user-select:text}
+:is(.workspace-directory,.workspace-prompt-path){font:var(--fs-caption)/var(--lh-note) var(--mono);color:var(--dim);overflow-wrap:anywhere;user-select:text}
 .workspace-trust-summary:focus{outline:none}
 .workspace-trust-status{font-size:var(--fs-label);font-weight:600}
 .workspace-trust-status[data-trusted="true"]{color:var(--green)}
 .workspace-trust-source{margin-block-start:var(--space-1)}
 .workspace-trust [data-trust][aria-pressed="true"]{border-color:var(--focus-border);opacity:1}
 .workspace-trust-error{margin-block-start:var(--space-4)}
-.workspace-project-instructions .set-desc{margin:0}
+.workspace-prompt-form{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-3)}
+.workspace-prompt-form>.set-desc,.workspace-prompt-form>.set-err{margin:0}
+.workspace-prompt-form>.set-desc:empty,.workspace-prompt-inheritance .set-desc:empty{display:none}
+.workspace-prompt-form>.ta{min-height:10rem;max-height:60dvh;resize:vertical;font-family:var(--mono)}
+.workspace-prompt-form>.ui-button{align-self:flex-start}
+.workspace-prompt-form>.ui-toolbar{justify-content:flex-end;margin:0}
+.workspace-prompt-sources{margin-block-start:var(--space-6)}
+.workspace-prompt-sources>h4{margin:0}
 .agent-settings-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-4)}
 .agent-settings-feedback+.set-sec{margin-block-start:0}
 .agent-settings-note{margin:0 0 var(--space-4)}
@@ -202,7 +212,7 @@
  .settings-sheet .settings-layout{display:flex;flex-direction:column}
  .settings-sheet .settings-sidebar{flex:1;border:0;background:var(--card)}
  .settings-sheet .settings-nav{gap:0;padding:var(--space-4) var(--space-6) max(var(--space-6),env(safe-area-inset-bottom))}
- .settings-sheet .settings-nav-item{min-height:3rem;padding:var(--space-5) var(--space-3);border-radius:0;font-size:var(--fs-label)}
+ .settings-sheet .settings-nav-item{min-height:3rem;padding:var(--space-5) var(--space-3);border-radius:0}
  .settings-sheet .settings-nav-item+.settings-nav-item{border-block-start:1px solid var(--hair)}
  .settings-sheet .settings-nav-arrow{display:grid}
  .settings-sheet>.sheet-head:has(.settings-back:not([hidden])){padding-inline-start:var(--space-2)}

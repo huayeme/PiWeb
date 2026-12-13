@@ -32,6 +32,18 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   const defaultCwd = () => defaultWorkspace;
   const unavailableWorkspace = () => Object.assign(new Error(t('workspace.unavailable')), { status: 404 });
   const readParentAgentsOverride = cwd => state.settings[cwd]?.readParentAgents ?? null;
+  function saveParentAgentsOverride(cwd, patch) {
+    const value = patch?.readParentAgents;
+    if ((value !== null && typeof value !== 'boolean') ||
+        Object.keys(patch).some(key => key !== 'readParentAgents')) {
+      throw Object.assign(new Error(t('prompt.invalidPayload')), {status:400});
+    }
+    if (readParentAgentsOverride(cwd) === value) return;
+    update(next => {
+      if (value === null) delete next.settings[cwd].readParentAgents;
+      else (next.settings[cwd] ??= {}).readParentAgents = value;
+    });
+  }
 
   const allows = cwd => state.dirs.includes(cwd) && isWorkspaceDirectory(cwd);
 
@@ -44,6 +56,13 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   }
 
   const workspaceForRequest = (url, panel) => workspaceFor({workspaceId:url.searchParams.get('workspace'), panel});
+  function boundWorkspaceForRequest(url, panel) {
+    const workspaceId = url.searchParams.get('workspace');
+    if (!workspaceId || !panel || !getPanelCwd(panel)) throw unavailableWorkspace();
+    const cwd = workspaceFor({workspaceId, panel});
+    if (path.relative(cwd, canonicalizePath(cwd)) !== '') throw unavailableWorkspace();
+    return cwd;
+  }
 
   function registerDirectory(cwd) {
     cwd = canonicalizePath(cwd);
@@ -112,7 +131,9 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     allows,
     workspaceFor,
     workspaceForRequest,
+    boundWorkspaceForRequest,
     readParentAgentsOverride,
+    saveParentAgentsOverride,
     registerDirectory,
     suggest,
     browseDirs,

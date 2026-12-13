@@ -20,5 +20,6 @@ export const PiChatRules = (() => {
     workspaceFileLimit: 200,
     sessionListLimit: 200,
     sessionTitleLength: 60,
+    maxPromptJsonBytes: 30 * 1024 * 1024,
   });
 })();

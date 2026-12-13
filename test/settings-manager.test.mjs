@@ -16,7 +16,10 @@ test('only chat preferences are exposed and initial model setup preserves native
   writeFileSync(piFile, JSON.stringify(pi));
   writeFileSync(localFile, JSON.stringify(local));
   const settings = createSettingsManager({piFile, localFile, pi:createPiAdapter()});
-  assert.deepEqual(settings.viewPreferences(), {showThinking:false, toolPanelDefault:'collapsed', detectInputDevice:true});
+  assert.deepEqual(settings.viewPreferences(), {
+    showThinking:false, toolPanelDefault:'collapsed', detectInputDevice:true,
+    readParentAgents:false, defaultThinkingLevel:'high', imageAutoResize:true,
+  });
   const model = {defaultProvider:'fixture', defaultModel:'chosen'};
   assert.equal(settings.defaultModel(), null);
   assert.throws(() => settings.saveDefault({defaultModel:'incomplete'}), {status:400});
@@ -24,6 +27,36 @@ test('only chat preferences are exposed and initial model setup preserves native
   assert.deepEqual(settings.defaultModel(), {provider:'fixture', id:'chosen'});
   assert.deepEqual(JSON.parse(readFileSync(piFile, 'utf8')), {...pi, ...model});
   assert.deepEqual(JSON.parse(readFileSync(localFile, 'utf8')), local);
+});
+
+test('system preferences write to their original owners and reset only the requested native key', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-view-settings-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const piFile = join(dir, 'settings.json'), localFile = join(dir, 'PiWeb.json');
+  const native = {defaultModel:'fixture', images:{blockImages:true}, enableSkillCommands:false};
+  const local = {legacyChoice:42, showThinking:false, readParentAgents:false};
+  writeFileSync(piFile, JSON.stringify(native));
+  writeFileSync(localFile, JSON.stringify(local));
+  const settings = createSettingsManager({piFile, localFile, pi:createPiAdapter()});
+  const read = file => JSON.parse(readFileSync(file, 'utf8'));
+  for (const patch of [
+    {}, {showThinking:true, detectInputDevice:true}, {showThinking:'true'}, {toolPanelDefault:'unknown'},
+    {defaultThinkingLevel:'unknown'}, {imageAutoResize:1}, {defaultModel:'another'},
+  ]) assert.throws(() => settings.savePreferences(patch), {status:400});
+  assert.deepEqual(read(piFile), native);
+  assert.deepEqual(read(localFile), local);
+  settings.savePreferences({showThinking:true});
+  settings.savePreferences({toolPanelDefault:'expanded'});
+  settings.savePreferences({detectInputDevice:false});
+  settings.savePreferences({readParentAgents:true});
+  assert.deepEqual(read(localFile), {...local, showThinking:true,toolPanelDefault:'expanded',detectInputDevice:false,readParentAgents:true});
+  assert.deepEqual(read(piFile), native);
+  assert.equal(settings.savePreferences({defaultThinkingLevel:'low'}), false);
+  assert.equal(settings.savePreferences({imageAutoResize:false}), true);
+  assert.equal(settings.savePreferences({imageAutoResize:false}), false);
+  assert.deepEqual(read(piFile), {...native, defaultThinkingLevel:'low', images:{blockImages:true,autoResize:false}});
+  settings.savePreferences({defaultThinkingLevel:null});
+  assert.deepEqual(read(piFile), {...native, images:{blockImages:true,autoResize:false}});
 });
 
 test('built-in tool switches preserve native selections and represent empty tool lists', t => {

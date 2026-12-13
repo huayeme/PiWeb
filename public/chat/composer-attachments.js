@@ -2,6 +2,57 @@ import { expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { attachmentStrip } from './message-attachments.js';
 import { PiUI } from '../core/ui-common.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
+
+const inlineTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+async function imagePayload(blob, mimeType, signal) {
+  signal.throwIfAborted();
+  if (4 * Math.ceil(blob.size / 3) >= PiChatRules.maxPromptJsonBytes) {
+    throw Object.assign(new Error(t('body.tooLarge')), {code:'imageTooLarge'});
+  }
+  const reader = new FileReader();
+  const abort = () => reader.abort();
+  signal.addEventListener('abort', abort, {once:true});
+  try {
+    const url = await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.onabort = () => reject(signal.reason);
+      reader.readAsDataURL(blob);
+    });
+    return {data:url.slice(url.indexOf(',') + 1), mimeType};
+  } finally { signal.removeEventListener('abort', abort); }
+}
+
+export async function prepareImageAttachment(file, autoResize, signal) {
+  signal.throwIfAborted();
+  const mimeType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+  const supported = inlineTypes.has(mimeType);
+  if (!autoResize && supported) return imagePayload(file, mimeType, signal);
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  const cancel = () => { img.src = ''; };
+  signal.addEventListener('abort', cancel, {once:true});
+  try {
+    img.src = url;
+    await img.decode();
+    signal.throwIfAborted();
+    const ratio = autoResize ? Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight)) : 1;
+    if (ratio === 1 && supported) return imagePayload(file, mimeType, signal);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const format = mimeType === 'image/jpeg' ? mimeType : 'image/png';
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, format, 0.9));
+    if (!(blob instanceof Blob)) throw new Error(t('att.imageOpenFailed'));
+    return imagePayload(blob, blob.type, signal);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    URL.revokeObjectURL(url);
+  }
+}
 
 export function createComposerAttachments({
   composer,
@@ -17,6 +68,7 @@ export function createComposerAttachments({
   request,
   setStatus,
 }) {
+  let autoResize = true;
   function render() {
     const target = activeTarget();
     const items = drafts.read(target).attachments;
@@ -49,31 +101,6 @@ export function createComposerAttachments({
     attsEl.replaceChildren(...(items.length ? [pending] : []));
   }
 
-  async function downscale(file, signal, max = 1568) {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    const cancel = () => { img.src = ''; };
-    signal.addEventListener('abort', cancel, {once:true});
-    try {
-      img.src = url;
-      await img.decode();
-      signal.throwIfAborted();
-      const ratio = Math.min(1, max / Math.max(img.width, img.height));
-      const width = Math.max(1, Math.round(img.width * ratio));
-      const height = Math.max(1, Math.round(img.height * ratio));
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-      const mimeType = file.type === 'image/png' && ratio === 1 ? 'image/png' : 'image/jpeg';
-      const dataUrl = canvas.toDataURL(mimeType, 0.9);
-      return {data:dataUrl.split(',')[1], mimeType};
-    } finally {
-      signal.removeEventListener('abort', cancel);
-      URL.revokeObjectURL(url);
-    }
-  }
-
   async function prepare(target, item) {
     const {sessionId, workspaceId} = target;
     const controller = new AbortController();
@@ -82,7 +109,7 @@ export function createComposerAttachments({
     if (target === activeTarget()) render();
     try {
       let result;
-      if (item.kind === 'image') result = await downscale(item.file, controller.signal);
+      if (item.kind === 'image') result = await prepareImageAttachment(item.file, autoResize, controller.signal);
       else {
         const params = new URLSearchParams({name:item.name, workspace:workspaceId});
         const response = await request('/api/upload?' + params, {
@@ -100,7 +127,9 @@ export function createComposerAttachments({
       const ready = {kind:item.kind, name:item.name, state:'ready', ...result};
       if (drafts.replaceAttachment(target, pending, ready) && isCurrent(target)) render();
     } catch (error) {
-      const reason = item.kind === 'image' ? t('att.imageOpenFailed') : error.message || t('att.uploadFailed');
+      const reason = item.kind === 'image'
+        ? (error.code === 'imageTooLarge' ? error.message : t('att.imageOpenFailed'))
+        : error.message || t('att.uploadFailed');
       const failed = {...item, error:reason, state:'failed'};
       if (drafts.replaceAttachment(target, pending, failed) && isCurrent(target)) {
         render();
@@ -174,5 +203,5 @@ export function createComposerAttachments({
     composer.classList.remove('drop');
     addFiles([...event.dataTransfer.files]);
   });
-  return Object.freeze({render});
+  return Object.freeze({render, updateImageAutoResize: value => { autoResize = value !== false; }});
 }

@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { createSettingsShell } from '../settings/settings-shell.js';
+import { createProjectPromptSettings } from '../settings/prompt-settings.js';
 
 const trustSources = {
   web: 'resources.trustSource.web',
@@ -61,19 +62,27 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   trustItem.append(trustDetails, trustActions, legacy, failure);
   trust.append(c.group(trustItem));
 
-  const instructions = c.section(t('workspace.projectInstructions'));
-  instructions.classList.add('workspace-project-instructions');
-  instructions.append(ui.element('p', 'set-desc', t('workspace.projectInstructionsNote')));
+  const project = createProjectPromptSettings({
+    ui, request, workspaceId:workspace.id, isActive:active, signal:controller.signal,
+  });
   const view = createSettingsShell({
     ui, title: t('workspace.settings'), className: 'workspace-settings-dialog',
-    onClose: () => { if (!busy) view.close(); },
+    onClose: () => { void closeSettings(); },
+    canLeaveCategory: id => id === 'prompt' ? project.canLeave() : true,
+    onCategoryChange: id => { if (id === 'prompt') project.show(); else project.hide(); },
     fallback: () => trigger?.isConnected ? trigger : document.querySelector('.workspace-settings-trigger')
       ?? document.querySelector('#nav'),
     categories: [
-      { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.folder, sections:[general, instructions] },
+      { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.folder, sections:[general] },
+      { id:'prompt', name:t('workspace.projectPrompt'), icon:ui.icons.file, sections:project.sections },
       { id:'trust', name:t('workspace.projectTrust'), icon:ui.icons.shieldCheck, sections:[trust] },
     ],
   });
+
+  async function closeSettings() {
+    if (busy || !await project.canLeave()) return;
+    view.close();
+  }
 
   async function copyPath() {
     try {
@@ -192,7 +201,13 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
     } finally { setBusy(false); }
   }
 
-  view.dialog.addEventListener('close', () => controller.abort(), {once:true});
+  function warnOnUnload(event) { if (project.dirty()) event.preventDefault(); }
+  window.addEventListener('beforeunload', warnOnUnload);
+  view.dialog.addEventListener('close', () => {
+    controller.abort();
+    window.removeEventListener('beforeunload', warnOnUnload);
+  }, {once:true});
+  view.dialog.close = () => { void closeSettings(); };
   view.open();
   void loadTrust();
   return view.dialog;

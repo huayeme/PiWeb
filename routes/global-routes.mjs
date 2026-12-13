@@ -5,12 +5,23 @@ export function createGlobalRequestHandler({
   json,
   readJson,
   piResources,
+  projectPrompts,
+  projectPreferences,
   workspaces,
   providerAuth,
   sessionApi,
   settings,
+  effectiveImageAutoResize,
+  reloadImagePreferences,
   panelOf,
 }) {
+  async function viewPreferences(req, res, url) {
+    const patch = req.method === 'POST' ? await readJson(req) : null;
+    const cwd = workspaces.workspaceForRequest(url, panelOf(req));
+    if (patch && settings.savePreferences(patch)) reloadImagePreferences();
+    return json(res, {values:settings.viewPreferences(), effectiveImageAutoResize:effectiveImageAutoResize(cwd)});
+  }
+
   async function defaultModel(req, res) {
     const input = req.method === 'POST' ? await readJson(req) : null;
     await providerAuth.syncModels();
@@ -44,6 +55,27 @@ export function createGlobalRequestHandler({
       : await piResources.listAgent(cwd, validate));
   }
 
+  function boundSettings(read, save) {
+    return async (req, res, url) => {
+      const panel = panelOf(req);
+      const cwd = workspaces.boundWorkspaceForRequest(url, panel);
+      if (req.method === 'GET') return json(res, read(cwd));
+      const patch = await readJson(req);
+      if (workspaces.boundWorkspaceForRequest(url, panel) !== cwd) throw workspaces.unavailableWorkspace();
+      return json(res, save(cwd, patch));
+    };
+  }
+  const projectPrompt = boundSettings(
+    cwd => projectPrompts.read(cwd), (cwd, patch) => projectPrompts.save(cwd, patch),
+  );
+  const workspaceSettings = boundSettings(
+    cwd => projectPreferences(cwd),
+    (cwd, patch) => {
+      workspaces.saveParentAgentsOverride(cwd, patch);
+      return {ok:true, ...projectPreferences(cwd)};
+    },
+  );
+
   const customProviders = (req, res) => providerAuth.customProviderRequest(req, res);
   const routes = new Map([
     ['GET /api/auth', (_req, res) => providerAuth.authProviders(res)],
@@ -54,11 +86,16 @@ export function createGlobalRequestHandler({
     ['GET /api/custom-providers', customProviders],
     ['POST /api/custom-providers', customProviders],
     ['DELETE /api/custom-providers', customProviders],
-    ['GET /api/settings', (_req, res) => json(res, {values:settings.viewPreferences()})],
+    ['GET /api/settings', viewPreferences],
+    ['POST /api/settings', viewPreferences],
     ['GET /api/settings/agent', agentSettings],
     ['POST /api/settings/agent', agentSettings],
     ['GET /api/settings/default-model', defaultModel],
     ['POST /api/settings/default-model', defaultModel],
+    ['GET /api/workspace/project-prompt', projectPrompt],
+    ['POST /api/workspace/project-prompt', projectPrompt],
+    ['GET /api/workspace/settings', workspaceSettings],
+    ['POST /api/workspace/settings', workspaceSettings],
     ['GET /api/sessions', sessionApi.searchSessions],
     ['GET /api/dirs', (req, res, url) => sessionApi.dirs(req, res, url)],
     ['GET /api/panel-selection', (req, res, url) => sessionApi.selection(req, res, url)],
