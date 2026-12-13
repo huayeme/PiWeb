@@ -32,7 +32,7 @@ export const PiAccountsUI = {
     }
 
     function append(section) {
-      add = button(t('acc.add'), { onClick: openPicker });
+      add = button(t('settings.addProvider'), { onClick: openPicker });
       section.querySelector('.set-sec-head').append(add);
       list = element('div', 'acc-list');
       section.append(list);
@@ -113,7 +113,7 @@ export const PiAccountsUI = {
 
     async function openPicker() {
       if (picker) return;
-      const view = sheet({ title: t('acc.add'), className: 'site-settings-dialog', onClose: closePicker });
+      const view = sheet({ title: t('acc.add'), className: 'site-settings-dialog provider-picker', onClose: closePicker });
       view.foot.remove();
       const bar = element('div', 'sheet-search');
       const { root, input } = searchField({ label: t('acc.searchProviders'), placeholder: t('acc.searchProviders') });
@@ -319,6 +319,6 @@ export const PiAccountsUI = {
       else if (event.type === 'done') void refreshAccounts();
     }
 
-    return { append, close, handleEvent };
+    return { append, close, handleEvent, refreshChat };
   },
 };

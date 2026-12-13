@@ -38,15 +38,16 @@ export function createSidebarShell({ openButton, closeButton, backdrop, side, on
   applyRail();
   narrow.addEventListener('change', applyRail);
 
-  openButton.onclick = () => {
+  function openNav(focus = closeButton) {
     if (narrow.matches) {
       document.body.classList.add('nav');
       syncNav();
     } else {
       setRail(false);
     }
-    closeButton.focus({ preventScroll: true });
-  };
+    focus.focus({ preventScroll: true });
+  }
+  openButton.onclick = () => openNav();
 
   closeButton.onclick = () => {
     if (narrow.matches) closeNav();
@@ -121,5 +122,5 @@ export function createSidebarShell({ openButton, closeButton, backdrop, side, on
   addEventListener('resize', () => { if (!desktop.matches) finish(); applyWidth(); });
   applyWidth();
 
-  return Object.freeze({ closeNav });
+  return Object.freeze({ closeNav, openNav });
 }

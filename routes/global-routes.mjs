@@ -1,4 +1,5 @@
 import { t } from '../core/i18n.mjs';
+import { isManagedProvider } from '../features/settings/custom-providers.mjs';
 
 export function createGlobalRequestHandler({
   json,
@@ -13,23 +14,32 @@ export function createGlobalRequestHandler({
   async function defaultModel(req, res) {
     const input = req.method === 'POST' ? await readJson(req) : null;
     await providerAuth.syncModels();
-    const models = (await (await providerAuth.runtime()).getAvailable())
-      .map(({provider, id, name}) => ({provider, id, name}));
+    const runtime = await providerAuth.runtime();
+    const withProviderName = model => {
+      const providerName = isManagedProvider(model.provider) ? runtime.getProvider?.(model.provider)?.name : undefined;
+      return providerName ? { ...model, providerName } : model;
+    };
+    const models = (await runtime.getAvailable()).map(({provider, id, name}) => withProviderName({provider, id, name}));
     if (req.method === 'POST') {
       const model = models.find(item => item.provider === input?.provider && item.id === input?.id);
       if (!model) return json(res, {error:t('error.modelUnavailable')}, 400);
       settings.saveDefault({defaultProvider:model.provider, defaultModel:model.id});
       return json(res, {ok:true});
     }
-    return json(res, {models, current:settings.defaultModel()});
+    const current = settings.defaultModel();
+    return json(res, {models, current:current && withProviderName(current)});
   }
 
+  const customProviders = (req, res) => providerAuth.customProviderRequest(req, res);
   const routes = new Map([
     ['GET /api/auth', (_req, res) => providerAuth.authProviders(res)],
     ['POST /api/auth/login', (req, res) => providerAuth.authLogin(req, res)],
     ['POST /api/auth/logout', (req, res) => providerAuth.authLogout(req, res)],
     ['POST /api/auth/reply', (req, res) => providerAuth.authReply(req, res)],
     ['POST /api/auth/abort', (req, res) => providerAuth.authAbort(req, res)],
+    ['GET /api/custom-providers', customProviders],
+    ['POST /api/custom-providers', customProviders],
+    ['DELETE /api/custom-providers', customProviders],
     ['GET /api/settings', (_req, res) => json(res, {values:settings.viewPreferences()})],
     ['GET /api/settings/default-model', defaultModel],
     ['POST /api/settings/default-model', defaultModel],

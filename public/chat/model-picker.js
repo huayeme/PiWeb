@@ -142,12 +142,12 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     modelQuery = query || "";
     $("#picker").classList.add("open");
     renderModelMenu();
-    placePanel($("#modelMenu"), $("#model"), { matchWidth: true, align: 'end' });
+    placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
     $("#model").setAttribute("aria-expanded", "true");
 
     if (!catalogCurrent()) await loadModels();
     if ($("#picker").classList.contains("open")) {
-      placePanel($("#modelMenu"), $("#model"), { matchWidth: true, align: 'end' });
+      placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
     }
   };
   const closeMenu = () => {

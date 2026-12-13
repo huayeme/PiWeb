@@ -18,13 +18,15 @@ export function createComposerCommands({
   const { escape: esc } = PiUI;
   const { place: placePanel, forget: forgetPanel } = panels;
   const { status: setStatus, activity: setAIStatus } = actions;
+  const thinkingTrigger = /** @type {HTMLButtonElement} */ (document.querySelector('#thinkingLevel'));
+  const thinkingMenu = /** @type {HTMLElement} */ (document.querySelector('#thinkingMenu'));
 
   let commands = [];
   let commandScope;
   let open = false;
   let selected = 0;
   let filtered = [];
-  let thinkingChoices = null;
+  let thinkingReturn = null, thinkingVersion = 0;
 
   const SOURCE_LABEL = {
     builtin: t('cmd.source.builtin'),
@@ -69,17 +71,18 @@ export function createComposerCommands({
   }
 
   function close() {
+    ++thinkingVersion;
+    closeThinkingMenu();
     forgetPanel(cmdEl);
     open = false;
-    thinkingChoices = null;
     cmdEl.hidden = true;
     cmdEl.innerHTML = '';
   }
 
   function render() {
     const q = query();
-    if (!thinkingChoices && !q) return close();
-    filtered = thinkingChoices ?? match(q.q);
+    if (!q) return close();
+    filtered = match(q.q);
     selected = Math.min(selected, Math.max(0, filtered.length - 1));
     cmdEl.innerHTML = '';
     if (!filtered.length) {
@@ -91,7 +94,7 @@ export function createComposerCommands({
       filtered.forEach((c, i) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'item' + (i === selected ? ' sel' : '');
+        button.className = 'item';
         button.setAttribute('role', 'option');
         button.setAttribute('aria-selected', String(i === selected));
         button.innerHTML = `<span class="cmd">/${esc(c.name)}${c.argumentHint ? ` <span class="hint">${esc(c.argumentHint)}</span>` : ''}</span>` +
@@ -105,19 +108,13 @@ export function createComposerCommands({
     cmdEl.hidden = false;
     placePanel(cmdEl, composer, { above: true, matchWidth: true });
     open = true;
-    const sel = cmdEl.querySelector('.item.sel');
+    const sel = cmdEl.querySelector('.item[aria-selected="true"]');
     if (sel) sel.scrollIntoView({ block: 'nearest' });
   }
 
   function pick(index) {
     const cmd = filtered[index];
     if (!cmd) return;
-    if (thinkingChoices) {
-      close();
-      input.focus();
-      void runBuiltin('/' + cmd.name);
-      return;
-    }
     const q = query();
     if (!q) return close();
     const rest = input.value.slice(q.len);
@@ -128,16 +125,78 @@ export function createComposerCommands({
     input.focus();
   }
 
-  function openThinkingMenu(levels) {
-    thinkingChoices = (levels || []).map(level => ({
-      name: `thinking ${level}`, description: t('cmd.thinkingLevel'), source: 'builtin',
-    }));
-    selected = 0;
-    render();
+  function openThinkingMenu(levels, fromThinkingButton) {
+    close();
+    const useTrigger = !thinkingTrigger.hidden;
+    thinkingReturn = useTrigger && fromThinkingButton ? thinkingTrigger : input;
+    const scope = dataScope();
+    const options = (levels || []).map(level => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'item';
+      option.tabIndex = -1;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(level === thinkingTrigger.dataset.level));
+      option.innerHTML = PiUI.icons.tick;
+      option.append(document.createTextNode(level));
+      option.onclick = () => {
+        closeThinkingMenu(true);
+        if (scope === dataScope() && !session.streaming() && !session.archived() && !session.loading()) {
+          void runBuiltin('/thinking ' + level);
+        }
+      };
+      return option;
+    });
+    if (options.length) thinkingMenu.append(...options);
+    else thinkingMenu.append(PiUI.element('div', 'none', t('cmd.none')));
+    thinkingMenu.hidden = false;
+    thinkingTrigger.setAttribute('aria-expanded', 'true');
+    placePanel(thinkingMenu, useTrigger ? thinkingTrigger : composer, {
+      above:true, align:useTrigger ? 'end' : 'start',
+    });
+    const current = options.find(option => option.getAttribute('aria-selected') === 'true') || options[0];
+    if (current) current.tabIndex = 0;
+    (current || thinkingMenu).focus({preventScroll:true});
   }
 
-  async function runBuiltin(text) {
+  function closeThinkingMenu(restore = false) {
+    if (thinkingMenu.hidden) return;
+    forgetPanel(thinkingMenu);
+    thinkingMenu.hidden = true;
+    thinkingMenu.replaceChildren();
+    thinkingTrigger.setAttribute('aria-expanded', 'false');
+    if (restore) thinkingReturn?.focus({preventScroll:true});
+    thinkingReturn = null;
+  }
+
+  thinkingMenu.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeThinkingMenu(true);
+      return;
+    }
+    const items = [...thinkingMenu.querySelectorAll('button')];
+    if (!items.length || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const current = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+    let next = 0;
+    if (event.key === 'End') next = items.length - 1;
+    if (event.key === 'ArrowUp') next = (current + items.length - 1) % items.length;
+    if (event.key === 'ArrowDown') next = (current + 1) % items.length;
+    event.preventDefault();
+    if (current >= 0) items[current].tabIndex = -1;
+    items[next].tabIndex = 0;
+    items[next].focus();
+  });
+  thinkingMenu.addEventListener('focusout', event => {
+    const next = event.relatedTarget;
+    if (!next || next === thinkingTrigger || thinkingMenu.contains(/** @type {Node} */ (next))) return;
+    closeThinkingMenu();
+  });
+
+  async function runBuiltin(text, {fromThinkingButton = false} = {}) {
     const scope = dataScope();
+    const menuVersion = text.trim() === '/thinking' ? ++thinkingVersion : thinkingVersion;
     setAIStatus('executing');
     let result;
     try {
@@ -159,7 +218,10 @@ export function createComposerCommands({
 
     if (result.command === 'thinking' || result.command === 'model') void loadCommands();
     if (result.open === 'model') actions.openModel(result.query);
-    else if (result.open === 'thinking') openThinkingMenu(result.levels);
+    else if (result.open === 'thinking') {
+      if (menuVersion === thinkingVersion && !session.streaming() && !session.archived() && !session.loading() &&
+          !document.body.classList.contains('sheet-open')) openThinkingMenu(result.levels, fromThinkingButton);
+    }
     else if (result.open === 'settings') actions.openSettings();
     else if (result.open === 'new') actions.newSession();
     else if (result.open === 'resume') document.body.classList.add('nav');
@@ -193,7 +255,7 @@ export function createComposerCommands({
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       const q = query();
-      if (filtered.length && (thinkingChoices || (q && q.q !== filtered[selected].name))) {
+      if (filtered.length && q && q.q !== filtered[selected].name) {
         event.preventDefault();
         pick(selected);
         return true;
@@ -208,7 +270,8 @@ export function createComposerCommands({
   }
 
   function onInput() {
-    thinkingChoices = null;
+    ++thinkingVersion;
+    closeThinkingMenu();
     selected = 0;
     render();
   }

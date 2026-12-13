@@ -475,7 +475,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     },
     openThinking() {
       if (session.archived() || session.streaming() || session.loading() || session.switching()) return;
-      return commands.runBuiltin('/thinking');
+      return commands.runBuiltin('/thinking', {fromThinkingButton:true});
     },
     listDrafts:workspaceId => [...delivery.pending(workspaceId), ...drafts.list(workspaceId)],
     clearDrafts() {

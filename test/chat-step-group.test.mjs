@@ -124,6 +124,13 @@ class MockElement {
   }
   setAttribute(k, v) { this.attributes.set(k, String(v)); }
   getAttribute(k) { return this.attributes.get(k) ?? null; }
+  toggleAttribute(name, force) {
+    const present = this.attributes.has(name);
+    const next = force === undefined ? !present : Boolean(force);
+    if (next && !present) this.attributes.set(name, '');
+    if (!next) this.attributes.delete(name);
+    return next;
+  }
   addEventListener(type, fn) {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(fn);

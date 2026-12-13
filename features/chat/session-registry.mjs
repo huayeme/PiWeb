@@ -253,6 +253,6 @@ export function createSessionRegistry({
     application, metrics, deliver, broadcast:events.broadcast, broadcastWorkspace:events.broadcastWorkspace,
     sendToPanel:events.sendToPanel, invalidate, stopIdleResources:pool.stopIdleResources,
     sweepIdle() { sessions.prune(); return pool.sweepIdle(); },
-    shutdown, hasActiveRequests:pool.hasActiveRequests, hasBusySessions:pool.hasBusySessions,
+    shutdown, hasActiveRequests:pool.hasActiveRequests, hasBusySessions:pool.hasBusySessions, hasBusyProvider:pool.hasBusyProvider,
   });
 }

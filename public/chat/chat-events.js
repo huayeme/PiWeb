@@ -10,7 +10,7 @@ const transcriptKinds = new Set([
 export function createChatEvents({
   chatPanelId, view, historyView, appData, messages, composer, transport,
   reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
-  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyUsage, handleAuth, switching, recoverSelection,
+  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel, handleAuth, switching, recoverSelection,
 }) {
   const reload = reason => historyView.load({reason}).catch(historyView.failed);
   let summaryTimer = null;
@@ -74,7 +74,7 @@ export function createChatEvents({
     if (disposition === 'foreign' && summaryKinds.has(kind)) scheduleSummaryRefresh();
     if (disposition !== 'accepted') return;
 
-    if (Object.hasOwn(event, 'thinkingLevel')) applyUsage?.(event);
+    if (Object.hasOwn(event, 'thinkingLevel')) applyThinkingLevel?.(event);
     const modelChanged = Object.hasOwn(event, 'selectedModel') &&
       applySelectedModel?.(event.selectedModel, sessionId, event.unavailableModel);
     if (modelChanged || kind === 'thinking') {

@@ -33,7 +33,7 @@ export function addQuoteButton(el, meta, { session, activeReply, status, quote }
   meta.insertBefore(button, meta.querySelector('.stats'));
 }
 
-export function createChatMessages({ stream, totalEl, katex, session, viewport, actions }) {
+export function createChatMessages({ stream, totalEl, katex, session, viewport, panels, actions }) {
   const { assistantParts } = PiMessageContent;
   const { icons: ICON, escape: esc } = PiUI;
   const USER_ICON = ICON.user;
@@ -44,6 +44,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
 
   const usage = createMessageUsage({
     totalEl,
+    panels,
     getTurn: () => turn,
     isStreaming: () => streaming,
   });

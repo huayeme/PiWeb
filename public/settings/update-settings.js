@@ -21,9 +21,8 @@ export function createUpdateSettings({ui, request}) {
   const refresh = button(t('update.refresh'), {onClick:() => location.reload()});
   install.hidden = refresh.hidden = true;
   const {item, label} = field(t('update.version'), {inline:true, control:toolbar(check, install, refresh)});
-  const notice = ui.element('div', 'set-desc');
+  const notice = ui.element('div', 'settings-update-status', t('common.loading'));
   notice.setAttribute('role', 'status');
-  notice.hidden = true;
   item.append(notice);
 
   let target = null, watching = false;
@@ -57,6 +56,7 @@ export function createUpdateSettings({ui, request}) {
     if (state.job?.phase === 'failed') say('update.failed');
     else if (state.job?.phase === 'succeeded' && state.version === state.job.version) say('update.success');
     else if (!state.canInstall) say(unavailable(state));
+    else notice.hidden = true;
     return false;
   }
 

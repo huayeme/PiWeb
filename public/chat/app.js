@@ -84,7 +84,7 @@ const sessionView = {
   switching: () => operations.switching,
 };
 const panels = {place:placePanel, forget:forgetPanel};
-const messages = createChatMessages({stream, totalEl, katex, session:sessionView,
+const messages = createChatMessages({stream, totalEl, katex, session:sessionView, panels,
   viewport:{scroll:() => historyView.scroll(), schedule:() => historyView.schedule(),
     hidden:chatPaintHidden, restoring:() => historyView.restoringScroll},
   actions:{status:setStatus, activity:setAIStatus, settled:() => scheduleSummaryRefresh(),
@@ -151,15 +151,17 @@ function setStatus(kind, text, options) {
   PiUI.showNotice(text, { ...options, level });
 }
 
-function applyUsage({thinkingLevel, contextPercent}) {
+function applyThinkingLevel({thinkingLevel}) {
   const thinking = $('#thinkingLevel');
   thinking.hidden = !thinkingLevel;
-  thinking.textContent = thinkingLevel ? t('chat.thinking') + ' · ' + thinkingLevel : '';
-  const usage = $('#contextUsage');
-  usage.hidden = !Number.isFinite(contextPercent);
-  usage.textContent = usage.hidden ? '' : t('usage.context', {percent:contextPercent});
+  thinking.dataset.level = thinkingLevel || '';
+  $('#thinkingLevelName').textContent = thinkingLevel || '';
+  thinking.ariaDescription = thinkingLevel || null;
 }
-$('#thinkingLevel').onclick = () => composer.openThinking();
+$('#thinkingLevel').onclick = () => {
+  if ($('#thinkingLevel').getAttribute('aria-expanded') === 'true') composer.closeCmds();
+  else void composer.openThinking();
+};
 
 function setStreaming(value, runId = null, steer = false) {
   activeRunId = value ? runId : null;
@@ -202,7 +204,7 @@ function selectSnapshot(snapshot) {
   view.select(snapshot);
   setArchivedView(snapshot.archived);
   modelPicker.snapshot(snapshot);
-  applyUsage(snapshot);
+  applyThinkingLevel(snapshot);
   void loadCommands();
 }
 
@@ -241,7 +243,7 @@ async function forkMessage(el, fork) {
 const chatEvents = createChatEvents({
   chatPanelId, view, historyView, appData, messages, composer, transport:chatTransport,
   reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
-  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyUsage,
+  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel,
   handleAuth:event => {
     accountsUI.handleEvent(event);
     if (event.type === 'done') settingsUI.refreshModels();
@@ -265,7 +267,7 @@ async function newSession() {
 }
 
 const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setStatus,
-  reload:loadState, reloadModels:loadModels,
+  reload:loadState, reloadModels:() => { appData.invalidate(['models']); return loadModels(); },
 });
 const settingsUI = PiSettingsUI.create({ui:PiUI, appearance, request:chatFetch, accounts:accountsUI, status:setStatus, onLogout:composer.clearDrafts});
 

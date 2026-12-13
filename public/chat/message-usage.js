@@ -27,8 +27,8 @@ export function fmtTime(ts) {
   return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}/${md} ${hm}`;
 }
 
-export function createMessageUsage({ totalEl, getTurn, isStreaming }) {
-  const { inputTokens } = PiMessageContent;
+export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
+  const { usageTotals } = PiMessageContent;
   const { icons: ICON } = PiUI;
   const COPY_ICON = ICON.copy;
   const DONE_ICON = ICON.done;
@@ -98,21 +98,80 @@ export function createMessageUsage({ totalEl, getTurn, isStreaming }) {
     return { meta, stats };
   }
 
-  let total = { input: 0, output: 0 };
+  const emptyTotal = () => ({ input:0, output:0, cacheRead:0, cacheWrite:0, total:0, cost:0, calls:0, priced:0 });
+  let total = emptyTotal();
+  let details = null;
+  const hasCost = () => total.calls > 0 && total.calls === total.priced;
+
+  function showDetails() {
+    const title = t('usage.title');
+    details.replaceChildren(PiUI.element('div', 'pop-t', title));
+    const rows = [[t('usage.input'), total.input], [t('usage.output'), total.output]];
+    if (total.cacheRead) rows.push([t('usage.cacheRead'), total.cacheRead]);
+    if (total.cacheWrite) rows.push([t('usage.cacheWrite'), total.cacheWrite]);
+    rows.push([t('usage.total'), total.total]);
+    if (hasCost()) rows.push([t('usage.cost'), '$' + total.cost.toFixed(4)]);
+    rows.push([t('usage.modelCalls'), t('usage.times', {n:total.calls})]);
+    for (const [label, value] of rows) {
+      const row = PiUI.element('div', 'pop-r');
+      row.append(PiUI.element('span', '', label), PiUI.element('b', '', String(value)));
+      details.append(row);
+    }
+    panels.place(details, totalEl, {above:true, align:'end'});
+  }
+
+  function closeDetails() {
+    if (!details) return;
+    panels.forget(details);
+    details.remove();
+    details = null;
+    totalEl.setAttribute('aria-expanded', 'false');
+  }
+
+  totalEl.onclick = () => {
+    if (details) return closeDetails();
+    details = PiUI.element('div', 'pop usage-popover');
+    details.id = 'usageDetails';
+    details.setAttribute('role', 'region');
+    details.setAttribute('aria-label', t('usage.title'));
+    document.body.append(details);
+    totalEl.setAttribute('aria-expanded', 'true');
+    showDetails();
+  };
+  document.addEventListener('pointerdown', event => {
+    if (details && !details.contains(event.target) && !totalEl.contains(event.target)) closeDetails();
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeDetails();
+  });
 
   function renderTotal() {
-    totalEl.textContent = `${t('usage.input')} ${fmtTokens(total.input)} · ${t('usage.output')} ${fmtTokens(total.output)} tokens`;
+    totalEl.hidden = false;
+    totalEl.textContent = t(hasCost() ? 'usage.summary' : 'usage.summaryNoCost', {
+      input:fmtTokens(total.input), output:fmtTokens(total.output), cost:'$' + total.cost.toFixed(2),
+    });
+    if (details) showDetails();
   }
 
   function bumpTotal(u) {
     if (!u) return;
-    total.input += inputTokens(u);
-    total.output += u.output || 0;
+    const usage = usageTotals(u);
+    total.input += usage.input;
+    total.output += usage.output;
+    total.cacheRead += usage.cacheRead;
+    total.cacheWrite += usage.cacheWrite;
+    total.total += usage.total;
+    total.calls++;
+    if (Number.isFinite(u.cost?.total)) {
+      total.cost += u.cost.total;
+      total.priced++;
+    }
     renderTotal();
   }
 
   function resetTotal() {
-    total = { input: 0, output: 0 };
+    closeDetails();
+    total = emptyTotal();
     renderTotal();
   }
 

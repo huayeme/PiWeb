@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { t as i18n } from '../shared/i18n.js';
 
@@ -27,13 +28,13 @@ async function listen(t, server) {
 function browser(origin) {
   const cookies = new Map();
   let csrfCookie = null;
-  return async (path, { data, csrf = true, headers = {} } = {}) => {
+  return async (path, { data, method = data === undefined ? 'GET' : 'POST', csrf = true, headers = {} } = {}) => {
     const requestHeaders = new Headers(headers);
     requestHeaders.set('cookie', [...cookies].map(([name, value]) => `${name}=${value}`).join('; '));
     if (data !== undefined) requestHeaders.set('content-type', 'application/json');
     if (data !== undefined && csrf && csrfCookie && cookies.has(csrfCookie)) requestHeaders.set('x-csrf-token', cookies.get(csrfCookie));
     const response = await fetch(origin + path, {
-      method: data === undefined ? 'GET' : 'POST', headers: requestHeaders,
+      method, headers: requestHeaders,
       body: JSON.stringify(data), redirect: 'manual', signal: AbortSignal.timeout(15000),
     });
     const nextCsrfCookie = response.headers.get('x-pi-csrf-cookie');
@@ -44,6 +45,117 @@ function browser(origin) {
     }
     return response;
   };
+}
+
+const customFixtureKey = '!custom$fixture';
+
+async function checkCustomProviderRoutes(request, { modelsPath, agent, provider, waitForModel }) {
+  const endpoint = '/api/custom-providers';
+  const defaults = '/api/settings/default-model';
+  const headers = { 'x-chat-panel':'custom-model-route' };
+  const authPath = join(agent, 'auth.json');
+  const previousAuth = await readFile(authPath, 'utf8');
+  const previousModels = await readFile(modelsPath, 'utf8');
+  const requestJson = async (path, options, status = 200) => {
+    const response = await request(path, options);
+    const body = await response.text();
+    assert.equal(response.status, status, body);
+    assert.equal(body.includes(customFixtureKey), false);
+    return JSON.parse(body);
+  };
+  const original = { provider:'fixture', id:'fixture-model' };
+  const inputs = {
+    name:'本地兼容服务商', baseUrl:provider + '/custom/v1/', api:'openai-completions',
+    models:[{ id:'custom-fixture-model', name:'本地测试模型', input:['text', 'image'], contextWindow:65536, maxTokens:4096 }],
+    apiKey:customFixtureKey,
+  };
+  const ready = await requestJson('/api/state', {headers});
+  const initial = await requestJson('/api/models', {headers});
+  assert.deepEqual(initial.models.filter(item => item.provider === 'fixture').map(item => item.id), [original.id]);
+  assert.deepEqual(await requestJson(endpoint), {providers:[]});
+  assert.equal((await request(endpoint, {data:inputs, csrf:false})).status, 403);
+  const invalid = await requestJson(endpoint, {data:{...inputs,baseUrl:'https://user:secret@example.invalid/v1'}}, 400);
+  assert.equal(invalid.field, 'baseUrl');
+  assert.equal(await readFile(modelsPath, 'utf8'), previousModels);
+
+  const created = await requestJson(endpoint, {data:inputs});
+  assert.equal(created.pending, false);
+  const [entry] = created.providers;
+  assert.equal(entry.id, created.id);
+  assert.match(entry.id, /^piweb-custom-/);
+  assert.equal(entry.hasKey, true);
+  assert.equal(Object.hasOwn(entry, 'apiKey'), false);
+  assert.equal(entry.baseUrl, provider + '/custom/v1');
+  assert.deepEqual(await requestJson(endpoint), {providers:[entry]});
+  assert.equal((await request(endpoint, {method:'DELETE', data:{id:entry.id,revision:entry.revision}, csrf:false})).status, 403);
+  const { providers:accountProviders } = await requestJson('/api/auth');
+  assert.equal(accountProviders.some(item => item.id === entry.id), false);
+
+  const data = { ...entry, name:'自定义测试服务商', models:[...entry.models, {id:'custom-second-model', reasoning:true}] };
+  const { providers:[updated], pending } = await requestJson(endpoint, {data});
+  assert.equal(pending, false);
+  assert.notEqual(updated.revision, entry.revision);
+  await requestJson(endpoint, {data}, 409);
+  const changedFiles = await readFile(modelsPath, 'utf8');
+  assert.equal((await requestJson(endpoint, {data:{...updated,api:'openai-responses'}}, 400)).field, 'apiKey');
+  assert.equal(await readFile(modelsPath, 'utf8'), changedFiles);
+  const listed = await requestJson('/api/models', {headers});
+  const models = listed.models.filter(item => item.provider === entry.id);
+  assert.deepEqual(models.map(item => [item.id, item.providerName]), updated.models.map(item => [item.id, updated.name]));
+  assert.deepEqual(models[0].input, ['text', 'image']);
+  assert.equal(models[0].contextWindow, 65536);
+  assert.equal(models[1].reasoning, true);
+
+  const model = { provider:entry.id, id:inputs.models[0].id };
+  assert.ok((await requestJson(defaults)).models.some(item => item.provider === entry.id && item.providerName === updated.name));
+  await requestJson(defaults, {data:model});
+  assert.deepEqual((await requestJson(defaults)).current, {...model,providerName:updated.name});
+  await requestJson('/api/model', {headers,data:model});
+  const remove = {method:'DELETE', data:{id:updated.id,revision:updated.revision}};
+
+  async function usingModel(path, run) {
+    const turn = waitForModel(path);
+    try {
+      const result = await requestJson('/api/prompt', {headers,data:{sessionId:ready.sessionId,message:'Local model fixture',requestId:randomUUID()}});
+      assert.equal(result.ok, true);
+      const requestBody = await Promise.race([
+        turn.request,
+        delay(5000, null, {ref:false}).then(() => assert.fail('The local model did not receive the prompt.')),
+      ]);
+      await run(requestBody);
+    } finally { turn.finish(); }
+    const timeout = Date.now() + 5000;
+    do {
+      const state = await requestJson('/api/state', {headers});
+      if (!state.streaming) {
+        assert.match(JSON.stringify(state), /"OK"/);
+        return;
+      }
+      await delay(25);
+    } while (Date.now() < timeout);
+    assert.fail('The local model did not finish the reply.');
+  }
+
+  await usingModel('/custom/v1/chat/completions', async requestBody => {
+    assert.equal(requestBody.model, model.id);
+    await requestJson(endpoint, remove, 409);
+    await requestJson(endpoint, {data:{...updated,name:'Busy edit'}}, 409);
+  });
+  await requestJson('/api/model', {headers,data:original});
+  await usingModel('/v1/chat/completions', async requestBody => {
+    assert.equal(requestBody.model, original.id);
+    const deleted = await requestJson(endpoint, remove);
+    assert.deepEqual(deleted.providers, []);
+    assert.equal(deleted.deleted, entry.id);
+    assert.equal(deleted.pending, false);
+    const defaultsAfter = await requestJson(defaults);
+    assert.equal(defaultsAfter.models.some(item => item.provider === entry.id), false);
+    assert.deepEqual(defaultsAfter.current, model);
+    await requestJson(defaults, {data:original});
+  });
+  assert.equal((await requestJson('/api/models', {headers})).models.some(item => item.provider === entry.id), false);
+  assert.deepEqual(JSON.parse(await readFile(modelsPath, 'utf8')), JSON.parse(previousModels));
+  assert.equal(await readFile(authPath, 'utf8'), previousAuth);
 }
 
 function workspaceRequest(path, workspace) {
@@ -152,7 +264,7 @@ function workspaceChromium() {
   } catch (error) { if (error.code === 'MODULE_NOT_FOUND') return null; throw error; }
 }
 
-async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
+async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
   const engine = await chromium.launch();
   t.after(() => engine.close());
   const context = await engine.newContext({reducedMotion:'reduce'});
@@ -163,6 +275,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   const openWorkspacePicker = async page => {
     await page.locator('.workspace-switch').click();
     return page.locator('.sheet-back:not([hidden]) .workspace-picker[role="dialog"]');
+  };
+  const openWorkspaceSettings = async page => {
+    await page.locator('.workspace-settings-trigger').click();
+    return page.getByRole('dialog', {name:'工作区设置', exact:true});
   };
   const openWorkspace = async (page, dir) => {
     const picker = await openWorkspacePicker(page);
@@ -287,17 +403,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const picker = await openWorkspacePicker(left);
     const current = picker.locator('.workspace-picker-open[aria-current="true"]');
     await current.waitFor();
-    await picker.locator('.workspace-trust button[data-trust]').first().waitFor();
+    assert.equal(await picker.locator('.workspace-trust, .workspace-rename').count(), 0);
     const styles = await current.evaluate(button => {
       const row = button.closest('.workspace-picker-row');
       const list = row.parentElement;
       return {button:getComputedStyle(button).backgroundColor, row:getComputedStyle(row).backgroundColor,
-        divider:getComputedStyle(list.lastElementChild, '::before').content, border:getComputedStyle(list).borderTopWidth,
-        containsMark:row.contains(row.querySelector('.workspace-rename'))};
+        divider:getComputedStyle(list.lastElementChild, '::before').content, border:getComputedStyle(list).borderTopWidth};
     });
     assert.equal(styles.button, 'rgba(0, 0, 0, 0)');
     assert.notEqual(styles.row, 'rgba(0, 0, 0, 0)');
-    assert.equal(styles.containsMark, true);
     assert.equal(styles.divider, 'none');
     assert.equal(styles.border, '0px');
     assert.equal(await picker.locator('.sheet-foot').count(), 0);
@@ -321,6 +435,16 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await checkAlignment();
     await left.setViewportSize(viewport);
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
+
+    const [policy, settings] = await Promise.all([
+      left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/pi-resources' && res.ok()),
+      openWorkspaceSettings(left),
+    ]);
+    assert.equal(new URL(policy.url()).searchParams.get('workspace'), aId);
+    await settings.locator('.workspace-trust [data-trust][aria-disabled="false"]').first().waitFor();
+    assert.equal(await settings.locator('.workspace-directory').textContent(), a);
+    await settings.locator('.workspace-rename').waitFor();
+    await settings.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
   await t.test('workspace picker validates before opening and toasts errors without a blank tab', async () => {
@@ -405,12 +529,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await right.locator('body.rail').count(), 0);
     await left.locator('#nav').click();
 
-    let picker = await openWorkspacePicker(left);
-    await picker.locator('.workspace-rename').waitFor();
-    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+    const settings = await openWorkspaceSettings(left);
+    await settings.locator('.workspace-rename').waitFor();
+    await settings.getByRole('button', {name:'关闭', exact:true}).click();
 
     await right.bringToFront();
-    picker = await openWorkspacePicker(right);
+    let picker = await openWorkspacePicker(right);
     await defaultWorkspaceRow(picker).waitFor();
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
 
@@ -450,6 +574,50 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await page.locator('#open-chat-management').count(), 0);
   });
 
+  await t.test('creating a custom model on a 320px phone refreshes both model menus', async t => {
+    const phone = await engine.newContext({
+      storageState:await context.storageState(), viewport:{width:320,height:640},
+      isMobile:true, hasTouch:true, reducedMotion:'reduce',
+    });
+    t.after(() => phone.close());
+    const page = await phone.newPage();
+    page.setDefaultTimeout(5000);
+    await page.goto(origin + workspaceRequest('/?session=' + leftId, aId));
+    await ready(page, a, aId);
+    const settings = page.getByRole('dialog', {name:'系统设置', exact:true});
+    const openAccounts = async () => {
+      await page.locator('#nav').tap();
+      await page.getByRole('button', {name:'系统设置', exact:true}).tap();
+      await settings.getByRole('button', {name:'账号与模型', exact:true}).tap();
+    };
+    await openAccounts();
+    await settings.getByRole('button', {name:'添加服务商', exact:true}).tap();
+    const add = page.getByRole('dialog', {name:'添加服务商', exact:true});
+    const name = '手机测试服务商';
+    const model = 'mobile-local-fixture';
+    await add.getByLabel('服务商名称', {exact:true}).fill(name);
+    await add.getByLabel('基础 URL', {exact:true}).fill(provider + '/custom/v1');
+    await add.getByLabel('模型 ID', {exact:true}).fill(model);
+    await add.getByRole('button', {name:'保存', exact:true}).tap();
+    await add.waitFor({state:'detached'});
+
+    await settings.getByRole('button', {name:'新对话默认模型', exact:true}).tap();
+    await settings.getByRole('option', {name:new RegExp(name + '.*' + model)}).waitFor();
+    await page.keyboard.press('Escape');
+    await settings.getByRole('button', {name:'关闭', exact:true}).tap();
+    await page.locator('#sideToggle').tap();
+    await page.locator('#model').tap();
+    await page.locator('#modelMenu').getByText(name, {exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+
+    await openAccounts();
+    await settings.getByRole('button', {name:new RegExp(name + '.*1 个模型')}).tap();
+    const edit = page.getByRole('dialog', {name:'编辑自定义服务商', exact:true});
+    await edit.getByRole('button', {name:'删除服务商', exact:true}).tap();
+    await page.getByRole('dialog', {name:'删除服务商', exact:true}).getByRole('button', {name:'删除服务商', exact:true}).tap();
+    await settings.getByText('尚未配置自定义服务商。', {exact:true}).waitFor();
+  });
+
   await rename(b, b + '-moved');
   await right.reload();
   await right.locator('.empty').getByText(/此标签页的工作区不可用/).waitFor();
@@ -471,8 +639,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const link = new URLSearchParams({workspace:aId, session:leftId});
     await left.goto(`${origin}/?${link}`);
     assert.equal(await ready(left, a, aId), leftId);
-    await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
-    const settings = left.getByRole('dialog', {name:'设置', exact:true});
+    await left.locator('.sidebar-account').getByRole('button', {name:'系统设置', exact:true}).click();
+    const settings = left.getByRole('dialog', {name:'系统设置', exact:true});
+    await settings.getByRole('button', {name:'站点安全', exact:true}).click();
     await settings.getByRole('button', {name:'更改站点密码', exact:true}).waitFor();
     const logout = settings.getByRole('button', {name:'退出站点', exact:true});
 
@@ -510,15 +679,30 @@ for (const skip of [false, true]) {
     const agent = join(dir, 'agent');
     await mkdir(agent, { recursive: true });
     let probes = 0;
+    const waitingModels = new Map();
+    function waitForModel(path) {
+      const entered = Promise.withResolvers(), release = Promise.withResolvers();
+      waitingModels.set(path, { entered, release });
+      return {
+        request:entered.promise,
+        finish() { waitingModels.delete(path); release.resolve(); },
+      };
+    }
     const provider = await listen(t, http.createServer(async (req, res) => {
-      if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
-      probes++;
-      for await (const _ of req) {}
-      if (req.headers.authorization !== 'Bearer fixture-key') {
+      const custom = req.url === '/custom/v1/chat/completions';
+      if (!custom && req.url !== '/v1/chat/completions') return res.writeHead(404).end();
+      if (!custom) probes++;
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      if (req.headers.authorization !== 'Bearer ' + (custom ? customFixtureKey : 'fixture-key')) {
         return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"message":"invalid key"}}');
       }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const pending = waitingModels.get(req.url);
+      pending?.entered.resolve(body);
+      if (pending) await pending.release.promise;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'test', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+      const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'test', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
       res.end(chunk({ role: 'assistant', content: 'OK' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
     }));
     const modelsPath = join(agent, 'models.json');
@@ -620,7 +804,7 @@ for (const skip of [false, true]) {
     assert.equal(update.canInstall, false);
     assert.equal((await request('/api/updates', {data:{version:'99.0.0'}, csrf:false})).status, 403);
     assert.equal((await request('/api/updates/check', {data:{}})).status, 405);
-    for (const retired of ['/api/custom-providers', '/api/prompt-settings', '/api/tree', '/api/pi-resources',
+    for (const retired of ['/api/prompt-settings', '/api/tree', '/api/pi-resources',
       '/api/sessions', '/api/memory-limit', '/api/chat-management',
       '/api/settings/models', '/api/session/archive-batch', '/api/client-diagnostics']) {
       assert.equal((await request(retired)).status, 404, retired);
@@ -638,6 +822,8 @@ for (const skip of [false, true]) {
     assert.equal(cross.headers.get('access-control-allow-origin'), null);
     let workspaces;
     if (!skip) {
+      await t.test('custom providers update live model catalogs and send a local request', {timeout:20000},
+        () => checkCustomProviderRoutes(request, {modelsPath, agent, provider, waitForModel}));
       const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
       await mkdir(b);
       await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
@@ -645,7 +831,7 @@ for (const skip of [false, true]) {
       await mkdir(fresh);
       const chromium = workspaceChromium();
       await t.test('opening and reloading two real tabs keeps their drafts, messages and sidebars separate', {skip:!chromium},
-        t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh));
+        t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh, provider));
     }
     await other('/api/me');
     const proxied = await other('/api/login', { data: { password }, headers: { 'x-forwarded-proto': 'https' } });

@@ -48,12 +48,35 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     const sessions = archivedTitles.map((title, i) => ({
       id: `archive-${i}`, title, archived: true, workspaceId, modified: Date.now() - 3600000 - i * 1000, messageCount: 120,
     }));
+    let workspaceName = 'PiWeb';
+    let trustOverride = null;
+    window.workspaceWrites = [];
+    Object.defineProperty(navigator, 'clipboard', {value:{
+      async writeText(value) { window.copiedWorkspacePath = value; },
+    }});
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
       listDrafts:() => [],
       currentSession:() => 'recent',
       currentWorkspaceId:() => workspaceId,
-      request:async () => Response.json({trusted:false, trustOverride:null, trustSource:'pi'}),
+      request:async (path, options) => {
+        const {pathname, searchParams} = new URL(path, location.origin);
+        const payload = options?.body && JSON.parse(options.body);
+        if (options?.method === 'POST') window.workspaceWrites.push({pathname, queryWorkspace:searchParams.get('workspace'), payload});
+        if (pathname === '/api/dirs/rename') {
+          workspaceName = payload.name;
+          return Response.json({ok:true});
+        }
+        if (pathname === '/api/workspace/pi-resources') {
+          if (options?.method === 'POST') {
+            trustOverride = payload.value;
+            return Response.json({ok:true});
+          }
+          return Response.json({trusted:trustOverride === true, trustOverride, trustSource:trustOverride === null ? 'pi' : 'web'});
+        }
+        return Response.json({error:'Unexpected workspace request'}, {status:404});
+      },
+      onTrustChange() {},
       capabilities: { workspaces: true },
       data: {
         read: async (_, options) => {
@@ -61,7 +84,7 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
           const rows = params.get('archived') === '1' ? sessions :
             [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true, starred}];
           return {current:workspaceId, dirs:[{
-            id:workspaceId, dir:cwd, label:'PiWeb', current:true,
+            id:workspaceId, dir:cwd, label:workspaceName, current:true,
             sessions:rows.filter(session => session.title.includes(params.get('q') || '')),
           }]};
         },
@@ -73,6 +96,12 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     await workspace.refresh();
     document.body.classList.remove('app-booting', 'chat-loading');
   }, { cwd, workspaceId, archivedTitles, theme, starred });
+}
+
+async function assertFits(locator, width) {
+  const box = await locator.boundingBox();
+  assert.ok(box && box.x >= -1 && box.x + box.width <= width + 1, JSON.stringify(box));
+  assert.ok(await locator.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'content stays within its scroll container');
 }
 
 test('setup shows the installation code hint above the form and leaves the field empty', {timeout:15000}, async t => {
@@ -274,7 +303,9 @@ for (const [mode, viewport, isMobile, theme] of [
     if (isMobile) await page.locator('#nav').tap();
 
     const switcher = page.getByRole('button', {name:'切换工作区', exact:true});
+    const workspaceSettings = page.getByRole('button', {name:'工作区设置', exact:true});
     assert.equal(await switcher.getAttribute('title'), '切换工作区');
+    assert.equal(await workspaceSettings.getAttribute('title'), '工作区设置');
     assert.equal(await page.locator('.workspace-identity > .name').textContent(), 'PiWeb');
     assert.equal(await switcher.locator('svg').count(), 1);
     const activate = locator => isMobile ? locator.tap() : locator.click();
@@ -287,12 +318,14 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.equal(sideBox.y, headerBox.y, 'sidebar starts at the top of the header');
     if (!isMobile) assert.equal(sideBox.x + sideBox.width, headerBox.x, 'desktop header starts after sidebar');
     const switchBox = await switcher.boundingBox();
+    const workspaceSettingsBox = await workspaceSettings.boundingBox();
     const toggleBox = await sideToggle.boundingBox();
-    assert.ok(switchBox.x + switchBox.width <= toggleBox.x);
+    assert.ok(switchBox.x + switchBox.width <= workspaceSettingsBox.x);
+    assert.ok(workspaceSettingsBox.x + workspaceSettingsBox.width <= toggleBox.x);
     const centers = boxes => boxes.map(box => [box.x + box.width / 2, box.y + box.height / 2]);
     const settingsBox = await sidebar.locator('#settings').boundingBox();
     const composerIcons = await iconCenters('.composer .bar .tool');
-    assert.deepEqual(loadingWorkspaceIcons, centers([switchBox]));
+    assert.deepEqual(loadingWorkspaceIcons, centers([switchBox, workspaceSettingsBox]));
     assert.deepEqual(loadingAccountIcons, centers([settingsBox]));
     assert.deepEqual(loadingComposerIcons, composerIcons);
 
@@ -314,7 +347,49 @@ for (const [mode, viewport, isMobile, theme] of [
     await activate(switcher);
     const picker = page.getByRole('dialog', {name:'切换工作区'});
     assert.equal(await picker.isVisible(), true);
+    assert.equal(await picker.locator('.workspace-trust, .workspace-rename').count(), 0);
     await activate(picker.locator('.x'));
+    await activate(workspaceSettings);
+    const workspaceDialog = page.getByRole('dialog', {name:'工作区设置'});
+    await workspaceDialog.getByRole('heading', {name:'基本信息', exact:true}).waitFor();
+    const general = workspaceDialog.locator('.workspace-general');
+    assert.ok((await general.textContent()).includes(cwd));
+    assert.match(await workspaceDialog.locator('.workspace-project-instructions').textContent(), /AGENTS\.md/);
+    await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
+    await activate(general.locator('.workspace-copy'));
+    assert.equal(await page.evaluate(() => window.copiedWorkspacePath), cwd);
+
+    const rename = general.locator('.workspace-rename');
+    await activate(rename);
+    const renameDialog = page.getByRole('dialog', {name:'工作区名称', exact:true});
+    const name = renameDialog.getByRole('textbox');
+    assert.equal(await name.inputValue(), 'PiWeb');
+    const newName = 'VeryLongWorkspaceNameWithoutSpaces'.repeat(2);
+    await name.fill(newName);
+    await name.press('Enter');
+    await workspaceDialog.getByText(newName, {exact:true}).waitFor();
+    await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
+
+    const trust = workspaceDialog.locator('.workspace-trust');
+    const trustButton = trust.locator('[data-trust="true"]');
+    await activate(trustButton);
+    const confirm = page.getByRole('dialog', {name:'工作区信任', exact:true});
+    await activate(confirm.getByRole('button', {name:'取消', exact:true}));
+    assert.deepEqual(await page.evaluate(() => window.workspaceWrites), [
+      {pathname:'/api/dirs/rename', queryWorkspace:null, payload:{workspaceId, name:newName}},
+    ]);
+    await activate(trustButton);
+    await activate(confirm.getByRole('button', {name:'信任此工作区', exact:true}));
+    await trust.getByText('工作区已受信任', {exact:true}).waitFor();
+    assert.equal(await trustButton.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
+      pathname:'/api/workspace/pi-resources', queryWorkspace:workspaceId, payload:{action:'trust',value:true},
+    });
+    await activate(workspaceDialog.getByRole('button', {name:'关闭', exact:true}));
+    assert.equal(await workspaceSettings.evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.locator('.workspace-identity > .name').textContent(), newName);
+    await assertFits(sidebar.locator('.side-head'), viewport.width);
+
     const archive = sidebar.locator('.sidebar-archive-toggle');
     await activate(archive);
     assert.equal(await archive.getAttribute('aria-pressed'), 'true');
@@ -337,6 +412,337 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.equal(await rows.count(), archivedTitles.length);
     await activate(archive);
     assert.equal(await archive.getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(errors, []);
+  });
+}
+
+test('system settings categories, writes and focus work across viewports and themes', {timeout:30000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const provider = 'LongUnbrokenProviderIdentifier'.repeat(4);
+  const modelName = 'LongUnbrokenModelIdentifier'.repeat(4);
+  const defaults = [
+    {provider:'fixture', id:'first', name:'Fixture One'},
+    {provider:'fixture', id:'second', name:modelName},
+  ];
+  for (const [width, theme] of [[1280, 'light'], [320, 'light'], [320, 'dark']]) {
+    const mobile = width === 320;
+    const page = await browser.newPage({
+      viewport:{width,height:680}, isMobile:mobile, hasTouch:mobile, reducedMotion:'reduce',
+    });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await loadWorkspace(page, theme);
+    await page.evaluate(async ({theme, provider, defaults}) => {
+      const {PiUI} = await import('/core/ui-common.js');
+      const {PiAccountsUI} = await import('/settings/accounts-ui.js');
+      const {PiSettingsUI} = await import('/settings/settings-ui.js');
+      let current = defaults[0];
+      let appearanceValues = {theme, textSize:'standard', showVoice:true};
+      window.settingsWrites = [];
+      const request = async (path, options) => {
+        if (path === '/api/auth') return Response.json({providers:[
+          {id:'fixture',name:provider,apiKey:true,status:{configured:true,stored:true,type:'api_key',source:'stored'}},
+          {id:'secondary',name:'Secondary Provider',oauth:true,status:{configured:false,stored:false}},
+        ]});
+        if (path === '/api/settings/default-model') {
+          if (options?.method === 'POST') {
+            current = JSON.parse(options.body);
+            window.settingsWrites.push(current);
+            return Response.json({ok:true});
+          }
+          return Response.json({current,models:defaults});
+        }
+        if (path === '/api/custom-providers') return Response.json({providers:[]});
+        if (path === '/api/updates') return Response.json({version:'0.2.1',canInstall:true});
+        if (path === '/api/updates/check') return Response.json({version:'0.2.1',latest:'0.2.1',newer:false,canInstall:true});
+        return Response.json({error:'Unexpected settings request'}, {status:404});
+      };
+      const appearance = {
+        ready:async () => appearanceValues,
+        save:async patch => {
+          window.settingsWrites.push(patch);
+          appearanceValues = {...appearanceValues,...patch};
+          document.documentElement.dataset.theme = appearanceValues.theme;
+          return appearanceValues;
+        },
+      };
+      const status = () => {};
+      const accounts = PiAccountsUI.create({ui:PiUI, request, status});
+      PiSettingsUI.create({ui:PiUI, request, accounts, status, appearance});
+    }, {theme, provider, defaults});
+    if (mobile) await page.locator('#nav').tap();
+
+    const trigger = page.getByRole('button', {name:'系统设置',exact:true});
+    await trigger.click();
+    const settings = page.getByRole('dialog', {name:'系统设置',exact:true});
+    const nav = settings.getByRole('navigation', {name:'设置类别',exact:true});
+    const back = settings.getByRole('button', {name:'返回设置类别',exact:true});
+    const sheetBody = settings.locator('.sheet-body');
+    await nav.waitFor();
+    await assertFits(settings, width);
+    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['账号与模型','外观与输入','站点安全','软件更新']);
+    assert.equal(await sheetBody.isVisible(), !mobile, 'phones initially show the settings categories');
+    if (!mobile) {
+      const [listBox, detailBox] = await Promise.all([nav.boundingBox(), sheetBody.boundingBox()]);
+      assert.ok(listBox.x + listBox.width <= detailBox.x, 'desktop categories sit to the left of the detail');
+    }
+    const openCategory = async name => {
+      const item = nav.getByRole('button', {name,exact:true});
+      await item.click();
+      if (mobile) {
+        await settings.getByRole('heading', {name,exact:true}).first().waitFor();
+        assert.equal(await nav.isVisible(), false);
+      } else {
+        assert.equal(await item.getAttribute('aria-current'), 'page');
+      }
+      await assertFits(sheetBody, width);
+      return item;
+    };
+
+    const accounts = await openCategory('账号与模型');
+    await settings.getByText(provider, {exact:true}).waitFor();
+    const model = settings.getByRole('button', {name:'新对话默认模型',exact:true});
+    await model.click();
+    const modelMenu = settings.getByRole('listbox');
+    await assertFits(modelMenu, width);
+    await modelMenu.getByRole('option', {name:'fixture / ' + modelName,exact:true}).click();
+    await model.getByText('fixture / ' + modelName, {exact:true}).waitFor();
+    await assertFits(sheetBody, width);
+
+    const add = settings.getByRole('button', {name:'添加',exact:true});
+    await add.click();
+    const providers = page.getByRole('dialog', {name:'添加账户',exact:true});
+    const search = providers.locator('.sheet-search').getByRole('searchbox', {name:'搜索服务商',exact:true});
+    await search.fill('secondary');
+    await providers.getByText('Secondary Provider', {exact:true}).waitFor();
+    assert.equal(await providers.getByText(provider, {exact:true}).count(), 0);
+    await providers.getByRole('button', {name:'关闭',exact:true}).click();
+    assert.equal(await add.evaluate(el => el === document.activeElement), true);
+    if (mobile) {
+      await page.keyboard.press('Escape');
+      await nav.waitFor();
+      assert.equal(await accounts.evaluate(el => el === document.activeElement), true);
+    }
+
+    const appearance = await openCategory('外观与输入');
+    const themePicker = settings.getByRole('button', {name:'主题',exact:true});
+    await themePicker.click();
+    const nextTheme = theme === 'light' ? 'dark' : 'light';
+    await settings.getByRole('option', {name:nextTheme === 'dark' ? '深色' : '浅色',exact:true}).click();
+    await page.waitForFunction(value => document.documentElement.dataset.theme === value, nextTheme);
+    const voice = settings.getByRole('switch', {name:'显示语音输入按钮',exact:true});
+    assert.equal(await voice.isChecked(), true);
+    await voice.click();
+    assert.equal(await voice.isChecked(), false);
+    assert.deepEqual(await page.evaluate(() => window.settingsWrites), [
+      {provider:'fixture',id:'second'},
+      {theme:nextTheme},
+      {showVoice:false},
+    ]);
+    if (mobile) {
+      await back.click();
+      assert.equal(await appearance.evaluate(el => el === document.activeElement), true);
+    }
+
+    await openCategory('站点安全');
+    const password = settings.getByRole('button', {name:'更改站点密码',exact:true});
+    await password.click();
+    const passwordDialog = page.getByRole('dialog', {name:'更改站点密码',exact:true});
+    await passwordDialog.locator('input[autocomplete="current-password"]').waitFor();
+    await assertFits(passwordDialog.locator('.sheet-body'), width);
+    await passwordDialog.getByRole('button', {name:'关闭',exact:true}).click();
+    assert.equal(await password.evaluate(el => el === document.activeElement), true);
+    if (mobile) await back.click();
+
+    await openCategory('软件更新');
+    await settings.getByRole('button', {name:'检查更新',exact:true}).click();
+    await settings.getByText('已是最新版本。', {exact:true}).waitFor();
+    await settings.getByRole('button', {name:'关闭',exact:true}).click();
+    assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
+  test(`custom provider editor and model refresh work at ${width}px`, {timeout:30000}, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const mobile = width === 320;
+    const page = await browser.newPage({
+      viewport:{width,height:mobile ? 680 : 820}, isMobile:mobile, hasTouch:mobile,
+      colorScheme:theme, reducedMotion:'reduce',
+    });
+    page.setDefaultTimeout(5000);
+    await installChatEvents(page);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const builtin = {provider:'fixture',providerName:'Fixture Built-in',id:'base',name:'Fixture base'};
+    const customId = 'piweb-custom-e24bc1b6-c3fe-4111-a1db-9321094f6cd2';
+    const customName = '自定义测试服务商';
+    const primaryModel = {id:'fixture-chat',name:'Fixture Chat',input:['text','image'],reasoning:true,contextWindow:64000,maxTokens:4096};
+    const secondaryModel = {id:'fixture-fast',name:'Fixture Fast',input:['text'],reasoning:false,contextWindow:null,maxTokens:null};
+    const endpoint = 'https://fixture.invalid/v1';
+    const shell = (await readFile(new URL('index.html', publicDir), 'utf8'))
+      .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
+    const snapshot = {sessionId:'chat', workspaceId, model:builtin.id, modelProvider:builtin.provider,
+      streaming:false, serverEpoch:'fixture', sequence:1, messages:[], history:{hasMore:false}};
+    let providers = [], current = builtin;
+    const writes = [];
+    const refreshes = [];
+    await page.route(`${origin}/**`, route => {
+      const {pathname} = new URL(route.request().url());
+      const method = route.request().method();
+      if (pathname === '/') return route.fulfill({contentType:'text/html', body:shell});
+      if (pathname === '/api/custom-providers') {
+        if (method === 'GET') return route.fulfill({json:{providers}});
+        const body = route.request().postDataJSON();
+        writes.push({method, body});
+        if (method === 'DELETE') {
+          providers = [];
+          return route.fulfill({json:{providers,deleted:customId,pending:false}});
+        }
+        if (body.baseUrl !== endpoint) {
+          return route.fulfill({status:400,json:{error:'请输入有效的基础 URL。',field:'baseUrl'}});
+        }
+        const {name, api, baseUrl, models} = body;
+        providers = [{id:customId,revision:body.revision ? 'second' : 'first',name,api,baseUrl,hasKey:true,models}];
+        return route.fulfill({json:{providers,id:customId,pending:false}});
+      }
+      const models = [builtin, ...providers.flatMap(provider => provider.models.map(model => ({
+        ...model, provider:provider.id, providerName:provider.name,
+      })))];
+      if (pathname === '/api/settings/default-model') {
+        if (method === 'POST') {
+          current = route.request().postDataJSON();
+          return route.fulfill({json:{ok:true}});
+        }
+        refreshes.push(pathname);
+        return route.fulfill({json:{models,current:models.find(m => m.provider === current.provider && m.id === current.id) || current}});
+      }
+      if (pathname === '/api/auth' || pathname === '/api/models') refreshes.push(pathname);
+      const responses = {
+        '/api/state':snapshot,
+        '/api/dirs':{current:workspaceId,dirs:[{id:workspaceId,dir:cwd,label:'PiWeb',current:true,sessions:[]}]},
+        '/api/models':{models,current:builtin.id,currentProvider:builtin.provider},
+        '/api/commands':{commands:[]},
+        '/api/account':{name:'测试用户'},
+        '/api/auth':{providers:[{id:builtin.provider,name:builtin.providerName,apiKey:true,
+          status:{configured:true,stored:true,type:'api_key',source:'stored'}}]},
+        '/api/appearance':{theme:'system',style:'bubble',textSize:'standard',showVoice:true},
+        '/api/updates':{version:'0.2.1',canInstall:true},
+      };
+      if (pathname.startsWith('/api/')) return route.fulfill({json:responses[pathname] || {}});
+      return fulfillAsset(route, pathname);
+    });
+    await page.goto(origin);
+    await page.locator('body:not(.app-booting)').waitFor();
+    const openAccounts = async () => {
+      if (mobile && await page.locator('#nav').getAttribute('aria-expanded') === 'false') await page.locator('#nav').tap();
+      await page.locator('#settings').click();
+      const settings = page.getByRole('dialog', {name:'系统设置',exact:true});
+      if (mobile) await settings.getByRole('button', {name:'账号与模型',exact:true}).click();
+      return settings;
+    };
+    const settings = await openAccounts();
+    const block = settings.locator('.custom-provider-block');
+    const add = block.getByRole('button', {name:'添加服务商',exact:true});
+    const defaultModel = settings.getByRole('button', {name:'新对话默认模型',exact:true});
+    await settings.getByText('Fixture Built-in', {exact:true}).waitFor();
+    await defaultModel.getByText('Fixture Built-in / Fixture base', {exact:true}).waitFor();
+    await block.getByText('尚未配置自定义服务商。', {exact:true}).waitFor();
+    await add.click();
+    const editor = page.getByRole('dialog', {name:'添加服务商',exact:true});
+    await assertFits(editor.locator('.sheet-body'), width);
+    const save = editor.getByRole('button', {name:'保存',exact:true});
+    assert.equal(await save.isDisabled(), true);
+    await editor.getByLabel('服务商名称', {exact:true}).fill(customName);
+    const protocol = editor.getByRole('button', {name:'接口类型',exact:true});
+    await protocol.click();
+    const protocols = editor.getByRole('listbox');
+    assert.deepEqual(await protocols.getByRole('option').allTextContents(),
+      ['OpenAI Chat Completions','OpenAI Responses','Anthropic Messages','Google Gemini']);
+    await protocols.getByRole('option', {name:'OpenAI Responses',exact:true}).click();
+    const baseUrl = editor.getByLabel('基础 URL', {exact:true});
+    await baseUrl.fill('invalid');
+    const secret = editor.getByLabel('API 密钥（选填）', {exact:true});
+    assert.equal(await secret.getAttribute('type'), 'password');
+    await secret.fill('fixture-key');
+    const models = editor.locator('.custom-provider-model-card');
+    const fillModel = async (card, model) => {
+      await card.getByLabel('模型 ID', {exact:true}).fill(model.id);
+      await card.getByLabel('显示名称（选填）', {exact:true}).fill(model.name);
+    };
+    await fillModel(models.first(), primaryModel);
+    await models.first().getByRole('button', {name:'图片输入',exact:true}).click();
+    await models.first().getByRole('button', {name:'深度思考',exact:true}).click();
+    await models.first().getByLabel('上下文窗口（选填）', {exact:true}).fill('64000');
+    await models.first().getByLabel('最大输出 Token（选填）', {exact:true}).fill('4096');
+    await editor.getByRole('button', {name:'添加模型',exact:true}).click();
+    await fillModel(models.last(), secondaryModel);
+    await assertFits(editor.locator('.sheet-body'), width);
+
+    await save.click();
+    await editor.getByText('请输入有效的基础 URL。', {exact:true}).waitFor();
+    assert.equal(await baseUrl.getAttribute('aria-invalid'), 'true');
+    assert.equal(await baseUrl.evaluate(el => el === document.activeElement), true);
+    await baseUrl.fill(endpoint);
+    const refreshFrom = refreshes.length;
+    await save.click();
+    const row = block.getByRole('button', {name:/自定义测试服务商/});
+    await row.waitFor();
+    assert.deepEqual(writes.at(-1), {method:'POST',body:{
+      name:customName,api:'openai-responses',baseUrl:endpoint,apiKey:'fixture-key',
+      models:[primaryModel,secondaryModel],
+    }});
+    assert.equal(await row.evaluate(el => el === document.activeElement), true);
+    await defaultModel.click();
+    const customOption = settings.getByRole('option', {name:customName + ' / Fixture Chat',exact:true});
+    await customOption.click();
+    await defaultModel.getByText(customName + ' / Fixture Chat', {exact:true}).waitFor();
+    assert.ok(refreshes.slice(refreshFrom).includes('/api/models'));
+    assert.ok(refreshes.slice(refreshFrom).includes('/api/auth'));
+
+    await settings.getByRole('button', {name:'关闭',exact:true}).click();
+    if (mobile && await page.locator('#nav').getAttribute('aria-expanded') === 'true') await page.locator('#sideToggle').tap();
+    await page.locator('#model').click();
+    await page.getByRole('option', {name:/Fixture Fast/}).waitFor();
+    await page.keyboard.press('Escape');
+
+    await openAccounts();
+    await row.click();
+    const edit = page.getByRole('dialog', {name:'编辑自定义服务商',exact:true});
+    assert.equal(await edit.getByLabel('API 密钥', {exact:true}).inputValue(), '');
+    await edit.getByText('留空则保留现有密钥。', {exact:true}).waitFor();
+    const cards = edit.locator('.custom-provider-model-card');
+    assert.equal(await cards.first().getByLabel('模型 ID', {exact:true}).isEditable(), false);
+    assert.equal(await cards.first().getByRole('button', {name:'图片输入',exact:true}).getAttribute('aria-pressed'), 'true');
+    await cards.last().getByRole('button', {name:'移除模型',exact:true}).click();
+    await edit.getByRole('button', {name:'关闭',exact:true}).click();
+    const discard = page.getByRole('dialog', {name:'放弃未保存的修改？',exact:true});
+    await discard.getByRole('button', {name:'继续编辑',exact:true}).click();
+    assert.equal(await cards.count(), 1);
+    await edit.getByRole('button', {name:'保存',exact:true}).click();
+    await row.getByText(/1 个模型/).waitFor();
+    assert.deepEqual(writes.at(-1), {method:'POST',body:{
+      id:customId,revision:'first', name:customName,api:'openai-responses',baseUrl:endpoint,apiKey:'',
+      models:[primaryModel],
+    }});
+
+    await row.click();
+    await edit.getByRole('button', {name:'删除服务商',exact:true}).click();
+    const deletion = page.getByRole('dialog', {name:'删除服务商',exact:true});
+    await deletion.getByRole('button', {name:'取消',exact:true}).click();
+    assert.equal(await edit.isVisible(), true);
+    await edit.getByRole('button', {name:'删除服务商',exact:true}).click();
+    await deletion.getByRole('button', {name:'删除服务商',exact:true}).click();
+    await block.getByText('尚未配置自定义服务商。', {exact:true}).waitFor();
+    assert.deepEqual(writes.at(-1), {method:'DELETE',body:{id:customId,revision:'second'}});
+    await defaultModel.getByText('当前默认模型不可用（fixture-chat）', {exact:true}).waitFor();
+    assert.doesNotMatch(await defaultModel.textContent(), /piweb-custom-/);
+    assert.equal(await add.evaluate(el => el === document.activeElement), true);
     assert.deepEqual(errors, []);
   });
 }
@@ -715,13 +1121,7 @@ for (const [device, viewport] of [['desktop', {width:1200,height:720}], ['phone'
   test(`chat entry preserves paging, scroll and live sending on ${device}`, {timeout:90000}, t => checkChatPaging(t, viewport));
 }
 
-async function checkChatPaging(t, viewport) {
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({viewport});
-  page.setDefaultTimeout(12000);
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+async function installChatEvents(page) {
   await page.addInitScript(() => {
     window.EventSource = class extends EventTarget {
       constructor() {
@@ -742,6 +1142,173 @@ async function checkChatPaging(t, viewport) {
       }
     };
   });
+}
+
+for (const [width, isMobile] of [[320, true], [390, true], [1280, false]]) {
+test(`composer controls, usage and search stay usable at ${width}px`, {timeout:20000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width,height:isMobile ? 640 : 860}, isMobile, hasTouch:isMobile, reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  await installChatEvents(page);
+  const activate = locator => isMobile ? locator.tap() : locator.click();
+  const levels = ['off','minimal','low','medium','high','xhigh'];
+  const model = {provider:'fixture',id:'model-with-a-name-long-enough-to-require-ellipsis'.repeat(3)};
+  const cost = width === 390 ? null : width === 320 ? 0 : 0.0123;
+  const snapshot = {
+    sessionId:'chat', workspaceId, model:model.id, modelProvider:model.provider, thinkingLevel:'medium',
+    contextPercent:24, streaming:false, serverEpoch:'fixture', sequence:1, history:{hasMore:false},
+    messages:[{role:'assistant',entryId:'reply',timestamp:Date.now(),content:[{type:'text',text:'Fixture answer'}],
+      usage:{input:2800,output:1600,cacheRead:21,cacheWrite:12,...(cost === null ? {} : {cost:{total:cost}})}}],
+  };
+  const commandTexts = [];
+  await page.route(`${origin}/**`, route => {
+    const {pathname} = new URL(route.request().url());
+    if (pathname === '/') return route.fulfill({contentType:'text/html', path:fileURLToPath(new URL('index.html', publicDir))});
+    if (pathname === '/api/command') {
+      const {text} = route.request().postDataJSON();
+      commandTexts.push(text);
+      const response = text === '/thinking' ? {open:'thinking'} : {text:'思考级别：high'};
+      return route.fulfill({json:{command:'thinking', levels, ...response}});
+    }
+    const data = {
+      '/api/state': snapshot,
+      '/api/dirs': {current:workspaceId,dirs:[{id:workspaceId,dir:cwd,label:'PiWeb',current:true,sessions:[]}]},
+      '/api/models': {models:[model],current:model.id,currentProvider:model.provider},
+      '/api/commands': {commands:[]},
+    };
+    if (pathname.startsWith('/api/')) return route.fulfill({json:data[pathname] || {}});
+    return fulfillAsset(route, pathname);
+  });
+  await page.goto(origin);
+  const header = page.locator('body > header');
+  const toolbar = page.locator('.composer .bar');
+  const thinking = toolbar.locator('#thinkingLevel');
+  const modelButton = toolbar.locator('#model');
+  const modelLabel = modelButton.locator('#modelName');
+  const send = toolbar.locator('#send');
+  await thinking.waitFor();
+  await modelLabel.filter({hasText:model.id}).waitFor();
+  assert.match(await thinking.innerText(), isMobile ? /^medium$/ : /^思考\s*·\s*medium$/);
+  assert.equal(await thinking.getAttribute('aria-label'), '设置思考级别');
+  const centerY = box => box.y + box.height / 2;
+  async function assertComposerRow() {
+    const [tools, level, model, submit] = await Promise.all(
+      [toolbar.locator('.tools'), thinking, modelButton, send].map(element => element.boundingBox()),
+    );
+    assert.ok(tools.x + tools.width <= level.x);
+    assert.ok(level.x + level.width <= model.x);
+    assert.ok(model.x + model.width <= submit.x);
+    assert.ok([tools, level, model].every(box => Math.abs(centerY(box) - centerY(submit)) < 1));
+    assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));
+    await assertFits(toolbar, width);
+  }
+  await assertComposerRow();
+  assert.equal(await header.locator('#model,#thinkingLevel').count(), 0);
+  await assertFits(header, width);
+  await activate(header.getByRole('button', {name:'搜索会话', exact:true}));
+  assert.equal(await page.getByRole('searchbox', {name:'按会话名称筛选'}).evaluate(el => el === document.activeElement), true);
+  if (isMobile) await activate(page.locator('#sideToggle'));
+  await activate(modelButton);
+  const modelMenu = page.locator('#modelMenu');
+  await modelMenu.getByRole('option').first().waitFor();
+  const modelBox = await modelButton.boundingBox();
+  const modelMenuBox = await modelMenu.boundingBox();
+  assert.ok(Math.abs(modelBox.y - modelMenuBox.y - modelMenuBox.height - 6) < 1);
+  await assertFits(modelMenu, width);
+  await page.keyboard.press('Escape');
+
+  const statusBar = page.locator('#statusbar');
+  const status = statusBar.locator('#status');
+  const usage = statusBar.locator('#total');
+  const summary = '输入 2.8k · 输出 1.6k' + (cost === null ? '' : ' · 费用 $' + cost.toFixed(2));
+  await usage.getByText(summary, {exact:true}).or(usage.filter({hasText:summary})).waitFor();
+  assert.equal(await usage.textContent(), summary);
+  assert.equal(await statusBar.locator('#contextUsage').count(), 0);
+  const [statusBox, usageBox] = await Promise.all([status.boundingBox(), usage.boundingBox()]);
+  assert.ok(statusBox.x + statusBox.width <= usageBox.x);
+  assert.ok(Math.abs(centerY(statusBox) - centerY(usageBox)) < 1);
+  await assertFits(statusBar, width);
+  await activate(usage);
+  const details = page.getByRole('region', {name:'当前分支用量',exact:true});
+  assert.deepEqual(await details.locator('.pop-r > span').allTextContents(), [
+    '输入', '输出', '缓存读取', '缓存写入', '合计', ...(cost === null ? [] : ['费用']), '模型调用次数',
+  ]);
+  assert.deepEqual(await details.locator('.pop-r > b').allTextContents(), [
+    '2800', '1600', '21', '12', '4433', ...(cost === null ? [] : ['$' + cost.toFixed(4)]), '1 次',
+  ]);
+  await assertFits(details, width);
+  await page.keyboard.press('Escape');
+  await details.waitFor({state:'hidden'});
+
+  const input = page.locator('#input');
+  const draft = '还没有发出的草稿';
+  await input.fill(draft);
+  await activate(thinking);
+  const choices = page.locator('#thinkingMenu');
+  await choices.getByRole('option', {name:'medium',exact:true}).waitFor();
+  assert.equal(await choices.getByRole('option', {name:'medium',exact:true}).getAttribute('aria-selected'), 'true');
+  await assertFits(choices, width);
+  const thinkingBox = await thinking.boundingBox();
+  const menuBox = await choices.boundingBox();
+  assert.ok(Math.abs(thinkingBox.y - menuBox.y - menuBox.height - 6) < 1);
+  assert.ok(menuBox.x < thinkingBox.x + thinkingBox.width && menuBox.x + menuBox.width > thinkingBox.x);
+  await page.keyboard.press('Escape');
+  await choices.waitFor({state:'hidden'});
+  assert.equal(await thinking.evaluate(el => el === document.activeElement), true);
+  assert.equal(await input.inputValue(), draft);
+
+  await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
+  await assertComposerRow();
+  await thinking.press('Enter');
+  await choices.getByRole('option', {name:'medium',exact:true}).waitFor();
+  await assertFits(header, width);
+  await assertFits(choices, width);
+  await assertFits(statusBar, width);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await choices.getByRole('option', {name:'high',exact:true}).evaluate(el => el === document.activeElement), true);
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/command'),
+    page.keyboard.press('Enter'),
+  ]);
+  await choices.waitFor({state:'hidden'});
+  assert.deepEqual(commandTexts, ['/thinking','/thinking','/thinking high']);
+  await page.evaluate(() => window.fixtureEvents.receive({
+    kind:'thinking', sequence:2, sessionId:'chat', thinkingLevel:'high', contextPercent:24,
+  }));
+  await thinking.filter({hasText:/high/}).waitFor();
+  assert.equal(await input.inputValue(), draft);
+
+  await page.evaluate(() => window.fixtureEvents.receive({
+    kind:'streaming', sequence:3, sessionId:'chat', value:true, runId:'fixture-run', canSteer:true,
+  }));
+  const steer = page.locator('#steer');
+  const stop = page.locator('#send.stop');
+  await steer.waitFor();
+  const [steerBox, stopBox] = await Promise.all([steer.boundingBox(), stop.boundingBox()]);
+  assert.ok(steerBox.x + steerBox.width <= stopBox.x && stopBox.x + stopBox.width <= width);
+  assert.equal(centerY(steerBox), centerY(stopBox));
+  assert.equal(await steer.isEnabled(), true);
+  assert.equal(await input.inputValue(), draft);
+  await assertFits(toolbar, width);
+  await page.evaluate(() => window.fixtureEvents.receive({kind:'streaming',sequence:4,sessionId:'chat',value:false}));
+  await stop.waitFor({state:'hidden'});
+  await input.fill('/thinking');
+  await activate(send);
+  await choices.getByRole('option', {name:'high',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await input.evaluate(el => el === document.activeElement), true);
+});
+}
+
+async function checkChatPaging(t, viewport) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport});
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await installChatEvents(page);
   const shell = (await readFile(new URL('index.html', publicDir), 'utf8'))
     .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
   const message = (role, entryId, text) => ({role, entryId, timestamp:Date.now(), content:[{type:'text',text}]});

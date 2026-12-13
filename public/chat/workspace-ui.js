@@ -4,6 +4,7 @@ import { PiChatRules } from '../../shared/chat-rules.js';
 import { createSessionRowBuilder } from './session-row.js';
 import { createSidebarShell } from './sidebar-shell.js';
 import { openWorkspacePicker } from './workspace-picker.js';
+import { openWorkspaceSettings } from './workspace-settings.js';
 
 export const PiWorkspaceUI = { create };
 
@@ -11,7 +12,8 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   listDrafts, currentSession, currentWorkspaceId, recoverableDrafts, recoverDraft, createSession}) {
   const $ = selector => document.querySelector(selector);
   const sessionList = $('#sessions');
-  let workspace = null;
+  const workspaceInfo = $('#workspace-info');
+  let workspace = null, workspaceSettings = null;
   let showArchived = false, pending = false, pageVersion = 0, summaryVersion = 0;
   let page = null, pageError = '', filterTimer;
   let recoveringDraft = false;
@@ -24,7 +26,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   window.visualViewport?.addEventListener('resize', closeSessionMenus);
   window.visualViewport?.addEventListener('scroll', closeSessionMenus);
   sessionList.addEventListener('scroll', closeSessionMenus, {passive:true});
-  const { closeNav } = createSidebarShell({
+  const { closeNav, openNav } = createSidebarShell({
     openButton: $('#nav'),
     closeButton: $('#sideToggle'),
     backdrop: $('#backdrop'),
@@ -103,14 +105,59 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     refreshAll: () => Promise.all([refreshSessions(), refreshHistory()]),
     setStatus: status,
   });
-  const filter = ui.components.searchField({placeholder:t('sidebar.filterByName'), onChange:filterChanged});
-  filter.root.hidden = true;
-  const archiveToggle = ui.components.button(t('history.title'), {onClick:toggleHistory});
+  const filter = ui.components.searchField({
+    placeholder:t('sidebar.filter'), label:t('sidebar.filterByName'), onChange:filterChanged,
+  });
+  const searchButton = $('#globalSearch');
+  searchButton.onclick = () => openNav(filter.input);
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || searchButton.disabled || document.body.classList.contains('sheet-open') ||
+        !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+    event.preventDefault();
+    openNav(filter.input);
+  });
+  const archiveToggle = ui.components.button('', {onClick:toggleHistory});
   archiveToggle.classList.add('sidebar-archive-toggle');
-  archiveToggle.hidden = true;
+  archiveToggle.setAttribute('aria-label', t('history.title'));
   archiveToggle.setAttribute('aria-controls', 'sessions');
-  archiveToggle.setAttribute('aria-pressed', 'false');
-  $('#newChat').after(filter.root, archiveToggle);
+  const archiveIcon = ui.element('span');
+  const archiveLabel = ui.element('span');
+  archiveToggle.append(archiveIcon, archiveLabel);
+  updateArchiveToggle();
+  const sidebarTools = ui.element('div', 'sidebar-tools');
+  sidebarTools.hidden = true;
+  sidebarTools.append(filter.root, archiveToggle);
+  $('#newChat').after(sidebarTools);
+
+  const head = ui.element('div', 'workspace-identity');
+  const name = ui.element('span', 'name');
+  const path = ui.element('span', 'dir-path');
+  const switcher = ui.element('button', 'ghost workspace-switch');
+  switcher.type = 'button';
+  switcher.innerHTML = ui.icons.workspaceSwitch;
+  switcher.title = switcher.ariaLabel = t('workspace.switch');
+  switcher.setAttribute('aria-haspopup', 'dialog');
+  switcher.onclick = () => {
+    if (!workspace) return;
+    closeSessionMenus();
+    openWorkspacePicker({ui, request, data, workspace, closeNav, trigger:switcher});
+  };
+  const settings = ui.element('button', 'ghost workspace-settings-trigger');
+  settings.type = 'button';
+  settings.innerHTML = ui.icons.workspaceSettings;
+  settings.title = settings.ariaLabel = t('workspace.settings');
+  settings.setAttribute('aria-haspopup', 'dialog');
+  settings.onclick = () => {
+    const selected = workspace;
+    const isCurrent = () => workspace?.id === selected?.id && currentWorkspaceId() === selected?.id;
+    if (!selected || !isCurrent() || workspaceSettings?.open) return;
+    closeSessionMenus();
+    workspaceSettings = openWorkspaceSettings({
+      ui, request, data, workspace:selected, isCurrent, trigger:settings, refreshSessions, onTrustChange,
+    });
+    workspaceSettings.addEventListener('close', () => { workspaceSettings = null; }, {once:true});
+  };
+  head.append(name, switcher, settings, path);
 
   function appendGroup(container, label, sessions, empty) {
     const group = ui.element('section', 'dir-group');
@@ -160,7 +207,9 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
       loading.setAttribute('role', 'status');
       groups.append(loading);
     } else if (page?.nextOffset != null) {
-      const more = ui.components.button(t('history.loadMore'), {onClick:() => loadPage(page.nextOffset)});
+      const more = ui.components.button(t(showArchived ? 'history.loadMore' : 'sidebar.loadMore'), {
+        onClick:() => loadPage(page.nextOffset),
+      });
       more.classList.add('history-more');
       groups.append(more);
     }
@@ -222,10 +271,17 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
 
   function refreshHistory() { return showArchived ? loadPage(undefined, {preserve:true}) : Promise.resolve(); }
 
+  function updateArchiveToggle() {
+    archiveToggle.setAttribute('aria-pressed', String(showArchived));
+    const label = t(showArchived ? 'sidebar.backToSessions' : 'sidebar.archive');
+    archiveToggle.title = archiveLabel.textContent = label;
+    archiveIcon.innerHTML = showArchived ? ui.icons.chevronRight : ui.icons.archive;
+  }
+
   function toggleHistory() {
     clearTimeout(filterTimer);
     showArchived = !showArchived;
-    archiveToggle.setAttribute('aria-pressed', String(showArchived));
+    updateArchiveToggle();
     page = null;
     if (!showArchived && !query()) {
       pageVersion++;
@@ -279,19 +335,25 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     if (version !== summaryVersion) return;
     const current = result.dirs.find(dir => dir.current) || null;
     if (current?.id !== workspace?.id) {
+      workspaceSettings?.close();
       showArchived = false;
       pageVersion++;
       pending = false;
       pageError = '';
       page = null;
       clearTimeout(filterTimer);
-      archiveToggle.setAttribute('aria-pressed', 'false');
+      updateArchiveToggle();
       filter.clearValue();
       clearTimeout(filterTimer);
     }
     workspace = current;
-    filter.root.hidden = archiveToggle.hidden = !workspace;
-    if (!workspace) return;
+    sidebarTools.hidden = !workspace;
+    searchButton.disabled = !workspace;
+    if (!workspace) {
+      workspaceInfo.replaceChildren();
+      sessionList.replaceChildren();
+      return;
+    }
     if (!showArchived && !query()) {
       pageVersion++;
       pending = false;
@@ -300,22 +362,10 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
       paintSessionList();
     } else if (!showArchived) void loadPage(undefined, {preserve:true});
 
-    const head = ui.element('div', 'workspace-identity');
-    const name = ui.element('span', 'name', workspace.label);
-    name.title = workspace.label;
-    const switcher = ui.element('button', 'ghost workspace-switch');
-    switcher.type = 'button';
-    switcher.innerHTML = ui.icons.workspaceSwitch;
-    switcher.title = switcher.ariaLabel = t('workspace.switch');
-    switcher.setAttribute('aria-haspopup', 'dialog');
-    switcher.onclick = () => {
-      closeSessionMenus();
-      openWorkspacePicker({ui, request, data, workspace, closeNav, trigger:switcher, refreshSessions, onTrustChange});
-    };
-    const path = ui.element('span', 'dir-path', ui.shortPath(workspace.dir));
+    name.textContent = name.title = workspace.label;
+    path.textContent = ui.shortPath(workspace.dir);
     path.title = workspace.dir;
-    head.append(name, switcher, path);
-    $('#workspace-info').replaceChildren(head);
+    if (!head.isConnected) workspaceInfo.replaceChildren(head);
   }
 
   return {refresh:refreshSessions, refreshHistory, closeNav};

@@ -185,17 +185,25 @@ export function createRuntimePool({
     }
   }
 
-  function open(id, cwd, load, {reservation = null, prepare = null} = {}) {
+  async function open(id, cwd, load, {reservation = null, prepare = null} = {}) {
     const permitted = workspace => matches(cwd, workspace) && allowsWorkspace(workspace);
-    if (stopping || (preparations.has(id) && preparations.get(id) !== reservation)) return null;
-    const existing = liveSessions.get(id);
-    if (existing && !transitionFor(id)) return permitted(existing.session.sessionManager.getCwd()) ? existing : null;
-    return withSession(id, cwd, async record => {
-      if (record) return permitted(record.session.sessionManager.getCwd()) ? record : null;
-      const target = await load();
-      if (!target || !permitted(target.cwd)) return null;
-      return buildAndPublish(id, target.manager, target.cwd, prepare);
-    }, reservation);
+    while (!stopping && (cwd === undefined || allowsWorkspace(cwd))) {
+      if (preparations.has(id) && preparations.get(id) !== reservation) return null;
+      const pending = transitionFor(id);
+      if (pending) {
+        await pending.catch(() => {});
+        continue;
+      }
+      const existing = liveSessions.get(id);
+      if (existing) return permitted(existing.session.sessionManager.getCwd()) ? existing : null;
+      return withSession(id, cwd, async record => {
+        if (record) return permitted(record.session.sessionManager.getCwd()) ? record : null;
+        const target = await load();
+        if (!target || !permitted(target.cwd)) return null;
+        return buildAndPublish(id, target.manager, target.cwd, prepare);
+      }, reservation);
+    }
+    return null;
   }
 
   function canUse(record, method) {
@@ -246,6 +254,14 @@ export function createRuntimePool({
       [...liveSessions.values()].some(record => matches(cwd, record.session.sessionManager.getCwd()) && tasks.busy(record));
   }
 
+  function hasBusyProvider(provider) {
+    return [...liveSessions.values()].some(record => {
+      if (!tasks.busy(record)) return false;
+      const { model } = record.session;
+      return !model?.id || model.id === 'unknown' || model.provider === provider || model.api === 'pi-virtual';
+    });
+  }
+
   async function shutdown() {
     stopping = true;
     await Promise.allSettled([...transitions.values()].map(item => item.promise));
@@ -260,7 +276,7 @@ export function createRuntimePool({
     get size() { return liveSessions.size; },
     get busyCount() { return [...liveSessions.values()].filter(tasks.busy).length; },
     find:id => liveSessions.get(id), isCurrent, assertCurrent,
-    status, runningSessions, outputDrafts, hasActiveRequests, hasBusySessions, canUse, ready, beginRequest, finishRequest,
+    status, runningSessions, outputDrafts, hasActiveRequests, hasBusySessions, hasBusyProvider, canUse, ready, beginRequest, finishRequest,
     reserve, isPreparing:id => preparations.has(id), preparingSessionIds:() => [...preparations.keys()],
     open, withSession, invalidate, stopIdleResources,
     ...lifecycle, shutdown,
