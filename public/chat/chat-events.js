@@ -9,41 +9,28 @@ const transcriptKinds = new Set([
 
 export function createChatEvents({
   chatPanelId, view, historyView, appData, messages, composer, transport,
-  reportModuleFault, setArchivedView, setStreaming, refreshSessions, refreshHistory,
-  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyUsage, handleAuth, switching,
+  reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
+  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyUsage, handleAuth, switching, recoverSelection,
 }) {
   const reload = reason => historyView.load({reason}).catch(historyView.failed);
-  let summaryTimer = null, summaryTargets = false;
+  let summaryTimer = null;
 
-  async function refreshForkTargets() {
-    if (historyView.loading) return;
-    const scope = view.scope;
-    const version = historyView.version;
-    try {
-      const state = await appData.read('targets', {scope:`${scope}:${version}`});
-      if (!historyView.loading && historyView.version === version && scope === view.scope && state.sessionId === view.id) {
-        messages.bindForkTargets(state.messages);
-      }
-    } catch {}
-  }
-
-  function scheduleSummaryRefresh(targets = false) {
-    summaryTargets ||= targets;
+  function scheduleSummaryRefresh() {
     if (summaryTimer !== null) return;
     summaryTimer = setTimeout(() => {
       summaryTimer = null;
-      const refreshTargets = summaryTargets;
-      summaryTargets = false;
       appData.invalidate(['dirs']);
       void refreshSessions();
-      if (refreshTargets) void refreshForkTargets();
     }, 100);
   }
 
   function receive(event) {
     const {kind, sessionId, panelId} = event;
     if (kind === 'connection-state') {
-      if (historyView.observeConnection(event.serverEpoch) && historyView.started) {
+      const restarted = historyView.observeConnection(event.serverEpoch);
+      if (historyView.started && sessionId && view.id && sessionId !== view.id && !switching()) {
+        void recoverSelection();
+      } else if (restarted && historyView.started) {
         appData.invalidate(['models', 'commands']);
         if (!historyView.loading) {
           appData.invalidate(['state']);
@@ -60,10 +47,13 @@ export function createChatEvents({
     }
     if (kind === 'reset') {
       if (panelId && panelId !== chatPanelId) return;
-      if (historyView.started && !switching() &&
-          (!sessionId || sessionId === view.id || panelId === chatPanelId)) {
-        appData.invalidate(['state', 'targets', 'commands']);
-        void reload('server-reset');
+      if (historyView.started && !switching()) {
+        if (event.reason === 'panel-switch' && panelId === chatPanelId && sessionId && sessionId !== view.id) {
+          void recoverSelection();
+        } else if (!sessionId || sessionId === view.id || panelId === chatPanelId) {
+          appData.invalidate(['state', 'commands']);
+          void reload('server-reset');
+        }
       }
       return;
     }
@@ -85,6 +75,12 @@ export function createChatEvents({
     if (disposition !== 'accepted') return;
 
     if (Object.hasOwn(event, 'thinkingLevel')) applyUsage?.(event);
+    const modelChanged = Object.hasOwn(event, 'selectedModel') &&
+      applySelectedModel?.(event.selectedModel, sessionId, event.unavailableModel);
+    if (modelChanged || kind === 'thinking') {
+      appData.invalidate(['commands']);
+      void loadCommands();
+    }
     if (kind === 'archive') {
       appData.invalidate(['dirs']);
       if (event.archiveSessionId === view.id) {
@@ -96,9 +92,6 @@ export function createChatEvents({
     } else if (kind === 'model' || kind === 'thinking') {
       historyView.invalidateSnapshot();
       scheduleSummaryRefresh();
-      if (event.selectedModel) applySelectedModel(event.selectedModel, sessionId);
-      appData.invalidate(['commands']);
-      void loadCommands();
     } else if (kind === 'event') {
       if (transcriptKinds.has(event.event?.type)) historyView.invalidateSnapshot();
       messages.handleEvent(event.event);
@@ -110,13 +103,14 @@ export function createChatEvents({
       composer.receiveUser(event.message);
       scheduleSummaryRefresh();
     } else if (kind === 'streaming') {
-      setStreaming(event.value, event.runId);
+      setStreaming(event.value, event.runId, event.canSteer);
       scheduleSummaryRefresh();
+    } else if (kind === 'steering') {
+      setSteering?.(event.canSteer, event.runId);
     } else if (kind === 'error') {
       messages.systemError(event.message);
     } else if (kind === 'done') {
-      setStreaming(false);
-      scheduleSummaryRefresh(true);
+      scheduleSummaryRefresh();
     } else if (kind === 'session') {
       historyView.invalidateSnapshot();
       scheduleSummaryRefresh();

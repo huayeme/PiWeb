@@ -104,8 +104,6 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       emit(record, {kind:'error', message:error?.message || String(error)});
     } finally {
       release();
-      emit(record, {kind:'streaming', value:false});
-      emit(record, {kind:'done'});
     }
   }
 
@@ -160,12 +158,11 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       if (unavailable) fail(t('model.explicitUnavailable', {model:`${unavailable.provider}/${unavailable.id}`}));
       if (!prompt.extension && !configuredModel(record.session)) fail(t('error.noModel'));
       preflight();
-      const release = tasks.beginPrompt(record);
-      const delivery = receipts.begin(record, requestId);
+      const release = tasks.beginPrompt(record, prompt);
+      const delivery = receipts.begin(record, requestId, prompt);
       // A lost HTTP acknowledgement leaves the same operation running and discoverable.
       queueMicrotask(() => { void execute(record, release, prompt, delivery).catch(onError); });
       admission?.resolve(undefined);
-      try { emit(record, {kind:'streaming', value:true, runId:record.runId}); } catch (error) { onError(error); }
       ack({ok:true, requestId, status:'received'});
     } catch (error) {
       admission?.reject(error);
@@ -181,5 +178,5 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     receipts.userPersisted(record, entry);
   }
 
-  return Object.freeze({send, userPersisted, snapshot:receipts.snapshot});
+  return Object.freeze({send, userPersisted, snapshot:receipts.snapshot, canAutoRegenerate:receipts.canAutoRegenerate});
 }

@@ -65,13 +65,13 @@ export function createSessionEvents({
   function sendFor(record, payload) {
     if (!isCurrent(record)) return false;
     record.lastUsed = now();
-    const selectedModel = payload.kind === 'model' && configuredModel(record.session) ? projectModel(record.session.model) : undefined;
     if (['model', 'thinking', 'done'].includes(payload.kind)) {
-      payload = {...payload, ...sessionUsage(record.session)};
+      const model = configuredModel(record.session);
+      payload = {...payload, ...sessionUsage(record.session),
+        selectedModel:model ? projectModel(model) : null, unavailableModel:record.session.unavailableModel ?? null};
     }
-    if (payload.kind === 'streaming') payload = {...payload, runId:record.runId ?? null};
     record.sequence = ++sequence;
-    const line = `data: ${JSON.stringify({ ...payload, ...(selectedModel ? {selectedModel} : {}), sessionId: record.session.sessionId, sequence:record.sequence, serverEpoch })}\n\n`;
+    const line = `data: ${JSON.stringify({...payload, sessionId:record.session.sessionId, sequence:record.sequence, serverEpoch})}\n\n`;
     for (const [res, panel] of clients) {
       if (payload.kind === 'reset' && payload.panelId && panel !== undefined && panel !== payload.panelId) continue;
 

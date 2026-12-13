@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
 
-export function createChatTasks() {
+export function createChatTasks({publish = (_record, _event) => {}, onError = _error => {}} = {}) {
   const states = new WeakMap();
   const permits = new WeakMap();
 
@@ -11,38 +11,62 @@ export function createChatTasks() {
     return value;
   }
 
+  const runId = value => value.agentRun?.id ?? value.lease?.pendingRunId ?? null;
+
+  function publishRun(record) {
+    const value = state(record);
+    const {runId, canSteer} = record;
+    const changedRun = value.publishedRunId !== runId;
+    if (!changedRun && value.publishedCanSteer === canSteer) return;
+    value.publishedRunId = runId;
+    value.publishedCanSteer = canSteer;
+    try {
+      if (changedRun) {
+        publish(record, {kind:'streaming', value:runId !== null, runId, canSteer});
+        if (runId === null) publish(record, {kind:'done'});
+      } else publish(record, {kind:'steering', runId, canSteer});
+    } catch (error) { onError(error); }
+  }
+
   function attach(record) {
     const value = {
-      lease:null, liveMessage:null, agentRunning:false, agentRunId:null,
-      acceptsSteering:false, steering:new Map(),
+      lease:null, liveMessage:null, agentRun:null, steering:new Map(),
+      publishedRunId:null, publishedCanSteer:false,
     };
     states.set(record, value);
     Object.defineProperties(record, {
-      streaming:{enumerable:true, get:() => value.agentRunning || value.lease?.kind === 'prompt'},
-      runId:{enumerable:true, get:() => value.agentRunId ?? value.lease?.runId ?? null},
+      streaming:{enumerable:true, get:() => runId(value) !== null},
+      runId:{enumerable:true, get:() => runId(value)},
+      canSteer:{enumerable:true, get:() => !!(value.agentRun?.acceptsSteering && record.session.canSteer)},
       liveMessage:{enumerable:true, get:() => value.liveMessage === null ? null : structuredClone(value.liveMessage)},
     });
     return record;
   }
 
   function busy(record) {
-    return !!state(record).lease || record.session.isIdle === false;
+    const {lease, agentRun} = state(record);
+    return !!(lease || agentRun) || record.session.isIdle === false;
   }
 
-  function begin(record, kind = 'prompt') {
+  function begin(record, kind = 'prompt', startsRun = kind === 'prompt') {
     const value = state(record);
     if (busy(record)) throw Object.assign(new Error(t('error.conversationBusy')), {status:409, code:'TASK_BUSY'});
     const lease = {
-      kind, session:record.session, started:false, cancelled:false, settled:false,
-      runId:kind === 'prompt' ? randomUUID() : null,
+      kind, session:record.session, started:false, cancelled:false,
+      pendingRunId:startsRun ? randomUUID() : null,
     };
     value.lease = lease;
-    const release = () => { if (value.lease === lease) value.lease = null; };
+    const release = () => {
+      if (value.lease !== lease) return;
+      value.lease = null;
+      publishRun(record);
+    };
     permits.set(release, {record, lease});
+    publishRun(record);
     return release;
   }
 
-  const beginPrompt = record => begin(record, 'prompt');
+  const beginPrompt = (record, {extension = false} = {}) => begin(record, 'prompt', !extension);
 
   function assertPermit(record, permit, kind) {
     const granted = permits.get(permit);
@@ -76,10 +100,7 @@ export function createChatTasks() {
     });
   }
 
-  function steerRun(record) {
-    const {agentRunId, acceptsSteering, lease} = state(record);
-    return acceptsSteering && !lease?.cancelled && !lease?.settled && record.session.canSteer ? agentRunId : null;
-  }
+  const steerRun = record => record.canSteer ? record.runId : null;
 
   function steer(record, runId, text, {validate, recheck, queued, dropped}) {
     function check() {
@@ -114,27 +135,31 @@ export function createChatTasks() {
   function live(record, message) { state(record).liveMessage = message; }
 
   function agentEvent(record, event) {
-    const before = record.streaming;
     const value = state(record);
     if (event.type === 'agent_start') {
-      value.agentRunId ??= value.lease?.runId ?? randomUUID();
-      value.agentRunning = true;
-      value.acceptsSteering = true;
+      if (!value.agentRun) {
+        const pending = value.lease?.pendingRunId;
+        value.agentRun = {id:pending ?? randomUUID(), stopped:!!pending && value.lease.cancelled, acceptsSteering:false};
+        if (pending) value.lease.pendingRunId = null;
+      }
+      value.agentRun.acceptsSteering = !value.agentRun.stopped;
     } else if (event.type === 'agent_end') {
-      value.acceptsSteering = false;
+      if (value.agentRun) value.agentRun.acceptsSteering = false;
     } else if (event.type === 'agent_settled') {
-      value.acceptsSteering = value.agentRunning = false;
-      value.agentRunId = null;
-      if (value.lease) value.lease.settled = true;
+      value.agentRun = null;
       clearSteering(record, true);
-    }
-    return before !== record.streaming;
+    } else return;
+    publishRun(record);
   }
 
   async function stop(record) {
     const value = state(record);
     const {lease} = value;
-    value.acceptsSteering = false;
+    if (value.agentRun) {
+      value.agentRun.stopped = true;
+      value.agentRun.acceptsSteering = false;
+      publishRun(record);
+    }
     if (lease) lease.cancelled = true;
     if (lease?.kind === 'fork') value.lease = null;
     try { clearSteering(record); }

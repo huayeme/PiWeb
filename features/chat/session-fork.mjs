@@ -29,7 +29,8 @@ function forkBase(manager) {
   return String(text || '').replace(/\s+/g, ' ').trim();
 }
 
-export function createSessionFork({tasks, host, managers, directory, archived, existingNames, onError = _error => {}}) {
+export function createSessionFork({tasks, host, managers, directory, archived, existingNames,
+  canAutoRegenerate = (_manager, _entryId) => false, onError = _error => {}}) {
   const fail = (key, status) => { throw Object.assign(new Error(t(key)), {status}); };
 
   async function fork(record, load) {
@@ -58,7 +59,8 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       const index = entries.findIndex(e => e.id === input.entryId);
       let entry = entries[index];
       if (entry?.type !== 'message' || !['user','assistant'].includes(entry.message.role)) fail('branch.onlyMessage', 400);
-      if (input.regenerate === true) {
+      const regenerate = input.regenerate === true;
+      if (regenerate) {
         if (entry.message.role !== 'assistant') fail('branch.onlyMessage', 400);
         entry = entries.slice(0, index).findLast(e => e.type === 'message' && e.message.role === 'user');
         if (!entry) fail('branch.onlyMessage', 400);
@@ -66,6 +68,7 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       const isUser = entry.message.role === 'user';
       const target = isUser ? entry.parentId : entry.id;
       const content = isUser ? entry.message.content : '';
+      const autoRegenerate = regenerate && canAutoRegenerate(source, entry.id);
       const cwd = source.getCwd();
       const file = source.getSessionFile();
       const base = (forkBase(source) || t('session.untitled')).slice(0, chatRules.sessionNameLength - 12);
@@ -97,6 +100,7 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       published = true;
       return {
         ok:true, sessionId,
+        ...(regenerate ? {autoRegenerate} : {}),
         text: typeof content === 'string' ? content : content.filter(c => c.type === 'text').map(c => c.text).join('\n'),
         images: Array.isArray(content) ? content.filter(c => c.type === 'image').map(({data,mimeType}) => ({data,mimeType})) : [],
       };

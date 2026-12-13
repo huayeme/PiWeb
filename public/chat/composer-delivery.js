@@ -3,7 +3,8 @@ import { formatUserError } from '../../shared/error-format.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
 import { PiUI } from '../core/ui-common.js';
 
-export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus, steerChanged, onChanged}) {
+export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus,
+  steerChanged, retainsSteer, onChanged}) {
   const {addUser} = messages;
   const current = item => item.sessionId === session.id() && item.workspaceId === session.workspaceId();
   const forget = item => outbox.forget(item.id, item.sessionId, item.workspaceId);
@@ -14,7 +15,9 @@ export function createComposerDelivery({stream, messages, session, request, stor
     changed:item => {
       if (item.steer) {
         steerChanged(item);
-        if (item.state === 'handled' || item.state === 'failed') forget(item);
+        if (item.state === 'unknown' && !retainsSteer(item)) {
+          outbox.abandonSteer(item.id, item.sessionId, item.workspaceId);
+        } else if (['accepted', 'handled', 'failed'].includes(item.state)) forget(item);
         if (current(item)) onChanged();
         return;
       }
@@ -29,6 +32,11 @@ export function createComposerDelivery({stream, messages, session, request, stor
       }
     },
   });
+  for (const item of outbox.values()) {
+    if (!item.steer || retainsSteer(item)) continue;
+    if (item.state === 'unknown') outbox.abandonSteer(item.id, item.sessionId, item.workspaceId);
+    else forget(item);
+  }
   function paintOutgoing(item) {
     if (!current(item) || item.steer) return;
     if (item.state === 'handled') { item.el?.remove(); return; }
@@ -77,8 +85,12 @@ export function createComposerDelivery({stream, messages, session, request, stor
     for (const delivery of deliveries) receiveDelivery(delivery, sessionId);
     for (const item of outbox.values()) {
       if (!current(item)) continue;
-      if (ids.has(item.id) || (!item.steer && item.state === 'accepted')) {
+      if (ids.has(item.id) || item.state === 'accepted') {
         if (item.steer) steerChanged({...item, state:'accepted'});
+        forget(item);
+      } else if (item.steer && (item.state === 'handled' || item.state === 'failed')) {
+        // A refresh may land between persisting the receipt and releasing the draft.
+        steerChanged(item);
         forget(item);
       } else {
         if (!streaming && !receipts.has(item.id)) outbox.unknown(item);
@@ -105,8 +117,8 @@ export function createComposerDelivery({stream, messages, session, request, stor
   return {
     pending:workspaceId => [...outbox.values()].filter(item => !item.steer && item.workspaceId === workspaceId && item.state !== 'accepted')
       .map(item => ({id:item.sessionId, workspaceId, title:item.text.slice(0,60), modified:item.timestamp, messageCount:0, draft:true})),
-    hasPendingSteer:({sessionId, workspaceId}) => [...outbox.values()].some(item => item.steer &&
-      item.sessionId === sessionId && item.workspaceId === workspaceId && ['sending', 'received', 'unknown'].includes(item.state)),
+    canAbandonSteer:({sessionId, workspaceId}, id) => outbox.canAbandonSteer(id, sessionId, workspaceId),
+    abandonSteer:({sessionId, workspaceId}, id) => outbox.abandonSteer(id, sessionId, workspaceId),
     clear:() => outbox.clear(),
     busy,
     track(item, releaseDraft) { outbox.track(item, releaseDraft); paintOutgoing(item); },

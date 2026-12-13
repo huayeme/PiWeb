@@ -40,7 +40,7 @@ export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessi
       model:model?.id ?? null, modelProvider:model?.provider ?? null, ...sessionUsage(agent),
       unavailableModel:agent.unavailableModel ?? null,
       workspaceId:workspaceIdFor(manager.getCwd()),
-      streaming:record.streaming, runId:record.runId ?? null, sequence:record.sequence,
+      streaming:record.streaming, runId:record.runId ?? null, canSteer:!!record.canSteer, sequence:record.sequence,
       toolResults, messages,
       ...(!before && deliveries.length ? {promptDeliveries:deliveries} : {}),
       ...(page.history ? {history:page.history, historyUsage:before ? undefined : entries.flatMap(entry => {

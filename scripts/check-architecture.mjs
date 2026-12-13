@@ -35,7 +35,7 @@ const chatImports = new Map([
     'session-actions', 'reply-timing', 'chat-tasks', 'session-events', 'session-command-operations',
     'session-attachments', 'session-files', 'runtime-pool', 'session-directory', 'panel-bindings', 'panel-requests',
   ]],
-  ['session-service', ['session-actions', 'slash-commands', '../workspace/workspace-files']],
+  ['session-service', ['slash-commands', '../workspace/workspace-files']],
   ['session-drafts', ['prompt-receipts', 'session-files']],
   ['session-command-operations', ['session-commands', 'session-models']],
   ['session-routes', ['session-models', 'prompt-receipts']],
@@ -59,6 +59,13 @@ function checkChatAccess(name, source) {
   }
   if (name !== 'features/chat/session-actions.mjs' && /\.(?:setModel|setThinkingLevel)\s*\(/.test(source)) {
     errors.push(`[chat-settings] ${name} must change session settings through session actions`);
+  }
+  // Only initialization may set a name outside the directory's coordinated rename.
+  if (name !== 'features/chat/session-directory.mjs' && (
+    (name !== 'features/chat/session-fork.mjs' && /\.setSessionName\s*(?:\?\.)?\(/.test(source)) ||
+    (name !== 'features/chat/session-drafts.mjs' && /\.appendSessionInfo\s*(?:\?\.)?\(/.test(source))
+  )) {
+    errors.push(`[chat-name] ${name} must rename sessions through the session directory`);
   }
 }
 

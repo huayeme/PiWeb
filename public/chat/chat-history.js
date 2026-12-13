@@ -65,16 +65,18 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     loadingState = true;
     let s, savedPosition;
     try {
+      const expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection;
+      if (!historySync.current(version)) return;
       const anchor = reason === 'view-mutation' ? null : historyStart;
       const params = new URLSearchParams({rounds:String(PiChatRules.history.rounds)});
       if (anchor) params.set('from', anchor);
-      if (selection) {
-        params.set('sessionId', selection.sessionId);
-        if (selection.workspaceId) params.set('workspace', selection.workspaceId);
+      if (expected?.sessionId) {
+        params.set('sessionId', expected.sessionId);
+        if (expected.workspaceId) params.set('workspace', expected.workspaceId);
       }
       s = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
       if (!historySync.current(version)) return;
-      if (selection && s.sessionId !== selection.sessionId) throw new Error(t('chat.sessionChanged'));
+      if (expected?.sessionId && s.sessionId !== expected.sessionId) throw new Error(t('chat.sessionChanged'));
       try { savedPosition = JSON.parse(sessionStorage.getItem(scrollKey(s.sessionId)) || 'null'); } catch {}
 
       if (savedPosition?.version !== 2) savedPosition = null;
@@ -99,6 +101,11 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       }
       if (e.name === 'AbortError') {
         if (selection) retryStateSoon();
+        return;
+      }
+      if (selection?.sessionId && e.status === 409) {
+        viewActions.awaitServerSelection();
+        retryStateSoon();
         return;
       }
       throw e;
@@ -233,7 +240,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     const terminal = error.status >= 400 && error.status < 500;
     const message = t('error.chatLoad', { message: error.message });
     const preserveHistory = !!viewActions.pendingSelection();
-    const retry = preserveHistory && !terminal
+    const retry = preserveHistory
       ? () => { void loadState().catch(stateLoadFailed); }
       : () => location.reload();
     messages.showLoadError(message, retry, {preserveHistory});

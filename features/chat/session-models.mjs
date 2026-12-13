@@ -3,7 +3,10 @@ export const projectModel = m => ({
   input: Array.isArray(m.input) ? m.input : ['text'], contextWindow: m.contextWindow,
 });
 
-export const configuredModel = session => (session?.model?.id && session.model.id !== 'unknown' ? session.model : null);
+export function configuredModel(session) {
+  const model = session?.model;
+  return model?.id && model.id !== 'unknown' ? model : null;
+}
 
 export function sessionUsage(session) {
   let usage;

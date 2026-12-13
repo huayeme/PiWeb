@@ -31,7 +31,7 @@ export function createSessionRegistry({
   if (typeof isArchived !== 'function') throw new Error(t('error.missingArchiveCheck'));
   if (typeof commandModelMatch !== 'function') throw new Error(t('error.missingModelMatch'));
 
-  const tasks = createChatTasks();
+  const tasks = createChatTasks({publish:sendFor, onError:onRecoveryError});
   const selection = {current:null, idle:null};
   const panels = createPanelBindings({
     findSession:id => pool.find(id), isCurrent:record => pool.isCurrent(record),
@@ -110,9 +110,25 @@ export function createSessionRegistry({
     await tasks.stop(record);
   }
 
+  async function renameSession(id, cwd, name, validate = undefined) {
+    const renamed = await sessions.rename(id, cwd, name, validate);
+    if (renamed) events.broadcastWorkspace(cwd, {kind:'session'});
+    return renamed;
+  }
+
   const { readCommands, commandOperations } = createSessionCommandOperations({
     slot, assertCurrent, commandsQuery, archivedQuery:isArchived, getCurrentCwd,
     actions, reloadResources:reloadResources ?? (cwd => invalidate(cwd)),
+    async renameSession(record, name) {
+      const {sessionId, sessionManager} = record.session;
+      const renamed = await renameSession(sessionId, sessionManager.getCwd(), name, current => {
+        assertCurrent(record);
+        if (current !== record || !requests.isSelected(record)) {
+          throw Object.assign(new Error(t('error.sessionChangedRefresh')), {status:409});
+        }
+      });
+      if (!renamed) throw Object.assign(new Error(t('error.sessionMissing')), {status:404});
+    },
   });
   const { openDeliveredFile, uploadInput } = createSessionAttachments({
     slot, findLiveSession: pool.find, assertCurrent, attachmentDir,
@@ -132,17 +148,23 @@ export function createSessionRegistry({
     Object.defineProperty(record, 'liveToolResults', {value:liveToolResults});
     const onEvent = event => {
       if (!pool.isCurrent(record)) return;
+      if (event.type === 'web_model_changed') {
+        sendFor(record, {kind:'model'});
+        return;
+      }
       if (event.entry?.type === 'custom_message' || event.entry?.type === 'custom') return;
       if (event.message?.role === 'custom') {
         const message = visibleCustom(event.message);
         if (event.type === 'message_end' && message) {
+          const firstOutput = !record.hasCustomOutput;
           record.hasCustomOutput = true;
           sendFor(record, {kind:'event', event:{type:'message_end', message}});
+          if (firstOutput && !record.streaming) sendFor(record, {kind:'session'});
         }
         return;
       }
       event = timing.event(event);
-      if (tasks.agentEvent(record, event)) sendFor(record, {kind:'streaming', value:record.streaming});
+      tasks.agentEvent(record, event);
       if (["message_start", "message_update"].includes(event.type) && event.message?.role === "assistant") tasks.live(record, event.message);
       if (event.type === "message_end") tasks.live(record, null);
       if (event.type === 'web_user_persisted') {
@@ -172,7 +194,8 @@ export function createSessionRegistry({
     rememberFailure:record => isSessionDraft(record.session.sessionManager),
   });
   const sessionFork = createSessionFork({tasks, host, managers, directory,
-    archived:isArchived, existingNames:existingSessionNames, onError:onRecoveryError});
+    archived:isArchived, existingNames:existingSessionNames, onError:onRecoveryError,
+    canAutoRegenerate:sessionRoutes.canAutoRegenerate});
 
   async function promptRequest(load, ack) {
     await sessionRoutes.send(slot(), load, requests.panel(), ack);
@@ -215,9 +238,10 @@ export function createSessionRegistry({
   const application = Object.freeze({
     readState, readTargets, readCommands, readModels, commandOperations,
     readRequestContext:requests.readRequestContext, readPanelContext:panels.read, currentSessionId:requests.currentSessionId,
+    readPanelSelection:requests.readPanelSelection,
     isPreparing:pool.isPreparing, drafts:sessions.drafts, status:pool.status, runningSessions:pool.runningSessions,
     subscribe:events.subscribe, write:events.write, broadcastWorkspace:events.broadcastWorkspace,
-    renameSession:sessions.rename, selectSession:requests.selectSession, selectLatest:requests.selectLatest, startSession,
+    renameSession, selectSession:requests.selectSession, selectLatest:requests.selectLatest, startSession,
     abortRequest, promptRequest, forkRequest, configureRequest, openDeliveredFile, uploadInput,
     runRequest:requests.runRequest, requestArchived, bindRequestPanel:requests.bindRequestPanel,
   });

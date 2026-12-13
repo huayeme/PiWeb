@@ -2,7 +2,6 @@ import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
-import { sessionName } from './session-actions.mjs';
 import { createSlashCommandRunner } from './slash-commands.mjs';
 
 const failure = (key, status) => Object.assign(new Error(t(key)), {status});
@@ -45,20 +44,22 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     const active = runtime.runningSessions();
     for (const row of active) add({...row, draft:true, messageCount:0, modified:new Date()});
     const activeIds = new Set(active.map(row => row.id));
-    return [...rows.values()].sort((a, b) => b.modified - a.modified).map(row => ({
+    const sessions = [...rows.values()].sort((a, b) => b.modified - a.modified).map(row => ({
       id:row.id, workspaceId:workspaceIdFor(row.cwd),
       title:(row.name || row.firstMessage || '').replace(/\s+/g, ' ').trim().slice(0, chatRules.sessionTitleLength) || t('session.untitled'),
       archived:archived.has(row.id), starred:stars.has(row.id),
       current:row.id === selected, running:activeIds.has(row.id) || !!runtime.status(row.id)?.streaming,
       modified:row.modified.getTime(), messageCount:row.messageCount, draft:!!row.draft,
     }));
+    return {sessions, archived, listed:rows};
   }
 
-  async function listDirectories(scope, {archived, offset, limit, query, paginate}) {
+  async function listDirectories(scope, {archived, offset, limit, query, paginate, draftIds = []}) {
     const cwd = workspaceFor(scope);
     const search = query.trim().slice(0, chatRules.sessionTitleLength).toLocaleLowerCase();
     const single = archived || search !== '' || paginate;
-    const matches = (await listRows(scope.panel, single ? cwd : undefined))
+    const catalog = await listRows(scope.panel, single ? cwd : undefined);
+    const matches = catalog.sessions
       .filter(session => session.archived === archived && session.title.toLocaleLowerCase().includes(search));
     const byWorkspace = Map.groupBy(matches, session => session.workspaceId);
     const labels = workspaces.labels();
@@ -68,10 +69,13 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
       const starred = archived ? [] : sessions.filter(session => session.starred);
       const paged = archived ? sessions : sessions.filter(session => !session.starred);
       const end = offset + (dir === cwd ? limit : chatRules.sessionListLimit);
+      const localDraftIds = dir === cwd && !archived
+        ? draftIds.filter(id => !catalog.archived.has(id) && !catalog.listed.has(id) && !runtime.isPreparing(id)) : [];
       return {
         id, dir, label:labels[dir] || path.basename(dir) || dir, current:dir === cwd,
         sessions:[...(offset === 0 ? starred : []), ...paged.slice(offset, end)],
         nextOffset:end < paged.length ? end : null,
+        localDraftIds,
       };
     });
     return {dirs, current:workspaceIdFor(cwd), suggestions:workspaces.suggest()};
@@ -101,10 +105,8 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
   }
 
   async function renameSession(scope, id, value) {
-    const name = sessionName(value);
     const cwd = workspaceFor(scope);
-    if (!await runtime.renameSession(id, cwd, name)) throw missingSession();
-    runtime.broadcastWorkspace(cwd, {kind:'session'});
+    if (!await runtime.renameSession(id, cwd, value)) throw missingSession();
     return {ok:true};
   }
 
@@ -138,6 +140,12 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     return {...await runtime.readState(input), serverEpoch, log:[...log]};
   }
 
+  async function readPanelSelection(panel) {
+    const selection = await runtime.readPanelSelection(panel);
+    if (!selection.sessionId || !allows(selection.cwd)) return {sessionId:null, workspaceId:null};
+    return {sessionId:selection.sessionId, workspaceId:workspaceIdFor(selection.cwd)};
+  }
+
   async function pickModel(id, provider) {
     const result = await runtime.configureRequest({
       kind:'model', value:id,
@@ -158,7 +166,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
   }
 
   return Object.freeze({
-    workspaceFor, listDirectories, starSession, archiveSession, renameSession, pickWorkspace, selectSession, startSession, readState,
+    workspaceFor, listDirectories, starSession, archiveSession, renameSession, pickWorkspace, selectSession, startSession, readState, readPanelSelection,
     pickModel, pickThinking:level => runtime.configureRequest({kind:'thinking', value:level}), runCommand, connectEvents,
     readWorkspaceFiles:query => workspaceFiles(runtime.readRequestContext().cwd, query),
     fork:runtime.forkRequest, prompt:runtime.promptRequest, abort:runtime.abortRequest, upload:runtime.uploadInput,

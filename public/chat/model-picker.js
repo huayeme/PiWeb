@@ -6,29 +6,38 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   const $ = selector => document.querySelector(selector);
   const {icons:ICON, escape:esc} = PiUI;
   const {place:placePanel, forget:forgetPanel} = panels;
-  let models = [], currentModel = null, currentProvider = null, unavailableModel = null;
+  let models = [], currentModel = null, currentProvider = null, currentModelName = null, unavailableModel = null;
   const isCurrentModel = m => m.id === currentModel && (!currentProvider || m.provider === currentProvider);
   let modelSelectionVersion = 0;
   let loadedScope, loadedRevision, loadError = false;
   const catalogCurrent = () => loadedScope === dataScope() && loadedRevision === appData.revision('models');
 
-  function applySelectedModel(model, sessionId) {
-    if (sessionId !== view.id || !model?.id) return;
+  function applySelectedModel(model, sessionId, unavailable = null) {
+    if (sessionId !== view.id) return false;
+    const id = model?.id ?? null;
+    const provider = model?.provider ?? null;
+    const sameModel = id === currentModel && provider === currentProvider;
+    const name = model?.name ?? (sameModel ? currentModelName : null);
+    const selectionChanged = !sameModel || unavailable?.id !== unavailableModel?.id ||
+      unavailable?.provider !== unavailableModel?.provider;
+    if (!selectionChanged && name === currentModelName) return false;
     modelSelectionVersion++;
-    currentModel = model.id;
-    currentProvider = model.provider ?? null;
-    unavailableModel = null;
-    if (catalogCurrent()) {
-      const index = models.findIndex(m => m.id === model.id && m.provider === model.provider);
+    currentModel = id;
+    currentProvider = provider;
+    currentModelName = name;
+    unavailableModel = unavailable;
+    if (model && catalogCurrent()) {
+      const index = models.findIndex(m => m.id === id && m.provider === provider);
       if (index >= 0) models[index] = {...models[index], ...model};
     }
     $("#modelName").textContent = modelLabel();
     renderModelMenu();
+    return selectionChanged;
   }
 
   const pretty = (m) => m.name || m.id;
   const modelLabel = () => {
-    if (currentModel) return pretty((catalogCurrent() && models.find(isCurrentModel)) || { id: currentModel });
+    if (currentModel) return pretty((catalogCurrent() && models.find(isCurrentModel)) || {id:currentModel, name:currentModelName});
     return unavailableModel ? t('model.unavailableShort', { model:unavailableModel.id }) : t('model.none');
   };
   const shortCtx = (n) => (!n ? "" : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
@@ -168,6 +177,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
       models = d.models || [];
 
       if(selectionVersion===modelSelectionVersion) {
+        if (d.current !== currentModel || d.currentProvider !== currentProvider) currentModelName = null;
         currentModel = d.current || null;
         currentProvider = d.currentProvider || null;
         unavailableModel = d.unavailableModel || null;
@@ -186,6 +196,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   function snapshot(state) {
     modelSelectionVersion++;
     if (!catalogCurrent()) loadError = false;
+    if (state.model !== currentModel || state.modelProvider !== currentProvider) currentModelName = null;
     currentModel = state.model || null;
     currentProvider = state.modelProvider || null;
     unavailableModel = state.unavailableModel || null;

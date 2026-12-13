@@ -69,13 +69,14 @@ const operations = createChatRequests({
 const {request:chatFetch} = operations;
 const appData = PiData.create({
   fetch:chatFetch,
-  routes:{state:'/api/state', targets:'/api/targets', dirs:'/api/dirs', models:'/api/models', commands:'/api/commands', settings:'/api/settings'},
+  routes:{state:'/api/state', dirs:'/api/dirs', models:'/api/models', commands:'/api/commands', settings:'/api/settings'},
 });
 const dataScope = () => view.scope;
 
-let activeRunId = null;
+let activeRunId = null, canSteer = false;
 const sessionView = {
   runId:() => activeRunId,
+  canSteer:() => canSteer,
   id: () => view.id, workspaceId: () => view.workspaceId,
   archived: () => view.archived, model: () => modelPicker.selected(),
   streaming: () => messages.streaming,
@@ -86,7 +87,7 @@ const panels = {place:placePanel, forget:forgetPanel};
 const messages = createChatMessages({stream, totalEl, katex, session:sessionView,
   viewport:{scroll:() => historyView.scroll(), schedule:() => historyView.schedule(),
     hidden:chatPaintHidden, restoring:() => historyView.restoringScroll},
-  actions:{status:setStatus, activity:setAIStatus, settled:() => scheduleSummaryRefresh(true),
+  actions:{status:setStatus, activity:setAIStatus, settled:() => scheduleSummaryRefresh(),
     quote:value => composer.quote(value), fork:forkMessage},
 });
 const composer = createChatComposer({stream, input, sendBtn, session:sessionView, request:chatFetch,
@@ -97,7 +98,8 @@ const composer = createChatComposer({stream, input, sendBtn, session:sessionView
 });
 const historyView = createChatHistory({chat, stream, sendBtn, session:sessionView, appData, chatPanelId, messages,
   viewActions:{observeSnapshot, selectSnapshot, afterMessages, status:setStatus, refreshSessions,
-    pendingSelection:() => view.pending, receiveEvent:event => chatEvents.receive(event)},
+    pendingSelection:() => view.pending, awaitServerSelection:view.awaitServerSelection,
+    readPanelSelection:operations.readPanelSelection, receiveEvent:event => chatEvents.receive(event)},
 });
 const {load:loadState, failed:stateLoadFailed} = historyView;
 const {loadCommands, updateInputDeviceSetting} = composer;
@@ -159,18 +161,26 @@ function applyUsage({thinkingLevel, contextPercent}) {
 }
 $('#thinkingLevel').onclick = () => composer.openThinking();
 
-function setStreaming(value, runId = null) {
+function setStreaming(value, runId = null, steer = false) {
   activeRunId = value ? runId : null;
+  canSteer = value && steer;
   $('#thinkingLevel').disabled = view.archived || value;
   messages.setStreaming(value);
   composer.setStreaming(value);
   if (value || statusEl.dataset.state !== 'error') setAIStatus(value ? 'running' : 'idle');
 }
 
+function setSteering(steer, runId) {
+  if (!runId || activeRunId !== runId) return;
+  canSteer = steer === true;
+  composer.updateSteerButton();
+}
+
 const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appData,
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus,
   onArchive:(id,value)=>{if(id===view.id)setArchivedView(value);},
   onTrustChange:loadCommands, listDrafts:composer.listDrafts, currentSession:() => view.id,
+  currentWorkspaceId:() => view.workspaceId, canResolveSteer:composer.canResolveSteer, resolveUncertainSteer:composer.resolveUncertainSteer,
   canRecoverDraft:composer.canRecoverDraft, recoverDraft:composer.recoverDraft, createSession,
 });
 const closeNav = workspaceUI.closeNav;
@@ -199,9 +209,8 @@ function selectSnapshot(snapshot) {
 
 function afterMessages(s) {
   composer.reconcileOutgoing(s.messages, s.promptDeliveries, s.streaming);
-  messages.bindForkTargets(s.messages);
   setAIStatus(s.streaming ? 'running' : 'idle');
-  setStreaming(s.streaming, s.runId);
+  setStreaming(s.streaming, s.runId, s.canSteer);
 }
 
 let forkBusy = false;
@@ -223,8 +232,13 @@ async function forkMessage(el, fork, isUser, regenerate = false) {
     const result = await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
     closeNav();
     if (regenerate) {
-      setStatus('notice', t('chat.forkCreated'), {id:'fork'});
-      await composer.sendSeededDraft({sessionId:result.sessionId, workspaceId:result.workspaceId ?? view.workspaceId});
+      const automatic = result.autoRegenerate === true;
+      const target = {sessionId:result.sessionId, workspaceId:result.workspaceId ?? view.workspaceId};
+      if (automatic) setStatus('notice', t('chat.forkCreated'), {id:'fork'});
+      if (!await composer.sendSeededDraft(target, automatic)) {
+        const message = automatic ? 'chat.sendSeededDraftManually' : 'chat.regenerateReviewInput';
+        setStatus('notice', t(message), {id:'fork'});
+      }
       return;
     }
     setStatus('notice', isUser ? t('chat.forkCreatedUser') : t('chat.forkCreated'), { id: 'fork' });
@@ -236,13 +250,14 @@ async function forkMessage(el, fork, isUser, regenerate = false) {
 
 const chatEvents = createChatEvents({
   chatPanelId, view, historyView, appData, messages, composer, transport:chatTransport,
-  reportModuleFault, setArchivedView, setStreaming, refreshSessions, refreshHistory,
+  reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
   applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyUsage,
   handleAuth:event => {
     accountsUI.handleEvent(event);
     if (event.type === 'done') settingsUI.refreshModels();
   },
   switching:() => forkBusy || operations.switching,
+  recoverSelection:operations.recoverSelection,
 });
 const {connect:connectEvents, scheduleSummaryRefresh} = chatEvents;
 
@@ -288,3 +303,4 @@ refreshViewport();
 const composerObserver = new ResizeObserver(() => resizeInput());
 composerObserver.observe($(".bar"));
 composerObserver.observe($("#statusbar"));
+composerObserver.observe($('#steerRecovery'));

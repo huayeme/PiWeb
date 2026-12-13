@@ -4,7 +4,7 @@ import { configuredModel } from './session-models.mjs';
 
 export function createSessionCommandOperations({
   slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
-  actions, reloadResources,
+  actions, reloadResources, renameSession,
 }) {
   const queryCommands = commandsQuery && createSessionCommands(commandsQuery);
   function readCommands() {
@@ -44,7 +44,7 @@ export function createSessionCommandOperations({
         }
         throw new Error(t('error.unknownCommand'));
       },
-      renameSession: name => actions.rename(record, name),
+      renameSession: name => renameSession(record, name),
       applySetting: (kind, value) => actions.configure(record, {kind,value}),
       executeExtensionCommand: (name, args) => actions.executeExtensionCommand(record, name, args),
     });

@@ -223,3 +223,64 @@ test('an acknowledged steer failure with details is definitive and has no outbox
   assert.equal(await outbox.deliver(item), false);
   drafts.clear();
 });
+
+test('after refresh uncertain steering can become a draft or be discarded without a late receipt clearing newer text', () => {
+  const storage = tabStorage();
+  const draftOptions = {key:'drafts', storage};
+  const outboxOptions = {storage, storageKey:'outbox', request:assert.fail};
+  const initialDrafts = createComposerDrafts(draftOptions);
+  const original = {...target, id:'request', runId:'run', steer:true, text:'editable instruction', images:[], state:'received'};
+  initialDrafts.updateText(target, original.text);
+  initialDrafts.beginSteer(target, original.id);
+  PiChatOutbox.create(outboxOptions).track(original);
+
+  const drafts = createComposerDrafts(draftOptions);
+  const outbox = PiChatOutbox.create({...outboxOptions, changed:item => drafts.settleSteer(item)});
+  assert.equal(outbox.get(original.id, target.sessionId, target.workspaceId).state, 'unknown');
+  assert.equal(outbox.abandonSteer(original.id, target.sessionId, target.workspaceId), true);
+  assert.equal(drafts.releaseSteer(target, original.id), true);
+  assert.equal(drafts.read(target).text, original.text);
+  assert.equal(drafts.canRecover(target), true);
+  drafts.updateText(target, 'a later draft');
+  assert.equal(outbox.receive({requestId:original.id, status:'accepted'}, target.sessionId, target.workspaceId), false);
+  assert.equal(drafts.settleSteer({...original, state:'accepted'}), false);
+  assert.equal(drafts.read(target).text, 'a later draft');
+
+  // A refresh between recording the intent and tracking the HTTP request leaves no outbox item.
+  const nextId = 'request-no-outbox';
+  const quote = {text:'keep this quote'};
+  drafts.beginSteer(target, nextId);
+  drafts.update(target, {quote});
+  drafts.flush();
+  const reloaded = createComposerDrafts(draftOptions);
+  assert.equal(outbox.abandonSteer(nextId, target.sessionId, target.workspaceId), true);
+  assert.equal(reloaded.releaseSteer(target, nextId, true), true);
+  assert.equal(reloaded.read(target).text, '');
+  assert.deepEqual(reloaded.read(target).quote, quote);
+});
+
+test('resolving one uncertain steer cannot release a newer send in the same conversation', async () => {
+  const replies = [Promise.withResolvers(), Promise.withResolvers()];
+  let calls = 0;
+  const outbox = PiChatOutbox.create({request:() => replies[calls++].promise});
+  const original = {...target, id:'first', runId:'run', steer:true, text:'first', images:[], state:'sending'};
+  const next = {...original, id:'next', text:'next'};
+
+  outbox.track(original);
+  const firstSend = outbox.deliver(original);
+  const abandon = () => outbox.abandonSteer(original.id, target.sessionId, target.workspaceId);
+  assert.equal(abandon(), false);
+  outbox.receive({requestId:original.id, status:'unknown'}, target.sessionId, target.workspaceId);
+  assert.equal(abandon(), true);
+
+  outbox.track(next);
+  const secondSend = outbox.deliver(next);
+  replies[0].resolve(Response.json({ok:true, requestId:original.id, status:'accepted'}));
+  await firstSend;
+  assert.equal(outbox.busy(target.sessionId, target.workspaceId), true);
+  replies[1].resolve(Response.json({ok:true, requestId:next.id, status:'accepted'}));
+  await secondSend;
+  assert.equal(outbox.busy(target.sessionId, target.workspaceId), false);
+  assert.equal(outbox.get(original.id, target.sessionId, target.workspaceId), undefined);
+  assert.equal(next.state, 'accepted');
+});

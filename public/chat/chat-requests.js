@@ -6,13 +6,15 @@ const chatMutations = new Set(['/api/model', '/api/thinking', '/api/command', '/
 const invalidations = new Map([
   ['/api/model', ['models', 'commands']],
   ['/api/thinking', ['commands']],
-  ['/api/command', ['state', 'targets', 'dirs', 'commands']],
+  ['/api/command', ['state', 'dirs', 'commands']],
   ['/api/workspace/pi-resources', ['models', 'commands']],
 ]);
 
 export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed}) {
   let switching = false;
   let switchQueue = Promise.resolve();
+  let recovery = null;
+  const affectedSelection = ['state', 'dirs', 'models', 'commands'];
 
   async function request(url, options = {}) {
     const target = new URL(String(url), location.origin);
@@ -35,6 +37,25 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
     return response;
   }
 
+  async function reloadSelection() {
+    getData().invalidate(affectedSelection);
+    try { await loadState({reason:'view-mutation'}); }
+    catch (error) { stateLoadFailed(error); }
+  }
+
+  function recoverSelection() {
+    if (recovery) return recovery;
+    view.awaitServerSelection();
+    recovery = reloadSelection().finally(() => { recovery = null; });
+    return recovery;
+  }
+
+  async function readPanelSelection() {
+    const response = await transport.request('/api/panel-selection', {cache:'no-store', signal:AbortSignal.timeout(15000)});
+    return expectApiJson(response, {validate:data => data.sessionId === null && data.workspaceId === null ||
+      typeof data.sessionId === 'string' && typeof data.workspaceId === 'string'});
+  }
+
   function send(url, options = {}) {
     const route = new URL(String(url), location.origin).pathname;
     if (options.method !== 'POST') return request(url, options);
@@ -50,23 +71,28 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
       if (scope !== view.scope || view.pending) throw new DOMException(t('chat.sessionChanged'), 'AbortError');
       switching = true;
       try {
-        const response = await request(url, options);
+        const response = await request(url, {...options, signal:options.signal ?? AbortSignal.timeout(30000)});
         if (response.ok) {
           const selectedId = data => route === '/api/session' ? data.id : data.sessionId;
           const data = await expectApiJson(response.clone(), {validate:data => apiAcknowledged(data) && typeof selectedId(data) === 'string' && !!selectedId(data)});
           const selection = {sessionId:selectedId(data), workspaceId:data.workspaceId ?? view.workspaceId};
           if (route === '/api/fork') seedDraft(selection, {text:data.text, images:data.images});
           view.acknowledge(selection);
-          getData().invalidate(['state', 'targets', 'dirs', 'models', 'commands']);
-          try { await loadState({reason:'view-mutation'}); }
-          catch (error) { stateLoadFailed(error); }
+          await reloadSelection();
+        } else if (response.status === 409 || response.status === 408 || response.status >= 500) {
+          await recoverSelection();
         }
         return response;
+      } catch (error) {
+        // The mutation may have committed even though its response is unavailable.
+        // Recover with reads only, including when the response body was truncated.
+        await recoverSelection();
+        throw error;
       } finally { switching = false; }
     });
     switchQueue = operation.catch(() => {});
     return operation;
   }
 
-  return {request:send, get switching() { return switching || !!view.pending; }};
+  return {request:send, recoverSelection, readPanelSelection, get switching() { return switching || !!view.pending; }};
 }

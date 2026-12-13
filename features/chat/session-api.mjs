@@ -23,6 +23,7 @@ export function createSessionApi({service, readJson, json}) {
     const body = await service.listDirectories(scopeOf(req, url), {
       offset, limit:Math.min(requestedLimit, chatRules.sessionListLimit * 10),
       archived:searchParams.get('archived') === '1', query:searchParams.get('q') || '', paginate:searchParams.has('offset'),
+      draftIds:searchParams.getAll('draft').filter(id => /^[\w-]{1,100}$/.test(id)).slice(0, 100),
     });
     return json(res, body);
   }
@@ -60,6 +61,12 @@ export function createSessionApi({service, readJson, json}) {
     const {searchParams} = url;
     const input = Object.fromEntries(['rounds', 'before', 'from'].map(key => [key, searchParams.get(key)]));
     return json(res, await service.readState(searchParams.get('sessionId'), input));
+  }
+
+  async function selection(req, res) {
+    const panel = panelOf(req);
+    if (typeof panel !== 'string' || !panel) return json(res, {error:t('error.sessionMissing')}, 400);
+    return json(res, await service.readPanelSelection(panel));
   }
 
   async function forkSession(req, res) {
@@ -198,5 +205,5 @@ export function createSessionApi({service, readJson, json}) {
   const allowedChatMethods = pathname => [...(chatMethods.get(pathname) || [])].join(', ');
   const archivedWritePaths = new Set(['/api/fork', '/api/model', '/api/thinking', '/api/upload']);
 
-  return {dirs, starSession, renameSession, archiveSession, eventStream, chatRoutes, chatPaths, allowedChatMethods, archivedWritePaths};
+  return {dirs, selection, starSession, renameSession, archiveSession, eventStream, chatRoutes, chatPaths, allowedChatMethods, archivedWritePaths};
 }

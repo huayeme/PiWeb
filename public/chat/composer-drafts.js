@@ -115,10 +115,19 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
       }));
   }
 
+  function releaseSteer(target, id, discardText = false) {
+    if (!id || read(target).steerId !== id) return false;
+    if (!update(target, discardText ? {text:'', steerId:null} : {steerId:null})) return false;
+    flush();
+    return true;
+  }
+
   return {
-    read, update, replaceAttachment, flush, discard, list, canRecover, recover,
+    read, update, replaceAttachment, flush, discard, list, canRecover, recover, releaseSteer,
     updateText(target, text) {
-      if (read(target).text !== text) update(target, {text, steerId:null});
+      const previous = read(target);
+      if (previous.text === text || !update(target, {text, steerId:null})) return null;
+      return previous.steerId;
     },
     beginSteer(target, requestId) {
       if (read(target).steerId || !update(target, {steerId:requestId})) return false;
@@ -126,12 +135,9 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
       return true;
     },
     settleSteer(item) {
-      if (read(item).steerId !== item.id) return false;
       const accepted = item.state === 'accepted' || item.state === 'handled';
       if (!accepted && item.state !== 'failed') return false;
-      if (!update(item, accepted ? {text:'', steerId:null} : {steerId:null})) return false;
-      flush();
-      return true;
+      return releaseSteer(item, item.id, accepted);
     },
     clear() {
       closed = true;

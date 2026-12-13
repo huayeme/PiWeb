@@ -1,4 +1,7 @@
 footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
+.steer-recovery{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);margin-block-end:var(--space-3);font-size:var(--fs-caption);color:var(--dim)}
+.steer-recovery>span{flex:1 1 12rem}
+.steer-recovery[hidden],.chat-loading .steer-recovery{display:none}
 .composer{
   --composer-padding:var(--space-5) var(--space-5) var(--space-4) var(--space-7);
   position:relative;container-type:inline-size;container-name:composerlayout;

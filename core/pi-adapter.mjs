@@ -11,6 +11,7 @@ const explicitModelEntry = 'PiWeb-explicit-model';
 const selectedModels = new WeakMap();
 const draftThinking = new WeakMap();
 const commandPrompts = new WeakMap();
+const sessionModelObservers = new WeakMap();
 function selectedModel(manager) {
   const count = manager.getEntryCount?.();
   const leaf = manager.getLeafId();
@@ -105,21 +106,28 @@ const sessions = createPort(instance => ({
     'getAvailableThinkingLevels', 'getLastAssistantText', 'getSessionStats', 'getContextUsage',
   ]),
   subscribe(listener) {
-    return instance.subscribe(event => {
-      if (event.message?.role !== 'user') {
+    const unsubscribe = instance.subscribe(event => {
+      const role = event.message?.role;
+      if (role === 'user' && event.type !== 'message_end') return;
+      if (event.type !== 'message_end' || !['user', 'assistant'].includes(role)) {
         listener(event);
         return;
       }
-      if (event.type !== 'message_end') return;
       // Pi emits message_end immediately before writing the same object.
       queueMicrotask(() => {
         const manager = instance.sessionManager;
         const leaf = manager.getLeafEntry();
         const entry = leaf?.message === event.message ? leaf :
           manager.getBranch().findLast(entry => entry.type === 'message' && entry.message === event.message);
-        if (entry) listener({type:'web_user_persisted', entry});
+        if (role === 'assistant') listener({...event, entryId:entry?.id ?? null});
+        else if (entry) listener({type:'web_user_persisted', entry});
       });
     });
+    const unsubscribeModel = sessionModelObservers.get(instance)?.(() => listener({type:'web_model_changed'}));
+    return () => {
+      unsubscribeModel?.();
+      unsubscribe();
+    };
   },
   get sessionId() { return instance.sessionId; },
   get sessionManager() { return managers.wrap(instance.sessionManager); },
@@ -134,7 +142,9 @@ const sessions = createPort(instance => ({
   async setModel(model, options) {
     await instance.setModel(model, options);
     if (draftThinking.has(instance.sessionManager)) draftThinking.set(instance.sessionManager, instance.thinkingLevel);
-    instance.sessionManager.appendCustomEntry(explicitModelEntry, { provider: model.provider, id: model.id });
+    if (instance.model?.id === model.id && instance.model.provider === model.provider) {
+      instance.sessionManager.appendCustomEntry(explicitModelEntry, {provider:model.provider, id:model.id});
+    }
   },
   setThinkingLevel(level, options) {
     instance.setThinkingLevel(level, options);
@@ -222,6 +232,7 @@ export function createPiAdapter(health = createModuleHealth()) {
         throw error;
       }
       resources.reportLoaded(loader);
+      if (loader) sessionModelObservers.set(session, listener => resources.observeModel(loader, listener));
       return {session:sessions.wrap(session)};
     },
     sessionEntryToContextMessages: forward('sessionEntryToContextMessages'),

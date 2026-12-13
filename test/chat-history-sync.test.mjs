@@ -138,6 +138,27 @@ test('a reconnect snapshot includes completed tools even before their batch is s
   });
 });
 
+test('reading the panel selection waits for its pending change and leaves other panels alone', async () => {
+  const {manager, sessionId, sessions, createUnrelated, inPanel} = fixture();
+  const nextId = createUnrelated();
+  await inPanel('A', sessionId, () => {});
+  await inPanel('B', sessionId, () => {});
+  const reached = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const change = sessions.runRequest({method:'POST', panel:'A', requested:sessionId, switchView:true}, async () => {
+    reached.resolve();
+    await release.promise;
+    assert.equal(await sessions.selectSession(nextId, manager.getCwd()), true);
+  });
+  await reached.promise;
+  const read = sessions.readPanelSelection('A');
+  assert.equal((await sessions.readPanelSelection('B')).sessionId, sessionId);
+  release.resolve();
+  assert.equal((await read).sessionId, nextId);
+  assert.equal(await change, true);
+  assert.equal((await sessions.readPanelSelection('unused')).sessionId, null);
+});
+
 
 test('reconnect reconciles changed metadata at the same sequence and fences off the previous server', () => {
   const sync = PiChatHistorySync.create();

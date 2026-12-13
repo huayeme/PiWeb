@@ -302,3 +302,30 @@ test('only the selected reply with the matching run id can be stopped', async ()
   disconnect();
   await f.registry.shutdown();
 });
+
+test('slash and sidebar renames share validation and announce changes across the workspace', async () => {
+  const f = fixture();
+  const agent = await f.add('A');
+  await f.add('B');
+  await f.request('first', 'A');
+  await f.request('second', 'B');
+  const changes = [];
+  const disconnect = f.sessions.subscribe({write(line) {
+    changes.push(JSON.parse(line.slice(6)).kind);
+  }}, 'second');
+
+  await f.request('first', 'A', () => f.sessions.commandOperations().renameSession('  From slash  '), 'POST');
+  assert.equal(agent.sessionManager.name, 'From slash');
+  assert.equal(await f.sessions.renameSession('A', cwd, 'From sidebar'), true);
+  assert.equal(agent.sessionManager.name, 'From sidebar');
+  assert.deepEqual(changes, ['session', 'session']);
+
+  const invalid = value => f.sessions.renameSession('A', cwd, value);
+  await assert.rejects(invalid('  '), {status:400});
+  await f.request('first', 'A', () => assert.rejects(
+    f.sessions.commandOperations().renameSession('  '), {status:400},
+  ));
+  assert.deepEqual(changes, ['session', 'session']);
+  disconnect();
+  await f.registry.shutdown();
+});

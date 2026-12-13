@@ -8,7 +8,7 @@ import { openWorkspacePicker } from './workspace-picker.js';
 export const PiWorkspaceUI = { create };
 
 function create({ui, request, data, panelId, capabilities, onArchive, onTrustChange, status,
-  listDrafts, currentSession, canRecoverDraft, recoverDraft, createSession}) {
+  listDrafts, currentSession, currentWorkspaceId, canRecoverDraft, recoverDraft, canResolveSteer, resolveUncertainSteer, createSession}) {
   const $ = selector => document.querySelector(selector);
   const sessionList = $('#sessions');
   let workspace = null;
@@ -42,9 +42,13 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
       }), {fallback:'session.switchFailed', validate:apiAcknowledged});
       closeNav();
     } catch (error) {
-      if (error.status !== 404 || !canRecoverDraft(source)) return status('error', error.message);
-      if (!await ui.confirm(t('draft.expired'), t('draft.recoverHint'), t('draft.recover'))) return;
-      if (workspace?.id !== source.workspaceId || currentSession() !== before || !canRecoverDraft(source)) return;
+      if (error.status !== 404 || (!canRecoverDraft(source) && !canResolveSteer(source))) return status('error', error.message);
+      const unresolvedSteer = canResolveSteer(source);
+      const hint = unresolvedSteer ? t('draft.recoverSteerHint') + '\n' + t('draft.recoverHint') : t('draft.recoverHint');
+      if (!await ui.confirm(t('draft.expired'), hint, t('draft.recover'))) return;
+      if (workspace?.id !== source.workspaceId || currentSession() !== before) return;
+      if (unresolvedSteer && canResolveSteer(source)) resolveUncertainSteer(source);
+      if (!canRecoverDraft(source)) return;
       try {
         const target = await createSession(source.workspaceId);
         if (target.sessionId !== currentSession() || !recoverDraft(source, target)) {
@@ -87,16 +91,17 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     if (!workspace) return;
     const groups = document.createDocumentFragment();
     let sessions = page?.sessions ?? [];
+    const drafts = new Map(listDrafts(workspace.id).map(item => [item.id, item]));
+    sessions = sessions.map(row => {
+      const local = drafts.get(row.id);
+      return local ? {...row, hasDraft:true, title:row.draft && local.title || row.title} : row;
+    });
+    const search = query().toLocaleLowerCase();
+    let localOnly = [];
     if (!showArchived) {
-      const drafts = new Map(listDrafts(workspace.id).map(item => [item.id, item]));
-      sessions = sessions.map(row => {
-        const local = drafts.get(row.id);
-        drafts.delete(row.id);
-        return local ? {...row, hasDraft:true, title:row.draft && local.title || row.title} : row;
-      });
-      const extra = [...drafts.values()].filter(item => item.title.toLocaleLowerCase().includes(query().toLocaleLowerCase()))
+      localOnly = (page?.localDraftIds ?? []).map(id => drafts.get(id))
+        .filter(item => item?.title.toLocaleLowerCase().includes(search))
         .map(item => ({...item, current:item.id === currentSession(), title:item.title || t('session.untitled')}));
-      sessions = [...extra, ...sessions];
     }
     const muted = pending || pageError;
     if (showArchived) {
@@ -104,8 +109,9 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     } else {
       const starred = sessions.filter(session => session.starred);
       if (starred.length) appendGroup(groups, 'sidebar.starred', starred);
-      const empty = muted || sessions.length ? null : query() ? 'sidebar.noNameMatch' : 'workspace.noChats';
+      const empty = muted || sessions.length || localOnly.length ? null : query() ? 'sidebar.noNameMatch' : 'workspace.noChats';
       appendGroup(groups, 'sidebar.recent', sessions.filter(session => !session.starred), empty);
+      if (localOnly.length) appendGroup(groups, 'draft.localSection', localOnly);
     }
     if (pageError) {
       const retry = ui.components.button(t('common.retry'), {onClick:() => loadPage()});
@@ -130,6 +136,14 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     return params;
   }
 
+  function includeLocalDrafts(params, workspaceId) {
+    if (workspaceId && !showArchived) {
+      const ids = new Set(listDrafts(workspaceId).map(item => item.id));
+      for (const id of [...ids].slice(0, 100)) params.append('draft', id);
+    }
+    return params;
+  }
+
   async function loadPage(offset, {preserve = false} = {}) {
     if (!workspace) return;
     const version = ++pageVersion;
@@ -143,6 +157,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
       if (query()) params.set('q', query());
       if (offset != null) params.set('offset', offset);
       if (preserve) preserveDepth(params);
+      includeLocalDrafts(params, workspaceId);
       const result = await data.read('dirs', {url:params.size ? '/api/dirs?' + params : '/api/dirs'});
       if (version !== pageVersion || workspace?.id !== workspaceId) return;
       const current = result.dirs.find(dir => dir.current && dir.id === workspaceId);
@@ -205,8 +220,10 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     const version = ++summaryVersion;
     let result;
     const defaultList = !showArchived && !query();
-    const params = defaultList ? preserveDepth(new URLSearchParams()) : null;
-    try { result = params?.size ? await data.read('dirs', {url:'/api/dirs?' + params}) : await data.read('dirs'); }
+    const params = new URLSearchParams();
+    if (defaultList) preserveDepth(params);
+    includeLocalDrafts(params, currentWorkspaceId());
+    try { result = params.size ? await data.read('dirs', {url:'/api/dirs?' + params}) : await data.read('dirs'); }
     catch (error) {
       if (version !== summaryVersion || error.name === 'AbortError' || workspace) return;
       const message = ui.element('p', '', t('sidebar.loadFailed'));

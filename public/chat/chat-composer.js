@@ -29,7 +29,11 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     target.sessionId === activeDraft.sessionId && target.workspaceId === activeDraft.workspaceId;
   const currentDraft = () => drafts.read(activeDraft);
   const updateText = () => {
-    drafts.updateText(activeDraft, input.value);
+    const detached = drafts.updateText(activeDraft, input.value);
+    if (detached) {
+      drafts.flush();
+      delivery.abandonSteer(activeDraft, detached);
+    }
     updateSteerButton();
   };
   window.addEventListener('pagehide', drafts.flush);
@@ -121,6 +125,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   const composer = $(".composer");
   const steerBtn = $("#steer");
+  const steerRecovery = $("#steerRecovery");
   const commands = createComposerCommands({
     input,
     cmdEl: $("#cmdMenu"),
@@ -153,7 +158,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   const delivery = createComposerDelivery({
     request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus,
-    steerChanged, onChanged:updateSteerButton,
+    steerChanged, retainsSteer:item => drafts.read(item).steerId === item.id, onChanged:updateSteerButton,
   });
 
   function steerChanged(item) {
@@ -164,7 +169,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       resizeInput();
     }
     if (item.state === 'failed') setStatus('error', item.error || t('error.sendFailed'));
-    if (item.state === 'unknown' && currentDraft().steerId === item.id) setStatus('warning', t('chat.steerUnknown'));
   }
 
   function reconcileSteer(requestId, state, error) {
@@ -185,16 +189,30 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   function updateSteerButton() {
-    const live = session.streaming() && !!session.runId();
+    const live = session.canSteer() && !!session.runId();
     const busy = delivery.busy();
+    const draft = currentDraft();
     steerBtn.hidden = !live;
-    steerBtn.disabled = !live || !currentDraft().text.trim() || busy;
+    steerBtn.disabled = !live || !draft.text.trim() || busy || !!draft.steerId;
     steerBtn.title = busy ? t('msg.sending') : t('chat.steer');
+    steerRecovery.hidden = !canResolveSteer(activeDraft);
+  }
+
+  function canResolveSteer(target) {
+    const id = drafts.read(target).steerId;
+    return !!id && delivery.canAbandonSteer(target, id);
+  }
+
+  function resolveUncertainSteer(target, discardText = false) {
+    const id = drafts.read(target).steerId;
+    if (!id || !delivery.abandonSteer(target, id) || !drafts.releaseSteer(target, id, discardText)) return false;
+    if (matchesDraft(target)) renderDraft();
+    return true;
   }
 
   async function steer() {
     const runId = session.runId();
-    if (!session.streaming() || !runId || !canSubmit()) return;
+    if (!session.canSteer() || !runId || !canSubmit()) return;
     const text = steeringText(currentDraft());
     if (text === null) return setStatus('notice', t('chat.steerTextOnly'));
     if (!text) return;
@@ -272,10 +290,17 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
   sendBtn.onclick = () => (session.streaming() ? stopReply() : send());
   steerBtn.onclick = () => steer();
+  function resolveCurrentSteer(discardText) {
+    if (session.loading() || session.switching()) return;
+    if (resolveUncertainSteer(activeDraft, discardText) && !session.archived()) input.focus();
+  }
+  $("#keepSteerDraft").onclick = () => resolveCurrentSteer(false);
+  $("#discardSteerDraft").onclick = () => resolveCurrentSteer(true);
   input.addEventListener("keydown", (e) => {
     if (composingInput(e) || (e.key === "Enter" && enterCreatesNewline())) return;
     if (!session.streaming() && commands.handleKeydown(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
+      if (session.streaming() && !session.canSteer()) return;
       e.preventDefault();
       if (session.streaming()) void steer();
       else void send();
@@ -405,18 +430,15 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     drafts.flush();
   }
 
-  async function sendSeededDraft(target) {
+  async function sendSeededDraft(target, autoRegenerate = false) {
     const draft = currentDraft(), seed = seeded;
     seeded = null;
-    if (seed && matchesDraft(target) && matchesDraft(seed.target) && seed.revision === draft.revision && !draft.text.trimStart().startsWith('/') &&
-      await send()) return true;
-    setStatus('notice', t('chat.sendSeededDraftManually'));
-    return false;
+    if (!autoRegenerate || !seed || !matchesDraft(target) || !matchesDraft(seed.target) ||
+        seed.revision !== draft.revision || draft.text.trimStart().startsWith('/')) return false;
+    return send();
   }
 
-  function canRecoverDraft(source) {
-    return drafts.canRecover(source) && !delivery.hasPendingSteer(source);
-  }
+  const canRecoverDraft = drafts.canRecover;
 
   function recoverDraft(source, target) {
     if (!available() || !matchesDraft(target) || target.sessionId !== session.id() ||
@@ -436,8 +458,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   return Object.freeze({
-    closeCmds: commands.close, cancelVoice, loadCommands: commands.load,
-    seedDraft, sendSeededDraft, canRecoverDraft, recoverDraft, setStreaming, switchSession: switchComposerSession,
+    closeCmds: commands.close, cancelVoice, loadCommands: commands.load, updateSteerButton,
+    seedDraft, sendSeededDraft, canRecoverDraft, recoverDraft, canResolveSteer, resolveUncertainSteer,
+    setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
     receiveUser(message) {
       delivery.receiveUser(message);

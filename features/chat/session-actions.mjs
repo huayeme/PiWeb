@@ -1,15 +1,6 @@
 import { t } from '../../core/i18n.mjs';
-import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 
 const failure = (message, status = 400) => Object.assign(new Error(message), {status});
-
-export function sessionName(value) {
-  const name = typeof value === 'string' ? value.trim() : '';
-  if (!name || name.length > chatRules.sessionNameLength) {
-    throw failure(t('common.nameError', {limit:chatRules.sessionNameLength}));
-  }
-  return name;
-}
 
 export function createSessionActions({tasks, assertCurrent, sendFor, archived, discover, matchModel}) {
   function begin(record, kind) {
@@ -25,13 +16,6 @@ export function createSessionActions({tasks, assertCurrent, sendFor, archived, d
     const locked = await archived(record.session.sessionId);
     assertCurrent(record);
     if (locked) throw failure(t('error.archivedReadOnlyUnarchive'), 403);
-  }
-
-  function rename(record, name) {
-    assertCurrent(record);
-    record.session.setSessionName(sessionName(name));
-    assertCurrent(record);
-    sendFor(record, {kind:'session'});
   }
 
   async function configure(record, {kind, value, match = matchModel}) {
@@ -53,7 +37,8 @@ export function createSessionActions({tasks, assertCurrent, sendFor, archived, d
         await session.setModel(model, {persist:false});
         check();
         sendFor(record, {kind:'model'});
-        return {model};
+        const selected = session.model;
+        return selected?.id && selected.id !== 'unknown' ? {model:selected} : null;
       }
       const levels = [...session.getAvailableThinkingLevels()];
       const level = levels.find(item => item.toLowerCase() === String(value).toLowerCase());
@@ -76,5 +61,5 @@ export function createSessionActions({tasks, assertCurrent, sendFor, archived, d
     } finally { release(); }
   }
 
-  return {configure, executeExtensionCommand, rename};
+  return {configure, executeExtensionCommand};
 }

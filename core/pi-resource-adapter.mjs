@@ -14,6 +14,7 @@ function readPromptFile(file) {
 
 export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, createPort, methods}) {
   const loaderContexts = new WeakMap();
+  const modelListeners = new WeakMap();
   const reportResources = new Map();
   const reportVersions = new Map();
   let globalReportVersion = 0;
@@ -55,6 +56,11 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
   return {
     unwrap:loaders.unwrap,
     settingsFor:loader => loaderContexts.get(loader)?.settingsManager,
+    observeModel(loader, listener) {
+      const listeners = modelListeners.get(loader);
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     reportLoaded(loader) {
       if (loader && loaderContexts.has(loader)) reportLoadedResources(loader);
     },
@@ -75,8 +81,12 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
     },
     createResourceLoader({beforeAgentStart, resourcePolicy, ...options}) {
       let loader;
+      const listeners = new Set();
       if (beforeAgentStart) {
         options.extensionFactories = [...(options.extensionFactories || []), pi => {
+          pi.on('model_select', () => {
+            for (const listener of listeners) listener();
+          });
           pi.on('before_agent_start', event => {
             const {contextFiles} = beforeAgentStart();
             const current = event.systemPromptOptions;
@@ -100,6 +110,7 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
       const { cwd, agentDir } = options;
       const settingsManager = kernel().SettingsManager.create(cwd, agentDir, { projectTrusted: false });
       loader = new (kernel().DefaultResourceLoader)({ ...options, settingsManager });
+      modelListeners.set(loader, listeners);
       const resolveResources = loader.packageManager.resolve.bind(loader.packageManager);
       loader.packageManager.resolve = async (...args) => {
         const resolved = await resolveResources(...args);

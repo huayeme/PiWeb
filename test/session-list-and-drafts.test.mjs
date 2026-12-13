@@ -46,6 +46,12 @@ test('older favourites stay reachable and title filtering searches beyond the in
   assert.ok(next.sessions.every(row => !first.sessions.some(other => other.id === row.id)));
   assert.deepEqual((await list('?q=' + encodeURIComponent(`Chat ${regularCount - 1}`))).sessions.map(row => row.id), [`saved-${regularCount - 1}`]);
   assert.deepEqual((await list('?archived=1&q=needle')).sessions.map(row => row.id), ['old-archive']);
+  const localDrafts = '&draft=old-archive&draft=saved-' + (regularCount - 1) + '&draft=local-only';
+  assert.deepEqual((await list('?q=none' + localDrafts)).localDraftIds, ['local-only']);
+  const firstWithDrafts = await list('?' + localDrafts.slice(1));
+  assert.ok(!firstWithDrafts.sessions.some(row => row.id === `saved-${regularCount - 1}`));
+  assert.deepEqual(firstWithDrafts.localDraftIds, ['local-only']);
+  assert.deepEqual((await list('?archived=1' + localDrafts)).localDraftIds, []);
 });
 
 test('draft model and thinking can be reloaded outside the history index within the owning workspace', t => {

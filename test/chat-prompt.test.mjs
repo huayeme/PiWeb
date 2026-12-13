@@ -17,7 +17,7 @@ const archived = async () => false;
 
 function fixture({previous = true, checkArchived = archived} = {}) {
   const manager = SessionManager.inMemory();
-  const tasks = createChatTasks();
+  const tasks = createChatTasks({publish:emit});
   const started = Promise.withResolvers();
   const finish = Promise.withResolvers();
   const done = Promise.withResolvers();
@@ -203,7 +203,41 @@ test('settlement expires the native queue and invalidates an input hook from the
   await assert.rejects(delayedResponse, {status:409});
   assert.deepEqual(f.queue, []);
   assert.equal((await f.send(queued)).status, 'failed');
-  assert.equal(f.events.some(event => event.kind === 'user' || event.kind === 'done'), false);
+  assert.equal(f.events.some(event => event.kind === 'user'), false);
+  assert.equal(f.events.filter(event => event.kind === 'done').length, 1);
+});
+
+test('an extension command can finish while the Pi run it started is still streaming', async () => {
+  const f = steeringFixture();
+  const {selected} = f;
+  selected.session.hasExtensionCommand = value => value === '/demo';
+  await f.send({message:'/demo', extension:true, requestId:'run-extension-fixture'});
+  const {options} = await f.started.promise;
+  assert.equal(selected.streaming, false);
+
+  f.agentEvent('agent_start');
+  const runId = selected.runId;
+  assert.ok(runId);
+  assert.equal((await f.readState(selected)).canSteer, true);
+  options.preflightResult('handled');
+  f.finish.resolve();
+  await new Promise(setImmediate);
+  assert.equal(f.routes.snapshot(selected).deliveries.at(-1).status, 'handled');
+  assert.equal(selected.streaming, true);
+  assert.equal(f.tasks.steerRun(selected), runId);
+  assert.equal(f.events.some(event => event.kind === 'done'), false);
+
+  await f.tasks.stop(selected);
+  assert.equal(f.tasks.steerRun(selected), null);
+  assert.equal((await f.readState(selected)).canSteer, false);
+  assert.deepEqual(f.events.filter(event => event.kind === 'steering').map(({runId, canSteer}) => ({runId, canSteer})),
+    [{runId, canSteer:false}]);
+  f.agentEvent('agent_end');
+  f.agentEvent('agent_settled');
+  assert.equal(selected.runId, null);
+  assert.deepEqual(f.events.filter(event => event.kind === 'streaming').map(({value, runId}) => ({value, runId})),
+    [{value:true, runId}, {value:false, runId:null}]);
+  assert.equal(f.events.filter(event => event.kind === 'done').length, 1);
 });
 
 test('Pi may handle steering in an input hook without adding a user row', async () => {
@@ -334,10 +368,9 @@ test('a same-ID request arriving during archive preflight joins the reservation'
   const f = fixture();
   const entered = Promise.withResolvers();
   const unblock = Promise.withResolvers();
-  const done = Promise.withResolvers();
   const prompt = createSessionRoutes({
     tasks:f.tasks, archived:async () => { entered.resolve(); return unblock.promise; },
-    emit:(_record, event) => { if (event.kind === 'done') done.resolve(); },
+    emit:() => {},
     host:{assertLive:() => {}, isSelected:() => true},
   });
   const ack = [];
@@ -350,7 +383,7 @@ test('a same-ID request arriving during archive preflight joins the reservation'
   assert.deepEqual(ack.map(data => data.status), ['received', 'received']);
   assert.equal(f.runs(), 1);
   f.finish.resolve();
-  await done.promise;
+  await f.done.promise;
 });
 
 test('an inherited prompt receipt cannot deduplicate a different conversation', async () => {

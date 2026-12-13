@@ -25,7 +25,7 @@ export const PiChatOutbox = {
   create({request, changed = (/** @type {OutboxItem} */ _item) => {}, timeout = () => AbortSignal.timeout(120000), storageKey = null, storage = null, storageWarning = (/** @type {boolean} */ _textSaved) => {}}) {
     /** @type {Map<string, OutboxItem>} */
     const items = new Map();
-    const active = new Set();
+    const active = new Map();
     let storageLimited = false;
     let cache = storage;
     if (storageKey) {
@@ -79,13 +79,31 @@ export const PiChatOutbox = {
       return true;
     }
 
+    function canAbandonSteer(id, sessionId, workspaceId) {
+      const item = items.get(keyFor(id, sessionId, workspaceId));
+      return !item || (item.steer && item.state === 'unknown');
+    }
+
+    function abandonSteer(id, sessionId, workspaceId) {
+      if (!canAbandonSteer(id, sessionId, workspaceId)) return false;
+      const key = keyFor(id, sessionId, workspaceId);
+      const item = items.get(key);
+      if (item) {
+        const scope = sessionKey(sessionId, workspaceId);
+        if (active.get(scope) === item) active.delete(scope);
+        items.delete(key);
+        save();
+      }
+      return true;
+    }
+
     async function deliver(item) {
       const {id, sessionId, workspaceId} = item;
       const key = keyFor(id, sessionId, workspaceId);
       const scope = sessionKey(sessionId, workspaceId);
       if (items.get(key) !== item || item.missingImages || active.has(scope) ||
         (item.steer ? item.state !== 'sending' : !['sending', 'failed'].includes(item.state))) return false;
-      active.add(scope);
+      active.set(scope, item);
       update(item, 'sending');
       const headers = {'content-type':'application/json', 'x-session-id':sessionId};
       const body = item.steer
@@ -110,7 +128,7 @@ export const PiChatOutbox = {
         }
         return item.state === 'accepted' || item.state === 'handled';
       } finally {
-        active.delete(scope);
+        if (active.get(scope) === item) active.delete(scope);
       }
     }
 
@@ -127,6 +145,7 @@ export const PiChatOutbox = {
         item.sessionId === sessionId && item.workspaceId === workspaceId && (item.state === 'sending' || item.state === 'received')),
       unknown(item) { if (item.state === 'received') update(item, 'unknown'); },
       receive,
+      canAbandonSteer, abandonSteer,
       forget(id, sessionId, workspaceId) { items.delete(keyFor(id, sessionId, workspaceId)); save(); },
       deliver,
     });

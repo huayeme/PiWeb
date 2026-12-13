@@ -127,27 +127,12 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     return el;
   }
 
-  function bindForkTargets(messages, rows = [...stream.querySelectorAll('.msg')]) {
-    let targets = [];
-    for (const m of messages) {
-      if (m.standalone || m.role === 'user' || targets.at(-1)?.role !== 'assistant' || targets.at(-1)?.standalone) {
-        targets.push({ role: m.role, entryId: m.entryId, standalone: m.standalone });
-      } else {
-        targets.at(-1).entryId = m.entryId;
-      }
+  function setForkTarget(el, entryId, standalone = false) {
+    el.dataset.entryId = entryId || '';
+    el.toggleAttribute('data-standalone', standalone);
+    for (const action of el.querySelectorAll('.fork')) {
+      action.disabled = session.archived() || !entryId || standalone;
     }
-    if (targets.length > rows.length) {
-      const start = targets.findIndex(item => item.entryId === rows[0]?.dataset.entryId);
-      if (start >= 0) targets = targets.slice(start);
-    }
-    if (targets.length !== rows.length || rows.some((el, i) => !el.classList.contains(targets[i].role))) return;
-    rows.forEach((el, i) => {
-      el.dataset.entryId = targets[i].entryId || '';
-      if (targets[i].role === 'custom') return;
-      el.querySelectorAll('.fork').forEach(action => {
-        action.disabled = session.archived() || !targets[i].entryId || targets[i].standalone;
-      });
-    });
   }
 
   function addAssistant() {
@@ -275,6 +260,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     stream.querySelector('.empty')?.remove();
     turn = null;
     const el = PiUI.element('div', 'msg assistant custom');
+    if (message.entryId) el.dataset.entryId = message.entryId;
     const col = PiUI.element('div', 'col');
     const body = PiUI.element('div', 'body');
     const line = PiUI.element('div', 'line');
@@ -333,6 +319,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       const m = e.message;
       if (m?.role === 'assistant' && Array.isArray(m.content)) {
         const b = ensureTurn();
+        setForkTarget(b.el, e.entryId ?? null);
         const parts = assistantParts(m);
         const texts = parts.filter(c => c.type === 'text');
         texts.forEach((c, i) => {
@@ -379,7 +366,6 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   }
 
   function paintHistory(s) {
-    const rowStart = stream.querySelectorAll('.msg').length;
     for (const m of s.messages) {
       if (m.role === 'user') {
         const parts = Array.isArray(m.content) ? m.content : [{ type: 'text', text: m.content || '' }];
@@ -388,6 +374,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       else if (m.role === 'assistant') {
         if (m.standalone) turn = null;
         const b = ensureTurn();
+        setForkTarget(b.el, m.entryId, m.standalone);
         closeText(b);
         b.messageTextParts = [];
         b.think = null;
@@ -409,13 +396,13 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     for (const result of s.toolResults || []) {
       steps.appendToCall(result.toolCallId, steps.resultText(result), result.isError, '', steps.resultImages(result));
     }
-    bindForkTargets(s.messages, [...stream.querySelectorAll('.msg')].slice(rowStart));
   }
 
   function updateArchived() {
     stream.querySelectorAll('.fork').forEach(button => {
+      const row = button.closest('.msg');
       button.hidden = session.archived();
-      button.disabled = session.archived() || !button.closest('.msg')?.getAttribute('data-entry-id');
+      button.disabled = session.archived() || !row?.getAttribute('data-entry-id') || row.hasAttribute('data-standalone');
     });
   }
 
@@ -481,7 +468,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   }
 
   return Object.freeze({
-    addUser, bindForkTargets, captureReplyStop, handleEvent, replaceHistory, prependHistory,
+    addUser, captureReplyStop, handleEvent, replaceHistory, prependHistory,
     setStreaming, showEmpty, showLoadError, systemError, updateArchived,
     get streaming() { return streaming; },
   });

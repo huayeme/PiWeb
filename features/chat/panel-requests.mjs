@@ -102,11 +102,19 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
     if (firstBinding && isSessionDraft(context.slot.session.sessionManager)) directory.save(context.slot);
   }
 
+  async function readPanelSelection(panel) {
+    const pending = panelMutations.get(panel);
+    if (pending) await pending.catch(() => {});
+    touchPanel(panel);
+    return panels.read(panel);
+  }
+
   return {
     slot, isSelected, select,
     selectSession:async (id, cwd) => select(await directory.open(id, cwd)),
     selectLatest:async cwd => select(await directory.latest(cwd)), runRequest, bindRequestPanel,
     readRequestContext:() => sessionContextOf(slot(), getCurrentCwd()),
+    readPanelSelection,
     currentSessionId:panel => panels.read(panel).sessionId,
     panel:() => sessionContext.getStore()?.panel,
     clear:() => { panelMutations.clear(); panels.records.clear(); selection.current = selection.idle = null; },

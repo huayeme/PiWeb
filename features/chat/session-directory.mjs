@@ -1,5 +1,6 @@
 import { t } from '../../core/i18n.mjs';
 import { isSessionDraft } from './session-files.mjs';
+import { PiChatRules } from '../../shared/chat-rules.js';
 
 export function createSessionDirectory({pool, allows, files, draftStore, now, onRecoveryError, onTranscriptChanged}) {
   const dormant = new Map();
@@ -80,7 +81,11 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
     return openingWorkspaces.get(cwd);
   }
 
-  async function rename(id, expectedCwd, name) {
+  async function rename(id, expectedCwd, input, validate = _record => {}) {
+    const name = typeof input === 'string' ? input.trim() : '';
+    if (!name || name.length > PiChatRules.sessionNameLength) {
+      throw Object.assign(new Error(t('common.nameError', {limit:PiChatRules.sessionNameLength})), {status:400});
+    }
     return pool.withSession(id, expectedCwd, async record => {
       const liveManager = record?.session.sessionManager;
       const cached = liveManager ? null : cachedDraft(id);
@@ -91,6 +96,7 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
       if (cwd !== expectedCwd) throw Object.assign(new Error(t('workspace.wrongTab')), {status:409});
       const manager = liveManager ?? cached?.manager ?? (saved ? files.open(saved) : draftStore?.load(id, cwd)?.manager);
       if (!manager) return false;
+      validate(record);
       if (record) record.session.setSessionName(name);
       else manager.appendSessionInfo(name);
       saveManager(manager);

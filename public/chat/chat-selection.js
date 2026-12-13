@@ -32,16 +32,22 @@ export function createChatSelection(href) {
       optionalRestore:!id && !initialSession && !!restored?.sessionId,
     }),
     forgetRestore() { restored = null; },
+    awaitServerSelection() {
+      if (pending && pending.sessionId === null) return;
+      pending = {sessionId:null, workspaceId};
+      version++;
+    },
     acknowledge(selection) {
       pending = selection;
       version++;
       remember(pending.sessionId, pending.workspaceId);
       try {
         const page = new URL(location.href);
+        if (pending.workspaceId) page.searchParams.set('workspace', pending.workspaceId);
         if (page.searchParams.has('session') && page.searchParams.get('session') !== pending.sessionId) {
           page.searchParams.set('session', pending.sessionId);
-          history.replaceState(history.state, '', page);
         }
+        if (page.href !== location.href) history.replaceState(history.state, '', page);
       } catch {}
     },
     observe(snapshot) {

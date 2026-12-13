@@ -80,6 +80,48 @@ test('Pi loads a user-supplied extension from agentDir without host coupling', a
   assert.equal(result.content[0].text, 'pong');
 });
 
+test('model changes made by a Pi extension reach the Web session subscriber', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-extension-model-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const modelsPath = join(dir, 'models.json');
+  const extension = join(dir, 'select.js');
+  await writeFile(modelsPath, JSON.stringify({providers:{fixture:{
+    api:'openai-completions', baseUrl:'http://127.0.0.1:5599/v1', apiKey:'fixture-key',
+    models:[{id:'first'}, {id:'second'}],
+  }}}));
+  await writeFile(extension, `export default function (pi) {
+    pi.registerCommand('select-fixture', {
+      async handler(id, context) {
+        await pi.setModel(context.modelRegistry.find('fixture', id))
+      },
+    })
+  }`);
+  const pi = createPiAdapter();
+  const runtime = await pi.ModelRuntime.create({authPath:join(dir, 'auth.json'), modelsPath});
+  const loader = pi.createResourceLoader({
+    cwd:dir, agentDir:dir, resourcePolicy:{trust:true}, additionalExtensionPaths:[extension],
+    beforeAgentStart:() => ({contextFiles:[]}),
+  });
+  await loader.reload();
+  const {session} = await pi.createAgentSession({
+    cwd:dir, modelRuntime:runtime, resourceLoader:loader, model:runtime.getModel('fixture', 'first'),
+    sessionManager:pi.SessionManager.create(dir, join(dir, 'sessions')),
+  });
+  try {
+    const changes = [];
+    const unsubscribe = session.subscribe(event => {
+      if (event.type === 'web_model_changed') changes.push(session.model.id);
+    });
+    assert.equal(await session.executeExtensionCommand('select-fixture', 'second'), true);
+    assert.equal(session.model.id, 'second');
+    assert.deepEqual(changes, ['second']);
+    unsubscribe();
+    await session.executeExtensionCommand('select-fixture', 'first');
+    assert.equal(session.model.id, 'first');
+    assert.deepEqual(changes, ['second']);
+  } finally { session.dispose(); }
+});
+
 test('web command list includes web actions and omits terminal-only commands', () => {
   const commands = createSessionCommands({fallbackCwd:() => '/'}).commands(null);
   assert.equal(commands.find(command => command.name === 'model').argumentHint, '<provider/model>');

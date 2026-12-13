@@ -50,6 +50,9 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     }));
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
+      listDrafts:() => [],
+      currentSession:() => 'recent',
+      currentWorkspaceId:() => workspaceId,
       request:async () => Response.json({trusted:false, trustOverride:null, trustSource:'pi'}),
       capabilities: { workspaces: true },
       data: {
@@ -813,16 +816,18 @@ async function checkChatPaging(t, viewport) {
   allowPrompt.resolve();
   const user = {...message('user','new','New question'), requestId:sent.requestId};
   const reply = message('assistant','reply','New reply');
-  snapshot = {...base,sequence:6,messages:[first,answer,user,reply]};
+  snapshot = {...base,sequence:7,messages:[first,answer,user,reply]};
   await page.evaluate(({sessionId, requestId, user, reply}) => {
     for (const event of [
-      {kind:'user',sequence:3,message:{content:user.content[0].text,timestamp:user.timestamp,entryId:user.entryId,requestId}},
-      {kind:'streaming',sequence:4,value:true},
-      {kind:'event',sequence:5,event:{type:'message_end',message:reply}},
-      {kind:'done',sequence:6},
+      {kind:'streaming',sequence:3,value:true,runId:'fixture-run'},
+      {kind:'user',sequence:4,message:{content:user.content[0].text,timestamp:user.timestamp,entryId:user.entryId,requestId}},
+      {kind:'event',sequence:5,event:{type:'message_end',entryId:reply.entryId,message:reply}},
+      {kind:'streaming',sequence:6,value:false,runId:null},
+      {kind:'done',sequence:7},
     ]) window.fixtureEvents.receive({...event,sessionId});
   }, {sessionId:base.sessionId,requestId:sent.requestId,user,reply});
   await page.locator('#stream .assistant .part').filter({hasText:'New reply'}).waitFor();
+  assert.equal(await page.locator('#stream .msg[data-entry-id=reply] .regenerate').isEnabled(), true);
   assert.equal(await page.locator('#stream .msg.user .body').filter({hasText:'New question'}).count(), 1);
   assert.equal(await rows.count(), 5);
   assert.equal(await page.locator('#send').evaluate(button => button.classList.contains('stop')), false);

@@ -7,8 +7,15 @@ function storedReceipts(manager) {
     .map(entry => entry.data).filter(data => data?.sessionId === manager.getSessionId() && typeof data.requestId === 'string');
 }
 
+function plainText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content) && content.length === 1 && content[0]?.type === 'text') return content[0].text;
+  return null;
+}
+
 export function createPromptReceipts({emit, onError, onChanged, rememberFailure = _record => false}) {
   const active = new WeakMap();
+  const submittedText = new WeakMap();
   const steering = new WeakMap();
   const steeredMessages = new WeakMap();
   const recent = new Map();
@@ -22,9 +29,12 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
       storedReceipts(record.session.sessionManager).findLast(receipt => receipt.requestId === id);
   }
 
-  function begin(record, requestId) {
+  function begin(record, requestId, prompt = null) {
     const delivery = {requestId, status:'received'};
     active.set(record, delivery);
+    const text = prompt?.text;
+    if (requestId && typeof text === 'string' && text.trim() && text === text.trim() &&
+        !text.startsWith('/') && !prompt.images.length && !prompt.extension) submittedText.set(delivery, text);
     return delivery;
   }
 
@@ -65,6 +75,7 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     if (result === 'handled') publish(record, delivery, 'handled');
     if (result === 'started' || result === 'queued') {
       delivery.started = true;
+      if (result === 'queued') submittedText.delete(delivery);
       // This marker is flushed no later than the first user entry. A crash between
       // that entry and its receipt must not turn an uncertain send into a fresh one.
       rememberUnknown(record, delivery);
@@ -99,7 +110,10 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     if (steered) {
       finishSteer(record, steered, 'accepted', {entryId:entry.id});
     } else if (delivery?.started && delivery.status === 'received') {
-      publish(record, delivery, 'accepted', {entryId:entry.id});
+      const expected = submittedText.get(delivery);
+      const unchanged = expected !== undefined && expected === plainText(entry.message.content);
+      submittedText.delete(delivery);
+      publish(record, delivery, 'accepted', {entryId:entry.id, ...(unchanged ? {inputUnchanged:true} : {})});
     }
     const {content, timestamp} = entry.message;
     const blocks = Array.isArray(content) ? content : [{type:'text', text:content}];
@@ -117,7 +131,13 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
       publish(record, delivery, error && !delivery.started ? 'failed' : 'unknown', error ? {error} : {});
     } finally {
       active.delete(record);
+      submittedText.delete(delivery);
     }
+  }
+
+  function canAutoRegenerate(manager, entryId) {
+    return storedReceipts(manager).some(receipt =>
+      receipt.status === 'accepted' && !receipt.steer && receipt.entryId === entryId && receipt.inputUnchanged === true);
   }
 
   function snapshot(record) {
@@ -142,5 +162,5 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     };
   }
 
-  return {find, begin, preflight, beginSteer, queuedSteer, finishSteer, userPersisted, settle, snapshot};
+  return {find, begin, preflight, beginSteer, queuedSteer, finishSteer, userPersisted, settle, snapshot, canAutoRegenerate};
 }
