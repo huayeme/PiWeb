@@ -58,7 +58,6 @@ export function createCustomProviders(file) {
     let apiKey = previous?.apiKey || localKey;
     if (body.apiKey !== undefined && body.apiKey !== '') {
       if (typeof body.apiKey !== 'string' || !/^[\x21-\x7e]{1,4096}$/.test(body.apiKey)) invalid('apiKey');
-      // Pi's config supports environment references and commands; web input is strictly literal.
       apiKey = body.apiKey.replaceAll('$', () => '$$').replace(/^!/, () => '$!');
     } else if (apiKey !== localKey && (previous.baseUrl !== baseUrl || previous.api !== body.api)) invalid('apiKey', 'custom.reenterKey');
 

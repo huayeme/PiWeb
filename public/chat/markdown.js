@@ -8,12 +8,6 @@ export function createMarkdownRenderer({ katex, session }) {
   const { markdownLinks } = PiMessageContent;
   const { icons: ICON, escape: esc, attribute } = PiUI;
 
-  /*
-   * Formulas are typeset before the markdown pass and stand in as opaque placeholders, so
-   * **strong**, _emphasis_ and [links](…) inside a formula stay with the math renderer.
-   * A lone $ stays text: the opening one must be followed by a non-space, the closing one
-   * preceded by a non-space and not followed by a digit, so "$5 and $10" remains money.
-   */
   const formula = (tex, display) => {
     if (!katex) return null;
     try {

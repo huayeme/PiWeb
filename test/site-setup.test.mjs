@@ -287,7 +287,6 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const viewport = left.viewportSize();
     const composer = input(left);
     const draft = '键盘弹起后\n继续输入';
-    // Headless Chromium has no onscreen keyboard. Reproduce its viewport resize and pan separately.
     const checkViewport = async (height, top, event) => {
       const layout = await left.evaluate(({height, top, event}) => {
         const view = window.visualViewport;
@@ -819,7 +818,6 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await confirmation.getByRole('button', {name:'取消', exact:true}).click();
     assert.equal(await save.isVisible(), false);
 
-    // Check the exact save request without resetting the shared browser fixture.
     const matcher = /\/api\/settings(?:\?|$)/;
     const pending = [];
     await left.route(matcher, route => {
@@ -1032,7 +1030,6 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal((await context.request.get(origin + '/api/site/access')).status(), 204);
     await logout.click();
     await confirm.getByRole('button', {name:'退出站点', exact:true}).click();
-    // The SSE sign-out check can also redirect. Assert the final URL once the sign-in form is visible.
     await left.locator('#login-password').waitFor();
     assert.equal(left.url(), `${origin}/setup.html?${link}`);
     assert.equal((await context.request.get(origin + '/api/site/access')).status(), 401);
@@ -1062,7 +1059,7 @@ for (const skip of [false, true]) {
     const provider = await listen(t, http.createServer(async (req, res) => {
       if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
       probes++;
-      for await (const _ of req) { /* drain */ }
+      for await (const _ of req) {}
       if (req.headers.authorization !== 'Bearer fixture-key') {
         return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"message":"invalid key"}}');
       }
@@ -1184,7 +1181,6 @@ for (const skip of [false, true]) {
       const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
       await mkdir(b);
       await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
-      // Use a fresh directory so the browser also exercises first-time registration.
       const fresh = join(dir, '新工作区 B + &');
       await mkdir(fresh);
       const chromium = workspaceChromium();
@@ -1192,8 +1188,6 @@ for (const skip of [false, true]) {
         t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh));
     }
     await other('/api/me');
-    // A TLS-terminating proxy reports the browser scheme; the cookie then needs the Secure mark
-    // even though the socket here is plain HTTP, and must stay usable without it.
     const proxied = await other('/api/login', { data: { password }, headers: { 'x-forwarded-proto': 'https' } });
     assert.equal(proxied.status, 200);
     assert.ok(proxied.headers.getSetCookie().length && proxied.headers.getSetCookie().every(cookie => /;\s*secure/i.test(cookie)));

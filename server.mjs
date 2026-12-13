@@ -74,7 +74,6 @@ const updateMode = activeRelease && sameFilesystemPath(activeRelease.dir, instan
 const activeMemoryLimit = updateMode === 'systemd'
   ? readActiveMemoryLimit(`piweb-${rootServiceId(instanceConfig.rootDir)}.service`)
   : undefined;
-// Pass the configured Pi home to the embedded SDK.
 process.env.PI_CODING_AGENT_DIR = paths.agentDir;
 
 const health = createModuleHealth();
@@ -224,7 +223,6 @@ async function buildSession(manager, cwd = workspaces.defaultCwd(), previous, op
   if (piResources.blocks(cwd)) throw Object.assign(new Error(t('resources.maintenance')), {status:409});
   const loader = resourceLoader(cwd, {
     resourcePolicy: piResources.policy(cwd),
-    // Resolve the workspace preference for every new turn without replacing live sessions.
     beforeAgentStart: () => ({
       contextFiles: contextFiles(cwd, promptPreferences(cwd)),
       appendPrompt: savedManagement({ sessionManager: manager }).prompt,
@@ -359,7 +357,6 @@ const globalRequest = createGlobalRequestHandler({
 });
 
 async function bootstrap() {
-  // The embedded library reads these settings at import time.
   for (const name of Object.keys(process.env)) {
     if (name.toUpperCase().startsWith('SIGNET_')) delete process.env[name];
   }
@@ -409,8 +406,6 @@ async function bootstrap() {
       let sessionMs = 0;
       res.setHeader('x-pi-request-id', requestId);
       res.setHeader('x-pi-csrf-cookie', cookies.csrf);
-      // A TLS-terminating proxy speaks plain HTTP to us, yet the browser's cookie must still be
-      // marked Secure; the proxy reports the browser scheme in X-Forwarded-Proto.
       const secureRequest = req.socket.encrypted === true ||
         String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
       if (secureRequest) {

@@ -9,8 +9,6 @@ export const projectModel = m => ({
   input: Array.isArray(m.input) ? m.input : ['text'], contextWindow: m.contextWindow,
 });
 
-// Until a model is configured the kernel hands out a placeholder model whose id is "unknown".
-// It stands for "nothing chosen yet", so it must never reach the interface as a model name.
 export const configuredModel = session => (session?.model?.id && session.model.id !== 'unknown' ? session.model : null);
 
 export function createSessionModels({available, nameFor}) {

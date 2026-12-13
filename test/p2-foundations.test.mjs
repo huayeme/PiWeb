@@ -43,7 +43,6 @@ test('createJsonStore caches reads, serializes concurrent updates, and reports e
   assert.deepEqual(await store.read(), ['a', 'b', 'c']);
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), ['a', 'b', 'c']);
 
-  // Reading again uses in-memory cache without failing even if file is temporarily removed.
   await fs.rm(file);
   assert.deepEqual(await store.read(), ['a', 'b', 'c']);
 
@@ -51,18 +50,15 @@ test('createJsonStore caches reads, serializes concurrent updates, and reports e
   assert.deepEqual(await store.read(), []);
   assert.deepEqual(reported, []);
 
-  // Mutating returned read() / update() objects must never corrupt the internal cache.
   const copy = await store.read();
   copy.push('mutated');
   assert.deepEqual(await store.read(), []);
 
-  // Failed first update on corrupted disk file reports onError only once.
   await fs.writeFile(file, '{corrupt', 'utf8');
   store.invalidate();
   await assert.rejects(() => store.update(list => list));
   assert.equal(reported.length, 1);
 
-  // Sync store also isolates caller mutations from its in-memory cache.
   const syncFile = path.join(dir, 'sync.json');
   const syncStore = createSyncJsonStore({ file: syncFile, fallback: () => ({ a: 1 }) });
   const initial = syncStore.read();
@@ -292,7 +288,6 @@ test('bindRequestContext preserves AsyncLocalStorage fields for external EventEm
     }));
   });
 
-  // Emit completely outside runWithRequestContext.
   emitter.emit('finish');
   assert.equal(entries.length, 1);
   assert.equal(entries[0].requestId, 'req-99');

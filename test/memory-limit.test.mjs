@@ -85,7 +85,6 @@ test('managed start resolves piweb.config.json and enforces memory limit for use
   writeLimit('0256');
   assert.match(start().stderr, /Invalid memoryLimitMiB/);
 
-  // Also honors custom dataDir configured in piweb.config.json!
   const customData = join(dir, 'external-data');
   const customConfig = join(customData, 'config');
   mkdirSync(customConfig, { recursive: true });

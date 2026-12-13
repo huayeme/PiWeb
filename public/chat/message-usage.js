@@ -64,7 +64,6 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
       b.stats.append(value);
     };
     if (b.time) add(fmtTime(b.time));
-    // A reply that was stopped short must say so; otherwise it reads as a complete answer.
     if (b.stopped) add(t('chat.stoppedMarker'));
     renderReplyTimer(b);
   }
@@ -178,7 +177,6 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
   let total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0, calls: 0 };
 
   function renderTotal() {
-    // Always an entry to the usage detail, even at zero: the numbers are the point, not a reason to hide.
     totalEl.hidden = false;
     totalEl.textContent = t('usage.summary', {
       input: fmtTokens(total.input),

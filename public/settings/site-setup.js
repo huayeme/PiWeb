@@ -24,8 +24,6 @@ import { PiUI } from '../core/ui-common.js';
     input.addEventListener('input', () => { if (input.getAttribute('aria-invalid') === 'true') message(); });
   }
 
-  // Errors are momentary: a notice at the top plus a danger border on the field they
-  // belong to. Only progress and saved states stay inline in #site-status.
   function message(text = '', isError = false, fields = []) {
     const form = status.closest('form');
     if (isError) {
@@ -33,7 +31,6 @@ import { PiUI } from '../core/ui-common.js';
       const marked = fields.map(id => $(id)).filter(Boolean);
       for (const input of marked) input.setAttribute('aria-invalid', 'true');
       PiToast.show(text, { level: 'error' });
-      // Put the caret back where the error is, so fixing it needs no extra click.
       (marked[0] || form?.querySelector('input'))?.focus();
       return;
     }
@@ -45,7 +42,6 @@ import { PiUI } from '../core/ui-common.js';
     $('site-title').textContent = t(title);
     $('site-hint').textContent = hint ? t(hint) : '';
     $('site-hint').hidden = !hint;
-    // Errors belong above the step's own actions, not in a row of their own.
     const anchor = forms[next]?.querySelector('.onboard-step-actions') || forms[next]?.querySelector('.ui-primary');
     if (anchor) anchor.before(status);
     else retry.after(status);
@@ -56,7 +52,6 @@ import { PiUI } from '../core/ui-common.js';
   }
   function mismatch(text = '') {
     if (!text) return confirmInput.removeAttribute('aria-invalid');
-    // Same channel as every other error here: notice on top, danger border on the field.
     message(text, true, ['install-confirm']);
   }
   async function request(path, body) {
@@ -77,7 +72,6 @@ import { PiUI } from '../core/ui-common.js';
     return data;
   }
   const isSet = (value, items) => items.some(item => item.id === value);
-  // Same select component and composition as the settings sheet.
   function renderSelects() {
     const models = providers.find(p => p.id === providerValue)?.models || [];
     const options = items => [{ value: undefined, text: t('ui.notSet') }, ...items.map(item => ({ value: item.id, text: item.name }))];
@@ -120,7 +114,6 @@ import { PiUI } from '../core/ui-common.js';
     if (error.status === 422 && step === 'model') return t('site.modelFailed');
     return t('site.tryAgain');
   }
-  // Only the field the server complained about turns red; a rate limit blames none.
   function errorFields(step, status) {
     if (step === 'install') return status === 401 ? ['install-code'] : status === 400 ? ['install-password', 'install-confirm'] : [];
     if (step === 'login') return status === 401 ? ['login-password'] : [];

@@ -124,7 +124,6 @@ export function createSystemdBackend({ systemctlRunner = runSystemctl } = {}) {
       const { unitName, unitDir, unitFile, previousUnitContent, wasActive, wasEnabled } = inspected;
 
       if (wasActive && previousActive) {
-        // Registered first -> executes LAST in LIFO rollback, after pointer & unit restoration.
         rollback.push(async () => {
           const failedLock = readInstanceLock(dataDir);
           systemctlRunner(['reset-failed', unitName], env);

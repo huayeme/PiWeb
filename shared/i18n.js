@@ -1,5 +1,3 @@
-// Every string a user can see lives here. Keys are English dot paths; add a locale block to
-// translate. Anything a user never sees (logs, comments, internal errors) stays inline English.
 export const PiI18n = (() => {
   const TEXTS = {
     'zh-CN': {
@@ -85,7 +83,6 @@ export const PiI18n = (() => {
       'update.error': '暂时无法使用更新功能。',
       'update.checkFailed': '无法检查更新，请稍后重试。',
       'update.checkAgain': '可用版本已变化，请重新检查。',
-      // --- shell / header ---
       'nav.sessions': '会话列表',
       'nav.settings': '设置',
       'sidebar.sessions': '会话列表',
@@ -121,7 +118,6 @@ export const PiI18n = (() => {
       'chat.voice': '语音输入',
       'chat.modelPicker': '选择模型',
       'chat.send': '发送',
-      // --- keys ---
       'mention.onlyCurrentWorkspace': "只能选择当前工作区内的文件",
       'mention.outsideDirectory': "不能访问工作区外的目录",
       'chat.imageAlt': "图片",

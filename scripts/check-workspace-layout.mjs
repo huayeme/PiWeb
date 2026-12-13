@@ -22,7 +22,6 @@ const workspaceId = 'c5d95800-8f53-4acf-8512-778280227ee5';
 const archivedTitles = ['很长的归档会话标题'.repeat(20), '第二条归档会话'];
 
 async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) {
-  // Use the real shell, styles, and workspace UI, with only the data layer stubbed.
   await page.route(`${origin}/**`, async route => {
     const url = new URL(route.request().url());
     const { pathname } = url;
@@ -737,7 +736,6 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
   const page = await browser.newPage({viewport:{width:390,height:760}, isMobile:true, hasTouch:true, reducedMotion:'reduce'});
   await loadWorkspace(page, 'light');
 
-  // Headless Chromium has no OS keyboard; shrink and pan its reported visible area.
   const view = (top, height, event) => page.evaluate(({top,height,event}) => {
     const viewport = window.visualViewport;
     Object.defineProperties(viewport, {
@@ -769,7 +767,6 @@ test('dialogs, notices, and selects stay within the mobile keyboard viewport', {
     await fits(dialog.locator('.sheet-head'),230,710,`${className} heading`);
     await fits(dialog.getByRole('button',{name:'Save'}),230,710,`${className} save action`);
     if (className.includes('prompt-editor')) {
-      // A transformed dialog must not become the toast's containing block.
       await dialog.evaluate(async node => {
         const { PiToast } = await import('/core/toast.js');
         node.style.transform = 'translateX(30px)';

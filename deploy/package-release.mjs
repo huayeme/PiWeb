@@ -26,7 +26,6 @@ export const REQUIRED_FILES = Object.freeze([
   'deploy/backends/host.mjs',
   'deploy/backends/systemd.mjs',
 ]);
-export const OPTIONAL_COPY_FILES = Object.freeze(['README.md']);
 
 const SHIM_MARKER = '// Managed by PiWeb deploy';
 const SH_SHIM_MARKER = '# Managed by PiWeb deploy';
@@ -202,7 +201,6 @@ export async function copyReleaseFiles(sourceDir, releaseDir, npmSourceDir, node
     'deploy.cmd',
     'deploy.sh',
     'piweb.config.example.json',
-    ...OPTIONAL_COPY_FILES,
   ];
   for (const file of rootFiles) {
     const from = path.join(sourceDir, file);

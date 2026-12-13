@@ -219,7 +219,6 @@ export async function createUpdates({
   }
 
   async function launch(target, args) {
-    // Reserve the idle window before any await. New work must not race the detached updater.
     draining = target;
     try {
       writeJob(target, 'updating', 'downloading');
@@ -250,7 +249,6 @@ export async function createUpdates({
     }
   }
 
-  // During the new process's health check, keep work paused until the updater commits or rolls back.
   if (normalizedMode !== 'unmanaged' && readLiveLock(lockFile)) {
     const job = await status().catch(() => null);
     if (job?.phase === 'updating') {

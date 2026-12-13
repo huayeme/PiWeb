@@ -22,7 +22,6 @@ import { createChatMessages } from './chat-messages.js';
 import { createChatComposer } from './chat-composer.js';
 import { createChatHistory, isChatHidden } from './chat-history.js';
 
-// Rendering math is optional; a missing vendor asset must not block chat.
 const katex = await import('/vendor/katex/katex.mjs').then(module => module.default, () => null);
 
 const $ = (s) => document.querySelector(s);
@@ -79,13 +78,11 @@ const chatFetch = (url, options = {}) => {
   const viewMutation = options.method === 'POST' && viewMutationRoutes.includes(route);
   if (viewMutation) pendingViewMutations++;
   return chatTransport.request(url, options).then(async response => {
-    // Registering a directory for another tab does not change this tab's data.
     if (route === '/api/dirs/add') return response;
     if (route === '/api/settings') {
       if (response.ok && options.method === 'POST') appData.invalidate(['settings']);
       return response;
     }
-    // Prompt edits take effect on the next turn and leave the active chat intact.
     if (route === '/api/workspace/settings' || route === '/api/prompt-settings') return response;
 
     if (response.ok && viewMutation) await expectApiJson(response.clone(), {validate:apiAcknowledged});
@@ -111,7 +108,6 @@ panelBridge.handle('status', data => setStatus(data.level,data.text));
 let currentSessionId = null, currentWorkspaceId = null;
 let currentArchived = false;
 
-// Share read-only session context. Each component owns its own mutable state.
 const sessionView = {
   id: () => currentSessionId, workspaceId: () => currentWorkspaceId,
   archived: () => currentArchived, model: () => currentModel,
@@ -227,7 +223,6 @@ function applySelectedModel(model, sessionId) {
 }
 
 const pretty = (m) => m.name || m.id;
-// No model yet (setup skipped, or no credential): name the state instead of showing a placeholder id.
 const modelLabel = () => {
   if (currentModel) return pretty(models.find(isCurrentModel) || { id: currentModel });
   return unavailableModel ? t('model.unavailableShort', { model:unavailableModel.id }) : t('model.none');

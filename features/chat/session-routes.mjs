@@ -66,7 +66,6 @@ export function createSessionRoutes({tasks,host,managers,directory,create,archiv
 
  async function send(record, load, panel, ack) {
    current(record);
-   // Reserve before reading the body, but still acknowledge a duplicate while the original runs.
    const releaseNavigation = tasks.busy(record) ? null : tasks.begin(record, 'navigation');
    let branchAgent, branchPublished = false;
    try {

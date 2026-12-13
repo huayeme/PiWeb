@@ -45,7 +45,6 @@ process.on('message', wav => {
     }
     const rms = length ? Math.sqrt(energy / length) : 0;
 
-    // Boost quiet microphone recordings before VAD/ASR without amplifying pure silence.
     if (peak > minSignalPeak && peak < 0.25) {
       const gain = Math.min(10, 0.5 / peak);
       for (let i = 0; i < length; i++) pcm[i] = Math.max(-1, Math.min(1, pcm[i] * gain));
@@ -76,7 +75,6 @@ process.on('message', wav => {
     detector.flush();
     drain();
 
-    // Fall back to direct SenseVoice decoding when VAD yields no text despite audible signal.
     if (!texts.length && peak > minSignalPeak) {
       process.send({ percent:95 });
       for (let i = 0; i < length; i += maxChunkSamples) {

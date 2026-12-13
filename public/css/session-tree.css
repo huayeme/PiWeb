@@ -1,4 +1,3 @@
-/* Session branch preview panel. */
 #treePreview[hidden]{display:none}
 #treePreview{position:relative;flex:0 0 var(--tree-width,clamp(18rem,22vw,22.5rem));min-width:0;display:flex;flex-direction:column;box-sizing:border-box;background:var(--side);border-left:0;border-radius:var(--radius-card) 0 0 var(--radius-card);color:var(--fg)}
 .tree-head{display:flex;align-items:center;justify-content:space-between;padding:var(--space-6) var(--space-7) var(--space-5);gap:var(--space-4)}

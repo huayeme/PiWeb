@@ -61,7 +61,6 @@ test('only newer stable signed releases from official download URLs are recogniz
   const otherName = 'PiWeb-v0.3.0-20261212-linux-src.tar.gz';
   assert.equal(parseRelease(metadata([asset(otherName, 2048), asset(`${otherName}.sigstore.json`, 256)])).files, null);
 
-  // Missing bundle, spoofed URL, or oversized bundle -> files: null.
   assert.equal(parseRelease(metadata([asset(archive, 4096)])).files, null);
   assert.equal(parseRelease(metadata([
     asset(archive, 4096, { browser_download_url: 'https://evil.example/a.tar.gz' }),
@@ -126,20 +125,16 @@ test('update service reports capability accurately, caches checks, and dispatche
   assert.equal(first.canInstall, true);
   assert.deepEqual(second, first);
 
-  // Rejects non-newer versions.
   await assert.rejects(() => updates.install('0.2.0'), { status: 409, code: 'updateVersionChanged' });
 
-  // Launches detached updater and records initial status.
   const started = await updates.install('0.3.0');
   assert.deepEqual(started, { version: '0.3.0', phase: 'updating', step: 'downloading' });
   assert.equal(launched.length, 1);
   assert.equal(launched[0].tag, 'v0.3.0');
   assert.equal(launched[0].mode, 'managed');
 
-  // Rejects concurrent install while updating.
   await assert.rejects(() => updates.install('0.3.0'), { status: 409, code: 'updateBusy' });
 
-  // Stale updating job (>35 min) reports failed.
   now += 36 * 60 * 1000;
   assert.deepEqual((await updates.state()).job, { version: '0.3.0', phase: 'failed', step: 'downloading' });
 });

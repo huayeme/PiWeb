@@ -53,7 +53,6 @@ function pendingTools(session) {
   return branch.slice(anchor + 1).some(entry => entry.type === 'message') ? null : choice;
 }
 
-// The application receives explicit ports, not Pi instances. Only this module unwraps them.
 function createPort(wrap) {
   const ports = new WeakMap();
   const instances = new WeakMap();
@@ -152,7 +151,6 @@ const sessions = createPort(instance => ({
   skillCommandsEnabled: () => instance.settingsManager?.getEnableSkillCommands?.() !== false,
 }));
 
-// Keep SDK loading lazy: the web server sets its instance-specific agent directory first.
 export function createPiAdapter(health = createModuleHealth()) {
   let namespace, entry, modelResolver, settingsValidators, nativeDefaults;
   const sdkEntry = () => entry ??= import.meta.resolve(packageName);
@@ -190,7 +188,6 @@ export function createPiAdapter(health = createModuleHealth()) {
       const { cwd, agentDir, settingsManager, resourcePolicy } = loaderContexts.get(loader);
       const trustStore = new (kernel().ProjectTrustStore)(agentDir);
       if (typeof resourcePolicy?.trust === 'boolean' || !kernel().hasTrustRequiringProjectResources(cwd)) {
-        // Explicit Web decisions apply to this directory only.
         settingsManager.setProjectTrusted(projectTrust(cwd, agentDir, resourcePolicy?.trust));
         await loader.reload();
       } else {
@@ -409,7 +406,6 @@ export function createPiAdapter(health = createModuleHealth()) {
       open: (...args) => managers.wrap(kernel().SessionManager.open(...args)),
     }),
     async findExactModelReferenceMatch(query, models) {
-      // Pi does not expose this helper from its public SDK.
       modelResolver ??= (async () => {
         try {
           const mod = await import(new URL('core/model-resolver.js', sdkEntry()));

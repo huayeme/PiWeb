@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Give PiWeb and its children a single memory budget without a privileged helper.
-# systemd owns the service cgroup; only the delegated child is changed here.
 setup_memory_group() {
   local group= hierarchy controllers leaf bytes=max
   while IFS=: read -r hierarchy controllers group; do

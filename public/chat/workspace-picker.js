@@ -132,7 +132,6 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     if (action === open) openLabel.textContent = t(create ? 'workspace.creating' : 'workspace.checking');
     let result, error, missingPath = null;
     try {
-      // History entries can disappear too. Registration validates the directory before returning its ID.
       const response = await chatFetch('/api/dirs/add', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

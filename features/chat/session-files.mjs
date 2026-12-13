@@ -5,12 +5,9 @@ export function canReopenSession(manager, session = null) {
   if (session?.hasPendingTools) return false;
   const file = manager.getSessionFile();
   if (!file || !fs.existsSync(file)) {
-    // A completely blank unsaved chat has nothing to lose and can be reclaimed once unviewed.
     const changed = manager.getEntries?.() ?? [];
     return !session?.hasChangedThinking && changed.every(entry => ['model_change', 'thinking_level_change'].includes(entry.type));
   }
-  // Pi opens the last stored entry as the leaf. Navigation alone can move the live
-  // leaf to a different branch without writing to disk; don't discard that choice.
   return (manager.getEntries().at(-1)?.id ?? null) === manager.getLeafId();
 }
 

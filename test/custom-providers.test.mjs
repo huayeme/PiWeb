@@ -70,7 +70,6 @@ test('custom provider model capabilities persist, clear, validate, and match Pi 
     maxTokens: 32768,
   }]);
 
-  // Verify the written models.json loads cleanly through Pi's ModelRuntime with full capabilities.
   const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
   const rt = await ModelRuntime.create({ modelsPath: file, authPath: join(file, '..', 'auth.json') });
   const piModel = rt.getModel(id, 'vision-reasoner');
@@ -80,7 +79,6 @@ test('custom provider model capabilities persist, clear, validate, and match Pi 
   assert.equal(piModel.contextWindow, 200000);
   assert.equal(piModel.maxTokens, 32768);
 
-  // Validation rejects unsupported modalities, non-boolean reasoning, and non-positive token limits.
   assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', input:['text', 'pdf']}]}), {field:'modelInput-0'});
   assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', input:['image']}]}), {field:'modelInput-0'});
   assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', reasoning:'yes'}]}), {field:'modelReasoning-0'});
@@ -88,7 +86,6 @@ test('custom provider model capabilities persist, clear, validate, and match Pi 
   assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', maxTokens:-10}]}), {field:'modelMaxTokens-0'});
   assert.throws(() => store.save({...provider, models:[{id:'vision-reasoner', maxTokens:'abc'}]}), {field:'modelMaxTokens-0'});
 
-  // Toggling capabilities off and clearing limits removes them from models.json cleanly.
   const {providers:[updated]} = store.save({
     ...provider,
     models: [{
@@ -117,15 +114,12 @@ test('custom provider models and providers can be removed safely with revision c
   const created = store.save({...input, models:[{id:'first'}, {id:'second'}]});
   const provider = created.providers[0];
 
-  // Removing a saved model leaves the remaining model intact.
   const trimmed = store.save({...provider, models:[{id:'second'}]});
   assert.deepEqual(trimmed.providers[0].models.map(m => m.id), ['second']);
 
-  // Deleting with a stale revision or non-managed id is rejected.
   assert.throws(() => store.remove({id:provider.id, revision:provider.revision}), {status:409});
   assert.throws(() => store.remove({id:'manual', revision:'any'}), {status:404});
 
-  // Deleting with the current revision removes only the managed provider.
   const latest = trimmed.providers[0];
   const removed = store.remove({id:latest.id, revision:latest.revision});
   assert.deepEqual(removed.providers, []);

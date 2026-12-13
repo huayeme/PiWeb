@@ -1,7 +1,6 @@
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { t } from '../../core/i18n.mjs';
 
-// Find the window using only roles and IDs, before projecting bodies or reading reply timings.
 export function historyPage(entries, {rounds: count, before, from, preview}) {
   if (count == null || preview) return {entries};
   const parsed = typeof count === 'number'

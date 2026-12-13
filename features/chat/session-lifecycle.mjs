@@ -35,7 +35,6 @@ export function createSessionLifecycle({
     const closing = Promise.resolve().then(async () => {
       if (!shouldStillClose()) return;
       await stopExtensions(record.session);
-      // A returning request can reserve the chat while shutdown handlers finish.
       if (!shouldStillClose() || !canReopen(record.session.sessionManager, record.session)) return;
       const binding = remember(record);
       if (getSelected() === record) onEvictSelected(binding);
@@ -75,7 +74,6 @@ export function createSessionLifecycle({
     for (const [id, record] of liveSessions) {
       if (idleClosures.has(id)) continue;
       if (viewed.has(id) || inUse(record)) { record.lastUsed = time; continue; }
-      // A new conversation may still have no transcript. Don't discard its unsaved state.
       const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff && !inUse(record);
       if (!stillIdle() || !canReopen(record.session.sessionManager, record.session)) continue;
       scheduleClose(id, record, stillIdle);

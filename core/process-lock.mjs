@@ -23,8 +23,6 @@ export function readPidLock(lockFile) {
 }
 
 /**
- * Acquire an exclusive JSON PID lockfile with stale-PID recovery.
- *
  * @param {string} lockFile
  * @param {Record<string, unknown>} [meta]
  * @param {{

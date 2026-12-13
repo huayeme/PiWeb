@@ -308,7 +308,6 @@ export const PiCustomProviders = (() => {
         if (busy || !dirty()) return;
         clearErrors();
         const data = draft();
-        // Empty new rows are placeholders and are not written.
         const isEmptyDraftModel = m => !m.id && !m.name && !m.input.includes('image') && !m.reasoning && m.contextWindow === null && m.maxTokens === null;
         while (data.models.length > 1 && isEmptyDraftModel(data.models.at(-1))) data.models.pop();
         lock(true); note.textContent = t('prompt.saving');

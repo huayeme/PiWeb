@@ -1,10 +1,9 @@
 import { PiToast } from './toast.js';
 import { closeSelect } from './select.js';
 
-// Overlays share background isolation and focus restoration without native dialogs.
 const FOCUSABLE = 'a[href],button,input,select,textarea,summary,[tabindex]';
 const overlays = [];
-const isolated = new Set(); // Only undo inert attributes owned here.
+const isolated = new Set();
 let overlayObserver;
 
 const tabbableItems = root => [...root.querySelectorAll(FOCUSABLE)].filter(el =>
@@ -15,7 +14,6 @@ export function trapFocus(root, event) {
   const items = tabbableItems(root);
   const active = document.activeElement;
   const direction = event.shiftKey ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
-  // A programmatically focused heading or dialog can also be a tab boundary.
   if (root.contains(active) && items.some(el => el.compareDocumentPosition(active) & direction)) return;
   event.preventDefault();
   (event.shiftKey ? items.at(-1) : items[0])?.focus();

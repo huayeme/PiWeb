@@ -90,7 +90,6 @@ for (const previous of [true, false]) {
 
     const manager = selected.session.sessionManager;
     manager.appendModelChange('fixture', 'fixture');
-    // The kernel can rewrite the text, so replacement cannot rely on text equality.
     const savedId = manager.appendMessage(message('user', text('Normalized question'), image));
     f.tasks.live(selected, message('assistant', text('New reply')));
     const live = await readState(selected);

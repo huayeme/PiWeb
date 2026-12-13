@@ -45,8 +45,6 @@ export function treeView(manager, home = '') {
   return visible.map(e => {
     const m = e.type === 'message' ? e.message : null;
     const content = plain(m?.content ?? e.content) || e.summary
-      // A stopped reply leaves the kernel's "Request was aborted" in errorMessage; the branch
-      // list says that in the reader's language instead of echoing an internal message.
       || (m?.stopReason === 'aborted' ? '' : (m?.errorMessage ? formatUserError(m.errorMessage) : '')) || '';
     let summary = normalize(content).slice(0, 200);
     if (m?.role === 'toolResult') {

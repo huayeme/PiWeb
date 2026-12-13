@@ -54,8 +54,6 @@ const definitions = [
     "key": "defaultTools",
     "type": "tools"
   },
-  // Preserve native values and pending changes created by older forms.
-  // Code Mode is a Pi extension and is configured in Pi's own settings.
   {
     key: 'codemode.mode',
     type: 'select',
@@ -222,7 +220,6 @@ const definitions = [
     "workspaceOverride": true
   }
 ];
-// This schema describes the global settings form. Pi handles trusted project overrides itself.
 const supportedSettings = definitions.map(spec => ({ owner:'pi', ...spec }));
 export const SETTINGS = supportedSettings.filter(spec => !spec.extension);
 export const SCHEMA = new Map(supportedSettings.map(spec => [spec.key, spec]));

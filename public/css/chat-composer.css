@@ -1,4 +1,3 @@
-/* Composer, attachments, model picker, status bar, and command/mention menus. */
 footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .composer{
   --composer-padding:var(--space-5) var(--space-5) var(--space-4) var(--space-7);
@@ -79,7 +78,6 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 #statusbar :is(#open-chat-management)[aria-expanded="true"],#statusbar #treePreviewToggle[aria-expanded="true"]{color:var(--blue);background:var(--fill)}
 #statusbar #total{margin-left:0}
 
-/* Model picker */
 #model{display:flex;align-items:center;gap:var(--space-3);height:30px;padding:0 var(--space-4) 0 var(--space-6);border-radius:var(--radius-pill);background:var(--fill);color:var(--fg);font-size:var(--fs-control);font-weight:500;transition:background .18s var(--ease);max-width:100%}
 #model:not(:disabled):hover{background:var(--hover)}
 #model .name{max-width:230px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -89,7 +87,6 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 #modelMenu .model-empty-action{margin:var(--space-2) var(--space-5) var(--space-5)}
 .composer .bar .right .picker{min-width:0}
 
-/* Quote and mention */
 .composer-mentions{display:flex;flex-wrap:wrap;gap:var(--space-3);padding:var(--space-1) 0}
 .composer-mentions[hidden]{display:none}
 .composer-mention-chip{padding-inline-end:var(--space-2)}
@@ -115,7 +112,6 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .mention-row>.item:is(:hover,:active,[aria-selected="true"]){background:transparent}
 .mention-browse{flex:none}
 
-/* Command and emoji menus */
 .composer .bar .menu{top:auto;bottom:calc(100% + 8px)}
 #emojiPicker{position:static}
 #emojiPicker .menu{right:auto;left:14px;width:min(308px,calc(100dvw - 16px));max-height:min(240px,40dvh);grid-template-columns:repeat(8,minmax(0,1fr))}

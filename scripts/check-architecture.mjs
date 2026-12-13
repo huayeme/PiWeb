@@ -21,7 +21,6 @@ function walk(dir, predicate, out = []) {
 const rel = file => path.relative(root, file).replaceAll('\\', '/');
 const isJs = file => /\.(?:m?js)$/.test(file);
 
-// 1. Backend modules must never import from public/.
 const backendFiles = [
   path.join(root, 'server.mjs'),
   path.join(root, 'deploy.mjs'),
@@ -41,7 +40,6 @@ for (const file of backendFiles) {
   }
 }
 
-// 2. Every shared/*.js imported by public/ must be registered in core/static-files.mjs.
 const staticFilesSource = fs.readFileSync(path.join(root, 'core', 'static-files.mjs'), 'utf8');
 const publicFiles = walk(path.join(root, 'public'), isJs);
 const sharedImportedByBrowser = new Set();
@@ -66,7 +64,6 @@ for (const assetPath of [...sharedImportedByBrowser].sort()) {
   }
 }
 
-// 3. Every vendored tarball in package-lock.json must match its on-disk sha512 integrity hash.
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 for (const [pkgPath, entry] of Object.entries(lock.packages || {})) {
   if (typeof entry?.resolved !== 'string' || !entry.resolved.startsWith('file:vendor/')) continue;
@@ -81,7 +78,6 @@ for (const [pkgPath, entry] of Object.entries(lock.packages || {})) {
   }
 }
 
-// 4. Prevent minified-style multi-statement one-liners from creeping back into source files.
 const denseExempt = new Set(['public/core/icons.js', 'shared/i18n.js']);
 const sourceFiles = [
   ...backendFiles,
@@ -111,7 +107,6 @@ for (const file of sourceFiles) {
   });
 }
 
-// 5. Verify all static i18n keys referenced in JS/MJS and HTML exist in shared/i18n.js.
 const i18nKeys = new Set(Object.keys(PiI18n.texts['zh-CN'] || {}));
 const tCallRe = /(?:^|[^\w.$])t\(\s*(['"])([A-Za-z0-9_.-]+)\1\s*(?:,|\))/gm;
 const htmlI18nRe = /data-i18n(?:-(?:placeholder|title|label))?="([A-Za-z0-9_.-]+)"/g;
@@ -143,7 +138,6 @@ for (const file of htmlFiles) {
   }
 }
 
-// 6. Guard against self-referential destructuring defaults (e.g. `{ foo = foo }`) which throw TDZ ReferenceError.
 const selfDefaultRe = /[{,]\s*(?:[A-Za-z_$][\w$]*\s*:\s*)?([A-Za-z_$][\w$]*)\s*=\s*\1(?=\s*[,}])/g;
 for (const file of sourceFiles) {
   const name = rel(file);
@@ -156,7 +150,6 @@ for (const file of sourceFiles) {
   });
 }
 
-// 7. Enforce single canonical JSON response helper: sendSiteJson must stay internal to site-access.mjs.
 for (const file of backendFiles) {
   const name = rel(file);
   if (name === 'features/settings/site-access.mjs') continue;
@@ -166,7 +159,6 @@ for (const file of backendFiles) {
   }
 }
 
-// 8. Validate jsconfig.json include paths so static JSDoc contracts never drift into stale entries.
 const jsconfigPath = path.join(root, 'jsconfig.json');
 if (fs.existsSync(jsconfigPath)) {
   try {
@@ -184,7 +176,6 @@ if (fs.existsSync(jsconfigPath)) {
   }
 }
 
-// 9. Enforce strict isolation: PiWeb host never bundles, imports, or hardcodes any Pi extension.
 const hostFiles = [
   path.join(root, 'server.mjs'),
   path.join(root, 'deploy.mjs'),
@@ -204,13 +195,11 @@ for (const file of hostFiles) {
     }
   }
   for (const match of source.matchAll(hardcodedExtensionRefRe)) {
-    // The adapter may reference Pi's resource loader infrastructure, which implements no specific extension.
     if (name === 'core/pi-adapter.mjs' && match[0] === "'core/extensions/loader.js'") continue;
     errors.push(`[extension-boundary] PiWeb host ${name} hardcodes extension path ${match[0]}`);
   }
 }
 
-// 10. Deployment settings come from the installation's JSON file.
 const overridePattern = /\b(?:env\s*(?:\.\s*(?:PORT|HOST)|\[\s*['"](?:PORT|HOST)['"]))|\bPIWEB_(?:ROOT|DATA_DIR|CWD|AGENT_DIR|MODELS_PATH|DIAGNOSTICS_LOG|DEPLOY_BACKEND|NO_AUTOSTART|TRACE|MEMORY_LIMIT_ACTIVE|UPDATE_(?:ROOT|DATA_DIR|MODE|LOCK_FILE|STATUS_FILE))\b/;
 for (const file of [...sourceFiles, path.join(root, 'deploy.sh'), path.join(root, 'deploy/systemd-exec.sh')]) {
   const source = fs.readFileSync(file, 'utf8');

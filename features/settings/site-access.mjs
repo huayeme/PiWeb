@@ -22,7 +22,6 @@ function validCsrf(req, csrfCookie) {
 }
 
 export function createSiteAccess({ signet, readAppearance = null, setupFile, readJson, runtime, saveDefault, refreshModels, csrfCookie = 'csrf' }) {
-  // Persist completion independently of the password, so reloading resumes step two.
   let complete;
   try { complete = fs.statSync(setupFile).isFile(); }
   catch (error) { if (error.code !== 'ENOENT') throw error; else complete = false; }
@@ -102,7 +101,6 @@ export function createSiteAccess({ signet, readAppearance = null, setupFile, rea
 
   return {
     getUser: req => signet.getUser(req),
-    // The shell page asks this to decide between the app and the setup page.
     get complete() { return complete; },
     watchSession(req, res) {
       const stream = { req, res };

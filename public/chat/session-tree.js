@@ -171,7 +171,6 @@ function treeBranchStyles(nodes) {
       const response = await chatFetch("/api/tree", {method:'POST', headers:{'Content-Type':'application/json','x-session-id':sessionId}, body:JSON.stringify({sessionId, entryId})});
       const result = await expectApiJson(response, {fallback:'session.switchFailed', validate:apiAcknowledged});
       if (!sameSession()) return;
-      // Closing the tree cancels its UI feedback, not the committed branch change.
       const snapshot = await loadState({reason:'tree-continue'});
       if (!snapshot || snapshot.sessionId !== sessionId || !sameSession() || snapshot.preview || session.browsing()) return;
       if (result.editorText && !input.value.trim()) { input.value = result.editorText; resizeInput(); }

@@ -17,12 +17,10 @@ import { createSessionLifecycle } from './session-lifecycle.mjs';
 import { createPanelBindings, sessionContextOf } from './panel-bindings.mjs';
 
 export function createSessionRegistry({
-  // Session lifecycle and storage.
   buildSession, recentUnarchived, getCurrentCwd, loadSession,
   onRecoveryError = () => {}, onReady = () => {}, onTranscriptChanged = () => {}, existingSessionNames = null,
   managers = null, directory = null, attachmentDir = null, canReopen = () => true,
   now = Date.now, idleMs = 10 * 60_000, maxLiveSessions = 20,
-  // Read models and external services.
   stateQuery, treeQuery, targetsQuery, commandsQuery, modelsQuery,
   archived: archivedQuery = null, archivedSessions: archivedLookup = null,
   commandModels: {match: commandModelMatch = null} = {}, clients: initialClients = [],
@@ -228,7 +226,6 @@ export function createSessionRegistry({
       if (["message_start", "message_update"].includes(event.type) && event.message?.role === "assistant") tasks.live(record, event.message);
       if (event.type === "message_end") tasks.live(record, null);
       if (event.type === "message_start" && event.message?.role === "user") return;
-      // Parallel tools can finish well before the SDK writes their batch to history.
       if (event.type === 'tool_execution_end' && !event.parentToolCallId) {
         const {toolCallId, result, isError} = event;
         liveToolResults.set(toolCallId, {toolCallId, content:result?.content ?? [], isError});
@@ -319,7 +316,6 @@ export function createSessionRegistry({
       }
       context.slot = record;
     }
-    // A replacement branch affects every panel on this session, unlike selecting another session.
     sendFor(record, branchChanged ? {kind:'reset', reason:'branch-changed', sourcePanelId:context?.panel} :
       {kind:'reset', panelId:context?.panel, reason:'panel-switch'});
   }
@@ -382,7 +378,6 @@ export function createSessionRegistry({
         await refresh;
         continue;
       }
-      // Keep the chat selected, but don't start work until its old browser is closed.
       record.lastUsed = now();
       await closing;
     }
@@ -517,25 +512,20 @@ export function createSessionRegistry({
   }
 
   return {
-    // Queries and commands.
     readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId,
     managementOperations, commandOperations, captureOperationIdentity,
     readCommands, clearCommandCaches, readModels, configuration, configure, metrics,
-    // Event delivery and attachments.
     subscribe, disconnect, write, broadcast, broadcastWorkspace, sendToPanel, notify, deliver, openDeliveredFile, uploadInput,
-    // Session lifecycle.
     assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle, shutdown, hasActiveRequests,
     hasBusySessions: (providerId, cwd) => (!providerId && (cwd === undefined ? buildingSessions.size > 0 : buildingSessions.has(cwd))) ||
       [...liveSessions.values()].some(record => {
       if (cwd !== undefined && record.session.sessionManager.getCwd() !== cwd) return false;
       if (!tasks.busy(record)) return false;
       const model = configuredModel(record.session);
-      // A virtual model can route a request to a different provider.
       return !providerId || !model || model.provider === providerId || model.api === 'pi-virtual';
     }),
     newSession, openLiveSession, switchSession, ensureDefaultSession, resolve, invalidate, stopIdleResources, quiesceResources,
     get selected() { return selectedSlot; },
-    // Request-scoped operations.
     abortRequest, compact, promptRequest, navigateRequest, forkRequest, configureRequest,
     runRequest, requestArchived, bindRequestPanel,
   };

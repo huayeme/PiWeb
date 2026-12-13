@@ -52,7 +52,6 @@ export function formatUserError(raw, fallbackKey = 'error.requestFailed') {
   const input = String(raw ?? '').replace(/\r\n/g, '\n').trim();
   if (!input) return fallbackKey ? t(fallbackKey) : '';
 
-  // Strip JS stack traces if an internal Error stack leaked into the message.
   const withoutStack = input.replace(/\n\s+at\s+[\s\S]*$/, '').trim();
 
   const statusMatch = STATUS_PREFIX.exec(withoutStack);

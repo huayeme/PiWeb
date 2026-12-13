@@ -1,22 +1,17 @@
 /**
- * Shared JSDoc data contracts for PiWeb backend and frontend modules.
- * Type-only module: zero runtime overhead, checked via jsconfig.json / checkJs.
- */
-
-/**
  * @typedef {Object} ApiErrorPayload
- * @property {string} error - Localized human-readable error message.
- * @property {string} [code] - Optional machine-readable error code.
- * @property {string} [module] - Optional failing module name for 503 degradation.
+ * @property {string} error
+ * @property {string} [code]
+ * @property {string} [module]
  */
 
 /**
  * @typedef {Object} ModuleHealthEntry
  * @property {string} module
  * @property {string} message
- * @property {string} at - ISO timestamp of first failure.
- * @property {number} [count] - Failure count when > 1.
- * @property {string} [lastAt] - ISO timestamp of latest failure.
+ * @property {string} at
+ * @property {number} [count]
+ * @property {string} [lastAt]
  */
 
 /**

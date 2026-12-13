@@ -267,7 +267,6 @@ async function runUpdate(tag) {
   if (typeof tag !== 'string' || !tag.startsWith('v') || !isVersion(tag.slice(1))) {
     throw new Error('Missing required update tag');
   }
-  // Compare canonical paths: the module URL for the release directory ends in a separator.
   const { appDir, rootDir, paths } = loadInstanceConfig(fileURLToPath(new URL('../..', import.meta.url)));
   const { tmpDir: tmpBase, updateStatusFile: statusFile, updateLockFile: lockFile } = paths;
   const current = JSON.parse(await readFile(path.join(appDir, 'package.json'), 'utf8')).version;
@@ -284,7 +283,6 @@ async function runUpdate(tag) {
   };
 
   try {
-    // A delayed process must still have a live request from the server before it can restart it.
     const request = JSON.parse(await readFile(statusFile, 'utf8'));
     if (request.version !== version || request.phase !== 'updating' || request.step !== 'downloading') {
       throw new Error('The server is no longer waiting for this updater.');

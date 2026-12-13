@@ -61,7 +61,6 @@ export function addQuoteButton(el, meta, { session, activeReply, status, quote }
 
 export let paintMetrics;
 
-// Owns the DOM for message rows, the live reply, and usage/metadata.
 export function createChatMessages({ stream, totalEl, katex, session, viewport, panels, actions }) {
   const { assistantParts } = PiMessageContent;
   const { icons: ICON, escape: esc } = PiUI;
@@ -454,7 +453,6 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     }
   }
 
-  // Paging paints older rows without taking over the live reply or its usage counters.
   function prependHistory(page) {
     const count = stream.children.length;
     const savedTurn = turn;

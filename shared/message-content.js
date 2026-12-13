@@ -25,8 +25,6 @@ export const PiMessageContent = (() => {
       else if (item.type === 'toolCall') parts.push({ type: 'tool', id: item.id, name: item.name, arguments: item.arguments || {} });
       else if (item.type === 'image') parts.push({ type: 'image', data: item.data, mimeType: item.mimeType || 'image/png' });
     }
-    // A stopped reply is not a failure: the kernel keeps "Request was aborted" in errorMessage
-    // when the user presses stop, and that string must not reach the interface as an error.
     if (message?.errorMessage && message.stopReason !== 'aborted') parts.push({ type: 'error', text: message.errorMessage });
     return parts;
   };

@@ -2,7 +2,6 @@ import { expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { attachmentStrip } from './chat-messages.js';
 
-// Owns pending image attachments, image downscaling, file uploads, and paste/drag-drop bindings.
 export function createComposerAttachments({
   composer,
   attsEl,

@@ -108,7 +108,6 @@ export const PiVoiceInput = {
       const context = new AudioContext();
       try {
         const audio = await context.decodeAudioData(await blob.arrayBuffer());
-        // A delayed recorder stop can add a tail. Render only the samples the server accepts.
         const length = Math.min(rules.maxSamples, Math.ceil(audio.duration * rules.sampleRate));
         const offline = new OfflineAudioContext(rules.channels, length, rules.sampleRate);
         const source = offline.createBufferSource(); source.buffer = audio; source.connect(offline.destination); source.start();
@@ -151,7 +150,7 @@ export const PiVoiceInput = {
           if (!current(job)) return;
           touch();
           let state;
-          try { state = JSON.parse(data); } catch { /* Invalid status frame. */ }
+          try { state = JSON.parse(data); } catch {}
           if (state?.phase === 'queued') show(t('voice.queued'));
           else if (state?.phase === 'preparing') show(t('voice.loadingModel'));
           else if (state?.phase === 'running' && Number.isInteger(state.percent) && state.percent >= 0 && state.percent < 100) {

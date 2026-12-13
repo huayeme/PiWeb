@@ -13,7 +13,6 @@ export function closeSelect() {
   button.setAttribute('aria-expanded', 'false');
 }
 
-// Keyboard resize and pan can change the visible rectangle without resizing the layout viewport.
 export function visibleViewport() {
   const view = window.visualViewport;
   const root = document.documentElement;
@@ -150,7 +149,6 @@ export function enhanceSelect(select) {
     const modal = button.closest('[role="dialog"]');
     (modal || document.body).append(menu);
     if (modal && typeof menu.showPopover === 'function') {
-      // Keep focus within the dialog while escaping its clipping region.
       menu.setAttribute('popover', 'manual');
       menu.showPopover();
     }

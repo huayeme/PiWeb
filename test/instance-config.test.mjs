@@ -142,7 +142,6 @@ test('readActiveRelease, writeActiveRelease, and resolveLaunchEntry use current.
   assert.deepEqual(readActiveRelease(root), { rel: rel1, dir: path.resolve(rel1Dir), backend: 'managed' });
   assert.equal(resolveLaunchEntry(root).serverScript, path.join(path.resolve(rel1Dir), 'server.mjs'));
 
-  // If refreshing the POSIX convenience symlink fails mid-switch, current.json must roll back to rel1.
   assert.throws(
     () => writeActiveRelease(root, rel2, {
       backend: 'systemd',
@@ -207,7 +206,6 @@ test('service host restarts on restartNonce, auto-restarts on crash, and stops c
   });
   t.after(() => host.shutdown());
 
-  // First boot crashes immediately with exit 2 -> host must automatically respawn it.
   await waitForCount('v1:start', 2);
 
   const paths = loadInstanceConfig(root).paths;
@@ -242,7 +240,6 @@ test('every default writable runtime path stays inside WRITABLE_SUBDIRS', t => {
     }
   }
 
-  // Ephemeral runtime state/locks/logs must live under data/run/, separate from persistent data/config/.
   for (const runKey of [
     'lockFile',
     'updateLockFile',

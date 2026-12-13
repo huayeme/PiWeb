@@ -9,7 +9,6 @@ export { isProcessAlive };
 export const RELEASE_REF_RE = /^releases\/release\.[A-Za-z0-9._-]+$/;
 export const VALID_BACKENDS = new Set(['systemd', 'managed']);
 
-// Preserve the path spelling used by existing installation IDs and login cookies.
 export function canonicalizePath(target) {
   return resolveFilesystemPath(target, fs.realpathSync);
 }
@@ -83,10 +82,6 @@ export function isValidReleaseRef(value) {
   return typeof value === 'string' && RELEASE_REF_RE.test(value) && !value.includes('..');
 }
 
-/**
- * Read the active managed release manifest (`current.json`) under a green installation root.
- * `current.json` is the single authoritative source of truth across all platforms.
- */
 export function readActiveRelease(rootDir) {
   const root = path.resolve(rootDir);
   const selectorFile = path.join(root, 'current.json');
@@ -104,11 +99,6 @@ export function readActiveRelease(rootDir) {
 }
 
 /**
- * Atomically update the active release manifest (`current.json`) for a green installation root.
- * On POSIX, also refreshes the non-authoritative `current` convenience symlink (for Nginx includes);
- * if refreshing that symlink fails, `current.json` is immediately restored so the two never diverge.
- * Pass null to clear the active release pointer.
- *
  * @param {string} rootDir
  * @param {string | null} releaseRel
  * @param {{ backend?: 'systemd' | 'managed' | null, updateSymlink?: (target: string, linkPath: string) => void }} [options]
@@ -284,8 +274,6 @@ export function assertInstanceSchema(dataDir, schemaVersion = DATA_SCHEMA_VERSIO
     saved = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
   } catch (error) {
     if (error.code === 'ENOENT') {
-      // A workspace may already contain source files, and deploy creates empty directories.
-      // Host configuration and saved sessions identify an existing PiWeb instance.
       for (const directory of [configDir, sessionsDir]) {
         try {
           if (fs.readdirSync(directory).length) {

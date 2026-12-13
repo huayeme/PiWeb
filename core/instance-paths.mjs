@@ -17,7 +17,6 @@ export const WRITABLE_SUBDIRS = Object.freeze([
 
 export const expandHome = value => String(value).replace(/^~(?=$|[\\/])/, os.homedir());
 
-// Resolve links and filesystem casing, even when only the parent of a new path exists.
 export function canonicalizePath(target, realpath = fs.realpathSync.native) {
   let current = path.resolve(target);
   const tail = [];
@@ -38,15 +37,10 @@ export function sameFilesystemPath(left, right) {
   return canonicalizePath(left) === canonicalizePath(right);
 }
 
-// Node may keep a link in argv while reporting the real file in import.meta.url.
 export function isEntrypoint(moduleUrl, entry = process.argv[1]) {
   return Boolean(entry && sameFilesystemPath(entry, fileURLToPath(moduleUrl)));
 }
 
-/**
- * Single source of truth for all runtime paths belonging to one PiWeb instance.
- * Persistent configuration lives in `config/`; data-scoped locks and logs live in `run/`. Installation controls live alongside the deployment manifest.
- */
 export function resolveInstancePaths(dataDir, { workspaceDir = undefined } = {}) {
   const root = path.resolve(dataDir);
   const configDir = path.join(root, 'config');
@@ -68,14 +62,12 @@ export function resolveInstancePaths(dataDir, { workspaceDir = undefined } = {})
     cacheDir,
     tmpDir,
 
-    // Ephemeral runtime state, locks, and logs (data/run/)
     lockFile: path.join(runDir, '.piweb.lock'),
     updateLockFile: path.join(runDir, '.update.lock'),
     updateStatusFile: path.join(runDir, 'update-status.json'),
     serviceLogFile: path.join(runDir, 'piweb.log'),
     diagnosticsLog: path.join(runDir, 'client-diagnostics.log'),
 
-    // Persistent instance configuration (data/config/)
     metaFile: path.join(configDir, 'instance-meta.json'),
     siteAuthDir,
     siteAuthDb: path.join(siteAuthDir, 'signet.db'),
@@ -86,12 +78,10 @@ export function resolveInstancePaths(dataDir, { workspaceDir = undefined } = {})
     sessionArchiveFile: path.join(configDir, 'session-archive.json'),
     sessionStarsFile: path.join(configDir, 'session-stars.json'),
 
-    // Pi kernel home (data/agent/)
     modelsFile: path.join(agentDir, 'models.json'),
     settingsFile: path.join(agentDir, 'settings.json'),
     extensionsDir: path.join(agentDir, 'extensions'),
 
-    // Temporary uploads and model cache
     uploadsDir: path.join(tmpDir, 'uploads'),
     voiceCacheDir: path.join(cacheDir, 'sensevoice'),
   });

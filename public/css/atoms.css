@@ -1,14 +1,9 @@
-/*
- * Shared atoms: buttons, inputs, labels, menus, overlays, and toast.
- * Visual values come from tokens.css; page layers may arrange these but must not reskin them.
- */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :where(button,input,select,textarea){font-family:var(--font)}
 :where(input,textarea)::placeholder{font-family:var(--font);color:var(--dim);opacity:1}
 svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke}
 
-/* Regional feedback */
 .ui-empty,.ui-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-6);padding:var(--space-12);min-width:0;text-align:center;color:var(--dim);font-size:var(--fs-control);overflow-wrap:anywhere}
 .ui-skeleton{animation:ui-skeleton-pulse 1.6s var(--ease) infinite}
 .ui-skeleton-bar{display:block;min-width:0;height:var(--space-5);border-radius:var(--radius-pill);background:var(--hover)}
@@ -19,7 +14,6 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .ui-empty p,.ui-error p{margin:0}
 .ui-error{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-4);min-width:0;padding:var(--space-6);border-radius:var(--radius-control);background:var(--fill);color:var(--red);font-size:var(--fs-control);white-space:pre-wrap;overflow-wrap:anywhere}
 
-/* Buttons and icons */
 .ui-button{
   display:inline-flex;align-items:center;justify-content:center;gap:var(--space-3);flex-shrink:0;
   min-height:var(--control-height);padding:var(--space-3) var(--space-6);border:1px solid transparent;border-radius:var(--radius-control);
@@ -33,7 +27,6 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .ui-button.ui-danger{color:var(--red)}
 .ui-button:disabled,.ui-button[aria-disabled="true"]{opacity:.5;cursor:default}
 .ui-button:focus-visible,.ui-icon:focus-visible,button.ghost:focus-visible,.tool:focus-visible{outline:none;box-shadow:var(--ring)}
-/* One icon button: ui-icon, the legacy .ghost alias and the composer .tool all share it. */
 .ui-icon,button.ghost,.tool{display:inline-grid;place-items:center;flex-shrink:0;width:var(--action-size);height:var(--action-size);padding:0;border:0;background:none;border-radius:var(--radius-control);color:var(--dim);text-decoration:none;transition:background .16s var(--ease),color .16s var(--ease)}
 .ui-icon svg,button.ghost svg,.tool svg{display:block;width:var(--action-icon);height:var(--action-icon)}
 :is(.ui-icon,button.ghost,.tool):not(:disabled,[aria-disabled="true"]):is(:hover,:active){background:var(--fill);color:var(--fg)}
@@ -52,7 +45,6 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 }
 .ui-nav-row:active:not(:disabled){background:var(--hover)}
 
-/* Inputs and selection controls */
 .ui-search-field{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-width:0}
 .ui-search-field>input,.ui-search-clear{grid-area:1/1}
 .ui-search-field>input[type="search"]{width:100%;min-width:0;height:var(--control-height);padding-inline:calc(var(--space-10) + var(--action-icon)) calc(var(--action-size) + var(--space-4));border-radius:var(--radius-control);border:1px solid transparent;outline:0;background:var(--fill);color:var(--fg);font:400 var(--input-fs)/var(--input-lh) var(--font);-webkit-appearance:none;appearance:none;transition:background .16s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease)}
@@ -74,7 +66,6 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .txt[aria-invalid="true"]:focus,.ta[aria-invalid="true"]:focus{border-color:var(--focus-border-danger);box-shadow:var(--ring-danger)}
 .txt:disabled,.ta:disabled,.sel:disabled{opacity:.5;cursor:default}
 
-/* Format guidance acts as a rich placeholder inside the field, hidden whenever the field has text. */
 .ui-guided-field{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;border:1px solid transparent;border-radius:var(--radius-control);background:var(--fill);transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
 .ui-guided-field:focus-within{border-color:var(--focus-border);box-shadow:var(--ring);background:var(--card)}
 .ui-guided-field:has(:is(.txt,.ta)[aria-invalid="true"]){border-color:var(--focus-border-danger);box-shadow:var(--ring-danger)}
@@ -89,8 +80,6 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .ui-field-example{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-2)}
 .ui-field-example code{font:inherit;font-family:var(--mono);white-space:pre-wrap}
 
-/* Password visibility toggle: sits inside the field, never in the tab order ahead of it. */
-/* The wrapper stands in for the input, so it fills the control area exactly as .txt would. */
 .input-wrap{position:relative;display:block;width:100%}
 .input-wrap input{padding-right:calc(var(--action-size) + var(--space-4))}
 .pw-toggle{position:absolute;top:50%;right:var(--space-1);transform:translateY(-50%)}
@@ -177,7 +166,6 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .foot-note{flex:1;min-width:0;font-size:var(--fs-caption);line-height:var(--lh-note);color:var(--dim)}
 .foot-note.err{color:var(--red)}
 
-/* Menus and anchored detail panels */
 :is(.menu,.session-menu){
   padding:var(--space-4);border:1px solid var(--line);border-radius:var(--radius-menu);
   background:var(--card);color:var(--fg);box-shadow:var(--shadow);
@@ -229,8 +217,6 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .menu.emoji-menu button{font-size:var(--fs-title);line-height:1;padding:var(--space-2) 0;border-radius:var(--radius-sm);transition:background .14s var(--ease)}
 .menu.emoji-menu button:hover{background:var(--fill)}
 
-/* Overlays */
-/* Panel scrollbars must not take space away from the content padding. */
 :where(.sheet-body,.modal-content,.ui-toolbar-scroll,.menu,.menu .list,.pop,.history-list,.tree-scroll,#sessions,#member-list,#member-editor,.composer-quote > .atts,.message-quote > div){scrollbar-width:none}
 :where(.sheet-body,.modal-content,.ui-toolbar-scroll,.menu,.menu .list,.pop,.history-list,.tree-scroll,#sessions,#member-list,#member-editor,.composer-quote > .atts,.message-quote > div)::-webkit-scrollbar{display:none}
 
@@ -270,7 +256,6 @@ body.sheet-open{overflow:hidden}
  .sheet-back{padding:0}
  .sheet-foot{padding-bottom:max(var(--space-6),env(safe-area-inset-bottom))}
 }
-/* Overlays are plain elements, sized to the visible viewport. */
 .modal-back{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:var(--space-10);background:var(--scrim-strong);animation:fade .18s var(--ease)}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .modal{display:flex;flex-direction:column;min-width:0;width:min(92%,30rem);max-height:100%;padding:var(--space-10);border-radius:var(--radius-menu);background:var(--card);box-shadow:var(--shadow-modal);border:1px solid var(--line)}
@@ -296,7 +281,6 @@ body > .modal-back,body > .sheet-back,body > .chat-image-viewer{left:var(--view-
 .chat-image-viewer:focus{outline:none;box-shadow:none}
 .chat-image-viewer button:focus-visible{outline:none;box-shadow:var(--ring)}
 
-/* Toast */
 .toast-host{--toast-top:calc(var(--app-header-height,3.125rem) + var(--space-6));position:fixed;left:var(--view-left,0px);width:var(--view-width,100%);top:calc(var(--view-top,0px) + var(--toast-top) + env(safe-area-inset-top));z-index:1000;display:flex;flex-direction:column;align-items:center;gap:var(--space-4);pointer-events:none}
 .toast-host[popover]{margin:0;padding:0;border:0;right:auto;bottom:auto;background:none;overflow:visible}
 .toast-host[popover]:not(:popover-open){display:none}
@@ -317,7 +301,6 @@ body.onboarding .toast-host{--toast-top:var(--space-12)}
 .toast[data-level="error"] .toast-icon{color:var(--red)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* Fields share a focus surface in both themes and at every viewport size. */
 .ui-search-field>input[type="search"]:focus{border-color:var(--focus-border)}
 :is(.txt,.ta):not(.ui-guided-field *,[aria-invalid="true"]):focus{background:var(--card)}
 @media (hover:hover){

@@ -93,7 +93,6 @@ function createFakeSource(dir, version = '0.2.0', transitive = '1.0.0') {
   writeFileSync(join(dir, 'vendor/node-signet-1.0.0.tgz'), 'fixture-signet-tarball\n');
   writeFileSync(join(dir, 'deploy/nginx.conf'), '# nginx\n');
   writeFileSync(join(dir, 'deploy/systemd-exec.sh'), ':\n');
-  // Dummy service-host that exits immediately when spawned directly while still exporting readHostLock.
   writeFileSync(join(dir, 'deploy/service-host.mjs'), 'export function readHostLock() { return null; }\n');
 }
 
@@ -193,7 +192,6 @@ test('Windows autostart script actually executes via powershell.exe with spaces 
   const runCommand = buildWindowsAutostartCommand({ scriptPath });
   assert.ok(runCommand.length <= 260, `Run value exceeds 260 chars: ${runCommand.length}`);
 
-  // Execute verbatim (matching Windows Explorer CreateProcess for HKCU\...\Run).
   const execRes = spawnSync('cmd.exe', ['/d', '/c', runCommand], {
     encoding: 'utf8',
     windowsHide: true,
@@ -256,7 +254,6 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
     remove: () => { savedAutostart = null; },
   };
 
-  // 1. Fresh deploy (v0.2.0) to separate --root
   const first = await deployRelease({
     sourceDir: source,
     rootDir: root,
@@ -279,7 +276,6 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   );
   assert.equal(readActiveRelease(root)?.backend, 'managed');
 
-  // Stable root entry shims must exist in --root and work independently even after deleting source!
   for (const shim of ['deploy.mjs', 'deploy.cmd', 'deploy.sh']) {
     assert.equal(existsSync(join(root, shim)), true, `missing root shim ${shim}`);
   }
@@ -289,7 +285,6 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
     assert.ok(readFileSync(loadInstanceConfig(root).paths.autostartScriptFile, 'utf8').includes(path.basename(first.release)));
   }
 
-  // 2. Upgrade to v0.3.0 with identical dependencies -> reuses node_modules without npm ci!
   createFakeSource(source, '0.3.0');
   const restarts = [];
   const second = await deployRelease({
@@ -314,7 +309,6 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
     ? readFileSync(loadInstanceConfig(root).paths.autostartScriptFile, 'utf8')
     : null;
 
-  // 3. Stale otaBase rejects concurrent upgrade.
   await assert.rejects(() => deployRelease({
     sourceDir: source,
     rootDir: root,
@@ -326,7 +320,6 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
     quiet: true,
   }), /Installed release changed/);
 
-  // 4. Failed upgrade (v0.4.0 with changed dep) rolls back current.json, autostart.ps1, registry, and deletes broken dir.
   createFakeSource(source, '0.4.0', '2.0.0');
   await assert.rejects(() => deployRelease({
     sourceDir: source,
@@ -347,7 +340,6 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   }
   assert.equal(fs.readdirSync(join(root, 'releases')).length, 2);
 
-  // 5. Third successful release (v0.5.0) prunes oldest release when keepReleases = 2.
   const olderDate = new Date(Date.now() - 60_000);
   fs.utimesSync(join(root, first.release), olderDate, olderDate);
   createFakeSource(source, '0.5.0');
@@ -366,7 +358,6 @@ test('deployRelease (managed backend) installs shims at --root, reuses deps, rol
   assert.ok(remaining.includes(path.basename(third.release)));
   assert.ok(!remaining.includes(path.basename(first.release)));
 
-  // 6. Delete original source directory and verify root deploy.mjs shim works standalone!
   rmSync(source, { recursive: true, force: true });
   const statusRes = spawnSync(process.execPath, [join(root, 'deploy.mjs'), '--status'], {
     encoding: 'utf8',
@@ -438,7 +429,6 @@ test('systemd rollback restarts previously active service even if writeRelease f
   });
   assert.equal(active, true);
 
-  // Now simulate writeRelease throwing RIGHT AFTER systemctl stop!
   calls.length = 0;
   createFakeSource(source, '0.3.0');
   await assert.rejects(() => deployRelease({
@@ -465,7 +455,6 @@ test('managed upgrade replaces a running older service-host process with the new
   const source = join(tmp, 'source');
   writeConfig(root, { backend: 'managed', autostart: false });
   createFakeSource(source, '0.2.0');
-  // Use the real service-host.mjs and a tiny fake server.mjs that just stays alive until IPC shutdown.
   const realHostCode = readFileSync(new URL('../deploy/service-host.mjs', import.meta.url), 'utf8');
   const fakeServerCode = `
     const keep = setInterval(() => {}, 1000);
@@ -616,11 +605,9 @@ esac
   assert.equal(JSON.parse(readFileSync(join(resolvedRoot, 'current.json'), 'utf8')).release, readlinkSync(join(resolvedRoot, 'current')));
   assert.equal(JSON.parse(readFileSync(join(resolvedRoot, 'current.json'), 'utf8')).backend, 'systemd');
 
-  // Verify deploy.sh --check-package works end-to-end.
   const checkRes = spawnSync('bash', [join(source, 'deploy.sh'), '--check-package'], { encoding: 'utf8', env });
   assert.equal(checkRes.status, 0, checkRes.stderr);
 
-  // Regression test: if writeActiveRelease fails AFTER systemctl stop, rollback MUST restart the original service!
   createFakeSource(source, '0.2.5');
   await assert.rejects(() => deployRelease({
     sourceDir: source,
@@ -636,7 +623,6 @@ esac
   assert.equal(readlinkSync(join(resolvedRoot, 'current')), first.release);
   assert.equal(readFileSync(join(state, `active-${unitName}`), 'utf8'), '// 0.2.0\n');
 
-  // Failed upgrade rolls back systemd unit + current pointer cleanly.
   createFakeSource(source, '0.3.0', '2.0.0');
   await assert.rejects(() => deployRelease({
     sourceDir: source,
@@ -760,8 +746,6 @@ test('persisted backend in current.json wins over re-probing in statusService an
     quiet: true,
   });
 
-  // Even without explicit backend or PIWEB_DEPLOY_BACKEND (and even on non-systemd environments!),
-  // resolveInstalledBackend and statusService must honor the persisted 'systemd' backend from current.json.
   assert.equal(resolveInstalledBackend(root, { platform: 'win32', env: {} }), 'systemd');
   systemctlCalls.length = 0;
   const status = statusService({ rootDir: root, env: {}, systemctlRunner: fakeSystemctl });

@@ -18,7 +18,6 @@ export async function saveUploadBody(req, dest, { limit = UPLOAD_LIMIT, beforeCo
     created = true;
     let size = 0;
     try {
-      // Keep the socket open when rejecting an oversized body so the client receives the 413.
       for await (const chunk of req.iterator({ destroyOnReturn: false })) {
         size += chunk.length;
         if (size > limit) throw tooLarge();

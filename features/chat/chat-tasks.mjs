@@ -58,7 +58,6 @@ export function createChatTasks() {
   if(compaction)record.session.abortCompaction?.();
   await record.session.abort();
  }
- // Stop a scheduled prompt only while its exact lease still owns the session.
  function stopOwned(record,permit){
   assertPermit(record,permit,'prompt');
   return record.session.abort();

@@ -40,7 +40,6 @@ export const PiChatConnection = (() => {
       dispose() {
         if (disposed) return;
         disposed = true; clearTimer(timer); finish();
-        // The stream is shared through PiAppEvents; only this listener is removed here.
         if (usesListenerApi) {
           source.removeEventListener?.('message', onMessage);
           source.removeEventListener?.('open', onOpen);

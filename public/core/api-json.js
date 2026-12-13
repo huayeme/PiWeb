@@ -18,8 +18,6 @@ export function apiNetworkError(error) {
   return error;
 }
 
-// Even a 200 response can be an intermediary's HTML page. Only decode JSON objects or arrays.
-// A custom decoder lets state reads retain their streaming measurements.
 export async function readApiJson(response, {fallback = 'data.invalidResponse', validate, decode = res => res.json()} = {}) {
   if (!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
     throw responseError(response, fallback);

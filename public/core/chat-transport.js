@@ -22,7 +22,6 @@ export const PiChatTransport = (() => {
       const data = await expectApiJson(response, {fallback:'file.readFailed'});
       return data;
     }
-    // Shares the PiAppEvents stream: chat and session events use the same /api/events.
     function events() { return PiAppEvents.connect(); }
     return Object.freeze({capabilities,request:send,mentions,events});
   }

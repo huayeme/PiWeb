@@ -191,7 +191,6 @@ export const PiAccountsUI = (() => {
       try { r = await expectApiJson(await postAuth('login', {provider:provider.id, type:kind}), {fallback:'acc.loginStartFailed', validate:data => typeof data.id === 'string'}); }
       catch (e) { r = {error:e.message}; }
       if (step.cancelled || page.removed) {
-        // Closing the page before the POST completes still cancels only its own login.
         if (r.id) void postAuth('abort', {id:r.id}).catch(() => {});
         return;
       }

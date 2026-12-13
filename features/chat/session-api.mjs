@@ -61,7 +61,6 @@ export function createSessionApi({
     const matches = (await sessionList(panel, null, archived ? cwd : undefined)).filter(s => s.archived === archived);
     const byWorkspace = Map.groupBy(matches, session => session.workspaceId);
     const labels = workspaces.labels();
-    // The history dialog belongs to the active workspace. Apply the limit after scoping.
     const dirs = archived ? [cwd] : workspaces.dirs();
     return dirs.map(dir => {
       const id = workspaces.workspaceIdFor(dir);
@@ -317,7 +316,6 @@ export function createSessionApi({
     const cwd = sessionRegistry.readRequestContext().cwd;
     const id = workspaces.workspaceIdFor(cwd);
     if (workspaceId != null && workspaces.directoryForId(workspaceId) !== cwd) return json(res, { error: t('workspace.wrongTab') }, 409);
-    // Keep a fresh chat in memory until the first message is sent so abandoned empty chats never persist.
     switchSession(await newSession(SessionManager.create(cwd, sessionsDir), cwd));
     return json(res, { ok: true, workspaceId: id });
   }
@@ -333,7 +331,6 @@ export function createSessionApi({
     });
     res.write(':ok\n\n');
     site.watchSession(req, res);
-    // Opening or reconnecting the event stream must not select a conversation for the page.
     const disconnect = sessionRegistry.subscribe(res, panel);
     const { sessionId, streaming, sequence } = sessionRegistry.readPanelContext(panel);
     sessionRegistry.write(res, `data: ${JSON.stringify({ kind: 'connection-state', sessionId, value: streaming, serverEpoch, sequence })}\n\n`);

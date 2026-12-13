@@ -32,7 +32,6 @@ export const PiSettingsPresentation = (() => {
     system: ['settings.page.system', 'advanced', 'settings.scope.piweb'],
     reset: ['settings.resetDefault', 'advanced'],
   };
-  // Navigation order is independent of schema order; only populated groups are displayed.
   const fields = {
   "defaultProvider": {
     "group": "model",

@@ -3,7 +3,6 @@ import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
-// Owns the slash-command completion menu, thinking selector, and builtin command runner.
 export function createComposerCommands({
   input,
   cmdEl,
@@ -45,8 +44,6 @@ export function createComposerCommands({
     return hit.slice(0, 60);
   }
 
-  // An uploaded file arrives as an absolute path, which starts with "/" like a command but
-  // ends in folders: a path is text to send, never a command to complete or run.
   const isPathToken = token => token.includes('/');
   function query() {
     const value = input.value;

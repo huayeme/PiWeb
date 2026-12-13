@@ -63,7 +63,6 @@ export function createViewportLayout({ chatPane, chat, footer, input, isHidden }
     const v = window.visualViewport;
     const root = document.documentElement;
     const fit = v && Math.abs(v.scale - 1) < .01;
-    // Focusing the composer can pan the visual viewport as well as shrink it.
     root.style.setProperty('--app-top', fit ? `${v.offsetTop}px` : '0px');
     root.style.setProperty('--app-height', fit ? `${v.height}px` : '100dvh');
     resizeInput();

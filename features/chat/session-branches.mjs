@@ -2,9 +2,6 @@ import { t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { managementType, savedManagement } from './session-configuration.mjs';
 
-// A copy of a conversation would otherwise carry the same name and read the same in the sidebar,
-// so a branch is named after its source with a suffix, numbered when that name is already taken.
-// Forking a branch again must not pile the suffix up: （分支）（分支）.
 function branchBase(manager) {
   const saved = manager.getSessionName?.();
   if (saved) return saved.replace(/\s*（分支(?: \d+)?）$/, '');

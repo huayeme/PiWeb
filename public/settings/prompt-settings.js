@@ -144,7 +144,6 @@ export const PiPromptSettings = (() => {
         });
         const result = await expectApiJson(response, {fallback:'prompt.opFailed', validate:apiAcknowledged});
         saved.readParentAgentsOverride = result.readParentAgentsOverride;
-        // Refresh the source list without replacing an unsaved prompt draft or its revision.
         const latest = await call();
         saved.readParentAgentsOverride = latest.readParentAgentsOverride;
         renderSources(latest);

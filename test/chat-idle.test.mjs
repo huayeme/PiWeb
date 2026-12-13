@@ -77,7 +77,6 @@ test('closing a panel during a reply leaves the reply running and starts grace a
   await f.request('panel', 'A', () => f.registry.promptRequest(async () => ({sessionId:'A',message:'question'}), () => {}), 'POST');
   await f.started.promise;
   close();
-  // An observer can receive the final event without pinning the conversation under test.
   await f.add('B');
   await f.request('observer', 'A', async () => { await f.registry.selectLoaded('B'); }, 'POST');
   await f.advance(2 * grace);

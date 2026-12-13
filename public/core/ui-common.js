@@ -109,7 +109,6 @@ function viewImage(source) {
   lifecycle = showOverlay(viewer, { focus: close, onEscape: () => lifecycle.close(), dismissOnBackdrop: true });
 }
 
-// Every short notice goes through the global queue; controls that show results inline must not use it.
 function showNotice(text, options) {
   return PiToast.show(text, options);
 }
@@ -173,7 +172,6 @@ const components = Object.freeze({
     select.onchange = () => onChange?.(select.value);
     return select;
   },
-  // One avatar: an optional image over a fallback of initials or a glyph.
   avatar({ name = '', src = '', glyph = null, className = '' } = {}) {
     const root = element('span', 'ui-avatar' + (className ? ' ' + className : ''));
     root.setAttribute('aria-hidden', 'true');

@@ -196,7 +196,6 @@ export function createHostBackend({ autostartApi = null } = {}) {
       };
 
       if (wasActive && previousActive) {
-        // Registered first -> executes LAST in LIFO rollback, after pointer & autostart restoration.
         rollback.push(async () => {
           const failedLock = readInstanceLock(dataDir);
           const prevHostScript = path.join(previousActive.dir, 'deploy', 'service-host.mjs');

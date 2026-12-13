@@ -1,4 +1,3 @@
-/* Local self-hosted fonts: Inter (Latin UI), HarmonyOS Sans SC (CJK UI), JetBrains Mono (code). */
 @font-face{
   font-family:"Inter";
   src:url("/vendor/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),

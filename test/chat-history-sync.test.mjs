@@ -131,7 +131,6 @@ function treeNavigationFixture() {
     assert.ok(start >= 0 && end > start);
     return source.slice(start, end);
   };
-  // Run the registered click, close and SSE callbacks with a paused POST response.
   const click = slice(tree, "  panel.querySelector('.tree-continue').addEventListener('click'", '  const list =');
   const open = slice(tree, '  let treeWidthInitialized', '  const refresh =');
   const receive = slice(app, 'function receiveSessionEvent(', 'function connectEvents(');

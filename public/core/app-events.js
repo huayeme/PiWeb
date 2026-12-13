@@ -1,7 +1,6 @@
 import { PiApi } from './api-base.js';
 import { PiPanelBridge } from './panel-bridge.js';
 
-/* App-wide events share the chat /api/events connection; views refresh on events, never by polling. */
 export const PiAppEvents = (() => {
   const listeners = new Set();
   let source = null;
@@ -10,7 +9,6 @@ export const PiAppEvents = (() => {
       try { listener(data); } catch (error) { console.error('[app-events]', error); }
     }
   }
-  // The chat connection and session events share this stream; onmessage and addEventListener do not override each other.
   function connect() {
     if (source) return source;
     const panel = PiPanelBridge?.panelId;

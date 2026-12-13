@@ -58,7 +58,6 @@ class MockElement {
     this.children = [];
     this._text = '';
     const src = String(html || '');
-    // Minimal parser for our known templates in chat-messages.js.
     const root = this;
     const stack = [root];
     const tokenRe = /<\/?([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g;

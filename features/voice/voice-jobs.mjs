@@ -27,7 +27,6 @@ export function createVoiceJobs({ validate, recognize, resultTtlMs = 5 * 60_000,
     const job = active = queue.shift();
     const controller = job.controller = new AbortController();
     publish(job, { phase:'preparing' });
-    // Accept uploads promptly, then use the shared recognizer for one job at a time.
     setImmediate(async () => {
       try {
         controller.signal.throwIfAborted();

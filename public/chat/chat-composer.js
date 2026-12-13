@@ -10,7 +10,6 @@ import { attachmentStrip } from './chat-messages.js';
 import { createComposerAttachments } from './composer-attachments.js';
 import { createComposerCommands } from './composer-commands.js';
 
-// Owns the input, per-session drafts, and optimistic delivery until messages are acknowledged.
 export function createChatComposer({stream, input, sendBtn, session, request, data, dataScope, capabilities,
   mentions, panels, messages, actions, randomId}) {
   const $ = selector => document.querySelector(selector);
@@ -50,8 +49,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     placeMentions();
   }
   const quoteDrafts = new Map();
-  // The pending quote keeps the original markdown for the message it becomes; the strip above the
-  // composer is a one-line preview, so it shows the words instead of **markers**.
   const plainPreview = raw => String(raw || '')
     .replace(/```[a-zA-Z0-9+-]*\n?([\s\S]*?)```/g, '$1')
     .replace(/`([^`]*)`/g, '$1')
@@ -173,7 +170,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     const meta = item.el.querySelector('.meta');
     let status = meta.querySelector('.delivery-status');
     if (!status) { status = document.createElement('span'); status.className = 'delivery-status'; status.setAttribute('role', 'status'); meta.append(status); }
-    // Sending state and message meta share one row: show one or the other, never both.
     const pending = item.state !== 'sent';
     meta.toggleAttribute('data-pending', pending);
     status.replaceChildren();
@@ -281,7 +277,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
       if (version !== mentionVersion || sessionId !== session.id()) return;
       mentionItems = data.entries || [];
       if (!mentionItems.length) {
-        // "Nothing here" and "nothing matched" are different states.
         mentionMenu.hidden = false;
         mentionMenu.textContent = q.query.trim() ? t('mention.empty') : t('mention.emptyDir');
         clearTimeout(mentionEmptyTimer);

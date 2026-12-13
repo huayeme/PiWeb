@@ -5,7 +5,6 @@ export const voiceJobId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const PiVoiceRules = (() => {
  const maxSeconds=300,warningSeconds=30,statusTimeoutMs=10000,sampleRate=16000,channels=1,bitsPerSample=16,wavHeaderBytes=44;
  const bytesPerSample=bitsPerSample/8,bytesPerSecond=sampleRate*channels*bytesPerSample;
- // Browser errors are technical English; show a phrasing the user can act on.
  const errorText=(error, fallback)=>{const name=error?.name||'',errors={
   NotAllowedError:'voice.notAllowed',
   NotFoundError:'voice.noMicrophone',

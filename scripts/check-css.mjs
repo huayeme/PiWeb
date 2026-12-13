@@ -187,7 +187,6 @@ for (const name of ['index.html', 'setup.html']) {
   }
 }
 
-// Check names globally, not inheritance. Dynamic names must provide a CSS fallback.
 const definedVariables = new Set();
 for (const body of [...rules.map(rule => rule.body), ...inlineSources.map(([, css]) => css)]) {
   for (const { property } of declarations(body)) {
@@ -201,7 +200,6 @@ for (const entry of fs.readdirSync(publicDir, { recursive: true, withFileTypes: 
     definedVariables.add(name);
   }
 }
-// Skip quoted strings and check nested references even inside fallbacks.
 const variableTokens = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\bvar\(\s*(--[\w-]+)\s*([,)])|@property\s+(--[\w-]+)\s*\{/gi;
 const requiredVariables = [];
 for (const [file, css] of [...cssSources, ...inlineSources]) {

@@ -2,7 +2,6 @@ import { PiCoreRules } from './core-rules.js';
 import { ICON } from './icons.js';
 import { formatUserError } from '../../shared/error-format.js';
 
-/* Global notices: one at a time; a newer notice replaces the current one and restarts its timer. Embedded panels forward them to the host. */
 export const PiToast = (() => {
   const rules = PiCoreRules.notice;
   const defaultMs = rules.durationMs ?? 2200;
@@ -33,7 +32,6 @@ export const PiToast = (() => {
     return host;
   }
 
-  // Keep notices in the dialog for accessibility, but outside its clipping region.
   const popoverOpen = node => typeof node?.hidePopover === 'function' && node.matches(':popover-open');
   function place() {
     const node = mount();
@@ -185,7 +183,6 @@ export const PiToast = (() => {
     if (current) remove(current, { immediate: true });
   }
 
-  // The host window receives forwarded notices from panels and shows them here.
   function attachPanel(panelBridge) {
     bridge = panelBridge;
     if (bridge.onHost && !bridge.embedded) {

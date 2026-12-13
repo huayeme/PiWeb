@@ -8,7 +8,6 @@ export function isChatHidden(chat) {
   return document.hidden || !!chat.closest('[hidden]') || !!window.frameElement?.closest('[hidden]');
 }
 
-// Owns snapshot ordering, history paging, and the viewport's position across history changes.
 export function createChatHistory({chat, stream, sendBtn, session, appData, chatPanelId, messages, traceChat, viewActions}) {
   const chatPaintHidden = () => isChatHidden(chat);
   const historySync = PiChatHistorySync.create();

@@ -1,4 +1,4 @@
-// Official MingCute line icons (24x24 rounded grid, Apache-2.0 license).
+// MingCute line icons, Apache-2.0 license.
 const svg = (body, { cls = '' } = {}) =>
   `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" aria-hidden="true">${body}</svg>`;
 

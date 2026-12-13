@@ -1,7 +1,5 @@
-/* Message content: rich text, code, tables, output images. Applies to chat and result views. */
 .output-image{display:block;max-width:100%;max-height:640px;width:auto;height:auto;object-fit:contain;border-radius:var(--radius-control);margin:.625rem 0}
 .delivery-status{display:none;align-items:center;gap:var(--space-4);white-space:nowrap;color:var(--dim);font-size:var(--fs-caption)}
-/* While a message is still being delivered, its send state takes the meta row; the actions stay out of the way. */
 .msg .meta[data-pending]>.delivery-status{display:inline-flex}
 .msg .meta[data-pending]>:not(.delivery-status){display:none}
 

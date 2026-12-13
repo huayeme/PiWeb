@@ -92,7 +92,6 @@ export function createProviderAuthService({
       savingCustomProviders = true;
       try {
         const rt = await runtime();
-        // Adding a provider cannot change a model already in use. Edits only affect the target provider.
         if (isManagedProvider(body?.id) && registry.hasBusySessions(body.id)) {
           return json(res, { error: t('custom.providerBusy') }, 409);
         }
@@ -199,7 +198,6 @@ export function createProviderAuthService({
   async function authAbort(req, res) {
     const { id } = await readJson(req);
     const flow = activeFlow;
-    // Cancellation is idempotent, but must never cancel a different login.
     if (flow && ownsFlow(req, id)) {
       activeFlow = null;
       flow.pending?.(undefined);

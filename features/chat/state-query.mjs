@@ -24,8 +24,6 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
     if (!entries) throw error(t('error.entryMissing'), 404);
     const visible = entries.filter(entry => entry.type === 'message' && ['user', 'assistant'].includes(entry.message.role));
     if (!entryId) {
-      // The user event can already be covered by this snapshot's sequence, even if
-      // the SDK is still preparing the prompt and has not added it to history yet.
       const pending = record.pendingPrompt;
       if (pending) {
         const lastUser = entries.findLastIndex(e => e.type === 'message' && e.message.role === 'user');
@@ -43,8 +41,6 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
       .map(message => ({...serialize(message), ...projectReplyTiming(manager, entry), entryId:entry.id})) : [serialize(entry.message)]);
     const calls = page.history && new Set(messages.flatMap(message => (Array.isArray(message.content) ? message.content : [])
       .filter(block => block.type === 'toolCall').map(block => block.id)));
-    // A tool result can be persisted after the end of the requested window. Match its call ID,
-    // not its position, while still avoiding projecting bodies for calls that aren't on the page.
     const toolResults = calls && !calls.size ? [] : entries.flatMap(entry => entry.type === 'message' && entry.message.role === 'toolResult' &&
       (!calls || calls.has(entry.message.toolCallId)) ? sessionEntryToContextMessages(entry)
         .map(({toolCallId, content, isError}) => ({entryId:entry.id, toolCallId, content, isError})) : []);
