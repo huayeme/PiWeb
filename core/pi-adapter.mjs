@@ -9,6 +9,7 @@ const packageName = '@earendil-works/pi-coding-agent';
 const explicitModelEntry = 'PiWeb-explicit-model';
 const selectedModels = new WeakMap();
 const draftThinking = new WeakMap();
+const commandPrompts = new WeakMap();
 function selectedModel(manager) {
   const count = manager.getEntryCount?.();
   const cached = selectedModels.get(manager);
@@ -70,7 +71,24 @@ const runtimes = createPort(instance => methods(instance, [
 ], ['getProvider', 'refresh']));
 function getExtensionCommand(instance, text) {
   const name = /^\/([^ ]+)/.exec(text)?.[1];
-  return name && instance.extensionRunner?.getCommand(name);
+  return name && instance.extensionRunner?.getCommand(name) ? name : null;
+}
+
+async function prompt(instance, text, options, commandName) {
+  if (!commandName || options.expandPromptTemplates === false) return instance.prompt(text, options);
+  const command = {path:`command:${commandName}`, error:null};
+  commandPrompts.set(instance, command);
+  try {
+    await instance.prompt(text, {
+      ...options,
+      preflightResult(result) {
+        if (result !== 'handled' || !command.error) options.preflightResult?.(result);
+      },
+    });
+    if (command.error) throw command.error;
+  } finally {
+    commandPrompts.delete(instance);
+  }
 }
 
 const sessions = createPort(instance => ({
@@ -115,10 +133,11 @@ const sessions = createPort(instance => ({
   },
   hasExtensionCommand: text => !!getExtensionCommand(instance, text),
   prompt(text, {extensionOnly = false, ...options} = {}) {
+    const commandName = getExtensionCommand(instance, text);
     if (extensionOnly) {
-      if (!getExtensionCommand(instance, text)) throw new Error(t('error.unknownCommand'));
+      if (!commandName) throw new Error(t('error.unknownCommand'));
     } else assertModelAvailable(instance);
-    return instance.prompt(text, options);
+    return prompt(instance, text, options, commandName);
   },
   shutdownExtensions: async (reason = 'quit') => {
     const runner = instance.extensionRunner;
@@ -129,7 +148,7 @@ const sessions = createPort(instance => ({
   getExtensionCommands: () => instance.extensionRunner?.getRegisteredCommands?.() || [],
   async executeExtensionCommand(name, args) {
     if (!instance.extensionRunner?.getCommand(name)) return false;
-    await instance.prompt(args ? `/${name} ${args}` : `/${name}`);
+    await prompt(instance, args ? `/${name} ${args}` : `/${name}`, {}, name);
     return true;
   },
   getSkills: () => instance.resourceLoader?.getSkills()?.skills || [],
@@ -177,7 +196,13 @@ export function createPiAdapter(health = createModuleHealth()) {
             switchSession: async () => ({cancelled:true}),
             reload: async () => { throw new Error(t('resources.useWebReload')); },
           },
-          onError: error => health.recordTransient('piExtensions', new Error(`${error.extensionPath}: ${error.error}`)),
+          onError: error => {
+            const command = commandPrompts.get(session);
+            if (error.event === 'command' && command?.path === error.extensionPath) {
+              command.error = new Error(`/${command.path.slice('command:'.length)}: ${error.error}`);
+            }
+            health.recordTransient('piExtensions', new Error(`${error.extensionPath}: ${error.error}`));
+          },
         });
         if (desiredModel && session.model?.id === 'unknown' && runtime.hasConfiguredAuth(desiredModel.provider)) {
           const model = runtime.getModel(desiredModel.provider, desiredModel.id);

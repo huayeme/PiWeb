@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
-import { acquireInstanceLock, assertInstanceSchema, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, verifyInstanceSchema } from './core/instance-config.mjs';
+import { acquireInstanceLock, assertInstanceSchema, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, verifyInstanceSchema } from './core/instance-config.mjs';
+import { sameFilesystemPath } from './core/instance-paths.mjs';
 import { createLogger, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
@@ -26,11 +27,13 @@ import { createSessionRegistry } from './features/chat/session-registry.mjs';
 import { isManagedProvider } from './features/settings/custom-providers.mjs';
 import { createSettingsManager } from './features/settings/settings-manager.mjs';
 import { createSiteAccess } from './features/settings/site-access.mjs';
+import { createUpdates } from './features/updates/service.mjs';
 import { createWorkspaceService } from './features/workspace/workspace-service.mjs';
 
 import { createRequestDispatcher, panelOf } from './routes/request-dispatch.mjs';
 import { createGlobalRequestHandler } from './routes/global-routes.mjs';
 import { createIndependentRequestHandler } from './routes/independent-routes.mjs';
+import { createUpdateRequestHandler } from './routes/update-routes.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')).version || '0.0.0';
@@ -91,7 +94,7 @@ const runtimeRegistry = createRuntimeRegistry();
 const serverLog = createLogger('http');
 const isArchivedSession = async id => (await sessionArchive.list()).has(id);
 
-let sessionRegistry;
+let sessionRegistry, updates;
 const send = payload => sessionRegistry.deliver(payload);
 const broadcast = payload => sessionRegistry.broadcast(payload);
 
@@ -168,7 +171,11 @@ sessionRegistry = createSessionRegistry({
   commandModels: { match: (value, available) => findExactModelReferenceMatch(value, available) },
   existingSessionNames: async cwd => (await sessionIndex.list(cwd)).map(session => session.name).filter(Boolean),
   onTranscriptChanged: file => sessionIndex.markFile(file),
-  buildSession:agentSessions.build,
+  buildSession:async (manager, cwd) => {
+    const finish = updates?.beginWork();
+    try { return await agentSessions.build(manager, cwd); }
+    finally { finish?.(); }
+  },
   recentUnarchived: sessionFiles.recentUnarchived,
   getCurrentCwd: workspaces.defaultCwd,
   loadSession: (...args) => sessionFiles.load(...args),
@@ -213,6 +220,25 @@ const independentRequest = await createIndependentRequestHandler({
   json,
   health,
 });
+
+try {
+  const active = readActiveRelease(instanceConfig.rootDir);
+  const mode = active && sameFilesystemPath(active.dir, instanceConfig.appDir) ? active.backend : 'unmanaged';
+  updates = await createUpdates({
+    version: APP_VERSION,
+    mode,
+    rootDir: instanceConfig.rootDir,
+    lockFile: paths.updateLockFile,
+    statusFile: paths.updateStatusFile,
+    hasActiveWork: () => {
+      const voice = independentRequest.voiceRuntimeInfo();
+      return sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests() || !!(voice?.busy || voice?.preparing);
+    },
+  });
+} catch (error) {
+  health.recordTransient('updates', error);
+}
+const updateRequest = createUpdateRequestHandler({ updates, json, readJson, log: serverLog });
 
 const globalRequest = createGlobalRequestHandler({
   json,
@@ -260,7 +286,7 @@ async function bootstrap() {
   });
 
   const dispatch = createRequestDispatcher({
-    independentRequest, globalRequest, site, serveStatic, cookies, serverLog, health, json,
+    independentRequest, globalRequest, updateRequest, beginWork: updates?.beginWork, site, serveStatic, cookies, serverLog, health, json,
     paths, runtimeRegistry, startedAt, sessionApi, providerAuth, workspaces, sessionRegistry,
   });
 

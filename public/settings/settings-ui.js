@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 import { openPasswordSettings } from './site-security-settings.js';
+import { createUpdateSettings } from './update-settings.js';
 
 export const PiSettingsUI = {
   create({ ui, request, accounts, status }) {
@@ -21,6 +22,9 @@ export const PiSettingsUI = {
       view.foot.remove();
       const providers = section(t('settings.providerAccounts'));
       const security = section(t('site.security'));
+      const updates = section(t('update.title'));
+      const updateSettings = createUpdateSettings({ui, request});
+      updates.append(group(updateSettings.element));
       const password = button(t('site.changePassword'), {
         onClick: () => { closePassword = openPasswordSettings({ ui, request, onClose: () => { closePassword = null; } }); },
       });
@@ -29,9 +33,10 @@ export const PiSettingsUI = {
       const actions = toolbar(logout);
       actions.classList.add('ui-actions-end');
       security.append(group(field(t('site.password'), { inline: true, control: password }).item), actions);
-      view.body.append(providers, security);
+      view.body.append(providers, security, updates);
       dismiss = view.open({ focus: view.sheet.querySelector('.x'), fallback: () => trigger });
       accounts.append(providers);
+      void updateSettings.load();
     }
 
     async function logoutFromSite(button) {

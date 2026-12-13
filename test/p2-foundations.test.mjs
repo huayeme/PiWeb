@@ -163,7 +163,7 @@ test('session registry evicts oldest idle reopenable sessions when exceeding max
   assert.equal(registry.metrics().maxLiveSessions, 2);
 });
 
-test('removed update routes do not accept requests', async t => {
+test('independent routes leave the update endpoint to the update handler', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-upd-err-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const health = createModuleHealth({ log: () => {} });

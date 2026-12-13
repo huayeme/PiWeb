@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n.js';
+import { formatUserError } from '../../shared/error-format.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
 import { PiUI } from '../core/ui-common.js';
 
@@ -34,8 +35,8 @@ export function createComposerDelivery({stream, messages, session, request, stor
     const label = {sending:'msg.sending', received:'msg.sending', failed:'msg.sendFailed', unknown:'msg.sendUnknown'};
     status.textContent = t(label[item.state]);
     if (item.missingImages) status.append(' ', t('msg.outboxImagesMissing'));
+    if (item.state === 'failed' && item.error) status.append(' · ', formatUserError(item.error));
     if (item.state === 'failed' && !item.missingImages) {
-      status.title = item.error || '';
       const retry = PiUI.components.button(t('common.retry'), {onClick:() => { if (!outbox.busy(session.id()) && !session.streaming()) void deliverOutgoing(item); }});
       status.append(retry);
     }
@@ -48,7 +49,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
     }
   }
   function deliverOutgoing(item) {
-    if (session.archived() || item.sessionId !== session.id()) return;
+    if (session.archived() || session.loading() || session.switching() || item.sessionId !== session.id()) return;
     return outbox.deliver(item);
   }
   function receiveDelivery(delivery, sessionId) {

@@ -2,13 +2,15 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 
-export function createModelPicker({view, request, appData, dataScope, canSelect, panels, closeCommands, loadCommands}) {
+export function createModelPicker({view, request, appData, dataScope, canSelect, panels, closeCommands, switching}) {
   const $ = selector => document.querySelector(selector);
   const {icons:ICON, escape:esc} = PiUI;
   const {place:placePanel, forget:forgetPanel} = panels;
   let models = [], currentModel = null, currentProvider = null, unavailableModel = null;
   const isCurrentModel = m => m.id === currentModel && (!currentProvider || m.provider === currentProvider);
   let modelSelectionVersion = 0;
+  let loadedScope, loadedRevision, loadError = false;
+  const catalogCurrent = () => loadedScope === dataScope() && loadedRevision === appData.revision('models');
 
   function applySelectedModel(model, sessionId) {
     if (sessionId !== view.id || !model?.id) return;
@@ -16,16 +18,17 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     currentModel = model.id;
     currentProvider = model.provider ?? null;
     unavailableModel = null;
-    const index = models.findIndex(m => m.id === model.id && m.provider === model.provider);
-    if (index < 0) models.push(model);
-    else models[index] = {...models[index], ...model};
+    if (catalogCurrent()) {
+      const index = models.findIndex(m => m.id === model.id && m.provider === model.provider);
+      if (index >= 0) models[index] = {...models[index], ...model};
+    }
     $("#modelName").textContent = modelLabel();
     renderModelMenu();
   }
 
   const pretty = (m) => m.name || m.id;
   const modelLabel = () => {
-    if (currentModel) return pretty(models.find(isCurrentModel) || { id: currentModel });
+    if (currentModel) return pretty((catalogCurrent() && models.find(isCurrentModel)) || { id: currentModel });
     return unavailableModel ? t('model.unavailableShort', { model:unavailableModel.id }) : t('model.none');
   };
   const shortCtx = (n) => (!n ? "" : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
@@ -35,7 +38,8 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   function renderModelMenu() {
     const menu = $("#modelMenu");
     menu.innerHTML = "";
-    if (models.length) {
+    const hasModels = catalogCurrent() && models.length;
+    if (hasModels) {
       const field = PiUI.components.searchField({label:t('model.search'),placeholder:t('model.searchPlaceholder'),value:modelQuery,
         onChange:value => { modelQuery = value; renderModelList(); }});
       field.root.classList.add('model-search');
@@ -47,7 +51,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     list.className = "list";
     menu.appendChild(list);
     renderModelList();
-    if (!models.length) return;
+    if (!hasModels) return;
     const search = menu.querySelector('.model-search input');
     if (modelQuery) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
   }
@@ -55,6 +59,14 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   function renderModelList() {
     const list = $("#modelMenu .list");
     list.innerHTML = "";
+    if (!catalogCurrent()) {
+      const status = PiUI.element('div', 'none');
+      status.setAttribute('role', 'status');
+      status.textContent = t(loadError ? 'model.loadFailed' : 'model.loading');
+      list.append(status);
+      if (loadError) list.append(PiUI.components.button(t('common.retry'), {onClick:() => { void loadModels(); }}));
+      return;
+    }
     if (!models.length) {
       const d = document.createElement("div");
       d.className = "none";
@@ -74,6 +86,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
       return;
     }
     const groups = new Map();
+    const catalogScope = loadedScope, catalogRevision = loadedRevision;
     for (const m of hit) {
       const key = m.provider;
       if (!groups.has(key)) groups.set(key, []);
@@ -93,6 +106,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
           <span class="label">${esc(pretty(m))}</span>
           <span class="meta">${m.reasoning ? esc("think · ") : ""}${shortCtx(m.contextWindow)}</span>`;
         b.onclick = async () => {
+          if (!b.isConnected || view.archived || switching() || catalogScope !== dataScope() || catalogRevision !== appData.revision('models')) return;
           closeMenu();
           const sessionId = view.id, scope = view.scope;
           const selectionVersion=++modelSelectionVersion;
@@ -102,7 +116,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
               validate:data => apiAcknowledged(data) && typeof data.model === 'string' && typeof data.provider === 'string'});
 
             if (scope === view.scope && selectionVersion === modelSelectionVersion) {
-              applySelectedModel(models.find(model=>model.id===result.model && model.provider===result.provider) || {...m,id:result.model},sessionId);
+              applySelectedModel({...m,id:result.model,provider:result.provider},sessionId);
             }
           } catch(error) {
             if (view.scope === scope) PiUI.showNotice(error.message || t('model.switchFailed'), { level: 'error' });
@@ -114,7 +128,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   }
 
   const openMenu = async (query) => {
-    if (view.archived || !view.id) return;
+    if (!canSelect || view.archived || !view.id || switching()) return;
     closeCommands();
     modelQuery = query || "";
     $("#picker").classList.add("open");
@@ -122,7 +136,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     placePanel($("#modelMenu"), $("#model"), { matchWidth: true, align: 'end' });
     $("#model").setAttribute("aria-expanded", "true");
 
-    if (!models.length) await loadModels();
+    if (!catalogCurrent()) await loadModels();
     if ($("#picker").classList.contains("open")) {
       placePanel($("#modelMenu"), $("#model"), { matchWidth: true, align: 'end' });
     }
@@ -142,11 +156,15 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   }
   async function renderModels() {
     if (!canSelect) return;
+    const scope = dataScope(), revision = appData.revision('models'), selectionVersion = modelSelectionVersion;
+    const isLatest = () => scope === dataScope() && revision === appData.revision('models');
+    loadError = false;
+    if (!catalogCurrent()) renderModelMenu();
     try {
-      const scope=view.scope, selectionVersion=modelSelectionVersion;
-      const d = await appData.read('models', {scope:dataScope()});
-      if (scope !== view.scope) return;
-      const selected = selectionVersion!==modelSelectionVersion ? models.find(isCurrentModel) : null;
+      const d = await appData.read('models', {scope});
+      if (!isLatest()) return;
+      loadedScope = scope;
+      loadedRevision = revision;
       models = d.models || [];
 
       if(selectionVersion===modelSelectionVersion) {
@@ -154,20 +172,26 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
         currentProvider = d.currentProvider || null;
         unavailableModel = d.unavailableModel || null;
       }
-      else if(selected && !models.some(m=>m.id===selected.id && m.provider===selected.provider))models.push(selected);
       $("#modelName").textContent = modelLabel();
       renderModelMenu();
-    } catch {}
+    } catch (error) {
+      if (isLatest() && error.name !== 'AbortError') {
+        loadError = true;
+        renderModelMenu();
+      }
+    }
   }
 
 
   function snapshot(state) {
     modelSelectionVersion++;
+    if (!catalogCurrent()) loadError = false;
     currentModel = state.model || null;
     currentProvider = state.modelProvider || null;
     unavailableModel = state.unavailableModel || null;
     $("#modelName").textContent = modelLabel();
     renderModelMenu();
+    if (!catalogCurrent() && $("#picker").classList.contains('open')) void loadModels();
   }
 
   return {open:openMenu, close:closeMenu, load:loadModels, selected:() => currentModel, snapshot, applySelectedModel};

@@ -126,7 +126,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const delivery = createComposerDelivery({request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus});
 
   async function send(text0) {
-    if (session.archived() || !session.started() || session.loading()) return;
+    if (session.archived() || !session.started() || session.loading() || session.switching()) return;
     if (delivery.busy()) return;
     if (session.streaming()) { setStatus('notice', t('chat.stopBeforeSend')); return; }
     let text = (typeof text0 === "string" ? text0 : input.value).trim();

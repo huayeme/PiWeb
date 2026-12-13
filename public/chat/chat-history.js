@@ -45,6 +45,12 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
 
   async function loadState({reason} = {}) {
     if (historySync.version) savePosition();
+    const selection = viewActions.pendingSelection();
+    if (selection) {
+      reason = 'view-mutation';
+      sendBtn.disabled = true;
+      document.body.classList.add('chat-loading');
+    }
     const version = historySync.begin();
     olderLoadToken++;
     olderLoading = false;
@@ -55,15 +61,23 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     let s, savedPosition;
     try {
       const anchor = reason === 'view-mutation' ? null : historyStart;
-      const url = '/api/state?' + new URLSearchParams({rounds:String(PiChatRules.history.rounds), ...(anchor ? {from:anchor} : {})});
-      s = await appData.read('state', {scope:chatPanelId,url});
+      const params = new URLSearchParams({rounds:String(PiChatRules.history.rounds)});
+      if (anchor) params.set('from', anchor);
+      if (selection) {
+        params.set('sessionId', selection.sessionId);
+        if (selection.workspaceId) params.set('workspace', selection.workspaceId);
+      }
+      s = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
       if (!historySync.current(version)) return;
+      if (selection && s.sessionId !== selection.sessionId) throw new Error(t('chat.sessionChanged'));
       try { savedPosition = JSON.parse(sessionStorage.getItem(scrollKey(s.sessionId)) || 'null'); } catch {}
 
       if (savedPosition?.version !== 2) savedPosition = null;
 
       if (savedPosition && !savedPosition.bottom && savedPosition.entryId && !s.messages.some(m => m.entryId === savedPosition.entryId)) {
-        const restored = await appData.read('state', {scope:chatPanelId,url:'/api/state?' + new URLSearchParams({rounds:String(PiChatRules.history.rounds),from:savedPosition.entryId,sessionId:s.sessionId})});
+        params.set('from', savedPosition.entryId);
+        params.set('sessionId', s.sessionId);
+        const restored = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
         if (!historySync.current(version)) return;
         if (restored.sessionId !== s.sessionId) throw new Error(t('chat.sessionChanged'));
         s = restored;
@@ -78,7 +92,10 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
         for (const event of events) viewActions.receiveEvent(event);
         if (!historySync.current(version)) return;
       }
-      if (e.name === 'AbortError') return;
+      if (e.name === 'AbortError') {
+        if (selection) retryStateSoon();
+        return;
+      }
       throw e;
     }
     if (version !== historySync.version) return;
@@ -95,6 +112,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       loadingState = false;
       const events = historySync.drain(version);
       for (const event of events) viewActions.receiveEvent(event);
+      if (selection) retryStateSoon();
       return s;
     }
     viewActions.observeSnapshot(s);
@@ -112,6 +130,9 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     if (!s.messages.length) messages.showEmpty();
 
     loadingState = false;
+    clearTimeout(stateRetryTimer);
+    stateRetryTimer = null;
+    stateRetryDelay = 1500;
     document.body.classList.remove('chat-loading');
     sendBtn.disabled = false;
     const events = historySync.drain(version);
@@ -161,7 +182,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   new ResizeObserver(scheduleHistoryFill).observe(chat);
   window.addEventListener('workbenchresize', scheduleHistoryFill);
   async function loadOlderHistory(rounds = PiChatRules.history.rounds) {
-    if (olderLoading || loadingState || !historyPaging?.hasMore) return;
+    if (olderLoading || loadingState || viewActions.pendingSelection() || !historyPaging?.hasMore) return;
     olderLoading = true; updateHistoryMore();
     const token = ++olderLoadToken, version = historySync.version, sessionId = session.id();
     let loaded = false;
@@ -205,7 +226,11 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   function stateLoadFailed(error) {
     const terminal = error.status >= 400 && error.status < 500;
     const message = t('error.chatLoad', { message: error.message });
-    messages.showLoadError(message, () => location.reload());
+    const preserveHistory = !!viewActions.pendingSelection();
+    const retry = preserveHistory && !terminal
+      ? () => { void loadState().catch(stateLoadFailed); }
+      : () => location.reload();
+    messages.showLoadError(message, retry, {preserveHistory});
     if (!terminal) retryStateSoon();
   }
   function retryStateSoon() {

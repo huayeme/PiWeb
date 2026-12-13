@@ -38,7 +38,7 @@ export const PiData = (() => {
       const promise=Promise.resolve().then(work).finally(()=>{if(tasks.get(key)===promise)tasks.delete(key);});
       tasks.set(key,promise);return promise;
     }
-    return {read,invalidate,run};
+    return {read,invalidate,run,revision:version};
   }
 
   function fingerprint(value) {

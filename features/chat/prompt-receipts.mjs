@@ -95,7 +95,7 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
       if (receipt.entryId) entryRequests.set(receipt.entryId, receipt.requestId);
     }
     const pending = active.get(record);
-    if (pending?.requestId) deliveries.set(pending.requestId, {requestId:pending.requestId, status:pending.status});
+    if (pending?.requestId) deliveries.set(pending.requestId, pending);
     return {
       entryRequests,
       deliveries:[...deliveries.values()].slice(-snapshotLimit)

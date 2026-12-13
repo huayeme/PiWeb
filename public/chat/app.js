@@ -63,7 +63,9 @@ const chatPanelId = panelBridge.panelId;
 const view = createChatSelection(location.href, new URLSearchParams(location.search).get('panel') || 'chat');
 const chatTransport = PiChatTransport.create({panelId:chatPanelId, selection:view.requestScope});
 const operations = createChatRequests({
-  transport:chatTransport, view, getData:() => appData, loadState:options => loadState(options),
+  transport:chatTransport, view, getData:() => appData,
+  loadState:options => { closeMenu(); return loadState(options); },
+  stateLoadFailed:error => stateLoadFailed(error),
 });
 const {request:chatFetch} = operations;
 const appData = PiData.create({
@@ -78,7 +80,8 @@ const sessionView = {
   id: () => view.id, workspaceId: () => view.workspaceId,
   archived: () => view.archived, model: () => modelPicker.selected(),
   streaming: () => messages.streaming,
-  loading: () => historyView.loading, started: () => historyView.started,
+  loading: () => historyView.loading || !!view.pending, started: () => historyView.started,
+  switching: () => operations.switching,
 };
 const panels = {place:placePanel, forget:forgetPanel};
 const messages = createChatMessages({stream, totalEl, katex, session:sessionView,
@@ -94,14 +97,15 @@ const composer = createChatComposer({stream, input, sendBtn, session:sessionView
     openSettings:() => $("#settings").click(), newSession:() => newSession(), loadModels:() => loadModels()},
 });
 const historyView = createChatHistory({chat, stream, sendBtn, session:sessionView, appData, chatPanelId, messages,
-  viewActions:{observeSnapshot, selectSnapshot, afterMessages, status:setStatus, refreshSessions, receiveEvent:event => chatEvents.receive(event)},
+  viewActions:{observeSnapshot, selectSnapshot, afterMessages, status:setStatus, refreshSessions,
+    pendingSelection:() => view.pending, receiveEvent:event => chatEvents.receive(event)},
 });
 const {load:loadState, failed:stateLoadFailed} = historyView;
 const {loadCommands, updateInputDeviceSetting} = composer;
 
 const modelPicker = createModelPicker({
   view, request:chatFetch, appData, dataScope, panels, canSelect:chatTransport.capabilities.modelSelection,
-  closeCommands:composer.closeCmds, loadCommands,
+  closeCommands:composer.closeCmds, switching:() => operations.switching,
 });
 const {open:openMenu, close:closeMenu, load:loadModels, applySelectedModel} = modelPicker;
 
@@ -171,11 +175,16 @@ function observeSnapshot(snapshot) {
 }
 
 function selectSnapshot(snapshot) {
+  const draft = view.draftFor(snapshot.sessionId);
   composer.switchSession(snapshot.sessionId);
   view.select(snapshot);
   window.chatSessionId = snapshot.sessionId;
   setArchivedView(snapshot.archived);
   modelPicker.snapshot(snapshot);
+  if (draft) {
+    composer.restoreDraft(draft);
+    input.focus();
+  }
   void loadCommands();
 }
 
@@ -189,23 +198,21 @@ function afterMessages(s) {
 let forkBusy = false;
 
 async function forkMessage(el, fork, isUser) {
-  if (forkBusy || view.archived) return;
+  if (forkBusy || view.archived || operations.switching) return;
   const sourceScope = view.scope;
   const entryId = el.dataset.entryId;
   if (messages.streaming) { setStatus('notice', t('chat.stopBeforeFork')); return; }
   if (composer.hasDraft()) {
     if (!(await PiUI.confirm(t('chat.forkTitle'), t('chat.forkConfirm'), t('chat.forkTitle')))) return;
   }
-  if (sourceScope !== view.scope || !el.isConnected || !entryId) return;
+  if (sourceScope !== view.scope || operations.switching || !el.isConnected || !entryId) return;
   forkBusy = true;
   fork.disabled = true;
   setStatus('notice', t('chat.forking'), { id: 'fork' });
   try {
     const response = await chatFetch("/api/fork", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entryId, sessionId:view.id }) });
-    const result = await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
-    if (view.id !== result.sessionId) throw new Error(t('branch.savedNotOpened'));
-    composer.restoreDraft(result);
-    closeNav(); input.focus();
+    await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
+    closeNav();
     setStatus('notice', isUser ? t('chat.forkCreatedUser') : t('chat.forkCreated'), { id: 'fork' });
   } catch (e) { setStatus("error", e.message, { id: 'fork' }); }
   finally {

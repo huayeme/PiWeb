@@ -10,7 +10,7 @@ const secureCookies = value => (Array.isArray(value) ? value : [value])
   .map(cookie => (/;\s*secure\s*(?:;|$)/i.test(cookie) ? cookie : cookie + '; Secure'));
 
 export function createRequestDispatcher({
-  independentRequest, globalRequest, site, serveStatic, cookies, serverLog, health, json,
+  independentRequest, globalRequest, updateRequest, beginWork, site, serveStatic, cookies, serverLog, health, json,
   paths, runtimeRegistry, startedAt, sessionApi, providerAuth, workspaces, sessionRegistry,
 }) {
   const routeGroups = [
@@ -21,6 +21,7 @@ export function createRequestDispatcher({
   return async function dispatch(req, res) {
     let requestId = '';
     let route = '';
+    let finishWork;
     try {
       const requestStarted = performance.now();
       const url = new URL(req.url, 'http://localhost');
@@ -39,6 +40,10 @@ export function createRequestDispatcher({
 
         if (!url.pathname.startsWith('/api/') && await serveStatic(req, res, url, site)) return;
         if (await site.handle(req, res, url.pathname)) return;
+        if (updateRequest && await updateRequest(req, res, url) !== false) return;
+        if (sessionApi.chatPaths.has(route) || !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+          finishWork = beginWork?.();
+        }
 
         let headersMs = 0;
         if (url.pathname === '/api/state') {
@@ -125,6 +130,10 @@ export function createRequestDispatcher({
       if (!handled) return json(res, { error: t('error.sessionExpired') }, 409);
       });
     } catch (error) {
+      if (error?.code === 'updateDraining') {
+        req.resume();
+        return json(res, { error: error.message, code: error.code }, error.status);
+      }
       if (error?.code === 'MODULE_UNAVAILABLE') {
         serverLog.error('module-unavailable', { requestId, route, module: error.module, message: error.message });
         if (!res.headersSent) return json(res, { error: error.message, code: error.code, module: error.module }, 503);
@@ -136,6 +145,8 @@ export function createRequestDispatcher({
       }
       if (!res.headersSent) json(res, { error: error.message }, status || 500);
       else res.end();
+    } finally {
+      finishWork?.();
     }
   };
 }

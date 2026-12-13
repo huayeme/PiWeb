@@ -425,11 +425,15 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     stream.appendChild(empty);
   }
 
-  function showLoadError(message, retry) {
-    if (stream.querySelector('.msg')) { actions.status('error', message); return; }
-    stream.replaceChildren();
+  function showLoadError(message, retry, {preserveHistory = false} = {}) {
+    if (!preserveHistory && stream.querySelector('.msg')) { actions.status('error', message); return; }
+    if (preserveHistory) {
+      stream.querySelector('.chat-state-error')?.remove();
+      actions.status('error', message);
+    }
+    else stream.replaceChildren();
     const box = document.createElement('div');
-    box.className = 'empty ui-error';
+    box.className = 'empty ui-error chat-state-error';
     const text = document.createElement('p');
     text.setAttribute('role', 'alert');
     text.textContent = message;

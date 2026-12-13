@@ -19,6 +19,7 @@ export function createComposerCommands({
   const { status: setStatus, activity: setAIStatus, resize: resizeInput } = actions;
 
   let commands = [];
+  let commandScope;
   let open = false;
   let selected = 0;
   let filtered = [];
@@ -38,13 +39,17 @@ export function createComposerCommands({
     const scope = dataScope();
     try {
       const result = await data.read('commands', {scope});
-      if (version === commandRequestVersion && scope === dataScope()) commands = result.commands || [];
+      if (version === commandRequestVersion && scope === dataScope()) {
+        commands = result.commands || [];
+        commandScope = scope;
+      }
     } catch (error) {
       if (version === commandRequestVersion && scope === dataScope() && error.name !== 'AbortError') commands = [];
     }
   }
 
   function match(query) {
+    if (commandScope !== dataScope()) return [];
     const lower = query.toLowerCase();
     const hit = query ? commands.filter(c => c.name.toLowerCase().includes(lower)) : commands;
     return hit.slice(0, 60);
@@ -163,7 +168,7 @@ export function createComposerCommands({
 
   function route(text) {
     const matched = /^\/([^\s]+)/.exec(text);
-    if (!matched || isPathToken(matched[1])) return 'send';
+    if (!matched || commandScope !== dataScope() || isPathToken(matched[1])) return 'send';
     const command = commands.find(c => c.name === matched[1]);
     if (command?.source === 'extension') return 'server';
     return command?.source === 'builtin' ? 'builtin' : 'send';

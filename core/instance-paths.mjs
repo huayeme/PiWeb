@@ -63,6 +63,8 @@ export function resolveInstancePaths(dataDir, { workspaceDir = undefined } = {})
     tmpDir,
 
     lockFile: path.join(runDir, '.piweb.lock'),
+    updateLockFile: path.join(runDir, '.update.lock'),
+    updateStatusFile: path.join(runDir, 'update-status.json'),
     serviceLogFile: path.join(runDir, 'piweb.log'),
 
     metaFile: path.join(configDir, 'instance-meta.json'),

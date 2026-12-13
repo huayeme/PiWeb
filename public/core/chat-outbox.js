@@ -53,7 +53,7 @@ export const PiChatOutbox = {
       if (delivery.status === 'received') {
         if (item.state === 'sending') update(item, 'received');
       } else if (terminal.has(delivery.status) && !['accepted', 'handled'].includes(item.state)) {
-        update(item, delivery.status, delivery.error);
+        update(item, delivery.status, delivery.error ?? (item.state === delivery.status ? item.error : undefined));
       }
       return true;
     }

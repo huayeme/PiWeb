@@ -131,8 +131,13 @@ export function createComposerAttachments({
   imgInput.onchange = () => { addFiles([...imgInput.files].filter(file => file.type.startsWith('image/'))); imgInput.value = ''; };
   input.addEventListener('paste', event => {
     const files = [...(event.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
-    if (!files.length) return;
+    if (!files.length || !activeId || session.archived() || session.loading()) return;
     event.preventDefault();
+    const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+    if (text) {
+      input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
+      input.dispatchEvent(new InputEvent('input', {bubbles:true, inputType:'insertFromPaste', data:text}));
+    }
     addFiles(files);
   });
   for (const type of ['dragenter', 'dragover']) {

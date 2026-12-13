@@ -613,8 +613,15 @@ for (const skip of [false, true]) {
     assert.equal(settingsResponse.status, 200);
     const { values } = await settingsResponse.json();
     assert.deepEqual(Object.keys(values).sort(), ['detectInputDevice', 'showThinking', 'toolPanelDefault']);
+    const updateResponse = await request('/api/updates');
+    assert.equal(updateResponse.status, 200);
+    const update = await updateResponse.json();
+    assert.equal(update.mode, 'unmanaged');
+    assert.equal(update.canInstall, false);
+    assert.equal((await request('/api/updates', {data:{version:'99.0.0'}, csrf:false})).status, 403);
+    assert.equal((await request('/api/updates/check', {data:{}})).status, 405);
     for (const retired of ['/api/custom-providers', '/api/prompt-settings', '/api/tree', '/api/pi-resources',
-      '/api/sessions', '/api/updates', '/api/updates/check', '/api/memory-limit', '/api/chat-management',
+      '/api/sessions', '/api/memory-limit', '/api/chat-management',
       '/api/settings/models', '/api/session/archive-batch', '/api/client-diagnostics']) {
       assert.equal((await request(retired)).status, 404, retired);
     }
