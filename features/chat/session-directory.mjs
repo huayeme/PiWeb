@@ -1,6 +1,7 @@
 import { t } from '../../core/i18n.mjs';
 import { isSessionDraft } from './session-files.mjs';
 import { PiChatRules } from '../../shared/chat-rules.js';
+import { visibleCustom } from './transcript.mjs';
 
 export function createSessionDirectory({pool, allows, files, draftStore, now, onRecoveryError, onTranscriptChanged}) {
   const dormant = new Map();
@@ -49,6 +50,14 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
       if (!record) return null;
       if (await pool.ready(record, method) && pool.isCurrent(record) && permitted(record.session.sessionManager.getCwd(), cwd)) return record;
     }
+  }
+
+  async function inspect(id, cwd, read) {
+    return pool.withSession(id, cwd, async record => {
+      const manager = record?.session.sessionManager ?? (await load(id, cwd))?.manager;
+      if (!manager || manager.getSessionId() !== id || !permitted(manager.getCwd(), cwd)) return null;
+      return read(manager);
+    });
   }
 
   async function create(cwd, select = null) {
@@ -107,8 +116,11 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
 
   function resume(record) {
     const id = record.session.sessionId;
+    const manager = record.session.sessionManager;
     const draft = cachedDraft(id);
-    record.hasCustomOutput = draft?.manager === record.session.sessionManager && draft.hasCustomOutput;
+    record.hasCustomOutput = (draft?.manager === manager && draft.hasCustomOutput) ||
+      (isSessionDraft(manager) && !!manager.getBranch?.().some(entry => entry.type === 'custom_message' &&
+        visibleCustom({role:'custom', display:entry.display, content:entry.content})));
     dormant.delete(id);
   }
 
@@ -123,7 +135,7 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
   }
 
   return {
-    allows, create, open, latest, rename, retain, prune,
+    allows, create, open, inspect, latest, rename, retain, prune,
     save: record => saveManager(record.session.sessionManager),
     resume, drafts, clear:() => dormant.clear(),
   };

@@ -61,7 +61,7 @@ const view = createChatSelection(location.href);
 Object.defineProperty(window, 'chatSessionId', {get:() => view.id});
 const chatTransport = PiChatTransport.create({panelId:chatPanelId, selection:view.requestScope});
 const operations = createChatRequests({
-  transport:chatTransport, view, getData:() => appData,
+  transport:chatTransport, view, getData:() => appData, randomId,
   seedDraft:(target, draft) => composer.seedDraft(target, draft),
   loadState:options => { closeMenu(); return loadState(options); },
   stateLoadFailed:error => stateLoadFailed(error),
@@ -180,8 +180,7 @@ const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appDa
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus,
   onArchive:(id,value)=>{if(id===view.id)setArchivedView(value);},
   onTrustChange:loadCommands, listDrafts:composer.listDrafts, currentSession:() => view.id,
-  currentWorkspaceId:() => view.workspaceId, canResolveSteer:composer.canResolveSteer, resolveUncertainSteer:composer.resolveUncertainSteer,
-  canRecoverDraft:composer.canRecoverDraft, recoverDraft:composer.recoverDraft, createSession,
+  currentWorkspaceId:() => view.workspaceId, recoverableDrafts:composer.recoverableDrafts, recoverDraft:composer.recoverDraft, createSession,
 });
 const closeNav = workspaceUI.closeNav;
 function refreshSessions(){return workspaceUI.refresh();}

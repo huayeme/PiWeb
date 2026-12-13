@@ -3,7 +3,7 @@ import { createSessionCommands } from './session-commands.mjs';
 import { configuredModel } from './session-models.mjs';
 
 export function createSessionCommandOperations({
-  slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
+  slot, assertCurrent, assertSelected, commandsQuery, archivedQuery, getCurrentCwd,
   actions, reloadResources, renameSession,
 }) {
   const queryCommands = commandsQuery && createSessionCommands(commandsQuery);
@@ -15,7 +15,7 @@ export function createSessionCommandOperations({
 
   function commandOperations() {
     const record = slot();
-    const check = () => assertCurrent(record);
+    const check = () => assertSelected(record);
     const agent = () => { check(); return record.session; };
     return Object.freeze({
       streaming() { return record.streaming; },

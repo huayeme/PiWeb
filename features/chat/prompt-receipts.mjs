@@ -33,7 +33,7 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     const delivery = {requestId, status:'received'};
     active.set(record, delivery);
     const text = prompt?.text;
-    if (requestId && typeof text === 'string' && text.trim() && text === text.trim() &&
+    if (requestId && prompt?.plainText === true && typeof text === 'string' && text.trim() && text === text.trim() &&
         !text.startsWith('/') && !prompt.images.length && !prompt.extension) submittedText.set(delivery, text);
     return delivery;
   }
@@ -113,7 +113,7 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
       const expected = submittedText.get(delivery);
       const unchanged = expected !== undefined && expected === plainText(entry.message.content);
       submittedText.delete(delivery);
-      publish(record, delivery, 'accepted', {entryId:entry.id, ...(unchanged ? {inputUnchanged:true} : {})});
+      publish(record, delivery, 'accepted', {entryId:entry.id, ...(unchanged ? {plainTextUnchanged:true} : {})});
     }
     const {content, timestamp} = entry.message;
     const blocks = Array.isArray(content) ? content : [{type:'text', text:content}];
@@ -137,7 +137,7 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
 
   function canAutoRegenerate(manager, entryId) {
     return storedReceipts(manager).some(receipt =>
-      receipt.status === 'accepted' && !receipt.steer && receipt.entryId === entryId && receipt.inputUnchanged === true);
+      receipt.status === 'accepted' && !receipt.steer && receipt.entryId === entryId && receipt.plainTextUnchanged === true);
   }
 
   function snapshot(record) {

@@ -119,6 +119,8 @@ export function createComposerDelivery({stream, messages, session, request, stor
       .map(item => ({id:item.sessionId, workspaceId, title:item.text.slice(0,60), modified:item.timestamp, messageCount:0, draft:true})),
     canAbandonSteer:({sessionId, workspaceId}, id) => outbox.canAbandonSteer(id, sessionId, workspaceId),
     abandonSteer:({sessionId, workspaceId}, id) => outbox.abandonSteer(id, sessionId, workspaceId),
+    recoverable:outbox.recoverable,
+    recover:outbox.recover,
     clear:() => outbox.clear(),
     busy,
     track(item, releaseDraft) { outbox.track(item, releaseDraft); paintOutgoing(item); },

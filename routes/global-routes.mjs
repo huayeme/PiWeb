@@ -34,7 +34,7 @@ export function createGlobalRequestHandler({
     ['GET /api/settings/default-model', defaultModel],
     ['POST /api/settings/default-model', defaultModel],
     ['GET /api/dirs', (req, res, url) => sessionApi.dirs(req, res, url)],
-    ['GET /api/panel-selection', (req, res) => sessionApi.selection(req, res)],
+    ['GET /api/panel-selection', (req, res, url) => sessionApi.selection(req, res, url)],
     ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
     ['POST /api/dirs/add', (req, res) => workspaces.addDir(req, res)],
     ['POST /api/dirs/rename', (req, res) => workspaces.renameDir(req, res)],

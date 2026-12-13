@@ -6,6 +6,7 @@ import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 
 const panelOf = req => req.headers['x-chat-panel'];
 const scopeOf = (req, url) => ({panel:panelOf(req), workspaceId:url.searchParams.get('workspace')});
+const validForkOperation = id => typeof id === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(id);
 
 /** @import {createSessionService} from './session-service.mjs' */
 /**
@@ -63,14 +64,16 @@ export function createSessionApi({service, readJson, json}) {
     return json(res, await service.readState(searchParams.get('sessionId'), input));
   }
 
-  async function selection(req, res) {
+  async function selection(req, res, url) {
     const panel = panelOf(req);
     if (typeof panel !== 'string' || !panel) return json(res, {error:t('error.sessionMissing')}, 400);
-    return json(res, await service.readPanelSelection(panel));
+    const id = url?.searchParams.get('fork');
+    return json(res, await service.readPanelSelection(panel, validForkOperation(id) ? id : null));
   }
 
   async function forkSession(req, res) {
-    try { return json(res, await service.fork(() => readJson(req))); }
+    const id = req.headers['x-fork-operation-id'];
+    try { return json(res, await service.fork(() => readJson(req), validForkOperation(id) ? id : null)); }
     catch (error) { return json(res, {error:error.message || t('chat.forkFailed')}, error.status || 500); }
   }
 
@@ -180,7 +183,6 @@ export function createSessionApi({service, readJson, json}) {
     ['GET /api/file', deliveredFile],
     ['GET /api/workspace-files', listWorkspaceFiles],
     ['GET /api/state', state],
-    ['GET /api/targets', (_req, res) => json(res, service.readTargets())],
     ['GET /api/models', async (_req, res) => json(res, await service.readModels())],
     ['GET /api/commands', (_req, res) => json(res, service.readCommands())],
     ['POST /api/dir', pickDir],

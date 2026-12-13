@@ -1,9 +1,8 @@
 import {visibleCustom} from './transcript.mjs';
 import { t } from '../../core/i18n.mjs';
-import {createSessionFork} from './session-fork.mjs';
+import {createSessionFork, readForkDraft} from './session-fork.mjs';
 import {createSessionRoutes} from './session-routes.mjs';
 import {createStateQuery} from './state-query.mjs';
-import {createTargetsQuery} from './targets-query.mjs';
 import {createSessionModels} from './session-models.mjs';
 import { createSessionActions } from './session-actions.mjs';
 import {createReplyTiming} from './reply-timing.mjs';
@@ -22,7 +21,7 @@ export function createSessionRegistry({
   onRecoveryError = _error => {}, onReady = _record => {}, onTranscriptChanged = _file => {}, existingSessionNames = null,
   managers = null, directory = null, attachmentDir = null, draftStore = null, canReopen = () => true,
   serverEpoch = null, now = Date.now, idleMs = 10 * 60_000, maxLiveSessions = 20,
-  stateQuery, targetsQuery, commandsQuery, modelsQuery,
+  stateQuery, commandsQuery, modelsQuery,
   archived: isArchived = null,
   commandModels: {match: commandModelMatch = null} = {}, clients: initialClients = [],
   reloadResources,
@@ -81,11 +80,6 @@ export function createSessionRegistry({
     return queryState(record, input);
   }
 
-  const queryTargets = targetsQuery && createTargetsQuery(targetsQuery);
-  function readTargets() {
-    return queryTargets(slot());
-  }
-
   const queryModels = modelsQuery && createSessionModels(modelsQuery);
   async function readModels() {
     const record = slot();
@@ -94,8 +88,15 @@ export function createSessionRegistry({
     return queryModels.project(record?.session, available);
   }
 
+  function assertSelected(record) {
+    assertCurrent(record);
+    if (!requests.isSelected(record)) {
+      throw Object.assign(new Error(t('error.sessionChangedRefresh')), {status:409});
+    }
+  }
+
   const actions = createSessionActions({
-    tasks, assertCurrent, sendFor, archived:isArchived, matchModel:commandModelMatch,
+    tasks, assertCurrent, assertSelected, sendFor, archived:isArchived, matchModel:commandModelMatch,
     discover: session => {
       if (!modelsQuery?.available) throw new Error(t('error.modelUnavailable'));
       return modelsQuery.available(session);
@@ -117,13 +118,13 @@ export function createSessionRegistry({
   }
 
   const { readCommands, commandOperations } = createSessionCommandOperations({
-    slot, assertCurrent, commandsQuery, archivedQuery:isArchived, getCurrentCwd,
+    slot, assertCurrent, assertSelected, commandsQuery, archivedQuery:isArchived, getCurrentCwd,
     actions, reloadResources:reloadResources ?? (cwd => invalidate(cwd)),
     async renameSession(record, name) {
       const {sessionId, sessionManager} = record.session;
       const renamed = await renameSession(sessionId, sessionManager.getCwd(), name, current => {
-        assertCurrent(record);
-        if (current !== record || !requests.isSelected(record)) {
+        assertSelected(record);
+        if (current !== record) {
           throw Object.assign(new Error(t('error.sessionChangedRefresh')), {status:409});
         }
       });
@@ -150,6 +151,10 @@ export function createSessionRegistry({
       if (!pool.isCurrent(record)) return;
       if (event.type === 'web_model_changed') {
         sendFor(record, {kind:'model'});
+        return;
+      }
+      if (event.type === 'web_thinking_changed') {
+        sendFor(record, {kind:'thinking'});
         return;
       }
       if (event.entry?.type === 'custom_message' || event.entry?.type === 'custom') return;
@@ -184,9 +189,9 @@ export function createSessionRegistry({
   const host = Object.freeze({
     assertLive:assertCurrent, isSelected:requests.isSelected,
     reserve:pool.reserve, isPublished:id => !!pool.find(id),
-    async publishBranch(manager, cwd, reservation, prepare) {
+    async publishBranch(manager, cwd, reservation, prepare, receipt) {
       const record = await pool.open(manager.getSessionId(), cwd, () => ({manager, cwd}), {reservation, prepare});
-      return requests.select(record);
+      return requests.select(record, receipt);
     },
   });
   const sessionRoutes = createSessionRoutes({
@@ -201,8 +206,16 @@ export function createSessionRegistry({
     await sessionRoutes.send(slot(), load, requests.panel(), ack);
   }
 
-  async function forkRequest(load) {
-    return sessionFork.fork(slot(), load);
+  async function forkRequest(load, operationId = null) {
+    return sessionFork.fork(slot(), load, operationId);
+  }
+
+  function readPanelSelection(panel, operationId = null) {
+    return requests.readPanelSelection(panel, operationId, ({sourceSessionId, sourceEntryId}, cwd) => {
+      if (!sourceEntryId) return Promise.resolve({text:'', images:[]});
+      return sessions.inspect(sourceSessionId, cwd, manager => readForkDraft(manager, sourceEntryId))
+        .catch(error => { onRecoveryError(error); return null; });
+    });
   }
 
   const configureRequest = input => actions.configure(slot(), input);
@@ -236,9 +249,9 @@ export function createSessionRegistry({
   }
 
   const application = Object.freeze({
-    readState, readTargets, readCommands, readModels, commandOperations,
+    readState, readCommands, readModels, commandOperations,
     readRequestContext:requests.readRequestContext, readPanelContext:panels.read, currentSessionId:requests.currentSessionId,
-    readPanelSelection:requests.readPanelSelection,
+    readPanelSelection,
     isPreparing:pool.isPreparing, drafts:sessions.drafts, status:pool.status, runningSessions:pool.runningSessions,
     subscribe:events.subscribe, write:events.write, broadcastWorkspace:events.broadcastWorkspace,
     renameSession, selectSession:requests.selectSession, selectLatest:requests.selectLatest, startSession,

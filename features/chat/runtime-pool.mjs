@@ -51,8 +51,12 @@ export function createRuntimePool({
   function retireSession(session, reason) {
     if (!retiring.has(session)) {
       retiring.set(session, Promise.resolve().then(async () => {
-        try { await session.shutdownExtensions?.(reason); }
-        finally { session.dispose?.(); }
+        try {
+          if (session.runActive) await session.abort();
+        } finally {
+          try { await session.shutdownExtensions?.(reason); }
+          finally { session.dispose?.(); }
+        }
       }));
     }
     return retiring.get(session);
@@ -64,8 +68,24 @@ export function createRuntimePool({
     record.unsubscribe = subscribe(record);
     sessionSettingsVersions.set(agent, version);
     liveSessions.set(agent.sessionId, record);
-    onRegister(record);
+    try {
+      onRegister(record);
+      tasks.resume(record);
+    } catch (error) {
+      // The builder retires the agent. No request may reuse a partially published instance.
+      detach(record, true);
+      throw error;
+    }
     return record;
+  }
+
+  function detach(record, preserve) {
+    liveSessions.delete(record.session.sessionId);
+    record.phase = 'closing';
+    try { record.unsubscribe?.(); } catch (error) { onRecoveryError(error); }
+    // A failed new conversation or fork has no previous binding or draft to restore.
+    if (preparations.has(record.session.sessionId)) return;
+    try { onDetach(record, preserve); } catch (error) { onRecoveryError(error); }
   }
 
   function close(record, {reason = 'quit', rebuild = false} = {}) {
@@ -80,10 +100,7 @@ export function createRuntimePool({
       if (rebuild && !stopping) await buildAndPublish(id, manager, manager.getCwd());
     });
     // Detach synchronously, including before any asynchronous extension shutdown.
-    liveSessions.delete(id);
-    record.phase = 'closing';
-    try { record.unsubscribe?.(); } catch (error) { onRecoveryError(error); }
-    onDetach(record, rebuild);
+    detach(record, rebuild);
     return closing;
   }
 

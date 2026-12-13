@@ -63,9 +63,9 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     pendingPositionRestore = null;
     restoringScroll = false;
     loadingState = true;
-    let s, savedPosition;
+    let s, savedPosition, expected;
     try {
-      const expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection;
+      expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection;
       if (!historySync.current(version)) return;
       const anchor = reason === 'view-mutation' ? null : historyStart;
       const params = new URLSearchParams({rounds:String(PiChatRules.history.rounds)});
@@ -103,7 +103,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
         if (selection) retryStateSoon();
         return;
       }
-      if (selection?.sessionId && e.status === 409) {
+      if (expected?.sessionId && e.status === 409) {
         viewActions.awaitServerSelection();
         retryStateSoon();
         return;

@@ -8,12 +8,13 @@ import { openWorkspacePicker } from './workspace-picker.js';
 export const PiWorkspaceUI = { create };
 
 function create({ui, request, data, panelId, capabilities, onArchive, onTrustChange, status,
-  listDrafts, currentSession, currentWorkspaceId, canRecoverDraft, recoverDraft, canResolveSteer, resolveUncertainSteer, createSession}) {
+  listDrafts, currentSession, currentWorkspaceId, recoverableDrafts, recoverDraft, createSession}) {
   const $ = selector => document.querySelector(selector);
   const sessionList = $('#sessions');
   let workspace = null;
   let showArchived = false, pending = false, pageVersion = 0, summaryVersion = 0;
   let page = null, pageError = '', filterTimer;
+  let recoveringDraft = false;
   const query = () => filter.input.value.trim();
 
   function closeSessionMenus() {
@@ -31,6 +32,42 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     onCloseNav: closeSessionMenus,
   });
 
+  async function chooseDraft(choices) {
+    const title = t('draft.expired');
+    const verify = t('draft.recover');
+    const warning = choices.some(choice => choice.state === 'unknown') ? t('draft.recoverUncertain') : '';
+    const hint = t('draft.recoverHint');
+    const labelFor = choice => {
+      const state = {unsent:'draft.label', failed:'msg.sendFailed', unknown:'msg.sendUnknown'}[choice.state];
+      const preview = choice.text.replace(/\s+/g, ' ').trim().slice(0, 60) || t('att.image');
+      return t(state) + ' · ' + preview;
+    };
+    if (choices.length === 1) {
+      const choice = choices[0];
+      return await ui.confirmText([labelFor(choice), hint, warning].filter(Boolean).join('\n'), {title, okText:verify})
+        ? choice : null;
+    }
+    return new Promise(resolve => {
+      const {body, foot, dialog, back, open} = ui.components.modal({title, footer:true});
+      const select = ui.components.select({
+        label:t('draft.recoverChoice'),
+        options:choices.map((choice, index) => ({
+          value:String(index), text:labelFor(choice) + ' · ' + new Date(choice.timestamp).toLocaleString(),
+        })),
+      });
+      body.append(ui.element('p', 'tip', hint));
+      if (warning) body.append(ui.element('p', 'tip', warning));
+      body.append(select);
+      let choice = null;
+      foot.append(ui.components.toolbar(ui.components.button(verify, {kind:'primary', onClick:() => {
+        choice = choices[Number(select.value)];
+        dialog.close();
+      }})));
+      dialog.addEventListener('close', () => { back.remove(); resolve(choice); }, {once:true});
+      open();
+    });
+  }
+
   async function openSession(session) {
     const source = {sessionId:session.id, workspaceId:session.workspaceId};
     const before = currentSession();
@@ -42,21 +79,22 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
       }), {fallback:'session.switchFailed', validate:apiAcknowledged});
       closeNav();
     } catch (error) {
-      if (error.status !== 404 || (!canRecoverDraft(source) && !canResolveSteer(source))) return status('error', error.message);
-      const unresolvedSteer = canResolveSteer(source);
-      const hint = unresolvedSteer ? t('draft.recoverSteerHint') + '\n' + t('draft.recoverHint') : t('draft.recoverHint');
-      if (!await ui.confirm(t('draft.expired'), hint, t('draft.recover'))) return;
-      if (workspace?.id !== source.workspaceId || currentSession() !== before) return;
-      if (unresolvedSteer && canResolveSteer(source)) resolveUncertainSteer(source);
-      if (!canRecoverDraft(source)) return;
+      if (error.status !== 404) return status('error', error.message);
+      if (recoveringDraft) return;
+      const choices = recoverableDrafts(source);
+      if (!choices.length) return status('error', error.message);
+      recoveringDraft = true;
       try {
+        const choice = await chooseDraft(choices);
+        if (!choice || currentWorkspaceId() !== source.workspaceId || currentSession() !== before) return;
         const target = await createSession(source.workspaceId);
-        if (target.sessionId !== currentSession() || !recoverDraft(source, target)) {
+        if (target.sessionId !== currentSession() || !recoverDraft(source, target, choice)) {
           return status('warning', t('draft.notMoved'));
         }
         closeNav();
         await refreshSessions();
       } catch (failure) { status('error', failure.message); }
+      finally { recoveringDraft = false; }
     }
   }
 

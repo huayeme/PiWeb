@@ -28,12 +28,12 @@ export function createPanelBindings({findSession, selected, idleSelection, isCur
     return {sessionId,cwd,sequence};
   }
 
-  function bind(panel, record, {onlyIfAbsent = false} = {}) {
+  function bind(panel, record, {onlyIfAbsent = false, forkReceipt = null} = {}) {
     if (!panel) return;
     if (!isCurrent(record)) throw new Error(t('error.bindStaleSession'));
     if (onlyIfAbsent && records.has(panel)) return touch(panel);
     const {sessionId,cwd,sequence} = sessionContextOf(record);
-    records.set(panel, {sessionId,cwd,sequence,lastSeen:now()});
+    records.set(panel, {sessionId,cwd,sequence,lastSeen:now(),forkReceipt});
   }
 
   function read(panel) {
@@ -42,5 +42,9 @@ export function createPanelBindings({findSession, selected, idleSelection, isCur
       Object.freeze({sessionId:row.sessionId,cwd:row.cwd,sequence:row.sequence,streaming:false});
   }
 
-  return {records, binding, current, touch, remember, bind, read};
+  function forget(panel, expected) {
+    if (records.get(panel) === expected) records.delete(panel);
+  }
+
+  return {records, binding, current, touch, remember, bind, read, forget};
 }

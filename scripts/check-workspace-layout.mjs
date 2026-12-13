@@ -767,7 +767,6 @@ async function checkChatPaging(t, viewport) {
     const api = {
       '/api/dirs':{dirs:[{id:'workspace',dir:'/workspace',label:'Workspace',current:true,sessions:[]}],suggestions:[]},
       '/api/models':{models:[],current:base.model,currentProvider:base.modelProvider},
-      '/api/targets':{sessionId:base.sessionId,messages:snapshot.messages},
       '/api/commands':{commands:[]},
     };
     if (path.startsWith('/api/')) return route.fulfill({json:api[path] || {}});

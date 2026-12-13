@@ -6,7 +6,7 @@ import {createSessionRegistry} from '../features/chat/session-registry.mjs';
 
 const cwd = '/fixture', grace = 10 * 60_000;
 
-function fixture({canReopen, onShutdown, beforeBuild, beforeFind, allowsWorkspace} = {}) {
+function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFind, allowsWorkspace, modelsQuery, stateQuery, archived = async () => false} = {}) {
   let time = 0;
   const disposed = [], closed = [], shutdowns = [], errors = [], aborts = [], managers = new Map(), agents = new Map();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
@@ -20,7 +20,7 @@ function fixture({canReopen, onShutdown, beforeBuild, beforeFind, allowsWorkspac
       },
       open:({id}) => managers.get(id),
     },
-    archived:async () => false, commandModels:{match:() => null}, onRecoveryError:error => errors.push(error),
+    archived, modelsQuery, stateQuery, commandModels:{match:() => null}, onRecoveryError:error => errors.push(error),
     async buildSession(manager) {
       const id = manager.getSessionId();
       await beforeBuild?.(id);
@@ -31,6 +31,7 @@ function fixture({canReopen, onShutdown, beforeBuild, beforeFind, allowsWorkspac
         async shutdownExtensions() { shutdowns.push(id); await onShutdown?.(id); closed.push(id); },
         dispose:() => { assert.ok(shutdowns.includes(id)); disposed.push(id); },
         async prompt(input) { started.resolve(); await finish.promise; manager.messages.push(input); }};
+      initializeAgent?.(agent);
       agents.set(id, agent);
       return agent;
     },
@@ -58,19 +59,69 @@ function fixture({canReopen, onShutdown, beforeBuild, beforeFind, allowsWorkspac
   return {registry, sessions, add, seed, openSession, open, request, advance, disposed, closed, errors, aborts, started, finish};
 }
 
-test('extension-only output remains discoverable after a runtime is reclaimed', async () => {
+test('startup extension output is discoverable before and after runtime reclamation', async () => {
   const f = fixture({canReopen:canReopenSession});
   const manager = f.seed('extension');
   manager.getSessionFile = () => null;
-  manager.getEntries = () => [{type:'custom_message', display:true, content:'Ready'}];
-  const first = await f.openSession('extension');
-  first.emit({type:'message_end', message:{role:'custom', display:true, content:'Ready'}});
+  manager.getEntries = manager.getBranch = () => [{type:'custom_message', display:true, content:'Ready'}];
+  await f.openSession('extension');
+  assert.deepEqual(f.sessions.drafts(cwd).map(item => item.id), ['extension']);
   await f.advance(grace);
   assert.deepEqual(f.disposed, ['extension']);
   assert.deepEqual(f.sessions.drafts(cwd).map(item => item.id), ['extension']);
   const next = await f.openSession('extension');
   assert.equal(next.sessionManager, manager);
   assert.deepEqual(f.sessions.drafts(cwd).map(item => item.id), ['extension']);
+  await f.registry.shutdown();
+});
+
+test('a runtime published during extension startup exposes the active run to state and stop requests', async () => {
+  const idle = Promise.withResolvers();
+  let stops = 0;
+  const f = fixture({
+    stateQuery:{archived:async () => false, sessionEntryToContextMessages:() => []},
+    initializeAgent(agent) {
+      Object.assign(agent, {
+        isIdle:false, runActive:true, waitForIdle:() => idle.promise,
+        async abort() {
+          stops++;
+          agent.isIdle = true;
+          agent.runActive = false;
+          agent.emit({type:'agent_settled'});
+          idle.resolve();
+        },
+      });
+    },
+  });
+  f.seed('A').getBranch = () => [];
+  let runId;
+  await f.request('tab', 'A', async () => {
+    const snapshot = await f.sessions.readState({});
+    assert.equal(snapshot.streaming, true);
+    assert.ok(snapshot.runId);
+    runId = snapshot.runId;
+  });
+  await f.advance(grace);
+  assert.deepEqual(f.disposed, []);
+  await f.request('tab', 'A', () => f.sessions.abortRequest(runId), 'POST');
+  assert.equal(stops, 1);
+  assert.equal(f.sessions.status('A').streaming, false);
+  await f.registry.shutdown();
+});
+
+test('a failed startup snapshot leaves no disposed runtime in the live registry', async () => {
+  let first;
+  const f = fixture({initializeAgent(agent) {
+    if (first) return;
+    first = agent;
+    agent.runActive = true;
+    Object.defineProperty(agent, 'liveAssistant', {get() { throw new Error('snapshot unavailable'); }});
+  }});
+  await assert.rejects(f.add('A'), /snapshot unavailable/);
+  assert.equal(first.emit, null);
+  assert.equal(f.sessions.status('A'), null);
+  assert.deepEqual(f.disposed, ['A']);
+  assert.notEqual(await f.openSession('A'), first);
   await f.registry.shutdown();
 });
 
@@ -242,6 +293,84 @@ test('a configuration update during opening retires the unpublished runtime and 
   assert.equal(f.registry.metrics().liveSessions, 1);
   await f.registry.shutdown();
 });
+
+test('a model lookup cannot apply after its tab switched away and back', async () => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const f = fixture({modelsQuery:{available:async () => {
+    entered.resolve();
+    await release.promise;
+    return [{id:'next', provider:'fixture'}];
+  }}});
+  const agent = await f.add('A');
+  await f.add('B');
+  const writes = [];
+  agent.setModel = model => { writes.push(model.id); agent.model = model; };
+  const configure = panel => f.request(panel, 'A', () => f.sessions.configureRequest({
+    kind:'model', value:'next', match:(_, models) => models[0],
+  }), 'POST');
+  const pending = configure('tab');
+  await entered.promise;
+  await f.request('tab', 'A', () => f.sessions.selectSession('B', cwd), 'POST');
+  await f.request('tab', 'B', () => f.sessions.selectSession('A', cwd), 'POST');
+  release.resolve();
+  await assert.rejects(pending, {status:409});
+  assert.deepEqual(writes, []);
+  assert.equal(f.sessions.status('A').busy, false);
+  assert.equal(await configure('tab'), true);
+  assert.deepEqual(writes, ['next']);
+  await f.registry.shutdown();
+});
+
+test('a model change already submitted to Pi still notifies the original session after switching', async () => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const model = {provider:'fixture', id:'next'};
+  const f = fixture({modelsQuery:{available:async () => [model]}});
+  const agent = await f.add('A');
+  await f.add('B');
+  await f.request('observer', 'A');
+  const changes = [];
+  const disconnect = f.sessions.subscribe({write(line) {
+    const event = JSON.parse(line.slice(6));
+    if (event.kind === 'model') changes.push([event.sessionId, event.selectedModel.id]);
+  }}, 'observer');
+  agent.setModel = async value => {
+    entered.resolve();
+    await release.promise;
+    agent.model = value;
+  };
+  const pending = f.request('tab', 'A', () => f.sessions.configureRequest({
+    kind:'model', value:model.id, match:(_, models) => models[0],
+  }), 'POST');
+  await entered.promise;
+  await f.request('tab', 'A', () => f.sessions.selectSession('B', cwd), 'POST');
+  release.resolve();
+  assert.equal(await pending, true);
+  assert.equal(f.sessions.currentSessionId('tab'), 'B');
+  assert.deepEqual(changes, [['A', 'next']]);
+  disconnect();
+  await f.registry.shutdown();
+});
+
+for (const kind of ['thinking', 'extension']) {
+  test(kind + ' checks the original panel after an asynchronous archive lookup', async () => {
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const f = fixture({archived:async () => { entered.resolve(); await release.promise; return false; }});
+    const agent = await f.add('A');
+    await f.add('B');
+    agent.getAvailableThinkingLevels = () => ['high'];
+    agent.setThinkingLevel = agent.executeExtensionCommand = () => assert.fail('stale command');
+    const pending = f.request('tab', 'A', () => {
+      const operations = f.sessions.commandOperations();
+      return kind === 'thinking' ? operations.applySetting(kind, 'high') : operations.executeExtensionCommand('demo', '');
+    }, 'POST');
+    await entered.promise;
+    await f.request('tab', 'A', () => f.sessions.selectSession('B', cwd), 'POST');
+    release.resolve();
+    await assert.rejects(pending, {status:409});
+    assert.equal(f.sessions.status('A').busy, false);
+    await f.registry.shutdown();
+  });
+}
 
 test('a removed workspace cannot be reached through a live or dormant session', async () => {
   let allowed = true;

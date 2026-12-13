@@ -122,6 +122,55 @@ test('model changes made by a Pi extension reach the Web session subscriber', as
   } finally { session.dispose(); }
 });
 
+test('extension thinking changes are observed at startup and in an active Web subscription', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-extension-thinking-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const modelsPath = join(dir, 'models.json');
+  await writeFile(modelsPath, JSON.stringify({providers:{fixture:{
+    api:'openai-completions', baseUrl:'http://127.0.0.1:5599/v1', apiKey:'fixture-key',
+    models:[{id:'think', reasoning:true}],
+  }}}));
+  const pi = createPiAdapter();
+  const runtime = await pi.ModelRuntime.create({authPath:join(dir, 'auth.json'), modelsPath});
+  const loader = pi.createResourceLoader({
+    cwd:dir, agentDir:dir,
+    extensionFactories:[extension => {
+      extension.on('session_start', () => extension.setThinkingLevel('high'));
+      extension.registerCommand('thinking-fixture', {
+        description:'Set thinking level',
+        handler:level => extension.setThinkingLevel(level),
+      });
+    }],
+  });
+  await loader.reload();
+  const manager = pi.SessionManager.create(dir, join(dir, 'sessions'));
+  const model = runtime.getModel('fixture', 'think');
+  const {session} = await pi.createAgentSession({
+    cwd:dir, modelRuntime:runtime, resourceLoader:loader, model, thinkingLevel:'off', sessionManager:manager,
+  });
+  try {
+    assert.equal(session.thinkingLevel, 'high');
+    assert.equal(pi.readDraftPreferences(manager).thinking, 'high');
+    const changes = [];
+    const unsubscribe = session.subscribe(event => {
+      if (event.type === 'web_thinking_changed') changes.push(session.thinkingLevel);
+    });
+    session.setThinkingLevel('medium', {persist:false});
+    assert.deepEqual(changes, []);
+    assert.equal(await session.executeExtensionCommand('thinking-fixture', 'low'), true);
+    assert.deepEqual(changes, ['low']);
+    const preferences = pi.readDraftPreferences(manager);
+    assert.equal(preferences.thinking, 'low');
+    unsubscribe();
+
+    const draft = pi.SessionManager.create(dir, join(dir, 'sessions'));
+    pi.restoreDraftPreferences(draft, preferences);
+    const restored = await pi.createAgentSession({cwd:dir, agentDir:dir, modelRuntime:runtime, model, sessionManager:draft});
+    try { assert.equal(restored.session.thinkingLevel, 'low'); }
+    finally { restored.session.dispose(); }
+  } finally { session.dispose(); }
+});
+
 test('web command list includes web actions and omits terminal-only commands', () => {
   const commands = createSessionCommands({fallbackCwd:() => '/'}).commands(null);
   assert.equal(commands.find(command => command.name === 'model').argumentHint, '<provider/model>');

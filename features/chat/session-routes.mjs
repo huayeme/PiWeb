@@ -12,7 +12,10 @@ function planPrompt(body) {
     .filter(image => image && typeof image.data === 'string' && /^image\//.test(String(image.mimeType || '')))
     .map(({data, mimeType}) => ({type:'image', data, mimeType}));
   if (!text.trim() && !images.length) fail(t('error.emptyMessage'), 400);
-  return {text, images, extension:false};
+  // The browser records this before composing references and attachments into the text.
+  const plainText = body.plainText === true && typeof body.message === 'string' &&
+    (body.images == null || (Array.isArray(body.images) && !body.images.length));
+  return {text, images, extension:false, plainText};
 }
 
 export function createSessionRoutes({tasks, host, archived, emit, onError = _error => {}, onChanged = _record => {}, rememberFailure}) {

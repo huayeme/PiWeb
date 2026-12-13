@@ -158,7 +158,6 @@ sessionRegistry = createSessionRegistry({
     available: async session => (session?.modelRuntime ?? await providerAuth.runtime()).getAvailable(),
     nameFor: async id => (isManagedProvider(id) ? (await providerAuth.runtime()).getProvider(id)?.name : undefined),
   },
-  targetsQuery: { sessionEntryToContextMessages },
   stateQuery: {
     sessionEntryToContextMessages,
     archived: isArchivedSession,

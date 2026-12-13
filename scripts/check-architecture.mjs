@@ -31,7 +31,7 @@ const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"
 // Leaf modules have no feature dependencies unless a collaboration is listed here.
 const chatImports = new Map([
   ['session-registry', [
-    'transcript', 'session-fork', 'session-routes', 'state-query', 'targets-query', 'session-models',
+    'transcript', 'session-fork', 'session-routes', 'state-query', 'session-models',
     'session-actions', 'reply-timing', 'chat-tasks', 'session-events', 'session-command-operations',
     'session-attachments', 'session-files', 'runtime-pool', 'session-directory', 'panel-bindings', 'panel-requests',
   ]],
@@ -40,9 +40,8 @@ const chatImports = new Map([
   ['session-command-operations', ['session-commands', 'session-models']],
   ['session-routes', ['session-models', 'prompt-receipts']],
   ['state-query', ['transcript', 'reply-timing', 'history-page', 'session-models']],
-  ['targets-query', ['transcript']],
   ['runtime-pool', ['session-files', 'session-lifecycle']],
-  ['session-directory', ['session-files']],
+  ['session-directory', ['session-files', 'transcript']],
   ['panel-requests', ['session-files', 'panel-bindings']],
   ['session-events', ['session-models']],
 ].map(([name, deps]) => ['features/chat/' + name + '.mjs', new Set(deps.map(dep => path.posix.join('features/chat', dep + '.mjs')))]));

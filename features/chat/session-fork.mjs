@@ -29,11 +29,23 @@ function forkBase(manager) {
   return String(text || '').replace(/\s+/g, ' ').trim();
 }
 
+function forkDraft(content) {
+  return {
+    text:typeof content === 'string' ? content : content.filter(part => part.type === 'text').map(part => part.text).join('\n'),
+    images:Array.isArray(content) ? content.filter(part => part.type === 'image').map(({data,mimeType}) => ({data,mimeType})) : [],
+  };
+}
+
+export function readForkDraft(manager, entryId) {
+  const entry = manager.getEntries().find(entry => entry.id === entryId);
+  return entry?.type === 'message' && entry.message.role === 'user' ? forkDraft(entry.message.content) : null;
+}
+
 export function createSessionFork({tasks, host, managers, directory, archived, existingNames,
   canAutoRegenerate = (_manager, _entryId) => false, onError = _error => {}}) {
   const fail = (key, status) => { throw Object.assign(new Error(t(key)), {status}); };
 
-  async function fork(record, load) {
+  async function fork(record, load, operationId = null) {
     const assertLive = () => {
       try { host.assertLive(record); }
       catch (error) { error.status ??= 409; throw error; }
@@ -92,17 +104,19 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       }
       if (sessionId === source.getSessionId()) fail('error.sessionInvalid', 409);
       releaseReservation = host.reserve(sessionId);
+      const receipt = operationId ? {
+        operationId, sourceSessionId:input.sessionId, sourceEntryId:isUser ? entry.id : null,
+      } : null;
       const selected = await host.publishBranch(manager, cwd, releaseReservation, agent => {
         check();
         agent.setSessionName(name);
-      });
+      }, receipt);
       if (!selected) fail('error.sessionInvalid', 409);
       published = true;
       return {
         ok:true, sessionId,
         ...(regenerate ? {autoRegenerate} : {}),
-        text: typeof content === 'string' ? content : content.filter(c => c.type === 'text').map(c => c.text).join('\n'),
-        images: Array.isArray(content) ? content.filter(c => c.type === 'image').map(({data,mimeType}) => ({data,mimeType})) : [],
+        ...forkDraft(content),
       };
     } finally {
       try {

@@ -98,6 +98,53 @@ function steeringFixture(options = {}) {
   });
 }
 
+test('a run started during extension initialization has a stop target and keeps its identity at agent_start', async () => {
+  const {tasks, selected, events} = fixture();
+  const idle = Promise.withResolvers();
+  let aborted = false;
+  Object.assign(selected.session, {
+    runActive:true, canSteer:false, waitForIdle:() => idle.promise,
+    liveAssistant:message('assistant', text('Startup output')),
+    async abort() { aborted = true; },
+  });
+  tasks.resume(selected);
+  const {runId} = selected;
+  assert.ok(runId);
+  assert.equal(tasks.busy(selected), true);
+  assert.equal(selected.canSteer, false);
+  assert.equal(selected.liveMessage.content[0].text, 'Startup output');
+  selected.session.canSteer = true;
+  tasks.agentEvent(selected, {type:'agent_start'});
+  assert.equal(selected.runId, runId);
+  assert.equal(selected.canSteer, true);
+  await tasks.stop(selected);
+  assert.equal(aborted, true);
+  assert.equal(selected.canSteer, false);
+
+  tasks.agentEvent(selected, {type:'agent_settled'});
+  tasks.agentEvent(selected, {type:'agent_start'});
+  const next = selected.runId;
+  assert.notEqual(next, runId);
+  selected.session.runActive = false;
+  idle.resolve();
+  await idle.promise;
+  assert.equal(selected.runId, next);
+  assert.deepEqual(events.filter(event => event.kind === 'streaming').map(event => event.runId), [runId, null, next]);
+});
+
+test('a recovered startup run clears when native preparation never emits agent_settled', async () => {
+  const {tasks, selected, done} = fixture();
+  const idle = Promise.withResolvers();
+  Object.assign(selected.session, {runActive:true, waitForIdle:() => idle.promise});
+  tasks.resume(selected);
+  assert.equal(selected.streaming, true);
+  selected.session.runActive = false;
+  idle.resolve();
+  await done.promise;
+  assert.equal(selected.runId, null);
+  assert.equal(tasks.busy(selected), false);
+});
+
 test('duplicates of one steering request share the native admission and correlate the saved object', async () => {
   const f = steeringFixture();
   const original = {requestId:'original-prompt-fixture', message:'The same user text'};

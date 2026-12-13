@@ -10,6 +10,7 @@ import { apiAcknowledged, apiNetworkError, expectApiJson, readApiJson } from './
  * @property {number} timestamp
  * @property {'sending'|'received'|'accepted'|'handled'|'failed'|'unknown'} state
  * @property {boolean} [extension]
+ * @property {boolean} [plainText]
  * @property {boolean} [steer]
  * @property {string} [runId]
  * @property {string} [error]
@@ -97,6 +98,30 @@ export const PiChatOutbox = {
       return true;
     }
 
+    function recoveryState(item) {
+      if (item.steer || active.get(sessionKey(item.sessionId, item.workspaceId)) === item) return null;
+      if (!item.text.trim() && !item.images.length) return null;
+      if (item.state === 'failed') return 'failed';
+      return item.state === 'unknown' || item.state === 'received' ? 'unknown' : null;
+    }
+
+    function recoverable({sessionId, workspaceId}) {
+      return [...items.values()].flatMap(item => {
+        if (item.sessionId !== sessionId || item.workspaceId !== workspaceId) return [];
+        const state = recoveryState(item);
+        return state ? [{kind:'delivery', requestId:item.id, text:item.text, timestamp:item.timestamp, state}] : [];
+      }).sort((a,b) => b.timestamp - a.timestamp);
+    }
+
+    function recover({sessionId, workspaceId}, {requestId, state}, restore) {
+      const key = keyFor(requestId, sessionId, workspaceId);
+      const item = items.get(key);
+      if (!item || !state || recoveryState(item) !== state || !restore(item)) return false;
+      items.delete(key);
+      save();
+      return true;
+    }
+
     async function deliver(item) {
       const {id, sessionId, workspaceId} = item;
       const key = keyFor(id, sessionId, workspaceId);
@@ -108,7 +133,7 @@ export const PiChatOutbox = {
       const headers = {'content-type':'application/json', 'x-session-id':sessionId};
       const body = item.steer
         ? {message:item.text, steer:true, runId:item.runId, sessionId, requestId:id}
-        : {message:item.text, images:item.images, extension:item.extension, sessionId, requestId:id};
+        : {message:item.text, images:item.images, extension:item.extension, plainText:item.plainText, sessionId, requestId:id};
       try {
         const response = await request('/api/prompt', {
           method:'POST', headers, signal:timeout(), body:JSON.stringify(body),
@@ -146,6 +171,7 @@ export const PiChatOutbox = {
       unknown(item) { if (item.state === 'received') update(item, 'unknown'); },
       receive,
       canAbandonSteer, abandonSteer,
+      recoverable, recover,
       forget(id, sessionId, workspaceId) { items.delete(keyFor(id, sessionId, workspaceId)); save(); },
       deliver,
     });

@@ -12,6 +12,19 @@ const selectedModels = new WeakMap();
 const draftThinking = new WeakMap();
 const commandPrompts = new WeakMap();
 const sessionModelObservers = new WeakMap();
+const nativeSessionState = new WeakMap();
+
+function trackNativeSession(instance) {
+  const state = {acceptsSteering:false, settingThinking:false};
+  nativeSessionState.set(instance, state);
+  // Extensions can change settings or start a run during session_start.
+  instance.subscribe(event => {
+    if (event.type === 'agent_start') state.acceptsSteering = true;
+    else if (event.type === 'agent_end' || event.type === 'agent_settled') state.acceptsSteering = false;
+    else if (event.type === 'thinking_level_changed') draftThinking.set(instance.sessionManager, event.level);
+  });
+}
+
 function selectedModel(manager) {
   const count = manager.getEntryCount?.();
   const leaf = manager.getLeafId();
@@ -100,13 +113,17 @@ async function prompt(instance, text, options, commandName) {
 
 const sessions = createPort(instance => ({
   ...methods(instance, [
-    'abort', 'setSessionName',
+    'abort', 'setSessionName', 'waitForIdle',
   ], [
     'dispose', 'abortCompaction',
     'getAvailableThinkingLevels', 'getLastAssistantText', 'getSessionStats', 'getContextUsage',
   ]),
   subscribe(listener) {
     const unsubscribe = instance.subscribe(event => {
+      if (event.type === 'thinking_level_changed') {
+        if (!nativeSessionState.get(instance).settingThinking) listener({type:'web_thinking_changed'});
+        return;
+      }
       const role = event.message?.role;
       if (role === 'user' && event.type !== 'message_end') return;
       if (event.type !== 'message_end' || !['user', 'assistant'].includes(role)) {
@@ -136,7 +153,12 @@ const sessions = createPort(instance => ({
   get unavailableModel() { return unavailableModel(instance); },
   get thinkingLevel() { return instance.thinkingLevel; },
   get isIdle() { return instance.isIdle; },
-  get canSteer() { return !!canSteer(instance); },
+  get runActive() { return instance.isStreaming; },
+  get liveAssistant() {
+    const message = instance.agent.state.streamingMessage;
+    return message?.role === 'assistant' ? message : null;
+  },
+  get canSteer() { return nativeSessionState.get(instance).acceptsSteering && !!canSteer(instance); },
   steer: (text, options) => steer(instance, text, options),
   removeSteering: owned => removeSteering(instance, owned),
   async setModel(model, options) {
@@ -147,8 +169,12 @@ const sessions = createPort(instance => ({
     }
   },
   setThinkingLevel(level, options) {
-    instance.setThinkingLevel(level, options);
-    draftThinking.set(instance.sessionManager, instance.thinkingLevel);
+    const state = nativeSessionState.get(instance);
+    state.settingThinking = true;
+    try {
+      instance.setThinkingLevel(level, options);
+      draftThinking.set(instance.sessionManager, instance.thinkingLevel);
+    } finally { state.settingThinking = false; }
   },
   hasExtensionCommand: text => !!getExtensionCommand(instance, text),
   prompt(text, {extensionOnly = false, ...options} = {}) {
@@ -205,6 +231,7 @@ export function createPiAdapter(health = createModuleHealth()) {
         resourceLoader: loader,
       });
       try {
+        trackNativeSession(session);
         if (loader) await session.bindExtensions({
           mode: 'rpc',
           commandContextActions: {
@@ -228,7 +255,11 @@ export function createPiAdapter(health = createModuleHealth()) {
           if (model) await session.setModel(model, { persist:false });
         }
       } catch (error) {
-        session.dispose();
+        try {
+          try {
+            if (session.isStreaming) await session.abort();
+          } finally { session.dispose(); }
+        } catch (cleanupError) { health.recordTransient('piExtensions', cleanupError); }
         throw error;
       }
       resources.reportLoaded(loader);

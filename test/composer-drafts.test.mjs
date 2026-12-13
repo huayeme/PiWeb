@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createComposerDrafts, steeringText } from '../public/chat/composer-drafts.js';
+import { createComposerDrafts, isPlainTextDraft, steeringText } from '../public/chat/composer-drafts.js';
+import { createComposerRecovery } from '../public/chat/composer-recovery.js';
 import { PiChatOutbox } from '../public/core/chat-outbox.js';
 
 const target = {sessionId:'session', workspaceId:'workspace'};
@@ -150,6 +151,90 @@ test('supplemental instructions accept only plain text', () => {
   assert.equal(steeringText({...plain, quote:{text:'quoted'}}), null);
   assert.equal(steeringText({...plain, mentions:[{name:'notes'}]}), null);
   assert.equal(steeringText({...plain, attachments:[{kind:'file'}]}), null);
+});
+
+test('ordinary text keeps its provenance when attachment references are folded into the request', () => {
+  const plain = {text:'Read this.', quote:null, mentions:[], attachments:[], incomplete:false, preparedText:false};
+  assert.equal(isPlainTextDraft(plain), true);
+  for (const patch of [
+    {text:'/summary'}, {quote:{text:'quoted'}}, {mentions:[{name:'notes'}]},
+    {attachments:[{kind:'file', path:'/uploads/table.xlsx'}]}, {attachments:[{kind:'image'}]},
+    {incomplete:true}, {preparedText:true},
+  ]) assert.equal(isPlainTextDraft({...plain, ...patch}), false);
+  assert.equal(isPlainTextDraft({...plain, preparedText:true}, true), true);
+
+  const storage = tabStorage();
+  const {preparedText:_, ...legacy} = plain;
+  storage.setItem('drafts', JSON.stringify([{id:target.sessionId, workspaceId:target.workspaceId, ...legacy}]));
+  const resumed = createComposerDrafts({key:'drafts', storage}).read(target);
+  assert.equal(isPlainTextDraft(resumed), false);
+});
+
+test('incomplete attachment notices do not keep an empty row in the draft list', () => {
+  const options = {key:'drafts', storage:tabStorage()};
+  const original = createComposerDrafts(options);
+  original.update(target, {attachments:[{kind:'file', state:'preparing'}]});
+  original.update(otherSession, {text:'partial input', incomplete:true});
+  original.flush();
+
+  const restored = createComposerDrafts(options);
+  assert.deepEqual(restored.list(target.workspaceId).map(item => item.id), [otherSession.sessionId]);
+  assert.equal(restored.warnIncomplete(target), true);
+  assert.equal(restored.warnIncomplete(target), false);
+  restored.updateText(otherSession, '');
+  restored.flush();
+  assert.deepEqual(createComposerDrafts(options).list(target.workspaceId), []);
+});
+
+test('expired conversations recover one draft or outbox message at a time without resending', () => {
+  const storage = tabStorage();
+  const options = {key:'drafts', storage};
+  const drafts = createComposerDrafts(options);
+  const outbox = PiChatOutbox.create({storage, storageKey:'outbox', request:assert.fail});
+  const recovery = createComposerRecovery({drafts, delivery:outbox});
+  const item = {id:'failed', ...target, text:'Read file\n/uploads/table.xlsx', images:[], state:'failed', timestamp:1};
+  const uncertain = {...item, id:'unknown', text:'A second question', state:'unknown', timestamp:2,
+    missingImages:1, images:[{data:'abc', mimeType:'image/png'}]};
+  outbox.track(item);
+  outbox.track(uncertain);
+  outbox.track({...item, ...otherWorkspace, id:'other-workspace'});
+  outbox.track({...item, id:'pending', state:'sending'});
+  drafts.updateText(target, 'Unsent text');
+  const choices = recovery.choices(target);
+  assert.deepEqual(choices.map(choice => choice.state), ['unsent', 'unknown', 'failed']);
+
+  drafts.updateText(otherSession, 'Keep the newer input');
+  assert.equal(recovery.move(target, otherSession, choices[1]), false);
+  assert.equal(recovery.move(target, otherWorkspace, choices[1]), false);
+  assert.equal(drafts.read(otherSession).text, 'Keep the newer input');
+  assert.equal(outbox.get(uncertain.id, target.sessionId, target.workspaceId), uncertain);
+
+  drafts.discard(otherSession);
+  assert.equal(recovery.move(target, otherSession, choices[1]), true);
+  const restored = createComposerDrafts(options).read(otherSession);
+  assert.equal(restored.text, uncertain.text);
+  assert.equal(restored.attachments[0].data, 'abc');
+  assert.equal(restored.incomplete, true);
+  assert.equal(restored.preparedText, true);
+  assert.equal(outbox.get(uncertain.id, target.sessionId, target.workspaceId), undefined);
+  assert.equal(outbox.receive({requestId:uncertain.id, status:'accepted'}, target.sessionId, target.workspaceId), false);
+  assert.equal(outbox.get(item.id, target.sessionId, target.workspaceId), item);
+  assert.equal(drafts.read(target).text, 'Unsent text');
+
+  outbox.receive({requestId:item.id, status:'accepted'}, target.sessionId, target.workspaceId);
+  assert.equal(recovery.move(target, {...target, sessionId:'third-session'}, choices[2]), false);
+  assert.equal(recovery.move(target, {...target, sessionId:'third-session'}, choices[0]), true);
+});
+
+test('outbox recovery keeps the source when the destination cannot be saved', () => {
+  const drafts = createComposerDrafts({key:'drafts', storage:tabStorage(() => true)});
+  const outbox = PiChatOutbox.create({request:assert.fail});
+  const recovery = createComposerRecovery({drafts, delivery:outbox});
+  const item = {id:'failed', ...target, text:'Still available', images:[], state:'failed', timestamp:1};
+  outbox.track(item);
+  assert.equal(recovery.move(target, otherSession, recovery.choices(target)[0]), false);
+  assert.equal(outbox.get(item.id, target.sessionId, target.workspaceId), item);
+  assert.equal(drafts.read(otherSession).text, '');
 });
 
 test('steer receipt keeps the draft until Pi confirms and does not overwrite newer typing', async () => {

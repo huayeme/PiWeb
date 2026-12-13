@@ -43,6 +43,20 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
     return record;
   }
 
+  function resume(record) {
+    const {session} = record;
+    const value = state(record);
+    if (!session.runActive || value.agentRun) return;
+    const resumedRun = {id:randomUUID(), stopped:false, acceptsSteering:!!session.canSteer};
+    value.agentRun = resumedRun;
+    value.liveMessage = session.liveAssistant ?? null;
+    publishRun(record);
+    // Preparation can fail before Pi emits any agent events.
+    void session.waitForIdle?.().then(() => {
+      if (value.agentRun === resumedRun && !session.runActive) agentEvent(record, {type:'agent_settled'});
+    }).catch(onError);
+  }
+
   function busy(record) {
     const {lease, agentRun} = state(record);
     return !!(lease || agentRun) || record.session.isIdle === false;
@@ -147,6 +161,7 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
       if (value.agentRun) value.agentRun.acceptsSteering = false;
     } else if (event.type === 'agent_settled') {
       value.agentRun = null;
+      value.liveMessage = null;
       clearSteering(record, true);
     } else return;
     publishRun(record);
@@ -170,7 +185,7 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
   }
 
   return Object.freeze({
-    attach, busy, begin, beginPrompt, cancelled, assertPermit, claim, prompt,
+    attach, resume, busy, begin, beginPrompt, cancelled, assertPermit, claim, prompt,
     steerRun, steer, userPersisted, live, agentEvent, stop,
   });
 }

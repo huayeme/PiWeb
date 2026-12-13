@@ -45,9 +45,9 @@ test('regenerating an answer forks before the last question and only resends ver
   assert.equal(target, 'first-answer');
   assert.equal(tasks.busy(record), false);
 
-  function recordInput(text, content, result = 'started') {
+  function recordInput(text, content, {plainText = true, result = 'started'} = {}) {
     entries[1].message.content = content;
-    const delivery = receipts.begin(record, 'web-request', {text, images:[], extension:false});
+    const delivery = receipts.begin(record, 'web-request', {text, images:[], extension:false, plainText});
     receipts.preflight(record, delivery, result);
     receipts.userPersisted(record, entries[1]);
     receipts.settle(record, delivery);
@@ -56,13 +56,22 @@ test('regenerating an answer forks before the last question and only resends ver
   recordInput('/summarize docs', [{type:'text', text:'Expanded summarize prompt'}]);
   assert.equal((await regenerate('answer')).autoRegenerate, false);
   saved.length = 0;
-  recordInput('Ask again', [{type:'text', text:'Ask again'}], 'queued');
+  recordInput('Ask again', [{type:'text', text:'Edited by an extension'}]);
+  assert.equal((await regenerate('answer')).autoRegenerate, false);
+  saved.length = 0;
+  recordInput('Ask again', [{type:'text', text:'Ask again'}], {result:'queued'});
+  assert.equal((await regenerate('answer')).autoRegenerate, false);
+  saved.length = 0;
+  const withFile = 'Read the sheet\n/uploads/table.xlsx';
+  recordInput(withFile, [{type:'text', text:withFile}], {plainText:false});
+  assert.equal((await regenerate('answer')).autoRegenerate, false);
+  saved.at(-1).data.inputUnchanged = true;
   assert.equal((await regenerate('answer')).autoRegenerate, false);
   saved.length = 0;
   recordInput('Ask again', [{type:'text', text:'Ask again'}]);
   assert.equal((await regenerate('answer')).autoRegenerate, true);
   assert.equal(saved.at(-1).customType, promptReceiptType);
-  assert.equal(saved.at(-1).data.inputUnchanged, true);
+  assert.equal(saved.at(-1).data.plainTextUnchanged, true);
   assert.equal(JSON.stringify(saved).includes('Ask again'), false);
   saved.at(-1).data.sessionId = 'a-different-session';
   assert.equal((await regenerate('answer')).autoRegenerate, false);

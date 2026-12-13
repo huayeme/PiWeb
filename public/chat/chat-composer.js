@@ -1,7 +1,8 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
-import { createComposerDrafts, steeringText } from './composer-drafts.js';
+import { createComposerDrafts, isPlainTextDraft, steeringText } from './composer-drafts.js';
 import { createComposerDelivery } from './composer-delivery.js';
+import { createComposerRecovery, readyImages } from './composer-recovery.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiInputKeyboard } from '../core/input-keyboard.js';
 import { PiChatQuote } from './chat-quote.js';
@@ -105,7 +106,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     drafts.flush();
     activeDraft = target;
     renderDraft();
-    if (currentDraft().incomplete) setStatus('warning', t('draft.incomplete'));
+    if (drafts.warnIncomplete(target)) setStatus('warning', t('draft.incomplete'));
     if (seeded && matchesDraft(seeded.target) && !seeded.focused) {
       seeded.focused = true;
       return true;
@@ -160,6 +161,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus,
     steerChanged, retainsSteer:item => drafts.read(item).steerId === item.id, onChanged:updateSteerButton,
   });
+  const recovery = createComposerRecovery({drafts, delivery});
 
   function steerChanged(item) {
     const settled = drafts.settleSteer(item);
@@ -226,9 +228,10 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     updateSteerButton();
   }
 
-  async function send() {
+  async function send({verifiedSeed = false} = {}) {
     if (session.streaming() || !canSubmit()) return false;
-    const {text:raw, quote:messageQuote, mentions:pendingMentions, attachments:items} = currentDraft();
+    const draft = currentDraft();
+    const {text:raw, quote:messageQuote, mentions:pendingMentions, attachments:items} = draft;
     let text = raw.trim();
     if (!text && !items.length && !pendingMentions.length) return false;
     const blocked = items.find(item => item.state !== 'ready')?.state;
@@ -266,7 +269,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const images = [...quoteImages, ...items.filter(item => item.kind === 'image')]
       .map(({data, mimeType}) => ({data, mimeType}));
     const target = activeDraft;
-    const item = {id:randomId(), text, images, extension, ...target, timestamp:Date.now(), state:'sending'};
+    const item = {id:randomId(), text, images, extension, plainText:isPlainTextDraft(draft, verifiedSeed),
+      ...target, timestamp:Date.now(), state:'sending'};
     delivery.track(item, () => drafts.discard(target));
     renderDraft();
     await delivery.send(item);
@@ -424,8 +428,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   function seedDraft(target, {text, images}) {
     if (drafts.read(target).modified) return;
-    const ready = (images || []).map(image => ({...image, kind:'image', name:t('att.image'), state:'ready'}));
-    if (!drafts.update(target, {text:text || '', attachments:ready})) return;
+    if (!drafts.update(target, {text:text || '', attachments:readyImages(images), preparedText:true})) return;
     seeded = {target, revision:drafts.read(target).revision, focused:false};
     drafts.flush();
   }
@@ -434,16 +437,13 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const draft = currentDraft(), seed = seeded;
     seeded = null;
     if (!autoRegenerate || !seed || !matchesDraft(target) || !matchesDraft(seed.target) ||
-        seed.revision !== draft.revision || draft.text.trimStart().startsWith('/')) return false;
-    return send();
+        seed.revision !== draft.revision || !isPlainTextDraft(draft, true)) return false;
+    return send({verifiedSeed:true});
   }
 
-  const canRecoverDraft = drafts.canRecover;
-
-  function recoverDraft(source, target) {
+  function recoverDraft(source, target, choice) {
     if (!available() || !matchesDraft(target) || target.sessionId !== session.id() ||
-      target.workspaceId !== session.workspaceId() || input.value || !canRecoverDraft(source) ||
-      !drafts.recover(source, target)) return false;
+      target.workspaceId !== session.workspaceId() || input.value || !recovery.move(source, target, choice)) return false;
     renderDraft();
     if (currentDraft().incomplete) setStatus('warning', t('draft.incomplete'));
     input.focus();
@@ -459,7 +459,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   return Object.freeze({
     closeCmds: commands.close, cancelVoice, loadCommands: commands.load, updateSteerButton,
-    seedDraft, sendSeededDraft, canRecoverDraft, recoverDraft, canResolveSteer, resolveUncertainSteer,
+    seedDraft, sendSeededDraft, recoverableDrafts:recovery.choices, recoverDraft,
     setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
     receiveUser(message) {

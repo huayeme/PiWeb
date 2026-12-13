@@ -20,12 +20,14 @@ function fixture() {
       find:id => managers.has(id) ? {id, cwd:manager.getCwd()} : null,
       open:({id}) => managers.get(id),
     },
+    managers:{create:() => SessionManager.inMemory()},
     archived, commandModels:{match:() => null},
     stateQuery:{archived, sessionEntryToContextMessages},
     async buildSession(sessionManager) {
       let listener;
       const agent = {
         sessionManager, sessionId:sessionManager.getSessionId(), model:{id:'fixture'}, dispose(){},
+        setSessionName(name) { sessionManager.appendSessionInfo(name); },
         subscribe(fn) { listener = fn; return () => { listener = null; }; },
         emit(event) { listener(event); },
         async prompt(input, options) {
@@ -157,6 +159,37 @@ test('reading the panel selection waits for its pending change and leaves other 
   assert.equal((await read).sessionId, nextId);
   assert.equal(await change, true);
   assert.equal((await sessions.readPanelSelection('unused')).sessionId, null);
+});
+
+test('the current panel binding restores only its committed fork operation', async () => {
+  const {manager, sessionId, sessions, inPanel} = fixture();
+  const image = {type:'image', data:'fixture', mimeType:'image/png'};
+  const entryId = manager.appendMessage(message('user', text('Edit this'), image));
+  const operationId = 'fixture-operation-id';
+  const reached = Promise.withResolvers(), release = Promise.withResolvers();
+  let fork;
+  await inPanel('A', sessionId, () => {});
+  const change = sessions.runRequest({method:'POST', panel:'A', requested:sessionId, switchView:true}, async () => {
+    fork = await sessions.forkRequest(async () => {
+      reached.resolve();
+      await release.promise;
+      return {sessionId, entryId};
+    }, operationId);
+  });
+  await reached.promise;
+  const recovery = sessions.readPanelSelection('A', operationId);
+  release.resolve();
+  await change;
+  assert.equal((await recovery).sessionId, fork.sessionId);
+  assert.deepEqual((await recovery).forkDraft, {
+    operationId, sourceSessionId:sessionId, text:'Edit this', images:[{data:image.data, mimeType:image.mimeType}],
+  });
+  assert.equal((await sessions.readPanelSelection('A', 'different-operation')).forkDraft, undefined);
+  await inPanel('B', fork.sessionId, () => {});
+  assert.equal((await sessions.readPanelSelection('B', operationId)).sessionId, fork.sessionId);
+  assert.equal((await sessions.readPanelSelection('B', operationId)).forkDraft, undefined);
+  await inPanel('A', fork.sessionId, () => sessions.selectSession(fork.sessionId, manager.getCwd()), 'POST');
+  assert.equal((await sessions.readPanelSelection('A', operationId)).forkDraft, undefined);
 });
 
 
