@@ -11,6 +11,7 @@ import {
 import { isEntrypoint } from '../core/instance-paths.mjs';
 import { renameSyncWithRetry } from '../core/json-store.mjs';
 import { acquirePidLock, readPidLock } from '../core/process-lock.mjs';
+import { HOST_SERVER_LOG_PREFIX } from './setup-output.mjs';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const DIR = path.dirname(THIS_FILE);
@@ -131,8 +132,7 @@ export function startServiceHost({
     stopNonceFile,
     serviceLogFile,
   } = initialConfig.paths;
-  let runtimePaths = initialConfig.paths;
-  let effectiveLogFile;
+  const effectiveLogFile = logFile === undefined ? serviceLogFile : logFile;
 
   const releaseHostLock = acquireHostLock(hostLockFile, { rootDir: root, hostScript: THIS_FILE });
   if (!releaseHostLock) {
@@ -209,6 +209,7 @@ export function startServiceHost({
     });
     child = next;
     if (usePipe) {
+      if (next.pid) logWriter.write(`\n${HOST_SERVER_LOG_PREFIX}${next.pid}\n`);
       next.stdout?.on('data', chunk => logWriter.write(chunk));
       next.stderr?.on('data', chunk => logWriter.write(chunk));
     }

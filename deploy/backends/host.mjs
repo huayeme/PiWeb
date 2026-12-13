@@ -10,6 +10,7 @@ import { writeTextFileAtomic } from '../../core/json-store.mjs';
 import { connectHostFor, waitProcessGone } from '../health.mjs';
 import { quoteWindowsArg } from '../package-release.mjs';
 import { readHostLock } from '../service-host.mjs';
+import { deploymentSetupLine, setupCodeFromHostLog } from '../setup-output.mjs';
 
 const WINDOWS_RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 
@@ -119,16 +120,6 @@ function deleteWindowsAutostart(name) {
     encoding: 'utf8',
     windowsHide: true,
   });
-}
-
-function readFirstSetupCode(logFile) {
-  try {
-    const content = fs.readFileSync(logFile, 'utf8');
-    const lines = content.split(/\r?\n/).reverse();
-    return lines.find(line => line.includes('one-time setup code')) || null;
-  } catch {
-    return null;
-  }
 }
 
 async function spawnHostProcess({ nodeExec, hostScript, rootDir, env }) {
@@ -345,7 +336,11 @@ export function createHostBackend({ autostartApi = null } = {}) {
       return { root: rootDir, mode: 'managed', active: active?.rel || null, running, pid: lock?.pid ?? null, version: lock?.appVersion ?? null };
     },
 
-    printDeploySummary({ rootDir, paths, appHost, appPort, pkgVersion, releaseId, autostart, firstInstall }) {
+    async printDeploySummary({ rootDir, paths, appHost, appPort, pkgVersion, releaseId, autostart }) {
+      const setupLine = await deploymentSetupLine({
+        host:appHost, port:appPort, dataDir:paths.dataDir,
+        readCode:pid => setupCodeFromHostLog(paths.serviceLogFile, pid),
+      });
       const autostartInfo = autostart && process.platform === 'win32'
         ? ` (autostart: ${windowsRunName(rootDir)})`
         : autostart && process.platform === 'darwin'
@@ -353,12 +348,9 @@ export function createHostBackend({ autostartApi = null } = {}) {
           : '';
       console.log(`\nPiWeb v${pkgVersion} deployed at ${rootDir} (${releaseId})`);
       console.log(`URL: http://${connectHostFor(appHost)}:${appPort}`);
+      if (setupLine) console.log(setupLine);
       console.log(`Service: persistent background host${autostartInfo}`);
       console.log(`Logs: ${paths.serviceLogFile}`);
-      if (firstInstall) {
-        const setupLine = readFirstSetupCode(paths.serviceLogFile);
-        if (setupLine) console.log(setupLine);
-      }
     },
   };
 }

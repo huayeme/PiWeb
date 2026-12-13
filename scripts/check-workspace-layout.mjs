@@ -12,6 +12,15 @@ function scriptFile(path) {
   if (/^\/shared\/[\w-]+\.js$/.test(path)) return new URL('..' + path, import.meta.url);
   if (/^\/(?:core|chat|settings)\/[\w-]+\.js$/.test(path)) return new URL(path.slice(1), publicDir);
 }
+function fulfillAsset(route, pathname) {
+  const script = scriptFile(pathname);
+  if (script) return route.fulfill({ contentType: 'text/javascript', path: fileURLToPath(script) });
+  if (/^\/css\/[\w-]+\.css$/.test(pathname)) {
+    return route.fulfill({ contentType: 'text/css', path: fileURLToPath(new URL(pathname.slice(1), publicDir)) });
+  }
+  if (pathname === '/icon.svg') return route.fulfill({ path: fileURLToPath(new URL('icon.svg', publicDir)) });
+  return route.fulfill({ status: 404 });
+}
 const html = (await readFile(new URL('index.html', publicDir), 'utf8'))
   .replace('<script type="module" src="/chat/app.js"></script>', '')
   .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
@@ -25,13 +34,7 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     const url = new URL(route.request().url());
     const { pathname } = url;
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
-    const script = scriptFile(pathname);
-    if (script) return route.fulfill({ contentType: 'text/javascript', path: fileURLToPath(script) });
-    if (/^\/css\/[\w-]+\.css$/.test(pathname)) {
-      return route.fulfill({ contentType: 'text/css', path: fileURLToPath(new URL(pathname.slice(1), publicDir)) });
-    }
-    if (pathname === '/icon.svg') return route.fulfill({ path: fileURLToPath(new URL('icon.svg', publicDir)) });
-    return route.fulfill({ status: 404 });
+    return fulfillAsset(route, pathname);
   });
   await page.goto(origin);
   await beforeData?.();
@@ -68,6 +71,37 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     document.body.classList.remove('app-booting', 'chat-loading');
   }, { cwd, workspaceId, archivedTitles, theme, starred });
 }
+
+test('setup shows the installation code hint above the form and leaves the field empty', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640}});
+  await page.route(`${origin}/**`, route => {
+    const {pathname} = new URL(route.request().url());
+    if (pathname === '/setup.html') {
+      return route.fulfill({contentType:'text/html', path:fileURLToPath(new URL('setup.html', publicDir))});
+    }
+    if (pathname === '/signet/style.css') {
+      const stylesheet = new URL('public/style.css', import.meta.resolve('node-signet'));
+      return route.fulfill({contentType:'text/css', path:fileURLToPath(stylesheet)});
+    }
+    if (pathname === '/api/me') return route.fulfill({json:{setupRequired:true}});
+    return fulfillAsset(route, pathname);
+  });
+  await page.goto(`${origin}/setup.html`);
+  const code = page.getByRole('textbox', {name:'安装码', exact:true});
+  await code.waitFor();
+  const hint = page.locator('#site-hint');
+  assert.equal(await hint.textContent(), '请在服务端终端查看安装码（15 分钟内有效）。');
+  assert.equal(await code.inputValue(), '');
+  assert.equal(await code.getAttribute('placeholder'), null);
+  assert.equal(await code.getAttribute('aria-describedby'), 'site-hint');
+  const label = page.locator('label[for="install-code"]');
+  const [hintBox, labelBox, inputBox] = await Promise.all([hint, label, code].map(element => element.boundingBox()));
+  assert.ok(hintBox && labelBox && inputBox);
+  assert.ok(hintBox.y + hintBox.height <= labelBox.y);
+  assert.ok(labelBox.y + labelBox.height <= inputBox.y);
+});
 
 test('regional feedback and notices stay readable in both themes on a narrow screen', {timeout:15000}, async t => {
   const browser = await chromium.launch();

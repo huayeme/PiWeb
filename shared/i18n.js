@@ -2,9 +2,8 @@ export const PiI18n = (() => {
   const TEXTS = {
     'zh-CN': {
       'site.install': '设置站点密码',
-      'site.installHint': '请在服务端终端查看安装码。',
-      'site.code': '一次性安装码',
-      'site.codeHint': '安装码 15 分钟内有效。',
+      'site.installHint': '请在服务端终端查看安装码（15 分钟内有效）。',
+      'site.code': '安装码',
       'site.password': '站点密码',
       'site.showPassword': '显示密码',
       'site.hidePassword': '隐藏密码',

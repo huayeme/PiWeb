@@ -261,7 +261,7 @@ export async function deployRelease({
     const pruned = await pruneOldReleases(canonicalRoot, { activeRel: releaseRel, keep: keepReleases });
 
     if (!quiet) {
-      serviceBackend.printDeploySummary({
+      await serviceBackend.printDeploySummary({
         rootDir: canonicalRoot,
         env,
         paths,
@@ -270,7 +270,6 @@ export async function deployRelease({
         pkgVersion,
         releaseId,
         autostart,
-        firstInstall,
       });
     }
 

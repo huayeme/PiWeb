@@ -22,6 +22,7 @@ export const REQUIRED_FILES = Object.freeze([
   'deploy/health.mjs',
   'deploy/package-release.mjs',
   'deploy/service-host.mjs',
+  'deploy/setup-output.mjs',
   'deploy/systemd-exec.sh',
   'deploy/backends/host.mjs',
   'deploy/backends/systemd.mjs',

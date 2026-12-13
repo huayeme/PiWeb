@@ -5,6 +5,7 @@ import path from 'node:path';
 import { readInstanceLock, rootServiceId, writeActiveRelease } from '../../core/instance-config.mjs';
 import { writeTextFileAtomic } from '../../core/json-store.mjs';
 import { connectHostFor } from '../health.mjs';
+import { deploymentSetupLine, setupCodeFromLog } from '../setup-output.mjs';
 
 const UNIT_MARKER = '# Managed by PiWeb deploy';
 
@@ -223,10 +224,24 @@ export function createSystemdBackend({ systemctlRunner = runSystemctl } = {}) {
       return { root: rootDir, mode: 'systemd', active: active?.rel || null, running, pid: lock?.pid ?? null, version: lock?.appVersion ?? null };
     },
 
-    printDeploySummary({ rootDir, env, appHost, appPort, pkgVersion, releaseId }) {
+    async printDeploySummary({ rootDir, env, paths, appHost, appPort, pkgVersion, releaseId }) {
       const unitName = systemdUnitName(rootDir);
+      const setupLine = await deploymentSetupLine({
+        host:appHost, port:appPort, dataDir:paths.dataDir,
+        readCode(pid) {
+          const result = systemctlRunner(['show', '--property=InvocationID', '--value', unitName], env);
+          const invocation = result.stdout?.trim();
+          if (result.status !== 0 || !/^[a-f0-9]{32}$/i.test(invocation)) return null;
+          const journal = spawnSync('journalctl', [
+            '--user', '--unit', unitName, '--no-pager', '--output=cat',
+            `_SYSTEMD_INVOCATION_ID=${invocation}`, `_PID=${pid}`,
+          ], {encoding:'utf8', env, timeout:2000});
+          return journal.status === 0 ? setupCodeFromLog(journal.stdout) : null;
+        },
+      });
       console.log(`\nPiWeb v${pkgVersion} deployed at ${rootDir} (${releaseId})`);
       console.log(`URL: http://${connectHostFor(appHost)}:${appPort}`);
+      if (setupLine) console.log(setupLine);
       console.log(`Service: ${unitName} (systemd --user)`);
       console.log(`Logs: journalctl --user -u ${unitName} -o cat -n 50`);
       console.log(`Nginx HTTPS template: ${rootDir}/current/deploy/nginx.conf`);
