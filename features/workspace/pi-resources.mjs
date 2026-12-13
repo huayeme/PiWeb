@@ -43,7 +43,8 @@ export function createPiResources({ file, agentDir, pi, settings, workspaceId, c
 
   const trustedForInventory = (state, cwd) => workspaceEntry(state, cwd).trust ?? pi.projectTrust(cwd, agentDir);
 
-  async function inventory(cwd) {
+  async function inventory(cwd, validate) {
+    validate();
     if (!workspaceId(cwd)) throw failure('workspace.unavailable', 404);
     const trusted = trustedForInventory(read(), cwd);
     const {resources} = await pi.listResourceInventory({cwd, agentDir, trusted});
@@ -76,7 +77,7 @@ export function createPiResources({ file, agentDir, pi, settings, workspaceId, c
   }
 
   async function listAgent(cwd, validate = () => {}) {
-    return describe(cwd, snapshot(cwd, await inventory(cwd), validate));
+    return describe(cwd, snapshot(cwd, await inventory(cwd, validate), validate));
   }
 
   async function saveAgent(cwd, body, validate = () => {}) {
@@ -88,7 +89,7 @@ export function createPiResources({ file, agentDir, pi, settings, workspaceId, c
         !['user', 'project'].includes(body.scope))) {
       throw failure('resources.invalid');
     }
-    const current = snapshot(cwd, await inventory(cwd), validate);
+    const current = snapshot(cwd, await inventory(cwd, validate), validate);
     if (kind === 'tools') {
       if (busy(undefined)) throw failure('settings.error.busy', 409);
       if (settings.saveTool(body.name, enabled)) changed(undefined);
