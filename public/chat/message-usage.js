@@ -176,7 +176,6 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
   }
 
   let total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0, calls: 0 };
-  const countedCompactions = new Set();
 
   function renderTotal() {
     // Always an entry to the usage detail, even at zero: the numbers are the point, not a reason to hide.
@@ -201,14 +200,7 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
     renderTotal();
   }
 
-  function countCompaction(record) {
-    if (!record || record.status === 'running' || countedCompactions.has(record.id)) return;
-    countedCompactions.add(record.id);
-    for (const usage of record.usages || []) bumpTotal(usage);
-  }
-
   function resetTotal() {
-    countedCompactions.clear();
     total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0, calls: 0 };
     renderTotal();
   }
@@ -236,7 +228,6 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
     bumpTotal,
     closeMetaTime,
     closePop,
-    countCompaction,
     renderReplyTimer,
     renderStats,
     renderTotal,

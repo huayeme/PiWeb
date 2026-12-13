@@ -56,7 +56,14 @@ export function piResourcesPage({ request, global = false }) {
       if (data.trustOverride !== null) choices.push(c.button(t('resources.inherit'), {
         onClick: () => void mutate({ action:'trust', value:null }),
       }));
-      rows.append(c.field(t(data.trusted ? 'resources.trusted' : 'resources.blocked'), { control:c.toolbar(...choices) }).item);
+      rows.append(c.field(t(data.trusted ? 'resources.trusted' : 'resources.blocked'), {
+        description:t(`resources.trustSource.${data.trustSource}`), control:c.toolbar(...choices),
+      }).item);
+    }
+    if (!global && data.lastLoadedAt) {
+      rows.append(c.field(t('resources.lastLoaded'), {
+        description:new Date(data.lastLoadedAt).toLocaleString(),
+      }).item);
     }
     if (!data.resources.length) rows.append(c.field(t('resources.empty')).item);
     for (const resource of data.resources) {
@@ -64,7 +71,7 @@ export function piResourcesPage({ request, global = false }) {
       const labels = [t(kind === 'skills' ? 'resources.skill' : 'resources.extension')];
       if (inherited) labels.push(t('settings.scope.piGlobal'));
       labels.push(t(blocked ? 'resources.blocked' : !enabled ? 'common.off' :
-        loaded ? 'resources.loaded' : loaded === false ? 'resources.awaitingLoad' : 'common.on'));
+        loaded ? 'resources.loaded' : global ? 'common.on' : 'resources.awaitingLoad'));
       const buttons = [c.button(t(enabled ? 'resources.disable' : 'resources.enable'), {
         onClick: () => void mutate({ action:enabled ? 'disable' : 'enable', kind, path }),
       })];

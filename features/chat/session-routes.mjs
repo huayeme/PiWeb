@@ -23,7 +23,7 @@ export function createSessionRoutes({tasks,host,managers,directory,create,archiv
      try { retry = retryTarget(manager, body.retryEntryId); }
      catch (error) { error.status = 400; throw error; }
      ({text, images} = structuredClone(retry));
-     branch = {parentId:retry.parentId};
+     branch = {parentId:retry.parentId, retry:true};
    } else if (body.branchLeafId) {
      const entry = manager.getEntry(body.branchLeafId);
      if (!entry || manager.getEntries().some(child => child.parentId === entry.id)) fail(t('error.routeUpdated'));
@@ -94,24 +94,30 @@ export function createSessionRoutes({tasks,host,managers,directory,create,archiv
      const prompt = planPrompt(body, manager);
      let destination = record;
      if (prompt.branch) {
-       branchAgent = await create(branchCopy(manager, prompt.branch), manager.getCwd());
+       branchAgent = await create(branchCopy(manager, prompt.branch), manager.getCwd(),
+         prompt.branch.retry ? record.session : undefined, { retry:!!prompt.branch.retry });
        checkNavigation();
        if (!host.isSelected(record)) fail(t('error.sessionChangedNotSent'));
+       if (!configuredModel(branchAgent)) {
+         const model = branchAgent.unavailableModel;
+         fail(model ? t('model.explicitUnavailable', {model:`${model.provider}/${model.id}`}) : t('error.noModel'));
+       }
        try { host.publish(branchAgent, {branchChanged:true}); }
        finally { branchPublished = host.selected()?.session === branchAgent; }
        if (!branchPublished) fail(t('error.routeHandoffFailed'));
        destination = host.selected();
        current(destination);
-        if (!configuredModel(destination.session)) {
-          const model = destination.session.unavailableModel;
-          fail(model ? t('model.explicitUnavailable', {model:`${model.provider}/${model.id}`}) : t('error.noModel'));
-        }
      }
 
      releaseNavigation();
      queuePrompt(destination, prompt, requestId, key, ack);
    } finally {
-     try { if (branchAgent && !branchPublished) branchAgent.dispose?.(); }
+     try {
+       if (branchAgent && !branchPublished) {
+         try { await branchAgent.shutdownExtensions?.('quit'); }
+         finally { branchAgent.dispose?.(); }
+       }
+     }
      finally { releaseNavigation?.(); }
    }
  }

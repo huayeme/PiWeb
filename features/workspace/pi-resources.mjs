@@ -12,7 +12,7 @@ const contained = (root, file) => {
 
 const settingAt = (settings, key) => key.split('.').reduce((value, part) => value?.[part], settings);
 
-export function createPiResources({ file, agentDir, pi, workspaceId, changed, busy, settings = [] }) {
+export function createPiResources({ file, agentDir, pi, workspaceId, changed, busy, beforeGlobalMaintenance = () => {}, quiesce = async () => {}, settings = [] }) {
   const maintenance = new Set();
   const read = () => readJsonFile(file, () => ({}));
   const workspaceEntry = (state, cwd) => state.workspaces?.[workspaceId(cwd)] ?? {};
@@ -41,7 +41,7 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
 
   async function list(cwd, global) {
     const state = read(), own = global ? state.global : workspaceEntry(state, cwd);
-    const report = pi.resourceReport(cwd);
+    const report = global ? null : pi.resourceReport(cwd);
     const trusted = global || (own?.trust ?? report?.trusted ?? pi.projectTrust(cwd, agentDir));
     const inventory = await pi.listResourceInventory({ cwd, agentDir, global });
     const resources = inventory.resources
@@ -52,7 +52,8 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
         const enabled = preference ?? (inherited ? state.global?.[resource.kind]?.[resource.path] : undefined) ?? resource.enabled;
         return {
           ...resource, inherited, preference, enabled,
-          loaded: report?.loaded.includes(resource.path) ?? null,
+          loaded:report?.loaded.some(file => file === resource.path ||
+            (resource.kind === 'skills' && path.isAbsolute(file) && contained(resource.path, file))) ?? null,
           blocked: !trusted && resource.scope === 'project',
           deletable: canDelete(resource, cwd, global),
         };
@@ -60,12 +61,12 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
     const packages = inventory.packages.filter(pkg => !global || pkg.scope === 'user').map(pkg => ({
       ...pkg, removable:pkg.scope === (global ? 'user' : 'project') && trusted,
     }));
-    const layers = global ? null : (report?.trusted === trusted && report.settings ? report.settings :
-      pi.settingsLayers(cwd, agentDir, trusted));
+    const layers = global ? null : pi.settingsLayers(cwd, agentDir, trusted);
+    const defaults = layers ? pi.settingsDefaults?.() : null;
     const effective = !layers ? [] : settings.map(spec => {
       const project = spec.globalOnly ? undefined : settingAt(layers.project, spec.key);
       const user = settingAt(layers.user, spec.key);
-      const value = settingAt(spec.globalOnly ? layers.user : layers.effective, spec.key) ?? spec.default ?? null;
+      const value = settingAt(spec.globalOnly ? layers.user : layers.effective, spec.key) ?? settingAt(defaults, spec.key) ?? null;
       const source = project !== undefined
         ? (user !== undefined && JSON.stringify(value) !== JSON.stringify(project) ? 'merged' : 'project')
         : user !== undefined ? 'user' : 'default';
@@ -75,7 +76,21 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
     const packageSources = new Set(packages.map(pkg => pkg.source));
     const scannedIssues = (inventory.issues ?? []).filter(issue => !global || issue.scope === 'user');
     const runtimeIssues = (report?.issues ?? []).filter(issue => !global || paths.has(issue.path) || packageSources.has(issue.path));
-    return { trusted, trustOverride: own?.trust ?? null, resources, packages, effective, issues:[...scannedIssues,...runtimeIssues] };
+    const trustSource = own?.trust != null ? 'web' : report ? 'runtime' : 'pi';
+    return { trusted, trustSource, lastLoadedAt:report?.loadedAt ?? null, trustOverride: own?.trust ?? null, resources, packages, effective, issues:[...scannedIssues,...runtimeIssues] };
+  }
+
+  async function maintain(owner, operation) {
+    if (blocks(owner) || busy(owner)) throw failure('settings.error.busy', 409);
+    if (owner === undefined) beforeGlobalMaintenance();
+    maintenance.add(owner);
+    try {
+      await quiesce(owner);
+      return await operation();
+    } finally {
+      maintenance.delete(owner);
+      changed(owner);
+    }
   }
 
   async function save(cwd, global, body) {
@@ -90,18 +105,25 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
       const owner = global ? undefined : cwd;
       const {packages, trusted} = await list(cwd, global);
       if (!packages.some(pkg => pkg.removable && pkg.source === body.source)) throw failure('resources.cannotDelete', 409);
-      if (blocks(owner) || busy(owner)) throw failure('settings.error.busy', 409);
-      maintenance.add(owner);
-      try {
-        await pi.removeConfiguredPackage({cwd, agentDir, global, trusted, source:body.source});
-      } finally {
-        maintenance.delete(owner);
-        changed(owner);
-      }
+      await maintain(owner, () => pi.removeConfiguredPackage({cwd, agentDir, global, trusted, source:body.source}));
       return {ok:true};
     }
     const resource = body.action === 'trust' ? null : (await list(cwd, global)).resources.find(item =>
       item.path === body.path && item.kind === body.kind);
+    if (body.action === 'delete') {
+      if (!resource || !canDelete(resource, cwd, global)) throw failure('resources.cannotDelete', 409);
+      return maintain(global ? undefined : cwd, () => {
+        if (!canDelete(resource, cwd, global)) throw failure('resources.cannotDelete', 409);
+        fs.unlinkSync(resource.path);
+        const state = read();
+        const selections = (global ? state.global : workspaceEntry(state, cwd))?.[resource.kind];
+        if (selections && Object.hasOwn(selections, resource.path)) {
+          delete selections[resource.path];
+          writeJsonFileAtomic(file, state, {indent:2});
+        }
+        return {ok:true};
+      });
+    }
     if (blocks(global ? undefined : cwd)) throw failure('settings.error.busy', 409);
     const state = read();
     let own;
@@ -127,12 +149,6 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
         else selections[resource.path] = body.action === 'enable';
         break;
       }
-      case 'delete':
-        if (!resource || !canDelete(resource, cwd, global)) throw failure('resources.cannotDelete', 409);
-        if (busy(global ? undefined : cwd)) throw failure('settings.error.busy', 409);
-        fs.unlinkSync(resource.path);
-        if (own[resource.kind]) delete own[resource.kind][resource.path];
-        break;
       default:
         throw failure('resources.invalid');
     }
@@ -141,5 +157,12 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
     return { ok: true };
   }
 
-  return { list, save, policy, blocks };
+  function forgetWorkspace(id) {
+    const state = read();
+    if (!state.workspaces || !Object.hasOwn(state.workspaces, id)) return;
+    delete state.workspaces[id];
+    writeJsonFileAtomic(file, state, {indent:2});
+  }
+
+  return { list, save, policy, blocks, blocksGlobal: () => maintenance.has(undefined), forgetWorkspace };
 }

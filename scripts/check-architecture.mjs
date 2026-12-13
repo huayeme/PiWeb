@@ -204,6 +204,8 @@ for (const file of hostFiles) {
     }
   }
   for (const match of source.matchAll(hardcodedExtensionRefRe)) {
+    // The adapter may reference Pi's resource loader infrastructure, which implements no specific extension.
+    if (name === 'core/pi-adapter.mjs' && match[0] === "'core/extensions/loader.js'") continue;
     errors.push(`[extension-boundary] PiWeb host ${name} hardcodes extension path ${match[0]}`);
   }
 }

@@ -418,7 +418,7 @@ export const PiSettingsUI = (() => {
           r = await expectApiJson(await chatFetch('/api/settings', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ patch: {}, remove }),
+            body: JSON.stringify({ patch:{}, remove, base:Object.fromEntries(remove.map(key => [key, SET.saved[key] ?? null])) }),
           }), { validate: apiAcknowledged });
         } catch (e) {
           r = { error: e.message };
@@ -466,7 +466,7 @@ export const PiSettingsUI = (() => {
           r = await expectApiJson(await chatFetch('/api/settings', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ patch, remove }),
+            body: JSON.stringify({ patch, remove, base:Object.fromEntries(changes.map(({key}) => [key, SET.saved[key] ?? null])) }),
           }), { validate: apiAcknowledged });
         } catch (e) {
           r = { error: e.message };

@@ -15,6 +15,7 @@ export function createProviderAuthService({
   deviceId,
   send,
   broadcast,
+  sendToPanel = (_panel, payload) => send(payload),
   readJson,
   json,
 }) {
@@ -54,20 +55,30 @@ export function createProviderAuthService({
     registry.invalidate();
   }
 
-  async function refreshModelState() {
+  async function refreshModelState({signal} = {}) {
     const rt = await runtime();
-    try { await rt.refresh?.({ allowNetwork: false }); } catch {}
+    try { await rt.refresh?.({allowNetwork:false, signal}); } catch {}
     getSessionRegistry().invalidate();
     send({ kind: 'model' });
   }
 
-  const authEvent = event => send({ kind: 'auth', event });
+  const authEvent = (flow, event) => sendToPanel(flow.panel, { kind:'auth', event });
+  const ownsFlow = (req, id) => activeFlow?.id === id && activeFlow?.panel === req.headers?.['x-chat-panel'];
 
   function authPending(flow, prompt) {
-    if (activeFlow !== flow) return Promise.resolve(undefined);
+    if (activeFlow !== flow || flow.signal.aborted || prompt.signal?.aborted) return Promise.resolve(undefined);
     return new Promise(resolve => {
-      flow.pending = resolve;
-      authEvent({ type: 'prompt', id: flow.id, prompt: { ...prompt, signal: undefined } });
+      const finish = value => {
+        prompt.signal?.removeEventListener('abort', cancel);
+        flow.signal.removeEventListener('abort', cancel);
+        if (flow.pending === finish) flow.pending = null;
+        resolve(value);
+      };
+      const cancel = () => finish(undefined);
+      flow.pending = finish;
+      prompt.signal?.addEventListener('abort', cancel, {once:true});
+      flow.signal.addEventListener('abort', cancel, {once:true});
+      authEvent(flow, { type:'prompt', id:flow.id, prompt:{ ...prompt, signal:undefined } });
     });
   }
 
@@ -114,14 +125,12 @@ export function createProviderAuthService({
       return {
         id: p.id,
         name: p.name,
-        apiKey: !!p.auth?.apiKey,
-        oauth: !!p.auth?.oauth,
+        apiKey: typeof p.auth?.apiKey?.login === 'function',
+        oauth: typeof p.auth?.oauth?.login === 'function',
         oauthName: p.auth?.oauth?.name,
         loginLabel: p.auth?.oauth?.loginLabel,
         subscription: p.auth?.oauth?.isSubscription === true,
-        status: rec
-          ? { configured: true, type: rec.type, source: status?.source || 'stored' }
-          : { configured: false },
+        status: { configured:!!status?.configured, stored:!!rec, type:rec?.type, source:status?.source },
       };
     }).sort((a, b) => a.name.localeCompare(b.name));
     json(res, { providers, running: activeFlow !== null });
@@ -130,7 +139,7 @@ export function createProviderAuthService({
   async function authTarget(providerId, type) {
     const rt = await runtime();
     const p = rt.getProvider?.(String(providerId || '').trim());
-    if (!p) return null;
+    if (!p || (type && !['oauth','api_key'].includes(type))) return null;
     const method = kind => (kind === 'api_key' ? p.auth?.apiKey : p.auth?.oauth);
     const chosen = type || (method('oauth') ? 'oauth' : method('api_key') ? 'api_key' : null);
     if (!chosen || !method(chosen)) return null;
@@ -145,8 +154,9 @@ export function createProviderAuthService({
     const { provider, type: kind } = target;
     const id = crypto.randomUUID();
     const ac = new AbortController();
-    const flow = activeFlow = { id, ac, pending: null };
-    authEvent({
+    const signal = AbortSignal.any([ac.signal, AbortSignal.timeout(5 * 60_000)]);
+    const flow = activeFlow = { id, ac, signal, panel:req.headers?.['x-chat-panel'], pending:null };
+    authEvent(flow, {
       type: 'open',
       id,
       providerId: provider.id,
@@ -158,17 +168,20 @@ export function createProviderAuthService({
     json(res, { ok: true, id });
 
     const ask = prompt => authPending(flow, prompt);
-    const notify = event => { if (activeFlow === flow) authEvent({ type: 'event', id, event }); };
+    const notify = event => { if (activeFlow === flow) authEvent(flow, { type:'event', id, event }); };
     try {
       const rt = await runtime();
       if (activeFlow !== flow) return;
-      await rt.login(provider.id, kind, { signal: ac.signal, prompt: ask, notify }, { getDeviceId: deviceId, agentName: 'PiWeb' });
+      await rt.login(provider.id, kind, { signal, prompt: ask, notify }, { getDeviceId: deviceId, agentName: 'PiWeb' });
       if (activeFlow !== flow) return;
-      authEvent({ type: 'done', id, providerId: provider.id, providerName: provider.name });
-      await refreshModelState();
+      authEvent(flow, { type:'done', id, providerId:provider.id, providerName:provider.name });
+      await refreshModelState({signal});
+      broadcast({kind:'auth', event:{type:'done', id, providerId:provider.id}});
     } catch (error) {
-      if (activeFlow === flow) authEvent({ type: 'error', id, message: error?.message || String(error) });
+      if (activeFlow === flow) authEvent(flow, { type:'error', id,
+        message:signal.reason?.name === 'TimeoutError' ? t('auth.loginTimedOut') : error?.message || String(error) });
     } finally {
+      flow.pending?.(undefined);
       if (activeFlow === flow) activeFlow = null;
     }
   }
@@ -176,7 +189,7 @@ export function createProviderAuthService({
   async function authReply(req, res) {
     const { id, value } = await readJson(req);
     const flow = activeFlow;
-    if (!flow || flow.id !== id || !flow.pending) return json(res, { error: t('auth.notWaiting') }, 409);
+    if (!ownsFlow(req, id) || !flow?.pending) return json(res, { error: t('auth.notWaiting') }, 409);
     const resolve = flow.pending;
     flow.pending = null;
     resolve(String(value ?? ''));
@@ -187,12 +200,12 @@ export function createProviderAuthService({
     const { id } = await readJson(req);
     const flow = activeFlow;
     // Cancellation is idempotent, but must never cancel a different login.
-    if (flow && flow.id === id) {
+    if (flow && ownsFlow(req, id)) {
       activeFlow = null;
       flow.pending?.(undefined);
       flow.pending = null;
       try { flow.ac.abort(); } catch {}
-      authEvent({ type: 'aborted', id: flow.id });
+      authEvent(flow, { type:'aborted', id:flow.id });
     }
     json(res, { ok: true });
   }
@@ -206,7 +219,7 @@ export function createProviderAuthService({
     if (!creds.some(c => c.providerId === p.id)) return json(res, { error: t('auth.notLoggedIn', { provider: p.name }) }, 400);
     try { await rt.logout(p.id, { signal: AbortSignal.timeout(20000) }); }
     catch (error) { return json(res, { error: error?.message || String(error) }, 500); }
-    authEvent({ type: 'done', id: crypto.randomUUID(), providerId: p.id, providerName: p.name, logout: true });
+    broadcast({kind:'auth', event:{type:'done', id:crypto.randomUUID(), providerId:p.id, providerName:p.name, logout:true}});
     await refreshModelState();
     json(res, { ok: true, provider: p.id });
   }

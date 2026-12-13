@@ -576,7 +576,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await dialog.locator('.prompt-editor-head').getByRole('button', {name:'保存提示词'}).count(), 1);
     await assertSourceInsets(dialog);
     await editor.fill('未保存的提示词');
-    const inheritance = dialog.getByRole('combobox', {name:'读取上级目录提示词'});
+    const inheritance = dialog.getByRole('combobox', {name:'将上级目录说明加入对话上下文'});
     assert.equal(await inheritance.inputValue(), 'inherit');
     await inheritance.selectOption('off');
     await dialog.getByText(i18n('workspace.promptInheritanceEffective', {value:i18n('common.off')}), {exact:true}).waitFor();
@@ -934,7 +934,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       await dialog.waitFor({state:'hidden'});
       await left.locator('#nav').click();
       await trigger.click();
-      const exportJson = current.getByRole('button', {name:'导出 JSON', exact:true});
+      const exportJson = current.getByRole('button', {name:'导出完整会话（JSON，含所有分支）', exact:true});
       const [download] = await Promise.all([left.waitForEvent('download'), exportJson.click()]);
       assert.match(download.suggestedFilename(), /\.json$/);
     } finally { await left.setViewportSize(viewport); }

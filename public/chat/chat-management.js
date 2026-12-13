@@ -215,10 +215,10 @@ function create({ request, session, changed }) {
       if (bound !== session.id()) throw new Error(t('error.sessionChangedShort'));
       const items = Array.isArray(models) ? models : models.models || [];
       const manualModel = data.explicitModel ? `${data.explicitModel.provider}/${data.explicitModel.id}` : '';
-      const automaticLabel = !manualModel && data.model ? `${t('settings.autoModel')} · ${data.model}` : t('settings.autoModel');
+      const automaticLabel = !manualModel && data.model ? `${t('manage.autoModel')} · ${data.model}` : t('manage.autoModel');
       modelControl.replaceChildren(new Option(automaticLabel, ''));
       modelControl.insertAdjacentHTML('beforeend', items.map(m =>
-        `<option value="${esc(m.provider + '/' + m.id)}">${esc(m.name || m.id)}</option>`).join(''));
+        `<option value="${esc(m.provider + '/' + m.id)}">${esc(`${m.providerName || m.provider} / ${m.name || m.id}`)}</option>`).join(''));
       if (manualModel && ![...modelControl.options].some(option => option.value === manualModel)) {
         modelControl.append(new Option(t('model.unavailableShort', {model:manualModel}), manualModel));
       }
@@ -230,7 +230,9 @@ function create({ request, session, changed }) {
         input.value = tool.name;
         input.checked = (data.activeTools || []).includes(tool.name);
         label.title = tool.description || '';
-        label.append(input, ' ' + tool.name);
+        const source = tool.source === 'builtin' ? t('manage.toolBuiltin') : tool.source;
+        const indirect = ['codemode','deferred'].includes(tool.exposure) ? t('manage.toolIndirect') : '';
+        label.append(input, ' ' + [tool.name, source, indirect].filter(Boolean).join(' · '));
         return label;
       }));
       for (const key of keys) $('member-' + key).value = data[key] || '';
@@ -305,16 +307,18 @@ function create({ request, session, changed }) {
   form.onsubmit = event => {
     event.preventDefault();
     if (!dirty()) return;
-    let saved = false;
+    let saved;
     void run(async () => {
-      await call(patch());
+      const changes = patch();
+      const base = Object.fromEntries(Object.keys(changes).map(key => [key, baseline[key]]));
+      saved = await call({...changes, base});
       baseline = draft();
       await changed();
-      saved = true;
     }).then(async () => {
       if (!saved) return;
       await close();
-      PiUI.showNotice(t('manage.saved'), { level: 'success' });
+      const message = !saved.savedToFile ? 'manage.savedDraft' : saved.pendingTools ? 'manage.savedPendingTools' : 'manage.saved';
+      PiUI.showNotice(t(message), {level:'success'});
     });
   };
 

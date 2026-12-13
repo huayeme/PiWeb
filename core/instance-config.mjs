@@ -278,12 +278,25 @@ export function acquireInstanceLock(dataDir, meta = {}) {
 }
 
 export function assertInstanceSchema(dataDir, schemaVersion = DATA_SCHEMA_VERSION) {
-  const metaFile = resolveInstancePaths(dataDir).metaFile;
+  const {metaFile, configDir, sessionsDir} = resolveInstancePaths(dataDir);
   let saved;
   try {
     saved = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
   } catch (error) {
-    if (error.code === 'ENOENT') return metaFile;
+    if (error.code === 'ENOENT') {
+      // A workspace may already contain source files, and deploy creates empty directories.
+      // Host configuration and saved sessions identify an existing PiWeb instance.
+      for (const directory of [configDir, sessionsDir]) {
+        try {
+          if (fs.readdirSync(directory).length) {
+            throw new Error(`Instance data at ${dataDir} has no schema metadata. Use a new data directory for this release.`);
+          }
+        } catch (cause) {
+          if (cause.code !== 'ENOENT') throw cause;
+        }
+      }
+      return metaFile;
+    }
     throw new Error(`Failed to read instance metadata ${metaFile}: ${error.message}`);
   }
   const savedSchema = saved?.schemaVersion;

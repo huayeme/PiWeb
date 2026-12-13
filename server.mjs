@@ -53,6 +53,19 @@ try {
 }
 
 const { host: HOST, port: PORT, paths, cookies } = instanceConfig;
+let releaseInstanceLock = () => {};
+try {
+  releaseInstanceLock = acquireInstanceLock(paths.dataDir, {
+    host:HOST, port:PORT, appDir:DIR, appVersion:APP_VERSION, rootDir:instanceConfig.rootDir,
+  });
+  verifyInstanceSchema(paths.dataDir, {appVersion:APP_VERSION});
+} catch (error) {
+  console.error(`[PiWeb] Startup failed: ${error.message}`);
+  releaseInstanceLock();
+  process.exit(1);
+}
+process.once('exit', () => releaseInstanceLock());
+
 let listeningPort = PORT;
 setTraceEnabled(instanceConfig.trace);
 const activeRelease = readActiveRelease(instanceConfig.rootDir);
@@ -109,6 +122,16 @@ const workspaces = createWorkspaceService({
   defaultWorkspace: paths.workspaceDir,
   getPanelCwd: panel => sessionRegistry.readPanelContext(panel).cwd,
   onDirectoriesChanged: () => sessionIndex.remapWorkspaces(),
+  beforeRemove(cwd) {
+    if (piResources.blocks(cwd) || sessionRegistry.hasBusySessions(undefined, cwd) || sessionRegistry.hasActiveRequests(cwd)) {
+      throw Object.assign(new Error(t('settings.error.busy')), {status:409});
+    }
+  },
+  onRemoved(cwd, id) {
+    try { piResources.forgetWorkspace(id); }
+    catch (error) { health.recordTransient('piResources', error); }
+    reloadPiResources(cwd);
+  },
   readJson,
   json,
 });
@@ -136,8 +159,12 @@ const settingsManager = createSettingsManager({
   onChanged: ({ applied, piChanged, viewPreferences, pendingPi }) => {
     pushLog(`settings: ${applied.join(', ')}`);
     if (piChanged) {
-      sessionRegistry.invalidate();
-      broadcast({ kind: 'model' });
+      if (applied.some(key => ['packages','extensions','npmCommand'].includes(key))) reloadPiResources();
+      else {
+        pi.invalidateResourceReports();
+        sessionRegistry.invalidate(undefined, { retire:applied.includes('cacheWarming') });
+        broadcast({ kind:'model' });
+      }
     }
     if (viewPreferences) broadcast({ kind: 'view-settings', preferences: viewPreferences });
     broadcast({ kind: 'pi-settings', pending: pendingPi });
@@ -153,17 +180,23 @@ function promptPreferences(cwd) {
   };
 }
 
+function reloadPiResources(cwd) {
+  pi.clearExtensionCache();
+  pi.invalidateResourceReports(cwd);
+  sessionRegistry.invalidate(cwd, { retire:true });
+  if (cwd === undefined) broadcast({ kind:'model' });
+  else sessionRegistry.broadcastWorkspace(cwd, { kind:'model' });
+}
+
 const piResources = createPiResources({
   file: path.join(paths.configDir, 'pi-resources.json'),
   agentDir: paths.agentDir,
   workspaceId: workspaces.workspaceIdFor,
   pi,
   settings: SETTINGS.filter(spec => spec.owner === 'pi'),
-  changed: cwd => {
-    sessionRegistry.invalidate(cwd);
-    if (cwd === undefined) broadcast({ kind: 'model' });
-    else sessionRegistry.broadcastWorkspace(cwd, { kind: 'model' });
-  },
+  changed: reloadPiResources,
+  beforeGlobalMaintenance: () => settingsManager.applyPending(),
+  quiesce: cwd => sessionRegistry.quiesceResources(cwd),
   busy: cwd => sessionRegistry.hasBusySessions(undefined, cwd) || sessionRegistry.hasActiveRequests(cwd),
 });
 
@@ -182,11 +215,12 @@ const providerAuth = createProviderAuthService({
   deviceId: settingsManager.deviceId,
   send,
   broadcast,
+  sendToPanel: (panel, payload) => sessionRegistry.sendToPanel(panel, payload),
   readJson,
   json,
 });
 
-async function buildSession(manager, cwd = workspaces.defaultCwd(), previous) {
+async function buildSession(manager, cwd = workspaces.defaultCwd(), previous, options) {
   if (piResources.blocks(cwd)) throw Object.assign(new Error(t('resources.maintenance')), {status:409});
   const loader = resourceLoader(cwd, {
     resourcePolicy: piResources.policy(cwd),
@@ -198,6 +232,7 @@ async function buildSession(manager, cwd = workspaces.defaultCwd(), previous) {
   });
   await loader.reload();
   const created = await createAgentSession({
+    ...options,
     cwd,
     sessionManager: manager,
     modelRuntime: await providerAuth.sessionRuntime(),
@@ -210,6 +245,7 @@ async function buildSession(manager, cwd = workspaces.defaultCwd(), previous) {
 sessionRegistry = createSessionRegistry({
   treeQuery: { home: os.homedir() },
   commandsQuery: { fallbackCwd: workspaces.defaultCwd },
+  reloadResources: reloadPiResources,
   modelsQuery: {
     available: async session => (session?.modelRuntime ?? await providerAuth.runtime()).getAvailable(),
     nameFor: async id => (isManagedProvider(id) ? (await providerAuth.runtime()).getProvider(id)?.name : undefined),
@@ -224,8 +260,8 @@ sessionRegistry = createSessionRegistry({
   commandModels: { match: (value, available) => findExactModelReferenceMatch(value, available) },
   existingSessionNames: async cwd => (await sessionIndex.list(cwd)).map(session => session.name).filter(Boolean),
   onTranscriptChanged: file => sessionIndex.markFile(file),
-  buildSession: (manager, cwd, previous) => runWork(independentRequest.beginWork,
-    () => buildSession(manager, cwd, previous)),
+  buildSession: (manager, cwd, previous, options) => runWork(independentRequest.beginWork,
+    () => buildSession(manager, cwd, previous, options)),
   recentUnarchived: sessionFiles.recentUnarchived,
   getCurrentCwd: workspaces.defaultCwd,
   loadSession: (...args) => sessionFiles.load(...args),
@@ -274,7 +310,7 @@ const independentRequest = await createIndependentRequestHandler({
     rootDir: instanceConfig.rootDir,
     statusFile: paths.updateStatusFile,
     lockFile: paths.updateLockFile,
-    hasActiveWork: () => sessionRegistry.hasBusySessions(),
+    hasActiveWork: () => sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests(),
   },
   clientDiagnostics,
   json,
@@ -290,7 +326,7 @@ const globalRequest = createGlobalRequestHandler({
   workspaces,
   providerAuth,
   sessionApi,
-  settingsGet: (req, res) => json(res, { ...settingsManager.payload(sessionRegistry.readSettingsContext(panelOf(req))), trace: isTraceEnabled() }),
+  settingsGet: (_req, res) => json(res, { ...settingsManager.payload({ tools:pi.defaultToolOptions(), defaults:pi.settingsDefaults() }), trace: isTraceEnabled() }),
   settingsModels: async (_req, res) => {
     await providerAuth.syncModels();
     const runtime = await providerAuth.runtime();
@@ -309,6 +345,11 @@ const globalRequest = createGlobalRequestHandler({
       const runtime = changesModel ? await providerAuth.runtime() : null;
       return json(res, settingsManager.save(body, {
         validateModel: runtime ? (provider, model) => !!runtime.getModel(provider, model) : undefined,
+        assertWritable(keys) {
+          if (keys.includes('packages') && piResources.blocksGlobal()) {
+            throw Object.assign(new Error(t('resources.maintenance')), {status:409});
+          }
+        },
       }));
     }
     catch (error) { return json(res, { error: error.message }, error.status || 500); }
@@ -318,23 +359,6 @@ const globalRequest = createGlobalRequestHandler({
 });
 
 async function bootstrap() {
-  let releaseInstanceLock = () => {};
-  try {
-    releaseInstanceLock = acquireInstanceLock(paths.dataDir, {
-      host: HOST,
-      port: PORT,
-      appDir: DIR,
-      appVersion: APP_VERSION,
-      rootDir: instanceConfig.rootDir,
-    });
-    verifyInstanceSchema(paths.dataDir, { appVersion: APP_VERSION });
-  } catch (error) {
-    console.error(`[PiWeb] Startup failed: ${error.message}`);
-    releaseInstanceLock();
-    process.exit(1);
-  }
-  process.once('exit', () => releaseInstanceLock());
-
   // The embedded library reads these settings at import time.
   for (const name of Object.keys(process.env)) {
     if (name.toUpperCase().startsWith('SIGNET_')) delete process.env[name];
@@ -546,6 +570,7 @@ async function bootstrap() {
     const applyPending = () => {
       try { settingsManager.applyPending(); }
       catch (error) { health.recordTransient('settings', error); }
+      sessionRegistry.stopIdleResources();
     };
     applyPending();
     settingsSweep = setInterval(applyPending, 500);
@@ -608,6 +633,7 @@ health.subscribe(entry => {
 });
 
 bootstrap().catch(error => {
+  releaseInstanceLock();
   console.error('[PiWeb] startup failed:', error);
   health.record('startup', error);
   startFallback();

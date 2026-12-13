@@ -14,7 +14,7 @@ import {
   saveWorkspaceDirectories,
 } from './workspace-directories.mjs';
 
-export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json, onDirectoriesChanged = () => {} }) {
+export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json, onDirectoriesChanged = () => {}, beforeRemove = () => {}, onRemoved = () => {} }) {
   defaultWorkspace = canonicalizePath(defaultWorkspace);
   let state = loadWorkspaceDirectories(dirsFile, defaultWorkspace);
 
@@ -118,8 +118,10 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     const dir = directoryForId(workspaceId);
     if (!dir) throw unavailableWorkspace();
     if (dir === defaultWorkspace) return json(res, { error: t('workspace.configuredDefault') }, 409);
+    beforeRemove(dir);
     update(next => removeWorkspaceDirectory(next, dir));
     onDirectoriesChanged();
+    onRemoved(dir, workspaceId);
     json(res, { ok: true });
   }
 

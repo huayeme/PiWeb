@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { createLogger } from '../../core/logger.mjs';
 import { t } from '../../core/i18n.mjs';
 const configLog = createLogger('model-switch');
@@ -37,6 +38,7 @@ export function validateManagement(data) {
 export function configurationSnapshot(session) {
   const saved = savedManagement(session);
   const model = configuredModel(session);
+  const file = session.sessionManager.getSessionFile?.();
   return {
     ...saved,
     name: saved.name || '',
@@ -47,7 +49,10 @@ export function configurationSnapshot(session) {
     prompt: saved.prompt || '',
     avatar: saved.avatar || '',
     activeTools: [...(session.getActiveToolNames?.() || [])],
-    availableTools: session.getAllTools().filter(tool => tool.exposure !== 'hidden').map(({ name, description }) => ({ name, description })),
+    savedToFile:!!file && fs.existsSync(file),
+    pendingTools:!!session.hasPendingTools,
+    availableTools: session.getAllTools().filter(tool => tool.exposure !== 'hidden')
+      .map(({ name, description, exposure, sourceInfo }) => ({ name, description, exposure, source:sourceInfo?.source })),
     configurationRecovery: structuredClone(recovery.get(session) || null),
   };
 }
@@ -63,6 +68,20 @@ export async function configureManagement(record, permit, { tasks, assertCurrent
   try {
     check();
     tasks.claim(record, permit, 'management');
+    if (input.base !== undefined) {
+      const current = configurationSnapshot(session);
+      const explicit = current.explicitModel;
+      const values = {
+        ...current,
+        model:explicit ? `${explicit.provider}/${explicit.id}` : '',
+        tools:current.availableTools.map(tool => tool.name).filter(name => current.activeTools.includes(name)),
+      };
+      const keys = ['name','prompt','avatar','model','thinking','tools','userMember'];
+      if (!input.base || typeof input.base !== 'object' || Array.isArray(input.base) ||
+          keys.some(key => Object.hasOwn(input, key) && JSON.stringify(input.base[key]) !== JSON.stringify(values[key]))) {
+        throw Object.assign(new Error(t('manage.conflict')), {status:409});
+      }
+    }
     const names = new Set(session.getAllTools().filter(tool => tool.exposure !== 'hidden').map(tool => tool.name));
     if (input.tools?.some(name => !names.has(name))) {
       throw Object.assign(new Error(t('config.invalidSettings')), { status: 400 });

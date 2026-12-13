@@ -22,7 +22,9 @@ export function createSessionModels({available, nameFor}) {
     },
 
     async project(session, models) {
-      const names = new Map(await Promise.all([...new Set(models.map(m => m.provider))].map(async id => [id, await nameFor?.(id)])));
+      const ids = [...new Set(models.map(model => model.provider))];
+      const names = new Map(await Promise.all(ids.map(async id =>
+        [id, session?.modelRuntime?.getProvider?.(id)?.name ?? await nameFor?.(id)])));
       const current = configuredModel(session);
       return {current:current?.id ?? null, currentProvider:current?.provider ?? null,
         unavailableModel:session?.unavailableModel ?? null,

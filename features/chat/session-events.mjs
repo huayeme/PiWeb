@@ -46,6 +46,13 @@ export function createSessionEvents({
     for (const res of clients.keys()) write(res, line);
   }
 
+  function sendToPanel(panel, payload) {
+    const line = `data: ${JSON.stringify(payload)}\n\n`;
+    for (const [res, owner] of clients) {
+      if (owner === panel) write(res, line);
+    }
+  }
+
   const workspaceOf = panel => panel === undefined ? getDefaultCwd() : panelBinding(panel)?.cwd;
   function broadcastWorkspace(cwd, payload) {
     const line = `data: ${JSON.stringify(payload)}\n\n`;
@@ -74,7 +81,7 @@ export function createSessionEvents({
   }
 
   return {
-    subscribe, disconnect, write, broadcast, broadcastWorkspace, sendFor, closeAll,
+    subscribe, disconnect, write, broadcast, broadcastWorkspace, sendToPanel, sendFor, closeAll,
     clientCount: () => clients.size,
     connectedPanels: () => new Set(clients.values()),
   };

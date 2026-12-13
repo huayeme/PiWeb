@@ -1038,9 +1038,7 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
           updateInputDeviceSetting() {}, updateThinkingVisibility() {},
         }).open({page:'agent'});
       }, SETTINGS);
-      const row = page.locator('[data-key="codemode.mode"]');
-      assert.equal(await row.locator('.settings-option-details').count(), 0);
-      assert.equal(await row.getByRole('radiogroup').isVisible(), true);
+      assert.equal(await page.locator('[data-key="codemode.mode"]').count(), 0);
       const tools = page.locator('[data-key="defaultTools"]');
       const chips = tools.locator('.chips');
       assert.equal(await chips.locator('button').count(), 3);

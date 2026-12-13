@@ -118,5 +118,16 @@ export function createSessionActions({tasks, assertCurrent, sendFor, archived, d
     });
   }
 
-  return {compact, configure, exportSession, management, rename, snapshot};
+  async function executeExtensionCommand(record, name, args) {
+    const release = begin(record, 'management');
+    try {
+      await writable(record);
+      tasks.claim(record, release, 'management');
+      const handled = await record.session.executeExtensionCommand?.(name, args);
+      if (handled) sendFor(record, {kind:'reset'});
+      return handled;
+    } finally { release(); }
+  }
+
+  return {compact, configure, executeExtensionCommand, exportSession, management, rename, snapshot};
 }

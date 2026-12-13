@@ -552,7 +552,7 @@ function receiveSessionEvent(d) {
     return;
   }
   if (d.kind === "event") {
-    if (['message_start','message_update','message_end','tool_execution_start','tool_execution_update','tool_execution_end'].includes(d.event?.type)) historyView.invalidateSnapshot();
+    if (['message_start','message_update','message_end','entry_appended','tool_execution_start','tool_execution_update','tool_execution_end'].includes(d.event?.type)) historyView.invalidateSnapshot();
     messages.handleEvent(d.event);
   }
   else if (d.kind === "user") {

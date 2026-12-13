@@ -26,6 +26,7 @@ export function createSessionRegistry({
   stateQuery, treeQuery, targetsQuery, commandsQuery, modelsQuery,
   archived: archivedQuery = null, archivedSessions: archivedLookup = null,
   commandModels: {match: commandModelMatch = null} = {}, clients: initialClients = [],
+  reloadResources = cwd => invalidate(cwd),
 }) {
 
   if (typeof archivedQuery !== 'function') throw new Error(t('error.missingArchiveCheck'));
@@ -36,6 +37,8 @@ export function createSessionRegistry({
   const liveSessions = new Map();
   const refreshingSessions = new Map();
   const stoppedExtensions = new WeakSet();
+  const disposedSessions = new WeakSet();
+  const staleResources = new Set();
   const buildingSessions = new Map();
   let settingsVersion = 0;
   const workspaceSettingsVersions = new Map();
@@ -47,7 +50,7 @@ export function createSessionRegistry({
   const panels = createPanelBindings({findSession:id => liveSessions.get(id), selected:() => selectedSlot,
     idleSelection:() => idleSelection, isCurrent, now});
   const {records:chatPanels, touch:touchPanel, remember, bind:bindPanel, current:panelSlot, binding:panelBinding, read:readPanelContext} = panels;
-  const { subscribe, disconnect, write, broadcast, broadcastWorkspace, sendFor:emitFor, closeAll, clientCount, connectedPanels } = createSessionEvents({
+  const { subscribe, disconnect, write, broadcast, broadcastWorkspace, sendToPanel, sendFor:emitFor, closeAll, clientCount, connectedPanels } = createSessionEvents({
     initialClients, touchPanel, isCurrent, now, getDefaultCwd: getCurrentCwd,
     panelBinding: panel => chatPanels.get(panel),
   });
@@ -67,6 +70,8 @@ export function createSessionRegistry({
     getSelected: () => selectedSlot,
     onEvictSelected: binding => { idleSelection = binding; selectedSlot = null; },
     remember,
+    stopExtensions: session => stopExtensions(session, 'quit'),
+    dispose: disposeSession,
     canReopen,
     isRefreshing: id => refreshingSessions.has(id),
     onRecoveryError,
@@ -100,7 +105,8 @@ export function createSessionRegistry({
   function renameLoaded(id, name) {
     const record = liveSessions.get(id);
     if (!record) return false;
-    actions.rename(record, name, {notify:false});
+    if (disposedSessions.has(record.session)) record.session.sessionManager.appendSessionInfo(name);
+    else actions.rename(record, name, {notify:false});
     return true;
   }
   async function selectLoaded(id) {
@@ -160,16 +166,6 @@ export function createSessionRegistry({
   const readRequestContext = () => sessionContextOf(slot(), getCurrentCwd());
   const currentSessionId = panel => readPanelContext(panel).sessionId;
 
-  function readSettingsContext(panel) {
-    const record = panelSlot(panel);
-    const session = record && liveSessions.get(record.session.sessionId) === record ? record.session : null;
-    const activeTools = session?.getActiveToolNames?.() ?? [];
-    return Object.freeze({
-      activeTools: Object.freeze([...activeTools]),
-      model: configuredModel(session) ? Object.freeze({id: session.model.id, provider: session.model.provider}) : null,
-    });
-  }
-
   const actions = createSessionActions({
     tasks, assertCurrent, sendFor, archived: id => isArchived(id), match:commandModelMatch,
     discover: record => {
@@ -193,7 +189,7 @@ export function createSessionRegistry({
   const slot = () => sessionContext.getStore()?.slot || selectedSlot;
   const { readCommands, clearCommandCaches, commandOperations } = createSessionCommandOperations({
     slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
-    actions, invalidate,
+    actions, reloadResources,
   });
   const { openDeliveredFile, uploadInput } = createSessionAttachments({
     slot, findLiveSession: id => liveSessions.get(id), assertCurrent, attachmentDir,
@@ -214,6 +210,7 @@ export function createSessionRegistry({
     const existing = liveSessions.get(agent.sessionId);
     if (existing?.session === agent) return existing;
     if (existing) {
+      staleResources.delete(existing);
       existing.unsubscribe();
       void retireSession(existing.session, 'resume').catch(onRecoveryError);
     }
@@ -240,12 +237,19 @@ export function createSessionRegistry({
     });
     return record;
   }
+  function disposeSession(session) {
+    if (disposedSessions.has(session)) return;
+    disposedSessions.add(session);
+    session.dispose();
+  }
+
   async function retireSession(session, reason) {
+    if (disposedSessions.has(session)) return;
     try { await stopExtensions(session, reason); }
-    finally { session.dispose(); }
+    finally { disposeSession(session); }
   }
   async function stopExtensions(session, reason) {
-    if (stoppedExtensions.has(session)) return;
+    if (disposedSessions.has(session) || stoppedExtensions.has(session)) return;
     await session.shutdownExtensions?.(reason);
     stoppedExtensions.add(session);
   }
@@ -260,9 +264,9 @@ export function createSessionRegistry({
     }
     record.lastUsed = now();
   }
-  async function newSession(manager, cwd = getCurrentCwd(), previous) {
+  async function newSession(manager, cwd = getCurrentCwd(), previous, options) {
     buildingSessions.set(cwd, (buildingSessions.get(cwd) ?? 0) + 1);
-    try { return await buildWithCurrentSettings(manager, cwd, previous); }
+    try { return await buildWithCurrentSettings(manager, cwd, previous, options); }
     finally {
       const remaining = buildingSessions.get(cwd) - 1;
       if (remaining) buildingSessions.set(cwd, remaining);
@@ -270,11 +274,11 @@ export function createSessionRegistry({
     }
   }
 
-  async function buildWithCurrentSettings(manager, cwd, previous) {
+  async function buildWithCurrentSettings(manager, cwd, previous, options) {
     for (;;) {
       const version = settingsVersionFor(cwd);
       let agent;
-      try { agent = await buildSession(manager, cwd, previous); }
+      try { agent = await buildSession(manager, cwd, previous, options); }
       catch (error) {
         if (version !== settingsVersionFor(cwd)) continue;
         throw error;
@@ -383,10 +387,42 @@ export function createSessionRegistry({
       await closing;
     }
   }
-  function invalidate(cwd) {
+  function stopIdleResources() {
+    for (const record of staleResources) {
+      const { session } = record;
+      const id = session.sessionId;
+      if (!isCurrent(record) || disposedSessions.has(session)) {
+        staleResources.delete(record);
+        continue;
+      }
+      if (record.requests || tasks.busy(record) || refreshingSessions.has(id) || lifecycle.hasClosure(id)) continue;
+      staleResources.delete(record);
+      const closing = Promise.resolve().then(() => retireSession(session, 'reload')).catch(onRecoveryError)
+        .finally(() => refreshingSessions.delete(id));
+      refreshingSessions.set(id, closing);
+    }
+  }
+
+  async function quiesceResources(cwd) {
+    invalidate(cwd, {retire:true});
+    const ids = [...liveSessions.entries()]
+      .filter(([, record]) => cwd === undefined || record.session.sessionManager.getCwd() === cwd)
+      .map(([id]) => id);
+    await Promise.all(ids.map(id => lifecycle.getClosure(id)));
+    stopIdleResources();
+    await Promise.all(ids.map(id => refreshingSessions.get(id)));
+  }
+
+  function invalidate(cwd, { retire = false } = {}) {
     if (cwd === undefined) settingsVersion++;
     else workspaceSettingsVersions.set(cwd, (workspaceSettingsVersions.get(cwd) || 0) + 1);
     clearCommandCaches();
+    if (retire) {
+      for (const record of liveSessions.values()) {
+        if (cwd === undefined || record.session.sessionManager.getCwd() === cwd) staleResources.add(record);
+      }
+      stopIdleResources();
+    }
   }
 
   const isArchived = async id => !!(await (archivedLookup || archivedQuery)(id));
@@ -397,7 +433,7 @@ export function createSessionRegistry({
     publish: switchSession,
   });
   const sessionRoutes = createSessionRoutes({tasks, host, managers, directory,
-    create: (manager, cwd) => newSession(manager, cwd), archived: isArchived, emit: sendFor});
+    create: newSession, archived: isArchived, emit: sendFor});
   const sessionBranches = createSessionBranches({tasks, host, managers, directory,
     create: (manager, cwd) => newSession(manager, cwd), archived: isArchived, existingNames: existingSessionNames});
 
@@ -447,15 +483,16 @@ export function createSessionRegistry({
 
   async function shutdown() {
     closeAll();
+    await Promise.allSettled(refreshingSessions.values());
     await lifecycle.waitPending();
     const records = [...liveSessions.values()];
     liveSessions.clear();
+    staleResources.clear();
     chatPanels.clear();
     selectedSlot = idleSelection = null;
     await Promise.allSettled(records.map(async record => {
       try { record.unsubscribe?.(); } catch {}
-      try { await stopExtensions(record.session, 'quit'); } catch {}
-      try { record.session.dispose?.(); } catch {}
+      try { await retireSession(record.session, 'quit'); } catch {}
     }));
   }
 
@@ -482,10 +519,10 @@ export function createSessionRegistry({
   return {
     // Queries and commands.
     readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId,
-    readSettingsContext, managementOperations, commandOperations, captureOperationIdentity,
+    managementOperations, commandOperations, captureOperationIdentity,
     readCommands, clearCommandCaches, readModels, configuration, configure, metrics,
     // Event delivery and attachments.
-    subscribe, disconnect, write, broadcast, broadcastWorkspace, notify, deliver, openDeliveredFile, uploadInput,
+    subscribe, disconnect, write, broadcast, broadcastWorkspace, sendToPanel, notify, deliver, openDeliveredFile, uploadInput,
     // Session lifecycle.
     assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle, shutdown, hasActiveRequests,
     hasBusySessions: (providerId, cwd) => (!providerId && (cwd === undefined ? buildingSessions.size > 0 : buildingSessions.has(cwd))) ||
@@ -496,7 +533,7 @@ export function createSessionRegistry({
       // A virtual model can route a request to a different provider.
       return !providerId || !model || model.provider === providerId || model.api === 'pi-virtual';
     }),
-    newSession, openLiveSession, switchSession, ensureDefaultSession, resolve, invalidate,
+    newSession, openLiveSession, switchSession, ensureDefaultSession, resolve, invalidate, stopIdleResources, quiesceResources,
     get selected() { return selectedSlot; },
     // Request-scoped operations.
     abortRequest, compact, promptRequest, navigateRequest, forkRequest, configureRequest,

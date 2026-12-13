@@ -71,7 +71,8 @@ export function createSlashCommandHandler({ sessionRegistry, readJson, json, syn
         const r = await commands.compactSession(rest || undefined);
         return reply({ text: t('cmd.compacted'), detail: r });
       }
-      return reply({ send: text });
+      if (await commands.executeExtensionCommand?.(name, rest)) return reply({ok:true});
+      return reply({ send:text });
     } catch (error) {
       return reply({ error: error?.message || String(error) });
     }

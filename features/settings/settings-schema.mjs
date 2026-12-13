@@ -12,7 +12,6 @@ const definitions = [
   {
     "key": "defaultThinkingLevel",
     "type": "select",
-    "default": "medium",
     "options": chatRules.thinkingLevels
   },
   {
@@ -29,7 +28,6 @@ const definitions = [
     "key": "cacheWarming",
     "globalOnly": true,
     "type": "select",
-    "default": "idle",
     "options": [
       "off",
       "streaming",
@@ -39,7 +37,6 @@ const definitions = [
   {
     "key": "steeringMode",
     "type": "select",
-    "default": "one-at-a-time",
     "options": [
       "one-at-a-time",
       "all"
@@ -48,7 +45,6 @@ const definitions = [
   {
     "key": "followUpMode",
     "type": "select",
-    "default": "one-at-a-time",
     "options": [
       "one-at-a-time",
       "all"
@@ -58,32 +54,28 @@ const definitions = [
     "key": "defaultTools",
     "type": "tools"
   },
+  // Preserve native values and pending changes created by older forms.
+  // Code Mode is a Pi extension and is configured in Pi's own settings.
   {
-    "key": "codemode.mode",
-    "type": "select",
-    "default": "on",
-    "options": [
-      "on",
-      "only"
-    ]
+    key: 'codemode.mode',
+    type: 'select',
+    options: ['on', 'only'],
+    extension: 'codemode',
   },
   {
-    "key": "codemode.inlineBudget",
-    "type": "number",
-    "default": 3000,
-    "min": 0,
-    "max": 100000,
-    "step": 100
+    key: 'codemode.inlineBudget',
+    type: 'number',
+    min: 0,
+    max: 100000,
+    extension: 'codemode',
   },
   {
     "key": "compaction.enabled",
-    "type": "switch",
-    "default": true
+    "type": "switch"
   },
   {
     "key": "compaction.reserveTokens",
     "type": "number",
-    "default": 16384,
     "min": 0,
     "max": 2000000,
     "step": 1024
@@ -91,7 +83,6 @@ const definitions = [
   {
     "key": "compaction.keepRecentTokens",
     "type": "number",
-    "default": 20000,
     "min": 0,
     "max": 2000000,
     "step": 1024
@@ -104,7 +95,6 @@ const definitions = [
   {
     "key": "httpIdleTimeoutMs",
     "type": "number",
-    "default": 300000,
     "min": 0,
     "max": 86400000,
     "step": 1000
@@ -112,20 +102,17 @@ const definitions = [
   {
     "key": "websocketConnectTimeoutMs",
     "type": "number",
-    "default": 15000,
     "min": 0,
     "max": 86400000,
     "step": 1000
   },
   {
     "key": "retry.enabled",
-    "type": "switch",
-    "default": true
+    "type": "switch"
   },
   {
     "key": "retry.maxRetries",
     "type": "number",
-    "default": 3,
     "min": 0,
     "max": 100,
     "step": 1
@@ -133,7 +120,6 @@ const definitions = [
   {
     "key": "retry.baseDelayMs",
     "type": "number",
-    "default": 2000,
     "min": 0,
     "max": 600000,
     "step": 100
@@ -141,7 +127,6 @@ const definitions = [
   {
     "key": "retry.maxAgentDelayMs",
     "type": "number",
-    "default": 60000,
     "min": 0,
     "max": 3600000,
     "step": 1000
@@ -156,7 +141,6 @@ const definitions = [
   {
     "key": "retry.provider.maxRetries",
     "type": "number",
-    "default": 0,
     "min": 0,
     "max": 100,
     "step": 1
@@ -164,7 +148,6 @@ const definitions = [
   {
     "key": "retry.provider.maxRetryDelayMs",
     "type": "number",
-    "default": 60000,
     "min": 0,
     "max": 3600000,
     "step": 1000
@@ -196,18 +179,15 @@ const definitions = [
   },
   {
     "key": "enableSkillCommands",
-    "type": "switch",
-    "default": true
+    "type": "switch"
   },
   {
     "key": "images.autoResize",
-    "type": "switch",
-    "default": true
+    "type": "switch"
   },
   {
     "key": "images.blockImages",
-    "type": "switch",
-    "default": false
+    "type": "switch"
   },
   {
     "key": "showThinking",
@@ -243,5 +223,6 @@ const definitions = [
   }
 ];
 // This schema describes the global settings form. Pi handles trusted project overrides itself.
-export const SETTINGS = definitions.map(spec => ({ owner: 'pi', ...spec }));
-export const SCHEMA = new Map(SETTINGS.map(s => [s.key, s]));
+const supportedSettings = definitions.map(spec => ({ owner:'pi', ...spec }));
+export const SETTINGS = supportedSettings.filter(spec => !spec.extension);
+export const SCHEMA = new Map(supportedSettings.map(spec => [spec.key, spec]));

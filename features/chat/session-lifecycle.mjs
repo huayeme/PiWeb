@@ -6,6 +6,8 @@ export function createSessionLifecycle({
   getSelected,
   onEvictSelected,
   remember,
+  stopExtensions,
+  dispose,
   canReopen,
   isRefreshing = /** @param {string} _id */ (_id) => false,
   onRecoveryError,
@@ -32,14 +34,14 @@ export function createSessionLifecycle({
     if (idleClosures.has(id)) return;
     const closing = Promise.resolve().then(async () => {
       if (!shouldStillClose()) return;
-      await record.session.shutdownExtensions?.('quit');
-      // A reconnect can reserve this chat while extensions are shutting down.
+      await stopExtensions(record.session);
+      // A returning request can reserve the chat while shutdown handlers finish.
       if (!shouldStillClose() || !canReopen(record.session.sessionManager, record.session)) return;
       const binding = remember(record);
       if (getSelected() === record) onEvictSelected(binding);
       liveSessions.delete(id);
       record.unsubscribe();
-      record.session.dispose();
+      dispose(record.session);
     }).catch(onRecoveryError).finally(() => idleClosures.delete(id));
     idleClosures.set(id, closing);
   }

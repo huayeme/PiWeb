@@ -18,6 +18,7 @@ function fixture({previous = true} = {}) {
   const finish = Promise.withResolvers();
   const done = Promise.withResolvers();
   const events = [];
+  const rebuilds = [];
   let priorAnswer;
   if (previous) {
     manager.appendMessage(message('user', text('Earlier question')));
@@ -39,7 +40,11 @@ function fixture({previous = true} = {}) {
     if (payload.kind === 'done') done.resolve();
   }
   const routes = createSessionRoutes({
-    tasks, archived, emit, create:agent,
+    tasks, archived, emit,
+    create(manager, cwd, previousSession, options) {
+      rebuilds.push({cwd, previousSession, options});
+      return agent(manager);
+    },
     managers:{open:() => SessionManager.inMemory(manager.getCwd(), undefined, [manager.getHeader(), ...manager.getEntries()])},
     host:{
       assertLive:record => assert.equal(record, selected),
@@ -51,7 +56,7 @@ function fixture({previous = true} = {}) {
       },
     },
   });
-  return {tasks, events, started, finish, done, original, answer, priorAnswer, selected:() => selected,
+  return {tasks, events, rebuilds, started, finish, done, original, answer, priorAnswer, selected:() => selected,
     async send(input, acknowledge = () => {}) {
       const sessionId = selected.session.sessionId;
       let ack;
@@ -65,7 +70,9 @@ function fixture({previous = true} = {}) {
 for (const previous of [true, false]) {
   test(`retry includes the user in a live snapshot ${previous ? 'after an earlier turn' : 'on an empty branch'}`, async () => {
     const f = fixture({previous});
+    const session = f.selected().session;
     const selected = await f.send({retryEntryId:f.answer});
+    assert.deepEqual(f.rebuilds, [{cwd:session.sessionManager.getCwd(), previousSession:session, options:{retry:true}}]);
     assert.deepEqual(await f.started.promise, {input:'Question to retry', options:{images:[image]}});
     const pending = await readState(selected, {rounds:10});
     const userEvent = f.events.find(event => event.kind === 'user');

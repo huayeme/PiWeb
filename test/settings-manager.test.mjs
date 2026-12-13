@@ -113,3 +113,16 @@ test('staged Pi changes survive reopening the settings manager and preserve unre
   assert.deepEqual(reopened.readPi(), {retry:{maxRetries:8, enabled:false}});
   assert.equal(reopened.payload().pendingPi, false);
 });
+
+test('a stale edit cannot overwrite the same field, and an empty tool list is explicit', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-conflict-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const manager = createSettingsManager({
+    piFile:join(dir, 'settings.json'),
+    localFile:join(dir, 'PiWeb.json'),
+  });
+  manager.save({patch:{defaultTools:[]}, base:{defaultTools:null}});
+  assert.deepEqual(manager.readPi().defaultTools, []);
+  assert.throws(() => manager.save({patch:{defaultTools:['read']}, base:{defaultTools:null}}), {status:409});
+  assert.deepEqual(manager.save({remove:['defaultTools'], base:{defaultTools:[]}}).values, {});
+});

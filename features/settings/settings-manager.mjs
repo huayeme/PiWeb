@@ -72,7 +72,7 @@ function coerce(spec, raw) {
     case "tools": {
       const arr = Array.isArray(raw) ? raw : String(raw).split("\n");
       const list = arr.map((s) => String(s).trim()).filter(Boolean);
-      return { value: list.length ? list : undefined };
+      return { value: spec.type === "tools" || list.length ? list : undefined };
     }
     case "json":
       if (raw === undefined || raw === null || raw === "") return { value: undefined };
@@ -90,7 +90,6 @@ function coerce(spec, raw) {
   }
 }
 
-const TOOL_CHOICES = ["read", "bash", "edit", "write", "grep", "find", "ls", "codemode", "tool_search"];
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 
 export function createSettingsManager({piFile,localFile,pendingFile,canChange=()=>true,onChanged=()=>{},io=fs}) {
@@ -181,9 +180,14 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   let writable=true;
   try {io.accessSync(path.dirname(piFile),io.constants.W_OK);} catch {writable=false;}
   const pending = readPending();
-  return {file:piFile,writable,settings:structuredClone(SETTINGS),pendingPi:pendingKeys(pending).length > 0,
+  const settings = SETTINGS.map(spec => {
+   if (spec.owner !== 'pi' || !context.defaults) return spec;
+   const value = spec.key.split('.').reduce((parent, key) => parent?.[key], context.defaults);
+   return {...spec, default:value};
+  });
+  return {file:piFile,writable,settings:structuredClone(settings),pendingPi:pendingKeys(pending).length > 0,
    ...exposedSettings(applyPendingValues(readPi(), pending),readLocal()),
-   toolChoices:[...TOOL_CHOICES],activeTools:context.activeTools||[],model:context.model||null};
+   toolChoices:context.tools?.names ?? [],defaultToolNames:context.tools?.defaults ?? []};
  }
  function advancedValues(body) {
    const values = {};
@@ -196,7 +200,7 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
    }
    return values;
  }
- function save(body, { validateModel } = {}) {
+ function save(body, { validateModel, assertWritable } = {}) {
   if (!isPlainObject(body)) throw fail(t('settings.error.nothingToChange'));
   const patch=flattenPatch(isPlainObject(body.patch)?body.patch:{});
   const remove=Array.isArray(body.remove)?body.remove.map(String):[];
@@ -214,6 +218,14 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
    delKey(spec.owner==='piweb'?nextLocal:nextPi,key);applied.push(key);
   }
   if(!applied.length)throw fail(t('settings.error.nothingToChange'));
+  assertWritable?.(applied);
+  if (body.base !== undefined) {
+    if (!isPlainObject(body.base)) throw fail(t('settings.error.invalidBase'));
+    const {flat: current} = exposedSettings(beforePi, beforeLocal);
+    if (applied.some(key => !Object.hasOwn(body.base, key) || !sameValue(current[key] ?? null, body.base[key]))) {
+      throw fail(t('settings.error.conflict'), 409);
+    }
+  }
   if (validateModel && applied.some(key => key === 'defaultProvider' || key === 'defaultModel')) {
     const {defaultProvider,defaultModel} = nextPi;
     if ((defaultProvider || defaultModel) && (!defaultProvider || !defaultModel || !validateModel(defaultProvider,defaultModel))) {
@@ -227,12 +239,14 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   if (!piChanged && !localChanged) return {ok:true,applied,values,unchanged:true,piChanged,pendingPi:pendingKeys(pending).length > 0};
 
   const changes=[];
+  const committedPending = [];
   let appliedPi = false;
   if (piChanged) {
     if (canChange()) {
       appliedPi = !sameValue(diskPi, nextPi);
       if (appliedPi) changes.push([piFile,nextPi]);
-      if (pendingKeys(pending).length) changes.push([pendingFile,{}]);
+      committedPending.push(...pendingKeys(pending));
+      if (committedPending.length) changes.push([pendingFile,{}]);
       for (const key of pendingKeys(pending)) delete pending[key];
     } else {
       if (!pendingFile) throw fail(t('settings.error.busy'),409);
@@ -251,7 +265,7 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
     ? Object.fromEntries(SETTINGS.filter(spec => spec.view).map(spec => [spec.key, after[spec.key] ?? spec.default]))
     : null;
   const pendingPi = pendingKeys(pending).length > 0;
-  onChanged({ applied: changed, piChanged: appliedPi, viewPreferences, ...(pendingFile ? {pendingPi} : {}) });
+  onChanged({ applied: appliedPi ? [...new Set([...changed, ...committedPending])] : changed, piChanged: appliedPi, viewPreferences, ...(pendingFile ? {pendingPi} : {}) });
   return {ok:true,applied,values,piChanged:appliedPi,pendingPi};
  }
  function applyPending() {

@@ -1,6 +1,6 @@
 import { t } from '../../shared/i18n.js';
 
-export const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+export const isEmpty = v => v === undefined || v === null || v === '';
 export const norm = v => (isEmpty(v) ? undefined : v);
 export const sameV = (a, b) => JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
 
@@ -64,12 +64,28 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, invali
       case 'list':
       case 'tools': {
         if (s.type === 'tools') {
-          return ui.components.chips({
-            label: s.label,
-            options: setObj.toolChoices || [],
-            values: norm(draft[s.key]) || [],
-            onChange: set,
+          const configured = draft[s.key];
+          const defaults = setObj.defaultToolNames ?? [];
+          const options = setObj.toolChoices ?? [];
+          const custom = configured !== undefined && (!Array.isArray(configured) || configured.some(name => !options.includes(name)));
+          const reset = ui.components.button(t('settings.inheritTools'), {
+            disabled:configured === undefined, onClick:() => set(undefined),
           });
+          if (custom) {
+            const entries = ui.components.input({label:s.label, multiline:true});
+            entries.value = Array.isArray(configured) ? configured.join('\n') : String(configured ?? '');
+            entries.onchange = () => set(entries.value.split('\n').map(name => name.trim()).filter(Boolean));
+            const control = ui.element('div', 'stack');
+            control.append(guidedField(s, entries), reset);
+            return control;
+          }
+          const choices = ui.components.chips({
+            label:s.label, options, values:configured ?? defaults,
+            onChange:names => set(names),
+          });
+          const control = ui.element('div', 'stack');
+          control.append(guidedField(s, choices), reset);
+          return control;
         }
         const ta = document.createElement('textarea');
         ta.className = 'ta mono';
@@ -197,12 +213,13 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, invali
 
   function buildRow(s, rebuildAll) {
     const inline = ['switch', 'number', 'model', 'provider', 'select'].includes(s.type);
-    const description = ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
+    const description = ['list', 'json', 'text', 'path', 'tools'].includes(s.type) ? undefined : s.desc;
     const { item, head, label, control: ctl } = ui.components.field(s.label, { inline, description });
     const owner = t(s.owner === 'pi' ? (s.globalOnly ? 'settings.scope.piGlobal' : 'settings.scope.pi') : 'settings.scope.piweb');
     const scopeNote = s.workspaceOverride ? t('settings.scope.workspaceOverride', {owner}) : owner;
+    const timing = t(s.view ? 'settings.apply.immediate' : s.workspaceOverride ? 'settings.apply.nextTurn' : 'settings.apply.pi');
     const copy = ui.element('div', 'settings-row-copy');
-    copy.append(label, ui.element('div', 'set-note', scopeNote));
+    copy.append(label, ui.element('div', 'set-note', scopeNote + ' · ' + timing));
     if (inline) {
       const desc = item.querySelector('.set-desc');
       if (desc) copy.append(desc);

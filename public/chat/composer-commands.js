@@ -140,6 +140,7 @@ export function createComposerCommands({
     } catch (error) {
       return setStatus('error', t('cmd.failed', { message: error?.message || error }));
     }
+    if (result.send) return setStatus('error', t('error.unknownCommand'));
     if (result.copy) { try { await navigator.clipboard.writeText(result.copy); } catch {} }
     if (result.text) setStatus('notice', result.text);
     else if (result.error) setStatus('error', result.error);
@@ -158,7 +159,9 @@ export function createComposerCommands({
   function route(text) {
     const matched = /^\/([^\s]+)/.exec(text);
     if (!matched || isPathToken(matched[1])) return 'send';
-    return commands.some(c => c.source === 'builtin' && c.name === matched[1]) ? 'builtin' : 'send';
+    const command = commands.find(c => c.name === matched[1]);
+    if (command?.source === 'extension') return 'server';
+    return command?.source === 'builtin' ? 'builtin' : 'send';
   }
 
   function handleKeydown(event) {

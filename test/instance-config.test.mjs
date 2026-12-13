@@ -303,6 +303,16 @@ test('verifyInstanceSchema initializes fresh data and rejects other schema versi
   assert.equal(JSON.parse(fs.readFileSync(metaFile, 'utf8')), null);
 });
 
+test('instance metadata is not created over an unmarked directory with existing instance records', t => {
+  const dir = makeTempDir(t);
+  const {metaFile, directoriesFile, configDir} = resolveInstancePaths(dir);
+  fs.mkdirSync(configDir, {recursive:true});
+  fs.writeFileSync(directoriesFile, '{}');
+  assert.throws(() => verifyInstanceSchema(dir), /no schema metadata/);
+  assert.equal(fs.existsSync(metaFile), false);
+  assert.equal(fs.readFileSync(directoriesFile, 'utf8'), '{}');
+});
+
 test('instance lock stays inside dataDir/run and works when dataDir root is read-only', {
   skip: process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)
     ? 'POSIX non-root permission check only'

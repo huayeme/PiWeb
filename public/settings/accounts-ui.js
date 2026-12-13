@@ -6,7 +6,11 @@ export const PiAccountsUI = (() => {
   function create({ui, request:chatFetch, status:setStatus, reload:loadState, reloadModels:loadModels}) {
     
     const ACC_KIND = { oauth: t('acc.kind.oauth'), api_key: t('site.apiKey') };
-    const ACC_SOURCE = { env: t('acc.source.env'), stored: t('acc.source.stored'), config: t('acc.source.config') };
+    const ACC_SOURCE = {
+      environment:t('acc.source.env'), stored:t('acc.source.stored'), runtime:t('acc.source.runtime'),
+      models_json_key:t('acc.source.config'), models_json_command:t('acc.source.config'),
+      fallback:t('acc.source.extension'),
+    };
     let pageHost = null, accountList, onAccountListChange;
 
 
@@ -48,12 +52,13 @@ export const PiAccountsUI = (() => {
       try { d = await getAccounts(); }
       catch (e) { list.innerHTML = ""; list.appendChild(accEl("div", "acc-empty ui-error", t('acc.loadFailed') + e.message)); return; }
       list.innerHTML = "";
-      const mine = d.providers.filter((p) => p.status.configured);
+      const mine = d.providers.filter(p => p.status.configured || p.status.stored);
       if (!mine.length) { list.appendChild(accEl("div", "acc-empty ui-empty", t('acc.none'))); return; }
       for (const p of mine) {
         const row = accEl("div", "acc-row");
         row.append(accEl("span", "an", p.name));
-        row.append(accEl("span", "tag", ACC_KIND[p.status.type] || p.status.type));
+        if (p.status.type) row.append(accEl("span", "tag", ACC_KIND[p.status.type] || p.status.type));
+        if (!p.status.configured) row.append(accEl("span", "tag", t("acc.credentialUnavailable")));
         row.append(accEl("span", "src", ACC_SOURCE[p.status.source] || t('acc.configured')));
         const out = ui.components.button(t('acc.logout'), {kind:"danger"});
         out.onclick = async () => {
@@ -67,7 +72,7 @@ export const PiAccountsUI = (() => {
           await loadModels(); await loadState();
           refreshAccounts(list);
         };
-        row.append(out);
+        if (p.status.stored) row.append(out);
         list.appendChild(row);
       }
     }
@@ -115,7 +120,8 @@ export const PiAccountsUI = (() => {
       const draw = () => {
         content.replaceChildren();
         const term = q.value.trim().toLowerCase();
-        const list = d.providers.filter(p => !term || p.name.toLowerCase().includes(term) || p.id.includes(term));
+        const list = d.providers.filter(p => (p.oauth || p.apiKey) &&
+        (!term || p.name.toLowerCase().includes(term) || p.id.includes(term)));
         if (!list.length) {
           content.append(ui.components.group(accEl('div', 'set-item set-note', d.providers.length ? t('acc.noProviders') : t('acc.emptyProviders'))));
           return;
@@ -135,7 +141,12 @@ export const PiAccountsUI = (() => {
             arrow.innerHTML = ui.icons.chevronRight;
             arrow.setAttribute('aria-hidden', 'true');
             b.append(label, arrow);
-            b.onclick = () => startLogin(p, kinds[0]);
+            b.onclick = () => {
+              if (kinds.length === 1) return startLogin(p, kinds[0]);
+              const methods = pageHost.push({ title:t('acc.loginProvider', {provider:p.name}), instant:true });
+              methods.body.append(ui.components.group(...kinds.map(kind =>
+                ui.components.button(ACC_KIND[kind], {onClick:() => void startLogin(p, kind)}))));
+            };
             rows.append(b);
           }
           section.append(rows);

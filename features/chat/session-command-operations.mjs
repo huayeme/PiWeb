@@ -4,7 +4,7 @@ import { configuredModel } from './session-models.mjs';
 
 export function createSessionCommandOperations({
   slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
-  actions, invalidate,
+  actions, reloadResources,
 }) {
   let commandCaches = new WeakMap();
   const queryCommands = commandsQuery && createSessionCommands(commandsQuery);
@@ -31,7 +31,7 @@ export function createSessionCommandOperations({
       streaming() { return record.streaming; },
       reloadResources() {
         const session = agent();
-        invalidate(session.sessionManager.getCwd());
+        reloadResources(session.sessionManager.getCwd());
       },
       async archived() { check(); return archivedQuery ? !!(await archivedQuery(record.session.sessionId)) : false; },
       readCommandState(kind) {
@@ -58,6 +58,7 @@ export function createSessionCommandOperations({
       exportSession: target => actions.exportSession(record, {format:'native', target}),
       compactSession: instructions => actions.compact(record, instructions),
       applySetting: (kind, value) => actions.configure(record, {kind,value}),
+      executeExtensionCommand: (name, args) => actions.executeExtensionCommand(record, name, args),
     });
   }
 

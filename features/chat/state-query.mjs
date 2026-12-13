@@ -62,8 +62,12 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
       workspaceId:workspaceIdFor(manager.getCwd()),
       tools:[...agent.getActiveToolNames()], streaming:record.streaming, sequence:record.sequence,
       toolResults, messages,
-      ...(page.history ? {history:page.history, historyUsage:before ? undefined : visible.flatMap(({message}) =>
-        message.role === 'assistant' && message.usage ? [message.usage] : [])} : {}),
+      ...(page.history ? {history:page.history, historyUsage:before ? undefined : entries.flatMap(entry => {
+        const usage = entry.type === 'message' && ['assistant', 'toolResult'].includes(entry.message.role)
+          ? entry.message.usage
+          : ['usage','compaction','branch_summary'].includes(entry.type) ? entry.usage : null;
+        return usage ? [usage] : [];
+      })} : {}),
     };
   };
 }

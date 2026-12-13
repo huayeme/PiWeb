@@ -5,6 +5,7 @@ import { cp, mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  assertInstanceSchema,
   canonicalizePath,
   initializeConfigFile,
   loadInstanceConfig,
@@ -183,6 +184,7 @@ export async function deployRelease({
     const config = loadInstanceConfig(canonicalRoot);
     const { host: appHost, port: appPort, dataDir, paths, autostart } = config;
     if (appPort === 0) fail('Managed deployment requires a fixed port in piweb.config.json.');
+    assertInstanceSchema(dataDir);
     const previousActive = readActiveRelease(canonicalRoot);
     const mode = config.backend === 'auto'
       ? previousActive?.backend ?? detectBackend({ env })

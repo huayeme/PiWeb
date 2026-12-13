@@ -12,8 +12,8 @@ export const PiSettingsPresentation = (() => {
   const groups = {
     display: ['appearance.title', 'appearance', 'settings.scope.piweb'],
     input: ['settings.section.input', 'appearance'],
-    images: ['settings.section.images', 'appearance'],
-    context: ['settings.section.context', 'appearance'],
+    images: ['settings.section.images', 'agent'],
+    context: ['settings.section.context', 'agent'],
     account: ['account.profile', 'account', 'settings.scope.piweb'],
     accounts: [null, 'model', 'settings.scope.piGlobal'],
     customProviders: [null, 'model', 'settings.scope.piGlobal'],
@@ -21,7 +21,7 @@ export const PiSettingsPresentation = (() => {
     tuning: ['settings.section.thinking', 'model'],
     cache: ['settings.section.cache', 'model'],
     prompts: ['prompt.system', 'agent'],
-    tools: ['settings.section.permissions', 'agent'],
+    tools: ['settings.section.tools', 'agent'],
     execution: ['settings.section.execution', 'agent'],
     extensions: ['settings.section.extensions', 'agent'],
     security: ['site.security', 'security', 'settings.scope.piweb'],
@@ -70,6 +70,7 @@ export const PiSettingsPresentation = (() => {
   "cacheWarming": {
     "group": "cache",
     "label": "i18n:settings.cacheWarming.label",
+    "desc": "i18n:settings.cacheWarming.desc",
     "labels": {
       "off": "i18n:settings.cacheWarming.labels.off",
       "streaming": "i18n:settings.cacheWarming.labels.streaming",
@@ -100,19 +101,8 @@ export const PiSettingsPresentation = (() => {
   },
   "defaultTools": {
     "group": "tools",
-    "label": "i18n:settings.defaultTools.label"
-  },
-  "codemode.mode": {
-    "group": "execution",
-    "label": "i18n:settings.codemode.mode.label",
-    "labels": {
-      "on": "i18n:settings.codemode.mode.labels.on",
-      "only": "i18n:settings.codemode.mode.labels.only"
-    }
-  },
-  "codemode.inlineBudget": {
-    "group": "execution",
-    "label": "i18n:settings.codemode.inlineBudget.label"
+    "label": "i18n:settings.defaultTools.label",
+    "desc": "i18n:settings.defaultTools.desc"
   },
   "compaction.enabled": {
     "group": "context",

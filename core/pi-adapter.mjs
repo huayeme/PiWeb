@@ -35,8 +35,7 @@ function unavailableModel(session) {
   const selection = selectedModel(session.sessionManager);
   if (!selection) return null;
   const { provider, id } = selection;
-  return session.model?.provider === provider && session.model?.id === id &&
-    session.modelRuntime.getModel(provider, id) && session.modelRuntime.hasConfiguredAuth(provider)
+  return session.modelRuntime.getModel(provider, id) && session.modelRuntime.hasConfiguredAuth(provider)
     ? null : selection;
 }
 
@@ -143,6 +142,11 @@ const sessions = createPort(instance => ({
     }
   },
   getExtensionCommands: () => instance.extensionRunner?.getRegisteredCommands?.() || [],
+  async executeExtensionCommand(name, args) {
+    if (!instance.extensionRunner?.getCommand(name)) return false;
+    await instance.prompt(args ? `/${name} ${args}` : `/${name}`);
+    return true;
+  },
   getSkills: () => instance.resourceLoader?.getSkills()?.skills || [],
   getPrompts: () => instance.resourceLoader?.getPrompts()?.prompts || [],
   skillCommandsEnabled: () => instance.settingsManager?.getEnableSkillCommands?.() !== false,
@@ -150,12 +154,15 @@ const sessions = createPort(instance => ({
 
 // Keep SDK loading lazy: the web server sets its instance-specific agent directory first.
 export function createPiAdapter(health = createModuleHealth()) {
-  let namespace, entry, modelResolver, settingsValidators;
+  let namespace, entry, modelResolver, settingsValidators, nativeDefaults;
   const sdkEntry = () => entry ??= import.meta.resolve(packageName);
   const kernel = () => namespace ??= health.create('piKernel', () => requireSdk(fileURLToPath(sdkEntry())));
   const forward = name => (...args) => kernel()[name](...args);
   const loaderContexts = new WeakMap();
   const reportResources = new Map();
+  const reportVersions = new Map();
+  let globalReportVersion = 0;
+  const reportVersion = cwd => `${globalReportVersion}/${reportVersions.get(cwd) ?? 0}`;
   const makeProjectSettings = (cwd, agentDir, projectTrusted) =>
     kernel().SettingsManager.create(cwd, agentDir, { projectTrusted });
   const settingsLayers = settings => ({
@@ -198,33 +205,39 @@ export function createPiAdapter(health = createModuleHealth()) {
           }),
         });
       }
-      const extensions = loader.getExtensions();
-      const skills = loader.getSkills();
-      reportResources.set(cwd, {
-        loaded: [...extensions.extensions.map(extension => extension.path), ...skills.skills.map(skill => skill.filePath)],
-        trusted: settingsManager.isProjectTrusted(),
-        settings: settingsLayers(settingsManager),
-        issues: [...extensions.errors, ...(extensions.warnings || []), ...skills.diagnostics]
-          .map(issue => ({ path: issue.path, message: String(issue.error || issue.message || issue) })),
-      });
     },
   }));
+  function reportLoadedResources(loader) {
+    const {cwd, settingsManager, version} = loaderContexts.get(loader);
+    if (version !== reportVersion(cwd)) return;
+    const extensions = loader.getExtensions();
+    const skills = loader.getSkills();
+    reportResources.set(cwd, {
+      loaded: [...extensions.extensions.map(extension => extension.path), ...skills.skills.map(skill => skill.filePath)],
+      trusted: settingsManager.isProjectTrusted(),
+      loadedAt:Date.now(),
+      issues: [...extensions.errors, ...(extensions.warnings || []), ...skills.diagnostics]
+        .map(issue => ({ path:issue.path, message:String(issue.error || issue.message || issue) })),
+    });
+  }
   return Object.freeze({
-    async createAgentSession({sessionManager, modelRuntime, resourceLoader, previous, ...options}) {
+    async createAgentSession({sessionManager, modelRuntime, resourceLoader, previous, retry = false, ...options}) {
       const loader = loaders.unwrap(resourceLoader);
       const manager = managers.unwrap(sessionManager);
       const runtime = runtimes.unwrap(modelRuntime);
       const explicit = manager && selectedModel(manager);
-      if (explicit && runtime) {
-        const model = runtime.getModel(explicit.provider, explicit.id);
-        options.model = model ?? {
+      const oldSession = sessions.unwrap(previous);
+      const currentModel = retry && oldSession?.model?.id !== 'unknown' ? oldSession?.model : null;
+      const desiredModel = currentModel ?? explicit;
+      if (desiredModel && runtime) {
+        const model = runtime.getModel(desiredModel.provider, desiredModel.id);
+        options.model = model && runtime.hasConfiguredAuth(desiredModel.provider) ? model : {
           provider: 'unknown', api: 'unknown', id: 'unknown', name: 'unknown', baseUrl: '', reasoning: false,
           input: [], contextWindow: 0, maxTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         };
       }
-      const oldSession = sessions.unwrap(previous);
-      const previousTools = oldSession && pendingTools(oldSession);
-      if (oldSession && changedThinking.has(oldSession) && !manager.getBranch().some(entry => entry.type === 'message')) {
+      const previousTools = oldSession && (retry ? { names:oldSession.getActiveToolNames() } : pendingTools(oldSession));
+      if (oldSession && (retry || (changedThinking.has(oldSession) && !manager.getBranch().some(entry => entry.type === 'message')))) {
         options.thinkingLevel = oldSession.thinkingLevel;
       }
       const {session} = await kernel().createAgentSession({
@@ -237,12 +250,21 @@ export function createPiAdapter(health = createModuleHealth()) {
       try {
         if (loader) await session.bindExtensions({
           mode: 'rpc',
+          commandContextActions: {
+            waitForIdle: () => session.waitForIdle(),
+            newSession: async () => ({cancelled:true}),
+            fork: async () => ({cancelled:true}),
+            navigateTree: async () => ({cancelled:true}),
+            switchSession: async () => ({cancelled:true}),
+            reload: async () => { throw new Error(t('resources.useWebReload')); },
+          },
           onError: error => health.recordTransient('piExtensions', new Error(`${error.extensionPath}: ${error.error}`)),
         });
-        if (explicit && session.model.id === 'unknown' && runtime.hasConfiguredAuth(explicit.provider)) {
-          const model = runtime.getModel(explicit.provider, explicit.id);
+        if (desiredModel && session.model?.id === 'unknown' && runtime.hasConfiguredAuth(desiredModel.provider)) {
+          const model = runtime.getModel(desiredModel.provider, desiredModel.id);
           if (model) await session.setModel(model, { persist:false });
         }
+        if (retry && oldSession) session.setThinkingLevel(oldSession.thinkingLevel, {persist:false});
         if (oldSession && changedThinking.has(oldSession)) changedThinking.add(session);
         if (previousTools) {
           session.setActiveToolsByName(previousTools.names);
@@ -252,11 +274,33 @@ export function createPiAdapter(health = createModuleHealth()) {
         session.dispose();
         throw error;
       }
-      return {session: sessions.wrap(session)};
+      if (loader && loaderContexts.has(loader)) reportLoadedResources(loader);
+      return {session:sessions.wrap(session)};
     },
     sessionEntryToContextMessages: forward('sessionEntryToContextMessages'),
     getAgentDir: forward('getAgentDir'),
     loadProjectContextFiles: forward('loadProjectContextFiles'),
+    clearExtensionCache() {
+      requireSdk(fileURLToPath(new URL('core/extensions/loader.js', sdkEntry()))).clearExtensionCache();
+    },
+    settingsDefaults() {
+      if (!nativeDefaults) {
+        const { SETTINGS_DEFAULTS } = requireSdk(fileURLToPath(new URL('core/settings-defaults.js', sdkEntry())));
+        const { DEFAULT_THINKING_LEVEL } = requireSdk(fileURLToPath(new URL('core/defaults.js', sdkEntry())));
+        const { DEFAULT_HTTP_IDLE_TIMEOUT_MS } = requireSdk(fileURLToPath(new URL('core/http-dispatcher.js', sdkEntry())));
+        nativeDefaults = {
+          ...SETTINGS_DEFAULTS,
+          defaultThinkingLevel:DEFAULT_THINKING_LEVEL,
+          httpIdleTimeoutMs:DEFAULT_HTTP_IDLE_TIMEOUT_MS,
+        };
+      }
+      return nativeDefaults;
+    },
+    defaultToolOptions() {
+      const { allToolNames } = requireSdk(fileURLToPath(new URL('core/tools/index.js', sdkEntry())));
+      const { DEFAULT_TOOL_NAMES } = requireSdk(fileURLToPath(new URL('core/settings-manager.js', sdkEntry())));
+      return { names:[...allToolNames], defaults:[...DEFAULT_TOOL_NAMES] };
+    },
     projectTrust,
     async validateSettingsValues(patch) {
       settingsValidators ??= (async () => {
@@ -300,6 +344,16 @@ export function createPiAdapter(health = createModuleHealth()) {
     },
     settingsLayers: (cwd, agentDir, trusted) => settingsLayers(makeProjectSettings(cwd, agentDir, trusted)),
     resourceReport: cwd => reportResources.get(cwd),
+    invalidateResourceReports(cwd) {
+      if (cwd === undefined) {
+        globalReportVersion++;
+        reportResources.clear();
+        reportVersions.clear();
+      } else {
+        reportVersions.set(cwd, (reportVersions.get(cwd) ?? 0) + 1);
+        reportResources.delete(cwd);
+      }
+    },
     promptSources(cwd, agentDir, override) {
       const settingsManager = kernel().SettingsManager.create(cwd, agentDir, { projectTrusted: projectTrust(cwd, agentDir, override) });
       const loader = new (kernel().DefaultResourceLoader)({ cwd, agentDir, settingsManager });
@@ -308,7 +362,7 @@ export function createPiAdapter(health = createModuleHealth()) {
     createResourceLoader({beforeAgentStart, resourcePolicy, ...options}) {
       let loader;
       if (beforeAgentStart) {
-        options.extensionFactories = [pi => {
+        options.extensionFactories = [...(options.extensionFactories || []), pi => {
           pi.on('before_agent_start', event => {
             const {contextFiles, appendPrompt} = beforeAgentStart();
             const current = event.systemPromptOptions;
@@ -346,7 +400,7 @@ export function createPiAdapter(health = createModuleHealth()) {
         }
         return resolved;
       };
-      loaderContexts.set(loader, { cwd, agentDir, settingsManager, resourcePolicy });
+      loaderContexts.set(loader, { cwd, agentDir, settingsManager, resourcePolicy, version:reportVersion(cwd) });
       return loaders.wrap(loader);
     },
     ModelRuntime: Object.freeze({create: async (...args) => runtimes.wrap(await kernel().ModelRuntime.create(...args))}),

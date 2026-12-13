@@ -312,6 +312,10 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   }
 
   function handleEvent(e) {
+    if (e.type === 'entry_appended' && ['usage','compaction','branch_summary'].includes(e.entry?.type)) {
+      usage.bumpTotal(e.entry.usage);
+    }
+    if (e.type === 'message_end' && e.message?.role === 'toolResult') usage.bumpTotal(e.message.usage);
     const activity = PiUI.aiStatus(e);
     if (activity) actions.activity(activity);
     if (e.type === 'agent_start' && turn) { turn.replyStartedAt = Date.now(); turn.replyEndedAt = null; }
@@ -448,7 +452,6 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       usage.resetTotal();
       for (const item of snapshot.historyUsage) usage.bumpTotal(item);
     }
-    for (const record of snapshot.compactions || []) usage.countCompaction(record);
   }
 
   // Paging paints older rows without taking over the live reply or its usage counters.
