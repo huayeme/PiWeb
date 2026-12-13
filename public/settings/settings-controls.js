@@ -71,20 +71,25 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, invali
           const reset = ui.components.button(t('settings.inheritTools'), {
             disabled:configured === undefined, onClick:() => set(undefined),
           });
+          let tools;
           if (custom) {
-            const entries = ui.components.input({label:s.label, multiline:true});
-            entries.value = Array.isArray(configured) ? configured.join('\n') : String(configured ?? '');
-            entries.onchange = () => set(entries.value.split('\n').map(name => name.trim()).filter(Boolean));
-            const control = ui.element('div', 'stack');
-            control.append(guidedField(s, entries), reset);
-            return control;
+            tools = ui.components.input({label:s.label, multiline:true});
+            tools.value = Array.isArray(configured) ? configured.join('\n') : String(configured ?? '');
+            tools.onchange = () => set(tools.value.split('\n').map(name => name.trim()).filter(Boolean));
+          } else {
+            tools = ui.components.chips({
+              label:s.label, options, values:configured ?? defaults,
+              onChange:names => set(names),
+            });
           }
-          const choices = ui.components.chips({
-            label:s.label, options, values:configured ?? defaults,
-            onChange:names => set(names),
-          });
           const control = ui.element('div', 'stack');
-          control.append(guidedField(s, choices), reset);
+          if (s.desc) {
+            const hint = ui.element('div', 'set-note', s.desc);
+            hint.id = `setting-${s.key}-hint`;
+            tools.setAttribute('aria-describedby', hint.id);
+            control.append(hint);
+          }
+          control.append(tools, reset);
           return control;
         }
         const ta = document.createElement('textarea');

@@ -1030,7 +1030,7 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
 
         PiSettingsUI.create({
           ui:PiUI, request:async () => Response.json({providers:[]}),
-          data:{read:async () => ({settings, flat:{}, writable:true, toolChoices:['read','bash','edit']})},
+          data:{read:async () => ({settings, flat:{}, writable:true, toolChoices:['read','bash','edit'], defaultToolNames:['bash']})},
           accounts:{attachHost() {}, append() {}, close() {}}, getModels:() => [],
           updateInputDeviceSetting() {}, updateThinkingVisibility() {},
         }).open({page:'agent'});
@@ -1038,11 +1038,24 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
       assert.equal(await page.locator('[data-key="codemode.mode"]').count(), 0);
       const tools = page.locator('[data-key="defaultTools"]');
       const chips = tools.locator('.chips');
+      await chips.waitFor();
       assert.equal(await chips.locator('button').count(), 3);
       assert.equal(await chips.textContent(), 'readbashedit');
       assert.equal(await tools.locator(':scope > .set-desc').count(), 0);
-      await chips.getByRole('button', {name:'read', exact:true}).click();
-      assert.equal(await chips.getByRole('button', {name:'read', exact:true}).getAttribute('aria-pressed'), 'true');
+      const hint = tools.locator('.set-ctl .set-note');
+      assert.equal(await hint.isVisible(), true);
+      assert.equal(await chips.getAttribute('aria-describedby'), await hint.getAttribute('id'));
+      assert.ok(await hint.evaluate(el => el.getBoundingClientRect().bottom <= el.nextElementSibling.getBoundingClientRect().top));
+      const inherit = tools.getByRole('button', {name:'使用 Pi 默认组合', exact:true});
+      const read = chips.getByRole('button', {name:'read', exact:true});
+      const bash = chips.getByRole('button', {name:'bash', exact:true});
+      assert.equal(await inherit.isDisabled(), true);
+      assert.equal(await bash.getAttribute('aria-pressed'), 'true');
+      await read.click();
+      assert.equal(await read.getAttribute('aria-pressed'), 'true');
+      await inherit.click();
+      assert.equal(await read.getAttribute('aria-pressed'), 'false');
+      assert.equal(await bash.getAttribute('aria-pressed'), 'true');
       const shell = page.locator('[data-key="shellPath"]');
       const input = shell.getByRole('textbox', {name:'Shell 路径'});
       assert.equal(await shell.locator('.ui-guided-field').count(), 0);

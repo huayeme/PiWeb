@@ -614,9 +614,16 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await settingsButton.evaluate(el => el === document.activeElement), true);
   });
 
-  await t.test('settings navigation groups related controls and searches across categories', async () => {
+  await t.test('settings navigation groups related controls and searches across categories', async navigationTest => {
     const trigger = left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true});
     const settings = left.getByRole('dialog', {name:'设置', exact:true});
+    const viewport = left.viewportSize();
+    navigationTest.after(async () => {
+      await left.setViewportSize(viewport);
+      if (!await settings.isVisible()) return;
+      await left.reload();
+      await ready(left, a, aId);
+    });
     const settingsUrl = /\/api\/settings(?:\?|$)/;
     let releaseSettings;
     const holdSettings = new Promise(resolve => { releaseSettings = resolve; });
@@ -648,7 +655,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const enter = settings.getByRole('switch', {name:'手机和平板上按回车换行', exact:true});
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['常规与外观', '账户', '模型与服务商', 'Agent 能力', '站点与安全', '高级']);
     assert.equal(await category('常规与外观').getAttribute('aria-current'), 'page');
-    assert.deepEqual(await content.getByRole('heading', {level:3}).allTextContents(), ['外观', '消息输入', '图片', '上下文']);
+    assert.deepEqual(await content.getByRole('heading', {level:3}).allTextContents(), ['外观', '消息输入']);
     assert.equal(await enter.isVisible(), true);
     assert.equal(await left.locator('header > .header-actions').getByRole('button', {name:/主题/}).count(), 0);
     const dark = settings.getByRole('radiogroup', {name:'主题', exact:true}).getByRole('radio', {name:'深色', exact:true});
@@ -690,7 +697,6 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await unsaved.getByRole('button', {name:'继续编辑'}).click();
     await save.waitFor();
     assert.equal(await category('常规与外观').getAttribute('aria-current'), 'page');
-    assert.equal(await content.locator('[data-key="images.blockImages"]').evaluate(row => getComputedStyle(row, '::before').content), 'none');
     await category('模型与服务商').click();
     await add.waitFor();
     await defaults.waitFor();
@@ -718,6 +724,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await providers.waitFor({state:'detached'});
     assert.equal(await edit.isVisible(), false);
     await category('Agent 能力').click();
+    await heading('图片').waitFor();
+    await heading('上下文').waitFor();
+    assert.equal(await content.locator('[data-key="images.blockImages"]').evaluate(row => getComputedStyle(row, '::before').content), 'none');
     await edit.waitFor();
     await edit.click();
     const prompt = left.getByRole('dialog', {name:'系统提示词', exact:true});
@@ -780,7 +789,6 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await search.press('Escape');
     await password.waitFor();
     assert.equal(await category('站点与安全').getAttribute('aria-current'), 'page');
-    const viewport = left.viewportSize();
     await left.setViewportSize({width:320, height:640});
     await password.waitFor();
     const header = settings.locator(':scope > .sheet-head');
@@ -814,7 +822,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     assert.equal(await affected.getByText('常规与外观 › 主题', {exact:true}).count(), 0);
     await reset.click();
     const confirmation = left.getByRole('dialog', {name:'恢复默认', exact:true});
-    assert.equal(await confirmation.getByText(/会话和文件不受影响/).isVisible(), true);
+    assert.equal(await confirmation.getByText(i18n('settings.resetScopeDesc')).isVisible(), true);
     await confirmation.getByRole('button', {name:'取消', exact:true}).click();
     assert.equal(await save.isVisible(), false);
 
@@ -833,11 +841,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.equal(await save.isVisible(), false);
       const customized = SETTINGS.map(({key}) => key).filter(key => {
         const value = persisted.flat[key];
-        return value != null && value !== '' && (!Array.isArray(value) || value.length);
+        return value != null && value !== '';
       });
       assert.equal(pending.length, 1);
       assert.deepEqual(pending[0].patch, {});
       assert.deepEqual(pending[0].remove.sort(), customized.sort());
+      assert.deepEqual(pending[0].base, Object.fromEntries(customized.map(key => [key, persisted.flat[key]])));
       assert.equal(await left.locator('html').getAttribute('data-theme'), 'dark');
       await settings.getByRole('button', {name:'关闭', exact:true}).click();
       await settings.waitFor({state:'detached'});
