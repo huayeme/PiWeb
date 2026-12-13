@@ -4,6 +4,11 @@ export const isEmpty = v => v === undefined || v === null || v === '';
 export const norm = v => (isEmpty(v) ? undefined : v);
 export const sameV = (a, b) => JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
 
+function listText(value) {
+  const lines = Array.isArray(value) ? value : [value];
+  return lines.map(line => typeof line === 'string' ? line : JSON.stringify(line)).join('\n');
+}
+
 export function createSettingsControls({ ui, getSet, getDraft, getModels, invalidFields, onValidationChange }) {
   const pretty = model => model.name || model.id;
   const eff = s => {
@@ -74,7 +79,7 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, invali
           let tools;
           if (custom) {
             tools = ui.components.input({label:s.label, multiline:true});
-            tools.value = Array.isArray(configured) ? configured.join('\n') : String(configured ?? '');
+            tools.value = listText(norm(configured));
             tools.onchange = () => set(tools.value.split('\n').map(name => name.trim()).filter(Boolean));
           } else {
             tools = ui.components.chips({
@@ -97,7 +102,7 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, invali
         ta.rows = 3;
         ta.spellcheck = false;
         ta.setAttribute('aria-label', s.label);
-        ta.value = (norm(draft[s.key]) || []).join('\n');
+        ta.value = listText(norm(draft[s.key]));
         ta.onchange = () => set(ta.value.split('\n').map(x => x.trim()).filter(Boolean));
         return guidedField(s, ta);
       }

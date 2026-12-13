@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { createSettingsManager } from '../features/settings/settings-manager.mjs';
 import { SETTINGS } from '../features/settings/settings-schema.mjs';
 
 const origin = 'http://piweb.test';
@@ -1063,6 +1066,65 @@ test('tool settings keep field hints separate from the controls', {timeout:15000
       assert.equal(await shell.locator(':scope > .set-desc').count(), 0);
     } finally { await page.close(); }
   }
+});
+
+test('settings render all controls and let users repair list values from disk', {timeout:15000}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-settings-layout-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const piFile = join(dir, 'settings.json');
+  const original = {npmCommand:'npm', prompts:['./prompts'], extensions:['./extensions', {toString:null}]};
+  await writeFile(piFile, JSON.stringify(original));
+  const manager = createSettingsManager({piFile, localFile:join(dir, 'PiWeb.json')});
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await loadWorkspace(page, 'light');
+  const writes = [];
+  await page.route(`${origin}/api/settings`, route => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({json:manager.payload({tools:{names:['read','bash'], defaults:['read']}})});
+    }
+    const change = route.request().postDataJSON();
+    writes.push(change);
+    return route.fulfill({json:{ok:true, ...manager.save(change)}});
+  });
+  await page.evaluate(async () => {
+    const { PiData } = await import('/core/app-data.js');
+    const { PiUI } = await import('/core/ui-common.js');
+    const { PiSettingsUI } = await import('/settings/settings-ui.js');
+    const request = async (path, options) => {
+      if (path === '/api/settings') return fetch(path, options);
+      if (path === '/api/settings/models') return Response.json({models:[]});
+      return Response.json({providers:[]});
+    };
+    PiSettingsUI.create({
+      ui:PiUI, request, data:PiData.create({fetch:request, routes:{settings:'/api/settings'}}),
+      accounts:{attachHost() {}, append() {}, close() {}},
+      updateInputDeviceSetting() {}, updateThinkingVisibility() {}, reloadModels() {}, reloadCommands() {},
+    }).open({page:'agent'});
+  });
+  const dialog = page.getByRole('dialog', {name:'设置', exact:true});
+  await dialog.locator('.settings-loading').waitFor({state:'detached'});
+  assert.deepEqual(errors, [], 'opening settings must not throw in the browser');
+  const rows = await dialog.locator('[data-key]').evaluateAll(nodes => nodes.map(node => node.dataset.key).sort());
+  assert.deepEqual(rows, SETTINGS.map(({key}) => key).filter(key => key !== 'defaultProvider').sort());
+  assert.equal(await dialog.locator('[data-key="prompts"] textarea').inputValue(), './prompts');
+  assert.equal(await dialog.locator('[data-key="extensions"] textarea').inputValue(), './extensions\n{"toString":null}');
+  const command = dialog.getByRole('textbox', {name:'npm 命令', exact:true});
+  assert.equal(await command.inputValue(), 'npm');
+  assert.deepEqual(writes, []);
+  assert.deepEqual(JSON.parse(await readFile(piFile, 'utf8')), original);
+  await command.fill('npm\n--silent');
+  await command.blur();
+  const save = dialog.getByRole('button', {name:'保存 1 项', exact:true});
+  await save.click();
+  await dialog.waitFor({state:'detached'});
+  assert.deepEqual(writes, [{patch:{npmCommand:['npm','--silent']}, remove:[], base:{npmCommand:'npm'}}]);
+  assert.deepEqual(JSON.parse(await readFile(piFile, 'utf8')), {...original,npmCommand:['npm','--silent']});
+  assert.deepEqual(errors, []);
 });
 
 for (const [device, viewport] of [['desktop', {width:1200,height:720}], ['phone', {width:390,height:700}]]) {
