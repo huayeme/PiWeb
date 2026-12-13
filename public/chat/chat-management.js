@@ -17,11 +17,6 @@ function create({ request, session, changed }) {
     xhigh: t('manage.thinking.xhigh'),
     max: t('manage.thinking.max'),
   };
-  const toolLabels = {
-    none: t('manage.tools.none'),
-    read: t('manage.tools.read'),
-    write: t('manage.tools.write'),
-  };
   const avatarFormats = avatarRules.formats
     .map(format => format.label)
     .reduce((list, label, index, formats) =>
@@ -89,17 +84,7 @@ function create({ request, session, changed }) {
   promptControl.maxLength = PiChatRules.promptLength;
   const modelControl = makeControl('select', 'sel', 'member-model', t('manage.model'));
   const thinkingControl = makeControl('select', 'sel', 'member-thinking', t('manage.thinking'));
-  for (const value of PiChatRules.thinkingLevels) {
-    const option = PiUI.element('option', '', thinkingLabels[value]);
-    option.value = value;
-    thinkingControl.append(option);
-  }
-  const toolsControl = makeControl('select', 'sel', 'member-tools', t('manage.tools'));
-  for (const value of PiChatRules.tools) {
-    const option = PiUI.element('option', '', toolLabels[value]);
-    option.value = value;
-    toolsControl.append(option);
-  }
+  const toolsControl = makeControl('fieldset', 'stack member-tool-list', 'member-tools', t('manage.tools'));
 
   profile.append(c.field(t('manage.name'), { inline: true, control: nameControl }).item);
   for (const [label, control] of [
@@ -142,13 +127,20 @@ function create({ request, session, changed }) {
   if (document.body.classList.contains('chat-only')) actions.append(button);
   actions.append(tree);
 
-  const keys = ['name', 'prompt', 'model', 'thinking', 'tools'];
-  let avatar = '', baseline = '', bound = '';
+  const keys = ['name', 'prompt', 'model', 'thinking'];
+  let avatar = '', baseline = null, bound = '';
   let busy = false, loading = false, actionBusy = false, closing = false;
   let invoker = button;
 
-  const draft = () => ({ ...Object.fromEntries(keys.map(k => [k, $('member-' + k).value])), avatar });
-  const dirty = () => baseline && JSON.stringify(draft()) !== baseline;
+  const draft = () => ({
+    ...Object.fromEntries(keys.map(k => [k, $('member-' + k).value])),
+    avatar,
+    tools: [...toolsControl.querySelectorAll('input:checked')].map(input => input.value),
+  });
+  const patch = () => baseline ? Object.fromEntries(Object.entries(draft()).filter(([key, value]) =>
+    JSON.stringify(value) !== JSON.stringify(baseline[key]) &&
+    !(key === 'thinking' && modelControl.value !== baseline.model))) : {};
+  const dirty = () => Object.keys(patch()).length > 0;
 
   const call = async data => {
     const response = await request(
@@ -164,6 +156,7 @@ function create({ request, session, changed }) {
   const lock = () => {
     const disabled = busy || loading || session.archived();
     for (const el of form.elements) el.disabled = disabled;
+    thinkingControl.disabled = disabled || !baseline || modelControl.value !== baseline.model || !thinkingControl.options.length;
     cancel.disabled = busy;
     save.disabled = disabled || !dirty();
     $('close-panel').disabled = busy;
@@ -186,7 +179,7 @@ function create({ request, session, changed }) {
     }
     $('member-panel').close();
     button.setAttribute('aria-expanded', 'false');
-    baseline = '';
+    baseline = null;
     const focusTarget = document.body.classList.contains('chat-only')
       ? button
       : matchMedia('(max-width:820px)').matches ? $('nav')
@@ -205,7 +198,7 @@ function create({ request, session, changed }) {
     bound = session.id();
     if (!bound) return;
     invoker = trigger;
-    baseline = '';
+    baseline = null;
     view.open();
     button.setAttribute('aria-expanded', 'true');
     loading = true;
@@ -217,18 +210,35 @@ function create({ request, session, changed }) {
         request('/api/models').then(r => expectApiJson(r, {
           fallback: 'manage.modelsFailed',
           validate: out => Array.isArray(out) || Array.isArray(out.models),
-        })),
+        })).catch(() => []),
       ]);
       if (bound !== session.id()) throw new Error(t('error.sessionChangedShort'));
       const items = Array.isArray(models) ? models : models.models || [];
-      $('member-model').innerHTML = items.length
-        ? items.map(m => `<option value="${esc(m.provider + '/' + m.id)}">${esc(m.name || m.id)}</option>`).join('')
-        : `<option value="" selected>${esc(t('model.none'))}</option>`;
+      const manualModel = data.explicitModel ? `${data.explicitModel.provider}/${data.explicitModel.id}` : '';
+      const automaticLabel = !manualModel && data.model ? `${t('settings.autoModel')} · ${data.model}` : t('settings.autoModel');
+      modelControl.replaceChildren(new Option(automaticLabel, ''));
+      modelControl.insertAdjacentHTML('beforeend', items.map(m =>
+        `<option value="${esc(m.provider + '/' + m.id)}">${esc(m.name || m.id)}</option>`).join(''));
+      if (manualModel && ![...modelControl.options].some(option => option.value === manualModel)) {
+        modelControl.append(new Option(t('model.unavailableShort', {model:manualModel}), manualModel));
+      }
+      thinkingControl.replaceChildren(...(data.thinkingLevels || []).map(level => new Option(thinkingLabels[level] || level, level)));
+      toolsControl.replaceChildren(...(data.availableTools || []).map(tool => {
+        const label = PiUI.element('label', 'set-note');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = tool.name;
+        input.checked = (data.activeTools || []).includes(tool.name);
+        label.title = tool.description || '';
+        label.append(input, ' ' + tool.name);
+        return label;
+      }));
       for (const key of keys) $('member-' + key).value = data[key] || '';
+      modelControl.value = manualModel;
       avatar = data.avatar || '';
       paintAvatar();
       PiUI.syncSelects(form);
-      baseline = JSON.stringify(draft());
+      baseline = draft();
       note.textContent = '';
     } catch (e) {
       note.textContent = e.message;
@@ -297,8 +307,8 @@ function create({ request, session, changed }) {
     if (!dirty()) return;
     let saved = false;
     void run(async () => {
-      await call(draft());
-      baseline = JSON.stringify(draft());
+      await call(patch());
+      baseline = draft();
       await changed();
       saved = true;
     }).then(async () => {

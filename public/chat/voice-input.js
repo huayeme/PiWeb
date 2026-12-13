@@ -85,6 +85,9 @@ export const PiVoiceInput = {
       const job = active;
       active = null;
       if (job) {
+        if (job.remoteId) {
+          void request(`/api/voice/jobs/${encodeURIComponent(job.remoteId)}/cancel`, {method:'POST'}).catch(() => {});
+        }
         job.resolveConsent?.(false);
         job.controller.abort();
         releaseCapture(job);
@@ -187,6 +190,7 @@ export const PiVoiceInput = {
         }
         show(t('voice.loadingModel'));
         const result = await watchRecognition(job);
+        job.remoteId = null;
         if (!current(job)) return;
         job.remoteId = null;
         if (result.phase === 'failed') throw new VoiceRequestError(result.error);

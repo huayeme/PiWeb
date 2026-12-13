@@ -93,12 +93,22 @@ function coerce(spec, raw) {
 const TOOL_CHOICES = ["read", "bash", "edit", "write", "grep", "find", "ls", "codemode", "tool_search"];
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 
-export function createSettingsManager({piFile,localFile,canChange=()=>true,onChanged=()=>{},io=fs}) {
+export function createSettingsManager({piFile,localFile,pendingFile,canChange=()=>true,onChanged=()=>{},io=fs}) {
  function read(file) {
   try {const value=JSON.parse(io.readFileSync(file,'utf8'));return isPlainObject(value)?value:{};}
   catch(error) {if(error.code==='ENOENT')return {};throw fail(t('settings.error.readFailed',{message:error.message}),500);}
  }
  const readPi=()=>read(piFile),readLocal=()=>read(localFile);
+ const readPending = () => pendingFile ? read(pendingFile) : {};
+ const pendingKeys = pending => Object.keys(pending).filter(key => SCHEMA.get(key)?.owner === 'pi');
+ function applyPendingValues(pi, pending) {
+   for (const key of pendingKeys(pending)) {
+     const change = pending[key];
+     if (change?.remove) delKey(pi, key);
+     else if (Object.hasOwn(change ?? {}, 'value')) setKey(pi, key, change.value);
+   }
+   return pi;
+ }
 function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   for (const [k, v] of Object.entries(obj)) {
     const key = prefix ? `${prefix}.${k}` : k;
@@ -170,13 +180,28 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
  function payload(context={}) {
   let writable=true;
   try {io.accessSync(path.dirname(piFile),io.constants.W_OK);} catch {writable=false;}
-  return {file:piFile,writable,settings:structuredClone(SETTINGS),...exposedSettings(readPi(),readLocal()),
+  const pending = readPending();
+  return {file:piFile,writable,settings:structuredClone(SETTINGS),pendingPi:pendingKeys(pending).length > 0,
+   ...exposedSettings(applyPendingValues(readPi(), pending),readLocal()),
    toolChoices:[...TOOL_CHOICES],activeTools:context.activeTools||[],model:context.model||null};
  }
- function save(body) {
+ function advancedValues(body) {
+   const values = {};
+   for (const [key, raw] of Object.entries(flattenPatch(isPlainObject(body?.patch) ? body.patch : {}))) {
+     const spec = SCHEMA.get(key);
+     if (spec?.owner !== 'pi' || spec.type !== 'json') continue;
+     const {value,error} = coerce(spec, raw);
+     if (error) throw fail(t('settings.error.invalidValue', {key, message:error}));
+     values[key] = value;
+   }
+   return values;
+ }
+ function save(body, { validateModel } = {}) {
+  if (!isPlainObject(body)) throw fail(t('settings.error.nothingToChange'));
   const patch=flattenPatch(isPlainObject(body.patch)?body.patch:{});
   const remove=Array.isArray(body.remove)?body.remove.map(String):[];
-  const beforePi=readPi(),beforeLocal=readLocal();
+  const diskPi=readPi(),beforeLocal=readLocal(),pending=readPending();
+  const beforePi=applyPendingValues(structuredClone(diskPi),pending);
   const nextPi=structuredClone(beforePi),nextLocal=structuredClone(beforeLocal),applied=[];
   for(const [key,raw] of Object.entries(patch)) {
    const spec=SCHEMA.get(key);if(!spec)throw fail(t('settings.error.unknownKey',{key}));
@@ -189,24 +214,56 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
    delKey(spec.owner==='piweb'?nextLocal:nextPi,key);applied.push(key);
   }
   if(!applied.length)throw fail(t('settings.error.nothingToChange'));
+  if (validateModel && applied.some(key => key === 'defaultProvider' || key === 'defaultModel')) {
+    const {defaultProvider,defaultModel} = nextPi;
+    if ((defaultProvider || defaultModel) && (!defaultProvider || !defaultModel || !validateModel(defaultProvider,defaultModel))) {
+      throw fail(t('settings.invalidDefaultModel'));
+    }
+  }
   const piChanged = !sameValue(beforePi, nextPi);
   const localChanged = !sameValue(beforeLocal, nextLocal);
   const {flat: before} = exposedSettings(beforePi, beforeLocal);
   const {flat: after, values} = exposedSettings(nextPi, nextLocal);
-  if (!piChanged && !localChanged) return {ok:true,applied,values,unchanged:true,piChanged};
+  if (!piChanged && !localChanged) return {ok:true,applied,values,unchanged:true,piChanged,pendingPi:pendingKeys(pending).length > 0};
 
-  // Only a Pi runtime change needs idle sessions. Keep mixed saves atomic.
-  if (piChanged && !canChange()) throw fail(t('settings.error.busy'),409);
   const changes=[];
-  if (piChanged) changes.push([piFile,nextPi]);
+  let appliedPi = false;
+  if (piChanged) {
+    if (canChange()) {
+      appliedPi = !sameValue(diskPi, nextPi);
+      if (appliedPi) changes.push([piFile,nextPi]);
+      if (pendingKeys(pending).length) changes.push([pendingFile,{}]);
+      for (const key of pendingKeys(pending)) delete pending[key];
+    } else {
+      if (!pendingFile) throw fail(t('settings.error.busy'),409);
+      const disk = flattenPatch(diskPi), next = flattenPatch(nextPi);
+      for (const key of applied.filter(key => SCHEMA.get(key).owner === 'pi')) {
+        if (sameValue(disk[key], next[key])) delete pending[key];
+        else pending[key] = Object.hasOwn(next,key) ? {value:next[key]} : {remove:true};
+      }
+      changes.push([pendingFile,pending]);
+    }
+  }
   if (localChanged) changes.push([localFile,nextLocal]);
   persist(changes);
   const changed = [...new Set(applied)].filter(key => !sameValue(before[key], after[key]));
   const viewPreferences = changed.some(key => SCHEMA.get(key)?.view)
     ? Object.fromEntries(SETTINGS.filter(spec => spec.view).map(spec => [spec.key, after[spec.key] ?? spec.default]))
     : null;
-  onChanged({ applied: changed, piChanged, viewPreferences });
-  return {ok:true,applied,values,piChanged};
+  const pendingPi = pendingKeys(pending).length > 0;
+  onChanged({ applied: changed, piChanged: appliedPi, viewPreferences, ...(pendingFile ? {pendingPi} : {}) });
+  return {ok:true,applied,values,piChanged:appliedPi,pendingPi};
+ }
+ function applyPending() {
+   if (!pendingFile || !canChange()) return;
+   const pending = readPending();
+   const keys = pendingKeys(pending);
+   if (!keys.length) return;
+   const disk = readPi();
+   const next = applyPendingValues(structuredClone(disk),pending);
+   const piChanged = !sameValue(disk,next);
+   persist([...(piChanged ? [[piFile,next]] : []), [pendingFile,{}]]);
+   onChanged({applied:keys,piChanged,viewPreferences:null,pendingPi:false});
  }
  function deviceId() {
   const values=readPi();if(values.deviceId)return values.deviceId;
@@ -214,5 +271,5 @@ function flattenPatch(obj, prefix = "", out = Object.create(null)) {
   try {persist([[piFile,values]]);} catch {}
   return id;
  }
- return Object.freeze({readPi,readLocal,payload,save,deviceId});
+ return Object.freeze({readPi,readLocal,payload,save,applyPending,advancedValues,deviceId});
 }

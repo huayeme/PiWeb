@@ -29,13 +29,37 @@ export const PiWorkspaceUI = (() => {
     sessionList.addEventListener('scroll', closeSessionMenus, {passive:true});
     let historyDialog = null;
     let historyVersion = 0;
-    function renderHistory(dialog, data) {
+    function renderHistory(dialog, data, append = false) {
       const list = dialog.querySelector('.history-list');
       const rows = document.createDocumentFragment();
-      const sessions = data.dirs.find(dir => dir.current)?.sessions || [];
-      for (const session of sessions) rows.append(sessEl(session));
-      if (!sessions.length) rows.append(document.createTextNode(t('history.noneArchived')));
-      list.replaceChildren(rows);
+      const current = data.dirs.find(dir => dir.current);
+      const sessions = current?.sessions || [];
+      const existing = new Set(append ? [...list.querySelectorAll('[data-history-id]')].map(row => row.dataset.historyId) : []);
+      for (const session of sessions) {
+        if (existing.has(session.id)) continue;
+        const row = sessEl(session);
+        row.dataset.historyId = session.id;
+        rows.append(row);
+      }
+      if (!append && !sessions.length) rows.append(document.createTextNode(t('history.noneArchived')));
+      if (append) {
+        list.querySelector('.history-more')?.remove();
+        list.append(rows);
+      } else list.replaceChildren(rows);
+      if (current?.nextOffset != null) {
+        const more = ui.components.button(t('history.loadMore'), {onClick:async () => {
+          more.disabled = true;
+          const version = historyVersion;
+          try {
+            const url = '/api/dirs?archived=1&offset=' + current.nextOffset;
+            const page = await appData.read('dirs', {url});
+            if (dialog === historyDialog && dialog.open && version === historyVersion) renderHistory(dialog, page, true);
+          } catch (error) { setStatus('error', error.message); }
+          finally { more.disabled = false; }
+        }});
+        more.classList.add('history-more');
+        list.append(more);
+      }
     }
     async function refreshHistory() {
       if (!capabilities.workspaces || !historyDialog?.open) return;
@@ -166,21 +190,23 @@ export const PiWorkspaceUI = (() => {
       if (input === null) return;
       const value = input.trim();
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) { setStatus('error', t('session.batchInvalid')); return; }
-      const sessions = [...(d.sessions || [])];
-      const targets = sessions.slice(Number(value)).filter(session => !session.starred);
-      if (!targets.length) { setStatus('error', t('session.batchEmpty')); return; }
-      if (!await PiUI.confirmText(t('session.batchConfirm', { keep: Number(value), total: targets.length }))) return;
       button.disabled = true;
-      let archived = 0;
       try {
-        for (const session of targets) {
-          const response = await chatFetch('/api/session/archive', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:session.id,archived:true})});
-          await expectApiJson(response, {fallback:'session.archiveFailed', validate:apiAcknowledged});
-          archived++;
-          onArchive(session.id, true);
-        }
-        setStatus('notice', t('session.archivedCount', { n: archived }));
-      } catch (error) { setStatus('error', t('session.archivedStopped', { n: archived, message: error.message })); }
+        const route = '/api/session/archive-batch';
+        const plan = await expectApiJson(await chatFetch(`${route}?keep=${Number(value)}`), {
+          validate:data => Number.isInteger(data.total) && typeof data.revision === 'string',
+        });
+        if (!plan.total) { setStatus('notice', t(plan.skipped ? 'session.batchBusy' : 'session.batchEmpty')); return; }
+        const prompt = t('session.batchConfirm', { keep:Number(value), total:plan.total });
+        const skipped = plan.skipped ? '\n' + t('session.batchSkipped', { n:plan.skipped }) : '';
+        if (!await PiUI.confirmText(prompt + skipped)) return;
+        const response = await chatFetch(route, {
+          method:'POST', headers:{'content-type':'application/json'},
+          body:JSON.stringify({keep:Number(value), revision:plan.revision}),
+        });
+        const result = await expectApiJson(response, {fallback:'session.archiveFailed', validate:apiAcknowledged});
+        setStatus('notice', t('session.archivedCount', { n:result.archived }));
+      } catch (error) { setStatus('error', error.message); }
       finally {
         button.disabled = false;
         await Promise.all([refreshSessions(), refreshHistory()]);

@@ -104,11 +104,6 @@ export function createSessionRowBuilder({
         setStatus('error', error.message);
       }
     };
-    if (session.archived) {
-      row.append(archiveBtn);
-      return row;
-    }
-
     const starBtn = document.createElement('button');
     starBtn.type = 'button';
     starBtn.className = 'session-star-action ui-icon';
@@ -209,7 +204,10 @@ export function createSessionRowBuilder({
 
     const exportMd = makeExport('md', 'manage.exportMd');
     const exportJson = makeExport('json', 'manage.exportJson');
-    for (const item of [settingsBtn, renameBtn, starBtn, null, compactBtn, exportMd, exportJson, null, archiveBtn]) {
+    if (session.archived) row.append(archiveBtn);
+    const menuItems = session.archived ? [exportMd, exportJson] :
+      [settingsBtn, renameBtn, starBtn, null, compactBtn, exportMd, exportJson, null, archiveBtn];
+    for (const item of menuItems) {
       if (!item) {
         const sep = ui.element('div', 'session-menu-sep');
         sep.setAttribute('role', 'separator');

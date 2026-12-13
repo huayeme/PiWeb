@@ -1,6 +1,7 @@
 import { PiVoiceRules as voiceRules, voiceJobId } from '../shared/voice-rules.js';
 
 import { createLogger } from '../core/logger.mjs';
+import { runWork } from '../core/work-admission.mjs';
 import { moduleFailure } from '../core/module-health.mjs';
 import { t } from '../core/i18n.mjs';
 
@@ -90,8 +91,10 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
         try {
           if (req.method === 'GET') return json(res, memoryLimit.state(), 200);
           if (req.method === 'POST') {
-            const {limitMiB} = await readJson(req, {limit:512});
-            return json(res, memoryLimit.save(limitMiB), 200);
+            return await runWork(beginWork, async () => {
+              const {limitMiB} = await readJson(req, {limit:512});
+              return json(res, memoryLimit.save(limitMiB), 200);
+            });
           }
           return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET, POST'});
         } catch (err) {
@@ -107,7 +110,7 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
     if (url.pathname === '/api/appearance') {
       return use("appearance", res, async () => {
         if (req.method === 'GET') return json(res, appearance.read());
-        if (req.method === 'POST') return json(res, appearance.write(await readJson(req)));
+        if (req.method === 'POST') return runWork(beginWork, async () => json(res, appearance.write(await readJson(req))));
         return json(res, { error: t('error.unsupportedAction') }, 405);
       });
     }
@@ -115,9 +118,11 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
       return use("account", res, async () => {
         try {
           if (req.method === 'GET') return json(res, account.read());
-          if (req.method === 'POST') return json(res, account.write(await readJson(req, { limit: 2 * 1024 * 1024 })));
+          if (req.method === 'POST') return await runWork(beginWork, async () =>
+            json(res, account.write(await readJson(req, { limit: 2 * 1024 * 1024 }))));
           return json(res, { error: t('error.unsupportedAction') }, 405);
         } catch (error) {
+          if (error.code === 'updateDraining') throw error;
           if (error.status >= 400 && error.status < 500) return json(res, { error: error.message }, error.status);
           throw error;
         }
@@ -130,7 +135,10 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
     if (url.pathname === '/api/voice') {
       return use("voice", res, async () => {
         if (req.method === 'GET') return json(res, await voiceStatus());
-        if (req.method === 'POST') { void prepareVoice(); return json(res, await voiceStatus()); }
+        if (req.method === 'POST') return runWork(beginWork, async () => {
+          void prepareVoice();
+          return json(res, await voiceStatus());
+        });
         return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET, POST' });
       });
     }
@@ -161,8 +169,16 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
         send(job.state);
       });
     }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/voice/jobs/') && url.pathname.endsWith('/cancel')) {
+      return use('voice', res, () => {
+        const id = url.pathname.slice('/api/voice/jobs/'.length, -'/cancel'.length);
+        if (!voiceJobId.test(id)) return json(res, {error:t('voice.unavailable')}, 404);
+        const cancelVoiceJob = health.pick('voice', voiceService, 'cancelVoiceJob');
+        return json(res, {ok:true, cancelled:cancelVoiceJob(site.getUser(req)?.id, id)});
+      });
+    }
     if (req.method === 'POST' && url.pathname === '/api/voice/transcribe') {
-      return use("voice", res, async () => {
+      return runWork(beginWork, () => use("voice", res, async () => {
         const tooLong = () => {
           req.resume();
           return json(res, { error: t('voice.tooLong', {minutes:voiceRules.maxSeconds / 60}) }, 413);
@@ -177,7 +193,7 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
         }
         if (!req.complete || res.destroyed) return;
         return json(res, startVoiceJob(site.getUser(req)?.id, Buffer.concat(chunks, size)), 202);
-      });
+      }));
     }
     return false;
   }

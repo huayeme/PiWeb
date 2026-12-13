@@ -1,11 +1,10 @@
 import { t } from '../../core/i18n.mjs';
 import { createSessionCommands } from './session-commands.mjs';
-import { configureRuntime } from './session-configuration.mjs';
 import { configuredModel } from './session-models.mjs';
 
 export function createSessionCommandOperations({
   slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
-  tasks, sendFor, modelDiscovery, commandModelMatch,
+  actions, invalidate,
 }) {
   let commandCaches = new WeakMap();
   const queryCommands = commandsQuery && createSessionCommands(commandsQuery);
@@ -30,6 +29,10 @@ export function createSessionCommandOperations({
     const agent = () => { check(); return record.session; };
     return Object.freeze({
       streaming() { return record.streaming; },
+      reloadResources() {
+        const session = agent();
+        invalidate(session.sessionManager.getCwd());
+      },
       async archived() { check(); return archivedQuery ? !!(await archivedQuery(record.session.sessionId)) : false; },
       readCommandState(kind) {
         const session = agent();
@@ -51,38 +54,10 @@ export function createSessionCommandOperations({
         }
         throw new Error(t('error.unknownCommand'));
       },
-      async renameSession(name) {
-        agent().setSessionName(name);
-        check();
-        sendFor(record, {kind:'session'});
-      },
-      async exportSession(target) {
-        const session = agent();
-        if (target.endsWith('.jsonl')) return session.exportToJsonl(target);
-        return session.exportToHtml(target || undefined);
-      },
-      async compactSession(instructions) {
-        agent();
-        const release = tasks.begin(record, 'compaction');
-        try {
-          sendFor(record, {kind:'streaming', value:true});
-          const result = await tasks.compact(record, release, instructions || undefined);
-          check();
-          return result;
-        } finally {
-          release();
-          sendFor(record, {kind:'streaming', value:false});
-          sendFor(record, {kind:'reset'});
-        }
-      },
-
-      async applySetting(kind, value) {
-        agent();
-        const result = await configureRuntime(record, {tasks, assertCurrent, kind, value,
-          discover: modelDiscovery, match: commandModelMatch});
-        if (result && !result.invalid) sendFor(record, {kind: kind === 'model' ? 'model' : 'thinking'});
-        return result;
-      },
+      renameSession: name => actions.rename(record, name),
+      exportSession: target => actions.exportSession(record, {format:'native', target}),
+      compactSession: instructions => actions.compact(record, instructions),
+      applySetting: (kind, value) => actions.configure(record, {kind,value}),
     });
   }
 

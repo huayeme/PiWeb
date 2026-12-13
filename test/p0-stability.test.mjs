@@ -41,12 +41,15 @@ test('module-health separates transient runtime errors from permanent module fai
 
 test('session-index skips rewriting cache when unchanged and prunes deleted files', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-index-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const cacheFile = path.join(dir, 'index.json');
   const sessionFile = path.join(dir, '2026_s1.jsonl');
   await fs.writeFile(sessionFile, JSON.stringify({ type: 'session', id: 's1', cwd: dir }) + '\n');
 
   const index = createSessionIndex(dir, cacheFile);
+  t.after(async () => {
+    await index.close();
+    await fs.rm(dir, { recursive:true, force:true });
+  });
   const first = await index.list();
   assert.equal(first.length, 1);
   const stat1 = await fs.stat(cacheFile);
@@ -58,10 +61,30 @@ test('session-index skips rewriting cache when unchanged and prunes deleted file
   assert.equal(stat2.mtimeMs, stat1.mtimeMs, 'unchanged scan should not rewrite cache file');
 
   await fs.rm(sessionFile);
+  index.markFile(sessionFile);
   const third = await index.list();
   assert.equal(third.length, 0);
+  await index.close();
   const cached = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
   assert.deepEqual(cached.files, {});
+});
+
+test('session-index updates one changed transcript and keeps workspace queries scoped', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-index-workspaces-'));
+  const sessionA = path.join(dir, 'date_A.jsonl'), sessionB = path.join(dir, 'date_B.jsonl');
+  const a = path.join(dir, 'workspace-a'), b = path.join(dir, 'workspace-b');
+  const index = createSessionIndex(dir, null, {watchDir:() => { throw Object.assign(new Error(), {code:'ENOSPC'}); }});
+  t.after(async () => {
+    await index.close();
+    await fs.rm(dir, {recursive:true, force:true});
+  });
+  await Promise.all([[sessionA,'A',a], [sessionB,'B',b]].map(([file,id,cwd]) =>
+    fs.writeFile(file, JSON.stringify({type:'session', id, cwd}) + '\n')));
+  assert.deepEqual((await index.list(a)).map(session => session.id), ['A']);
+  await fs.appendFile(sessionB, JSON.stringify({type:'session_info', name:'Updated'}) + '\n');
+  index.markFile(sessionB);
+  assert.equal((await index.list(b))[0].name, 'Updated');
+  assert.equal((await index.list(a))[0].name, undefined);
 });
 
 test('session-events disconnects stalled clients exceeding buffer cap and closes all on shutdown', () => {

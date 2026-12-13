@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function canReopenSession(manager) {
+export function canReopenSession(manager, session = null) {
+  if (session?.hasPendingTools) return false;
   const file = manager.getSessionFile();
   if (!file || !fs.existsSync(file)) {
     // A completely blank unsaved chat has nothing to lose and can be reclaimed once unviewed.
-    return (manager.getEntries?.().length ?? 0) === 0;
+    const changed = manager.getEntries?.() ?? [];
+    return !session?.hasChangedThinking && changed.every(entry => ['model_change', 'thinking_level_change'].includes(entry.type));
   }
   // Pi opens the last stored entry as the leaf. Navigation alone can move the live
   // leaf to a different branch without writing to disk; don't discard that choice.

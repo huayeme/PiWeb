@@ -27,6 +27,7 @@ const definitions = [
   },
   {
     "key": "cacheWarming",
+    "globalOnly": true,
     "type": "select",
     "default": "idle",
     "options": [

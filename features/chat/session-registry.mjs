@@ -1,12 +1,11 @@
 import { t } from '../../core/i18n.mjs';
-import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import {createSessionBranches} from './session-branches.mjs';
 import {createSessionRoutes} from './session-routes.mjs';
 import {createStateQuery} from './state-query.mjs';
 import {createTreeQuery} from './tree-query.mjs';
 import {createTargetsQuery} from './targets-query.mjs';
 import {createSessionModels, configuredModel} from './session-models.mjs';
-import {configureRuntime, configureManagement, configurationSnapshot, savedManagement, validateManagement} from './session-configuration.mjs';
+import { createSessionActions } from './session-actions.mjs';
 import {createReplyTiming} from './reply-timing.mjs';
 import {createChatTasks} from './chat-tasks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -15,11 +14,12 @@ import { createSessionEvents } from './session-events.mjs';
 import { createSessionCommandOperations } from './session-command-operations.mjs';
 import { createSessionAttachments } from './session-attachments.mjs';
 import { createSessionLifecycle } from './session-lifecycle.mjs';
+import { createPanelBindings, sessionContextOf } from './panel-bindings.mjs';
 
 export function createSessionRegistry({
   // Session lifecycle and storage.
-  buildSession, recentUnarchived, getCurrentCwd, loadSession, reopenSession,
-  onRecoveryError = () => {}, onReady = () => {}, existingSessionNames = null,
+  buildSession, recentUnarchived, getCurrentCwd, loadSession,
+  onRecoveryError = () => {}, onReady = () => {}, onTranscriptChanged = () => {}, existingSessionNames = null,
   managers = null, directory = null, attachmentDir = null, canReopen = () => true,
   now = Date.now, idleMs = 10 * 60_000, maxLiveSessions = 20,
   // Read models and external services.
@@ -34,28 +34,29 @@ export function createSessionRegistry({
   const tasks = createChatTasks();
   const sessionContext = new AsyncLocalStorage();
   const liveSessions = new Map();
+  const refreshingSessions = new Map();
+  const stoppedExtensions = new WeakSet();
+  const buildingSessions = new Map();
   let settingsVersion = 0;
+  const workspaceSettingsVersions = new Map();
+  const settingsVersionFor = cwd => `${settingsVersion}/${workspaceSettingsVersions.get(cwd) || 0}`;
   const sessionSettingsVersions = new WeakMap();
-  const chatPanels = new Map();
   let selectedSlot = null, idleSelection = null;
 
   const isCurrent = record => liveSessions.get(record?.session?.sessionId) === record;
-  const { subscribe, disconnect, write, broadcast, broadcastWorkspace, sendFor, closeAll, clientCount, connectedPanels } = createSessionEvents({
+  const panels = createPanelBindings({findSession:id => liveSessions.get(id), selected:() => selectedSlot,
+    idleSelection:() => idleSelection, isCurrent, now});
+  const {records:chatPanels, touch:touchPanel, remember, bind:bindPanel, current:panelSlot, binding:panelBinding, read:readPanelContext} = panels;
+  const { subscribe, disconnect, write, broadcast, broadcastWorkspace, sendFor:emitFor, closeAll, clientCount, connectedPanels } = createSessionEvents({
     initialClients, touchPanel, isCurrent, now, getDefaultCwd: getCurrentCwd,
     panelBinding: panel => chatPanels.get(panel),
   });
-
-  function touchPanel(panel) {
-    const binding = chatPanels.get(panel);
-    const record = panel === undefined ? selectedSlot : liveSessions.get(binding?.sessionId);
-    if (binding) binding.lastSeen = now();
-    if (record) record.lastUsed = now();
-  }
-
-  function remember(record) {
-    const {sessionId, cwd, sequence} = contextOf(record);
-    for (const binding of chatPanels.values()) if (binding.sessionId === sessionId) binding.sequence = sequence;
-    return {sessionId, cwd, sequence};
+  function sendFor(record, payload) {
+    if (['done','session','reset','model','thinking'].includes(payload.kind) ||
+        (payload.kind === 'event' && ['message_end','agent_end'].includes(payload.event?.type))) {
+      onTranscriptChanged(record.session.sessionManager.getSessionFile?.());
+    }
+    return emitFor(record, payload);
   }
 
   const lifecycle = createSessionLifecycle({
@@ -67,6 +68,7 @@ export function createSessionRegistry({
     onEvictSelected: binding => { idleSelection = binding; selectedSlot = null; },
     remember,
     canReopen,
+    isRefreshing: id => refreshingSessions.has(id),
     onRecoveryError,
     now,
     idleMs,
@@ -98,9 +100,7 @@ export function createSessionRegistry({
   function renameLoaded(id, name) {
     const record = liveSessions.get(id);
     if (!record) return false;
-    assertCurrent(record);
-    record.session.setSessionName(name);
-    assertCurrent(record);
+    actions.rename(record, name, {notify:false});
     return true;
   }
   async function selectLoaded(id) {
@@ -125,38 +125,13 @@ export function createSessionRegistry({
     assertCurrent(record);
     return record;
   }
-  function configuration(id) {
-    return configurationSnapshot(requireLoaded(id).session);
-  }
-  async function configure(id, {kind, value, discover, match}) {
-    const record = requireLoaded(id);
-    const result = await configureRuntime(record, {tasks, assertCurrent, kind, value, discover, match});
-    assertCurrent(record);
-    if (result && !result.invalid) sendFor(record, {kind:kind === 'model' ? 'model' : 'thinking'});
-    return result;
-  }
+  const configuration = id => actions.snapshot(requireLoaded(id));
+  const configure = (id, input) => actions.configure(requireLoaded(id), input);
   function notify(id, event) {
     if (event?.kind !== 'session' || Object.keys(event).length !== 1) throw new Error(t('error.notificationNotAllowed'));
     return sendFor(requireLoaded(id), {kind:'session'});
   }
-  async function compact(id, instructions, signal) {
-    const record = requireLoaded(id);
-    const release = tasks.begin(record, 'compaction');
-    const abort = () => { void tasks.stop(record, {compaction:true}).catch(() => {}); };
-    try {
-      sendFor(record, {kind:'streaming', value:true});
-      signal?.addEventListener('abort', abort, {once:true});
-      signal?.throwIfAborted();
-      await tasks.compact(record, release, instructions || undefined);
-      signal?.throwIfAborted();
-      assertCurrent(record);
-    } finally {
-      signal?.removeEventListener('abort', abort);
-      release();
-      sendFor(record, {kind:'streaming', value:false});
-      sendFor(record, {kind:'reset'});
-    }
-  }
+  const compact = (id, instructions, signal) => actions.compact(requireLoaded(id), instructions, signal);
 
   const queryState = stateQuery && createStateQuery(stateQuery);
   function readState(input) {
@@ -176,32 +151,13 @@ export function createSessionRegistry({
 
   const queryModels = modelsQuery && createSessionModels(modelsQuery);
   async function readModels() {
-    await queryModels.sync();
-    const available = await queryModels.available();
-
     const record = slot();
+    const available = await queryModels.available(record?.session);
     assertCurrent(record);
     return queryModels.project(record?.session, available);
   }
 
-  function contextOf(record, fallback = null) {
-    return Object.freeze({
-      sessionId: record?.session.sessionId ?? null,
-      streaming: record?.streaming ?? false,
-      sequence: record?.sequence ?? null,
-      cwd: record?.session.sessionManager.getCwd?.() || fallback,
-    });
-  }
-  const readRequestContext = () => contextOf(slot(), getCurrentCwd());
-  // An unbound panel must not inherit another panel's conversation.
-  const panelBinding = panel => panel === undefined ? idleSelection : chatPanels.get(panel);
-  const panelSlot = panel => panel === undefined ? selectedSlot : liveSessions.get(panelBinding(panel)?.sessionId);
-  const readPanelContext = panel => {
-    const record = panelSlot(panel), binding = panelBinding(panel);
-    return record || !binding ? contextOf(record) : Object.freeze({
-      sessionId:binding.sessionId, cwd:binding.cwd, sequence:binding.sequence, streaming:false,
-    });
-  };
+  const readRequestContext = () => sessionContextOf(slot(), getCurrentCwd());
   const currentSessionId = panel => readPanelContext(panel).sessionId;
 
   function readSettingsContext(panel) {
@@ -214,70 +170,14 @@ export function createSessionRegistry({
     });
   }
 
-  const modelDiscovery = modelsQuery?.available ? () => modelsQuery.available()
-    : () => { throw new Error(t('error.modelUnavailable')); };
-
-  function managementOperations() {
-    const record = slot();
-    const check = () => assertCurrent(record);
-    const notify = kind => sendFor(record, {kind});
-
-    const lease = kind => {
-      check();
-      try { return tasks.begin(record, kind); }
-      catch (error) {
-        if (error.code === 'TASK_BUSY') throw Object.assign(new Error(t('error.stopReplyFirst')), {status:409});
-        throw error;
-      }
-    };
-    return Object.freeze({
-      busy() { return record.streaming || !record.session.isIdle; },
-
-      snapshot() { check(); return configurationSnapshot(record.session); },
-      exportData(format) {
-        const release = lease('management');
-        try {
-          check();
-          const saved = savedManagement(record.session);
-          if (format === 'json') return {text:JSON.stringify(record.session.sessionManager.getEntries(), null, 2), extension:'json', mime:'application/json'};
-
-          const messages = record.session.sessionManager.getBranch().flatMap(entry => {
-            if (entry.type === 'message') return [entry.message];
-            return [];
-          });
-          const text = messages.filter(m => ['user','assistant'].includes(m.role)).map(m => '## ' + (m.role === 'user' ? t('tree.you') : saved.name || chatRules.aiName) + '\n\n' + (typeof m.content === 'string' ? m.content : (m.content || []).filter(p => p.type === 'text').map(p => p.text).join('\n'))).join('\n\n');
-          return {text, extension:'md', mime:'text/markdown'};
-        } finally { release(); }
-      },
-      async compact() {
-        const release = lease('compaction');
-        try {
-          check();
-          sendFor(record, {kind:'streaming', value:true});
-          await tasks.compact(record, release);
-          check();
-        } finally {
-          release();
-          sendFor(record, {kind:'streaming', value:false});
-          sendFor(record, {kind:'reset'});
-        }
-      },
-
-      async save(data) {
-        const release = lease('management');
-        try {
-          check();
-          const invalid = validateManagement(data);
-          if (invalid) throw Object.assign(new Error(invalid), {status:400});
-          const result = await configureManagement(record, release, {tasks, assertCurrent, data,
-            discover:() => modelDiscovery()});
-          if (!result) throw Object.assign(new Error(t('error.modelUnavailable')), {status:400});
-          notify('model');
-          return result;
-        } finally { release(); }
-      },
-    });
-  }
+  const actions = createSessionActions({
+    tasks, assertCurrent, sendFor, archived: id => isArchived(id), match:commandModelMatch,
+    discover: record => {
+      if (!modelsQuery?.available) throw new Error(t('error.modelUnavailable'));
+      return modelsQuery.available(record.session);
+    },
+  });
+  const managementOperations = () => actions.management(slot());
 
   async function abortRequest() {
     const record = slot();
@@ -287,21 +187,13 @@ export function createSessionRegistry({
   function assertCurrent(record) {
     if (!isCurrent(record)) throw new Error(t('error.sessionInvalid'));
   }
-  function bindPanel(panel, record, {onlyIfAbsent = false} = {}) {
-    if (!panel) return;
-    if (!isCurrent(record)) throw new Error(t('error.bindStaleSession'));
-    if (!onlyIfAbsent || !chatPanels.has(panel)) {
-      const {sessionId, cwd, sequence} = contextOf(record);
-      chatPanels.set(panel, {sessionId, cwd, sequence, lastSeen:now()});
-    } else touchPanel(panel);
-  }
   function isSelected(record) {
     return record === (panelSlot(sessionContext.getStore()?.panel) || selectedSlot);
   }
   const slot = () => sessionContext.getStore()?.slot || selectedSlot;
   const { readCommands, clearCommandCaches, commandOperations } = createSessionCommandOperations({
     slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
-    tasks, sendFor, modelDiscovery, commandModelMatch,
+    actions, invalidate,
   });
   const { openDeliveredFile, uploadInput } = createSessionAttachments({
     slot, findLiveSession: id => liveSessions.get(id), assertCurrent, attachmentDir,
@@ -315,7 +207,7 @@ export function createSessionRegistry({
   }
   function registerSession(agent) {
     const version = sessionSettingsVersions.get(agent);
-    if (version !== undefined && version !== settingsVersion) {
+    if (version !== undefined && version !== settingsVersionFor(agent.sessionManager.getCwd())) {
       agent.dispose();
       throw new Error(t('error.settingsUpdated'));
     }
@@ -323,10 +215,9 @@ export function createSessionRegistry({
     if (existing?.session === agent) return existing;
     if (existing) {
       existing.unsubscribe();
-      Promise.resolve(existing.session.shutdownExtensions?.('replace')).catch(onRecoveryError);
-      existing.session.dispose();
+      void retireSession(existing.session, 'resume').catch(onRecoveryError);
     }
-    const previous = existing || [...chatPanels.values(), idleSelection].find(binding => binding?.sessionId === agent.sessionId);
+    const previous = existing || panels.previousFor(agent.sessionId);
     const record = tasks.attach({session:agent, sequence:previous?.sequence || 0, requests:0, lastUsed:now()});
     liveSessions.set(agent.sessionId, record);
     if (selectedSlot?.session.sessionId === agent.sessionId) selectedSlot = record;
@@ -349,16 +240,49 @@ export function createSessionRegistry({
     });
     return record;
   }
-  async function newSession(manager, cwd = getCurrentCwd()) {
+  async function retireSession(session, reason) {
+    try { await stopExtensions(session, reason); }
+    finally { session.dispose(); }
+  }
+  async function stopExtensions(session, reason) {
+    if (stoppedExtensions.has(session)) return;
+    await session.shutdownExtensions?.(reason);
+    stoppedExtensions.add(session);
+  }
+  function beginRequest(record) {
+    if (!record.requests) record.requestCompletion = Promise.withResolvers();
+    record.requests++;
+  }
+  function finishRequest(record) {
+    if (--record.requests === 0) {
+      record.requestCompletion.resolve();
+      record.requestCompletion = null;
+    }
+    record.lastUsed = now();
+  }
+  async function newSession(manager, cwd = getCurrentCwd(), previous) {
+    buildingSessions.set(cwd, (buildingSessions.get(cwd) ?? 0) + 1);
+    try { return await buildWithCurrentSettings(manager, cwd, previous); }
+    finally {
+      const remaining = buildingSessions.get(cwd) - 1;
+      if (remaining) buildingSessions.set(cwd, remaining);
+      else buildingSessions.delete(cwd);
+    }
+  }
+
+  async function buildWithCurrentSettings(manager, cwd, previous) {
     for (;;) {
-      const version = settingsVersion;
+      const version = settingsVersionFor(cwd);
       let agent;
-      try { agent = await buildSession(manager, cwd); }
+      try { agent = await buildSession(manager, cwd, previous); }
       catch (error) {
-        if (version !== settingsVersion) continue;
+        if (version !== settingsVersionFor(cwd)) continue;
         throw error;
       }
-      if (version !== settingsVersion) { agent.dispose(); continue; }
+      if (version !== settingsVersionFor(cwd)) {
+        await retireSession(agent, 'reload').catch(onRecoveryError);
+        continue;
+      }
       sessionSettingsVersions.set(agent, version);
       return agent;
     }
@@ -386,9 +310,8 @@ export function createSessionRegistry({
     else { selectedSlot = record; idleSelection = null; }
     if (context) {
       if (context.active && context.slot !== record) {
-        context.slot.requests--;
-        context.slot.lastUsed = now();
-        record.requests++;
+        finishRequest(context.slot);
+        beginRequest(record);
       }
       context.slot = record;
     }
@@ -416,10 +339,6 @@ export function createSessionRegistry({
       return target && (cwd === undefined || target.cwd === cwd) ? registerSession(await openLiveSession(target.manager, target.cwd)) : null;
     } catch (error) { onRecoveryError(error); return null; }
   }
-  async function rebuildSession() {
-    const {manager, cwd} = await reopenSession(slot().session.sessionManager);
-    switchSession(await newSession(manager, cwd));
-  }
   const openingWorkspaces = new Map();
   function latestInWorkspace(cwd) {
     if (!openingWorkspaces.has(cwd)) {
@@ -436,27 +355,41 @@ export function createSessionRegistry({
       const record = await resolveRequestSession({method, panel, requested, cwd, bound:panel === undefined ? null : panelBinding(panel),
         live:liveSessions, selected:selectedSlot, recover, latest:() => latestInWorkspace(cwd ?? getCurrentCwd())});
       const closing = lifecycle.getClosure(record?.session.sessionId);
-      if (!closing) return record;
+      if (!closing) {
+        if (!record) return record;
+        const manager = record.session.sessionManager;
+        const directory = manager.getCwd();
+        const id = record.session.sessionId;
+        const existingRefresh = refreshingSessions.get(id);
+        if (existingRefresh) { await existingRefresh; continue; }
+        if (sessionSettingsVersions.get(record.session) === settingsVersionFor(directory) || tasks.busy(record)) return record;
+        if (record.requests) {
+          if (method === 'GET') return record;
+          await record.requestCompletion.promise;
+          continue;
+        }
+        const refresh = Promise.resolve().then(async () => {
+          await stopExtensions(record.session, 'reload');
+          const agent = await newSession(manager, directory, record.session);
+          if (isCurrent(record)) registerSession(agent);
+          else return retireSession(agent, 'reload');
+        }).finally(() => refreshingSessions.delete(id));
+        refreshingSessions.set(id, refresh);
+        await refresh;
+        continue;
+      }
       // Keep the chat selected, but don't start work until its old browser is closed.
       record.lastUsed = now();
       await closing;
     }
   }
-  function invalidate() {
-    settingsVersion++;
-    const records = [...liveSessions.values()];
-    liveSessions.clear();
+  function invalidate(cwd) {
+    if (cwd === undefined) settingsVersion++;
+    else workspaceSettingsVersions.set(cwd, (workspaceSettingsVersions.get(cwd) || 0) + 1);
     clearCommandCaches();
-    selectedSlot = idleSelection = null;
-    for (const record of records) {
-      remember(record);
-      record.unsubscribe();
-      Promise.resolve(record.session.shutdownExtensions?.('reload')).catch(onRecoveryError);
-      record.session.dispose();
-    }
   }
 
-  const isArchived = async id => archivedLookup ? !!(await archivedLookup(id)) : false;
+  const isArchived = async id => !!(await (archivedLookup || archivedQuery)(id));
   const host = Object.freeze({
     assertLive(record) { assertCurrent(record); },
     isSelected(record) { return isSelected(record); },
@@ -480,14 +413,7 @@ export function createSessionRegistry({
     return sessionBranches.fork(slot(), load);
   }
 
-  async function configureRequest({kind, value, match}) {
-    const record = slot();
-    assertCurrent(record);
-    const result = await configureRuntime(record, {tasks, assertCurrent, kind, value,
-      discover:() => modelDiscovery(), match});
-    if (result && !result.invalid) sendFor(record, {kind: kind === 'model' ? 'model' : 'thinking'});
-    return result;
-  }
+  const configureRequest = input => actions.configure(slot(), input);
 
   function deliver(payload) {
     const record = slot();
@@ -499,12 +425,11 @@ export function createSessionRegistry({
     const record = await resolve({method, panel, requested, cwd});
     if (!record) return false;
     const context = {slot:record, panel, active:true};
-    record.requests++;
+    beginRequest(record);
     try { await sessionContext.run(context, handler); }
     finally {
       context.active = false;
-      context.slot.requests--;
-      context.slot.lastUsed = now();
+      finishRequest(context.slot);
       touchPanel(panel);
     }
     return true;
@@ -529,7 +454,7 @@ export function createSessionRegistry({
     selectedSlot = idleSelection = null;
     await Promise.allSettled(records.map(async record => {
       try { record.unsubscribe?.(); } catch {}
-      try { await record.session.shutdownExtensions?.('exit'); } catch {}
+      try { await stopExtensions(record.session, 'quit'); } catch {}
       try { record.session.dispose?.(); } catch {}
     }));
   }
@@ -546,6 +471,14 @@ export function createSessionRegistry({
     };
   }
 
+  function hasActiveRequests(cwd) {
+    for (const [id, record] of liveSessions) {
+      if (cwd !== undefined && record.session.sessionManager.getCwd() !== cwd) continue;
+      if (record.requests || refreshingSessions.has(id)) return true;
+    }
+    return false;
+  }
+
   return {
     // Queries and commands.
     readState, readTree, readTargets, readRequestContext, readPanelContext, currentSessionId,
@@ -554,14 +487,16 @@ export function createSessionRegistry({
     // Event delivery and attachments.
     subscribe, disconnect, write, broadcast, broadcastWorkspace, notify, deliver, openDeliveredFile, uploadInput,
     // Session lifecycle.
-    assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle, shutdown,
-    hasBusySessions: providerId => [...liveSessions.values()].some(record => {
+    assertCurrent, status, statusByFile, renameLoaded, selectLoaded, stopByFile, listStatus, sweepIdle, shutdown, hasActiveRequests,
+    hasBusySessions: (providerId, cwd) => (!providerId && (cwd === undefined ? buildingSessions.size > 0 : buildingSessions.has(cwd))) ||
+      [...liveSessions.values()].some(record => {
+      if (cwd !== undefined && record.session.sessionManager.getCwd() !== cwd) return false;
       if (!tasks.busy(record)) return false;
       const model = configuredModel(record.session);
       // A virtual model can route a request to a different provider.
       return !providerId || !model || model.provider === providerId || model.api === 'pi-virtual';
     }),
-    newSession, openLiveSession, switchSession, ensureDefaultSession, rebuildSession, resolve, invalidate,
+    newSession, openLiveSession, switchSession, ensureDefaultSession, resolve, invalidate,
     get selected() { return selectedSlot; },
     // Request-scoped operations.
     abortRequest, compact, promptRequest, navigateRequest, forkRequest, configureRequest,

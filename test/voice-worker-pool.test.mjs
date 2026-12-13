@@ -58,3 +58,18 @@ test('a timed-out or crashed worker cannot deliver a late result or poison the n
   workers[2].emit('message', {text:'ok'});
   assert.equal(await result, 'ok');
 });
+
+test('cancelling recognition retires only its worker and ignores late messages', async ctx => {
+  const {recognize, workers} = fixture();
+  ctx.after(() => recognize.close());
+  const audio = Buffer.from('fixture');
+  const controller = new AbortController();
+  const first = recognize(audio, () => {}, controller.signal);
+  controller.abort(new Error('cancelled by caller'));
+  await assert.rejects(first, {message:'cancelled by caller'});
+  assert.equal(workers[0].killed, 1);
+  const second = recognize(audio);
+  workers[0].emit('message', {text:'stale'});
+  workers[1].emit('message', {text:'current'});
+  assert.equal(await second, 'current');
+});

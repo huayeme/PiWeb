@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { workRoute } from '../../core/work-admission.mjs';
 import { pipeline } from 'node:stream/promises';
 import { t } from '../../core/i18n.mjs';
 import { outputFileChunks } from '../../core/output-files.mjs';
@@ -6,6 +8,7 @@ import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { isWorkspaceDirectory } from '../workspace/workspace-directories.mjs';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
 import { manageChat } from './chat-management.mjs';
+import { sessionName } from './session-actions.mjs';
 import { findMessageSnippet, searchText } from './session-search.mjs';
 import { createSlashCommandHandler } from './slash-commands.mjs';
 
@@ -31,14 +34,14 @@ export function createSessionApi({
   const { newSession, openLiveSession, switchSession } = sessionRegistry;
   const runCommand = createSlashCommandHandler({ sessionRegistry, readJson, json, syncModels });
 
-  async function sessionList(panel, files) {
-    const all = files ?? await sessionIndex.list();
+  async function sessionList(panel, files, cwd) {
+    const all = files ?? await sessionIndex.list(cwd);
     const stars = await sessionStars.list();
     const archived = await sessionArchive.list();
     const sessionId = sessionRegistry.currentSessionId(panel);
-    const allowedDirs = workspaces.dirs();
+    const allowedDirs = new Set(workspaces.dirs());
     return all
-      .filter(s => allowedDirs.includes(path.resolve(s.cwd || defaultWorkspace)))
+      .filter(s => allowedDirs.has(path.resolve(s.cwd || defaultWorkspace)))
       .filter(s => s.messageCount > 0 || sessionRegistry.status(s.id)?.streaming)
       .map(s => ({
         id: s.id,
@@ -54,28 +57,59 @@ export function createSessionApi({
       .sort((a, b) => b.modified - a.modified);
   }
 
-  async function dirList(panel, cwd, archived) {
-    const matches = (await sessionList(panel)).filter(s => s.archived === archived);
+  async function dirList(panel, cwd, archived, offset = 0) {
+    const matches = (await sessionList(panel, null, archived ? cwd : undefined)).filter(s => s.archived === archived);
+    const byWorkspace = Map.groupBy(matches, session => session.workspaceId);
     const labels = workspaces.labels();
     // The history dialog belongs to the active workspace. Apply the limit after scoping.
     const dirs = archived ? [cwd] : workspaces.dirs();
-    return dirs.map(dir => ({
-      id: workspaces.workspaceIdFor(dir),
-      dir,
-      label: labels[dir] || path.basename(dir) || dir,
-      current: dir === cwd,
-      sessions: matches.filter(s => s.workspaceId === workspaces.workspaceIdFor(dir)).slice(0, chatRules.sessionListLimit),
-    }));
+    return dirs.map(dir => {
+      const id = workspaces.workspaceIdFor(dir);
+      const sessions = byWorkspace.get(id) ?? [];
+      const end = offset + chatRules.sessionListLimit;
+      return {
+        id, dir, label: labels[dir] || path.basename(dir) || dir, current: dir === cwd,
+        sessions: sessions.slice(offset, end),
+        ...(archived ? {nextOffset:end < sessions.length ? end : null} : {}),
+      };
+    });
   }
 
   async function dirs(req, res, url) {
     const panel = panelOf(req);
     const cwd = workspaces.workspaceForRequest(url, panel);
+    const archived = url.searchParams.get('archived') === '1';
+    const offset = archived ? Number(url.searchParams.get('offset') ?? 0) : 0;
+    if (!Number.isSafeInteger(offset) || offset < 0) return json(res, {error:t('history.invalidPage')}, 400);
     json(res, {
-      dirs: await dirList(panel, cwd, url.searchParams.get('archived') === '1'),
+      dirs: await dirList(panel, cwd, archived, offset),
       current: workspaces.workspaceIdFor(cwd),
       suggestions: workspaces.suggest(),
     });
+  }
+
+  async function batchArchive(req, res, url) {
+    const panel = panelOf(req);
+    const cwd = workspaces.workspaceForRequest(url, panel);
+    const input = req.method === 'POST' ? await readJson(req) : { keep:url.searchParams.get('keep') };
+    const keep = Number(input?.keep);
+    if (!/^\d+$/.test(String(input?.keep ?? '')) || !Number.isSafeInteger(keep)) {
+      return json(res, {error:t('session.batchInvalid')}, 400);
+    }
+    const workspaceId = workspaces.workspaceIdFor(cwd);
+    const candidates = (await sessionList(panel, null, cwd)).filter(session => session.workspaceId === workspaceId && !session.archived)
+      .slice(keep).filter(session => !session.starred);
+    const targets = candidates.filter(session => !sessionRegistry.status(session.id)?.busy).map(session => session.id);
+    const revision = createHash('sha256').update(JSON.stringify([workspaceId, keep, targets])).digest('hex');
+    const skipped = candidates.length - targets.length;
+    if (req.method === 'GET') return json(res, { total:targets.length, skipped, revision });
+    if (revision !== input.revision) return json(res, {error:t('session.batchChanged')}, 409);
+    await sessionArchive.addAll(targets);
+    for (const archiveSessionId of targets) {
+      if (sessionRegistry.status(archiveSessionId)) broadcastWorkspace(cwd, {kind:'archive', archiveSessionId, archived:true});
+    }
+    broadcastWorkspace(cwd, {kind:'session'});
+    return json(res, {ok:true, archived:targets.length, skipped});
   }
 
   async function pickDir(req, res, url) {
@@ -102,19 +136,19 @@ export function createSessionApi({
   }
 
   async function renameSession(req, res, url) {
-    const { id, name } = await readJson(req);
-    if (typeof id !== 'string' || typeof name !== 'string' || !name.trim() || name.trim().length > chatRules.sessionNameLength) {
-      return json(res, { error: t('common.nameError', { limit: chatRules.sessionNameLength }) }, 400);
-    }
+    const input = await readJson(req);
+    if (typeof input?.id !== 'string') return json(res, {error:t('error.sessionMissing')}, 400);
+    const id = input.id, name = sessionName(input.name);
     const target = await sessionIndex.find(id);
     if (!target || !workspaces.dirs().includes(path.resolve(target.cwd || defaultWorkspace))) {
       return json(res, { error: t('error.sessionMissing') }, 404);
     }
     const cwd = workspaces.workspaceForRequest(url, panelOf(req));
     if (path.resolve(target.cwd || defaultWorkspace) !== cwd) return json(res, { error: t('workspace.wrongTab') }, 409);
-    if (!sessionRegistry.renameLoaded(id, name.trim())) {
-      SessionManager.open(target.path, sessionsDir, target.cwd).appendSessionInfo(name.trim());
+    if (!sessionRegistry.renameLoaded(id, name)) {
+      SessionManager.open(target.path, sessionsDir, target.cwd).appendSessionInfo(name);
     }
+    sessionIndex.markFile?.(target.path);
     broadcastWorkspace(cwd, { kind: 'session' });
     return json(res, { ok: true });
   }
@@ -139,14 +173,15 @@ export function createSessionApi({
     const rawQuery = url.searchParams.get('q');
     if (rawQuery === null) return json(res, { sessions: await sessionList(panelOf(req)) });
     const panel = panelOf(req);
-    const workspaceId = workspaces.workspaceIdFor(workspaces.workspaceForRequest(url, panel));
+    const scopedCwd = workspaces.workspaceForRequest(url, panel);
+    const workspaceId = workspaces.workspaceIdFor(scopedCwd);
     const query = searchText(rawQuery.slice(0, 160));
     if (!query) return json(res, { titles: [], messages: [] });
     const abort = new AbortController();
     const onClose = () => abort.abort();
     res.once('close', onClose);
     try {
-      const files = await sessionIndex.list();
+      const files = await sessionIndex.list(scopedCwd);
       const paths = new Map(files.map(file => [file.id, file.path]));
       const visible = (await sessionList(panel, files))
         .filter(session => session.workspaceId === workspaceId && !session.archived);
@@ -157,10 +192,10 @@ export function createSessionApi({
       for (let i = 0; i < searchable.length && !abort.signal.aborted && messages.length < 6; i += BATCH_SIZE) {
         const batch = searchable.slice(i, i + BATCH_SIZE);
         const snippets = await Promise.all(
-          batch.map(session => findMessageSnippet(paths.get(session.id), query, abort.signal))
+          batch.map(session => findMessageSnippet(paths.get(session.id), query, abort.signal, { includeEntry:true }))
         );
         for (let j = 0; j < batch.length && messages.length < 6; j++) {
-          if (snippets[j]) messages.push({ ...batch[j], snippet: snippets[j] });
+          if (snippets[j]) messages.push({ ...batch[j], ...snippets[j] });
         }
       }
       if (!abort.signal.aborted) json(res, { titles, messages });
@@ -318,23 +353,23 @@ export function createSessionApi({
   const chatRoutes = new Map([
     ['GET /api/file', deliveredFile],
     ['GET /api/workspace-files', listWorkspaceFiles],
-    ['* /api/chat-management', (req, res) => manageChat(req, res, { json, readJson, management: sessionRegistry.managementOperations() })],
+    ['* /api/chat-management', workRoute((req, res) => manageChat(req, res, { json, readJson, management: sessionRegistry.managementOperations() }))],
     ['GET /api/state', (req, res, url) => state(res, url)],
     ['GET /api/targets', (req, res) => json(res, sessionRegistry.readTargets())],
     ['GET /api/models', async (req, res) => json(res, await sessionRegistry.readModels())],
     ['GET /api/commands', (req, res) => json(res, sessionRegistry.readCommands())],
-    ['POST /api/dir', pickDir],
-    ['POST /api/session', pickSession],
+    ['POST /api/dir', workRoute(pickDir)],
+    ['POST /api/session', workRoute(pickSession)],
     ['GET /api/tree', (req, res) => json(res, sessionRegistry.readTree())],
-    ['POST /api/tree', navigateSessionTree],
-    ['POST /api/fork', forkSession],
-    ['POST /api/model', pickModel],
-    ['POST /api/thinking', pickThinking],
-    ['POST /api/prompt', prompt],
-    ['POST /api/command', runCommand],
-    ['POST /api/upload', upload],
+    ['POST /api/tree', workRoute(navigateSessionTree)],
+    ['POST /api/fork', workRoute(forkSession)],
+    ['POST /api/model', workRoute(pickModel)],
+    ['POST /api/thinking', workRoute(pickThinking)],
+    ['POST /api/prompt', workRoute(prompt)],
+    ['POST /api/command', workRoute(runCommand)],
+    ['POST /api/upload', workRoute(upload)],
     ['POST /api/abort', abortReply],
-    ['POST /api/new', startSession],
+    ['POST /api/new', workRoute(startSession)],
   ]);
 
   const chatMethods = new Map();
@@ -347,7 +382,7 @@ export function createSessionApi({
   }
   const chatPaths = new Set(chatMethods.keys());
   const allowedChatMethods = pathname => [...(chatMethods.get(pathname) || [])].join(', ');
-  const archivedWritePaths = new Set(['/api/chat-management', '/api/prompt', '/api/fork', '/api/tree', '/api/model', '/api/thinking', '/api/upload']);
+  const archivedWritePaths = new Set(['/api/prompt', '/api/fork', '/api/tree', '/api/model', '/api/thinking', '/api/upload']);
 
   return {
     dirs,
@@ -355,6 +390,7 @@ export function createSessionApi({
     starSession,
     renameSession,
     archiveSession,
+    batchArchive,
     eventStream,
     chatRoutes,
     chatPaths,

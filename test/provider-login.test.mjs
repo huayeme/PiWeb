@@ -28,8 +28,7 @@ function fixture(t) {
     getSessionRegistry: () => ({
       listStatus: () => [],
       hasBusySessions: () => false,
-      clearCommandCaches() {},
-      rebuildSession: async () => {},
+      invalidate() {},
     }),
     deviceId: () => 'fixture',
     send: ({ event }) => { if (event) events.push(event); },

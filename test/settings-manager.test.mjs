@@ -85,3 +85,31 @@ test('view preferences save while Pi is busy and mixed changes stay atomic', t =
   assert.equal(manager.save({ patch: { defaultModel: 'next-model' } }).piChanged, true);
   assert.equal(changes.at(-1).viewPreferences, null);
 });
+
+test('staged Pi changes survive reopening the settings manager and preserve unrelated file edits', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-pending-'));
+  t.after(() => rmSync(dir, { recursive:true, force:true }));
+  const piFile = join(dir, 'settings.json');
+  const localFile = join(dir, 'PiWeb.json');
+  const pendingFile = join(dir, 'pending.json');
+  let busy = true;
+  const options = { piFile, localFile, pendingFile, canChange:() => !busy };
+  writeFileSync(piFile, JSON.stringify({retry:{maxRetries:3}}));
+  const manager = createSettingsManager(options);
+
+  const result = manager.save({patch:{'retry.maxRetries':8, showThinking:false}});
+  assert.equal(result.pendingPi, true);
+  assert.equal(result.piChanged, false);
+  assert.deepEqual(manager.readPi(), {retry:{maxRetries:3}});
+  assert.deepEqual(manager.readLocal(), {showThinking:false});
+
+  writeFileSync(piFile, JSON.stringify({retry:{maxRetries:3, enabled:false}}));
+  const reopened = createSettingsManager(options);
+  assert.equal(reopened.payload().flat['retry.maxRetries'], 8);
+  reopened.applyPending();
+  assert.equal(reopened.payload().pendingPi, true);
+  busy = false;
+  reopened.applyPending();
+  assert.deepEqual(reopened.readPi(), {retry:{maxRetries:8, enabled:false}});
+  assert.equal(reopened.payload().pendingPi, false);
+});

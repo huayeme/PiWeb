@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { admitsWork, runWork } from './core/work-admission.mjs';
 
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
@@ -19,17 +20,19 @@ import { createStaticFileHandler } from './core/static-files.mjs';
 import { inspectUploads, sweepUploads } from './core/uploads-cleanup.mjs';
 
 import { createProviderAuthService } from './features/auth/provider-auth.mjs';
-import { applyManagement, savedManagement } from './features/chat/chat-management.mjs';
+import { savedManagement } from './features/chat/chat-management.mjs';
 import { createSessionApi } from './features/chat/session-api.mjs';
 import { createSessionArchive } from './features/chat/session-archive.mjs';
 import { canReopenSession, createSessionFiles } from './features/chat/session-files.mjs';
 import { createSessionIndex } from './features/chat/session-index.mjs';
 import { createSessionRegistry } from './features/chat/session-registry.mjs';
+import { createPiResources } from './features/workspace/pi-resources.mjs';
 import { createClientDiagnostics } from './features/diagnostics/client-diagnostics.mjs';
 import { isManagedProvider } from './features/settings/custom-providers.mjs';
 import { createPromptSettings } from './features/settings/prompt-settings.mjs';
 import { readActiveMemoryLimit } from './features/settings/memory-limit.mjs';
 import { createSettingsManager } from './features/settings/settings-manager.mjs';
+import { SETTINGS } from './features/settings/settings-schema.mjs';
 import { createSiteAccess } from './features/settings/site-access.mjs';
 import { createWorkspaceService } from './features/workspace/workspace-service.mjs';
 
@@ -63,7 +66,7 @@ process.env.PI_CODING_AGENT_DIR = paths.agentDir;
 const health = createModuleHealth();
 const pi = createPiAdapter(health);
 const { createAgentSession, sessionEntryToContextMessages, ModelRuntime, SessionManager, findExactModelReferenceMatch } = pi;
-const { resourceLoader, promptContext } = health.create('promptLoader', () => createPromptLoader(pi));
+const { resourceLoader, promptContext, contextFiles } = health.create('promptLoader', () => createPromptLoader(pi));
 
 try { fs.mkdirSync(paths.workspaceDir, { recursive: true }); }
 catch (error) { health.record('workspaces', error); }
@@ -104,6 +107,7 @@ const workspaces = createWorkspaceService({
   dirsFile: paths.directoriesFile,
   defaultWorkspace: paths.workspaceDir,
   getPanelCwd: panel => sessionRegistry.readPanelContext(panel).cwd,
+  onDirectoriesChanged: () => sessionIndex.remapWorkspaces(),
   readJson,
   json,
 });
@@ -126,14 +130,16 @@ const sessionFiles = createSessionFiles({
 const settingsManager = createSettingsManager({
   piFile: paths.settingsFile,
   localFile: paths.localSettingsFile,
-  canChange: () => !sessionRegistry.hasBusySessions(),
-  onChanged: ({ applied, piChanged, viewPreferences }) => {
+  pendingFile: path.join(paths.configDir, 'pending-pi-settings.json'),
+  canChange: () => !sessionRegistry.hasBusySessions() && !sessionRegistry.hasActiveRequests() && !piResources.blocks(),
+  onChanged: ({ applied, piChanged, viewPreferences, pendingPi }) => {
     pushLog(`settings: ${applied.join(', ')}`);
     if (piChanged) {
       sessionRegistry.invalidate();
       broadcast({ kind: 'model' });
     }
     if (viewPreferences) broadcast({ kind: 'view-settings', preferences: viewPreferences });
+    broadcast({ kind: 'pi-settings', pending: pendingPi });
   },
 });
 
@@ -142,8 +148,23 @@ function promptPreferences(cwd) {
   return {
     readParentAgents: readParentAgentsOverride ?? (settingsManager.readLocal().readParentAgents !== false),
     readParentAgentsOverride,
+    trust: piResources.policy(cwd).trust,
   };
 }
+
+const piResources = createPiResources({
+  file: path.join(paths.configDir, 'pi-resources.json'),
+  agentDir: paths.agentDir,
+  workspaceId: workspaces.workspaceIdFor,
+  pi,
+  settings: SETTINGS.filter(spec => spec.owner === 'pi'),
+  changed: cwd => {
+    sessionRegistry.invalidate(cwd);
+    if (cwd === undefined) broadcast({ kind: 'model' });
+    else sessionRegistry.broadcastWorkspace(cwd, { kind: 'model' });
+  },
+  busy: cwd => sessionRegistry.hasBusySessions(undefined, cwd) || sessionRegistry.hasActiveRequests(cwd),
+});
 
 const promptSettings = createPromptSettings({
   context: promptContext,
@@ -164,12 +185,13 @@ const providerAuth = createProviderAuthService({
   json,
 });
 
-async function buildSession(manager, cwd = workspaces.defaultCwd()) {
+async function buildSession(manager, cwd = workspaces.defaultCwd(), previous) {
+  if (piResources.blocks(cwd)) throw Object.assign(new Error(t('resources.maintenance')), {status:409});
   const loader = resourceLoader(cwd, {
-    readParentAgents: promptPreferences(cwd).readParentAgents,
+    resourcePolicy: piResources.policy(cwd),
     // Resolve the workspace preference for every new turn without replacing live sessions.
     beforeAgentStart: () => ({
-      ...promptContext(cwd, promptPreferences(cwd)),
+      contextFiles: contextFiles(cwd, promptPreferences(cwd)),
       appendPrompt: savedManagement({ sessionManager: manager }).prompt,
     }),
   });
@@ -177,24 +199,18 @@ async function buildSession(manager, cwd = workspaces.defaultCwd()) {
   const created = await createAgentSession({
     cwd,
     sessionManager: manager,
-    modelRuntime: await providerAuth.runtime(),
+    modelRuntime: await providerAuth.sessionRuntime(),
     resourceLoader: loader,
+    previous,
   });
-  try {
-    applyManagement(created.session);
-    return created.session;
-  } catch (error) {
-    created.session.dispose?.();
-    throw error;
-  }
+  return created.session;
 }
 
 sessionRegistry = createSessionRegistry({
   treeQuery: { home: os.homedir() },
   commandsQuery: { fallbackCwd: workspaces.defaultCwd },
   modelsQuery: {
-    sync: () => providerAuth.syncModels(),
-    available: async () => (await providerAuth.runtime()).getAvailable(),
+    available: async session => (session?.modelRuntime ?? await providerAuth.runtime()).getAvailable(),
     nameFor: async id => (isManagedProvider(id) ? (await providerAuth.runtime()).getProvider(id)?.name : undefined),
   },
   targetsQuery: { sessionEntryToContextMessages },
@@ -205,12 +221,13 @@ sessionRegistry = createSessionRegistry({
   },
   archived: isArchivedSession,
   commandModels: { match: (value, available) => findExactModelReferenceMatch(value, available) },
-  existingSessionNames: async () => (await sessionIndex.list()).map(session => session.name).filter(Boolean),
-  buildSession,
+  existingSessionNames: async cwd => (await sessionIndex.list(cwd)).map(session => session.name).filter(Boolean),
+  onTranscriptChanged: file => sessionIndex.markFile(file),
+  buildSession: (manager, cwd, previous) => runWork(independentRequest.beginWork,
+    () => buildSession(manager, cwd, previous)),
   recentUnarchived: sessionFiles.recentUnarchived,
   getCurrentCwd: workspaces.defaultCwd,
   loadSession: (...args) => sessionFiles.load(...args),
-  reopenSession: manager => sessionFiles.reopen(manager),
   archivedSessions: isArchivedSession,
   managers: SessionManager,
   directory: paths.sessionsDir,
@@ -268,16 +285,35 @@ const globalRequest = createGlobalRequestHandler({
   json,
   readJson,
   promptSettings,
+  piResources,
   workspaces,
   providerAuth,
   sessionApi,
   settingsGet: (req, res) => json(res, { ...settingsManager.payload(sessionRegistry.readSettingsContext(panelOf(req))), trace: isTraceEnabled() }),
+  settingsModels: async (_req, res) => {
+    await providerAuth.syncModels();
+    const runtime = await providerAuth.runtime();
+    const models = (await runtime.getAvailable()).map(({id, name, provider}) =>
+      ({id, name, provider, providerName:runtime.getProvider(provider)?.name}));
+    return json(res, { models });
+  },
   settingsPost: async (req, res) => {
     const body = await readJson(req);
-    try { return json(res, settingsManager.save(body)); }
+    try {
+      const advanced = settingsManager.advancedValues(body);
+      const invalid = Object.keys(advanced).length ? await pi.validateSettingsValues(advanced) : null;
+      if (invalid) return json(res, {error:t('settings.invalidPiValue', {key:invalid})}, 400);
+      const changesModel = ['defaultProvider', 'defaultModel'].some(key =>
+        Object.hasOwn(body?.patch ?? {}, key) || body?.remove?.includes?.(key));
+      const runtime = changesModel ? await providerAuth.runtime() : null;
+      return json(res, settingsManager.save(body, {
+        validateModel: runtime ? (provider, model) => !!runtime.getModel(provider, model) : undefined,
+      }));
+    }
     catch (error) { return json(res, { error: error.message }, error.status || 500); }
   },
   panelOf,
+  beginWork: independentRequest.beginWork,
 });
 
 async function bootstrap() {
@@ -334,7 +370,6 @@ async function bootstrap() {
     ['independentRoutes', (req, res, url) => independentRequest(req, res, url, site)],
     ['globalRoutes', globalRequest],
   ];
-  const workRoutes = new Set(['/api/prompt', '/api/command', '/api/chat-management', '/api/voice', '/api/voice/transcribe']);
 
   async function dispatch(req, res) {
     let requestId = '';
@@ -360,7 +395,6 @@ async function bootstrap() {
 
       if (!url.pathname.startsWith('/api/') && await serveStatic(req, res, url, site)) return;
       if (await site.handle(req, res, url.pathname)) return;
-      if (req.method === 'POST' && workRoutes.has(route)) endWork = independentRequest.beginWork();
 
       let headersMs = 0;
       if (url.pathname === '/api/state') {
@@ -427,16 +461,27 @@ async function bootstrap() {
         const allow = sessionApi.allowedChatMethods(url.pathname);
         return json(res, { error: t('site.methodNotAllowed') }, 405, allow ? { allow } : {});
       }
+      if (admitsWork(chatHandler, req.method)) {
+        endWork = independentRequest.beginWork();
+        try { settingsManager.applyPending(); } catch (error) { health.recordTransient('settings', error); }
+      }
 
       const fileSession = url.pathname === '/api/file' ? url.searchParams.get('sessionId') : null;
+      if (['/api/models', '/api/prompt', '/api/model', '/api/chat-management'].includes(route)) await providerAuth.syncModels();
       const panel = fileSession ? undefined : panelOf(req);
       const requested = fileSession || req.headers['x-session-id'];
       const cwd = fileSession && !url.searchParams.has('workspace') ? undefined : workspaces.workspaceForRequest(url, panel);
+      if (req.method === 'POST' && url.pathname !== '/api/abort' && piResources.blocks(cwd)) {
+        return json(res, {error:t('resources.maintenance')}, 409);
+      }
       const sessionStarted = performance.now();
       const handled = await sessionRegistry.runRequest({ method: req.method, panel, requested, cwd }, async () => {
         sessionMs = performance.now() - sessionStarted;
         if (req.method === 'POST' && sessionApi.archivedWritePaths.has(url.pathname) && await sessionRegistry.requestArchived()) {
           return json(res, { error: t('error.archivedReadOnlyUnarchive') }, 403);
+        }
+        if (req.method === 'POST' && url.pathname !== '/api/abort' && piResources.blocks(sessionRegistry.readRequestContext().cwd)) {
+          return json(res, {error:t('resources.maintenance')}, 409);
         }
         sessionRegistry.bindRequestPanel();
         return chatHandler(req, res, url);
@@ -481,8 +526,9 @@ async function bootstrap() {
     console.error('[PiWeb] listen failed:', error.message);
   });
 
-  let idleSweep, uploadSweep;
+  let idleSweep, uploadSweep, settingsSweep;
   runtimeRegistry.register('sessions', { metrics: () => sessionRegistry.metrics(), shutdown: () => sessionRegistry.shutdown() });
+  runtimeRegistry.register('sessionIndex', { shutdown: () => sessionIndex.close() });
   runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
 
   server.listen(PORT, HOST, () => {
@@ -496,6 +542,13 @@ async function bootstrap() {
     void cleanUploads();
     uploadSweep = setInterval(cleanUploads, 60 * 60_000);
     uploadSweep.unref();
+    const applyPending = () => {
+      try { settingsManager.applyPending(); }
+      catch (error) { health.recordTransient('settings', error); }
+    };
+    applyPending();
+    settingsSweep = setInterval(applyPending, 500);
+    settingsSweep.unref();
     console.log(`[PiWeb] http://${HOST}:${listeningPort} (v${APP_VERSION}, root: ${instanceConfig.rootDir})`);
   });
 
@@ -510,6 +563,7 @@ async function bootstrap() {
     forceExit.unref();
     clearInterval(idleSweep);
     clearInterval(uploadSweep);
+    clearInterval(settingsSweep);
     try { await runtimeRegistry.shutdownAll(); } catch {}
     try { signet.close?.(); } catch {}
     try { server.closeIdleConnections?.(); } catch {}

@@ -85,7 +85,9 @@ export function createSessionRoutes({tasks,host,managers,directory,create,archiv
      const locked = await archived(record.session.sessionId);
      checkNavigation();
      if (locked) fail(t('error.archivedNoSend'), 403);
-     if (!configuredModel(record.session)) fail(t('error.noModel'), 409);
+      const unavailable = record.session.unavailableModel;
+      if (unavailable) fail(t('model.explicitUnavailable', { model: `${unavailable.provider}/${unavailable.id}` }), 409);
+      if (!configuredModel(record.session)) fail(t('error.noModel'), 409);
      if (!host.isSelected(record) || (body.sessionId && body.sessionId !== record.session.sessionId)) fail(t('error.sessionChangedNotSent'));
 
      const manager = record.session.sessionManager;
@@ -100,6 +102,10 @@ export function createSessionRoutes({tasks,host,managers,directory,create,archiv
        if (!branchPublished) fail(t('error.routeHandoffFailed'));
        destination = host.selected();
        current(destination);
+        if (!configuredModel(destination.session)) {
+          const model = destination.session.unavailableModel;
+          fail(model ? t('model.explicitUnavailable', {model:`${model.provider}/${model.id}`}) : t('error.noModel'));
+        }
      }
 
      releaseNavigation();

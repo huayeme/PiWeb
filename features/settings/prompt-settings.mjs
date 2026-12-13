@@ -33,13 +33,14 @@ export function createPromptSettings({context, allowedDirs, currentDir, promptPr
       content = fs.readFileSync(file, 'utf8'); exists = true;
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const revision = createHash('sha256').update(JSON.stringify([file, exists, content])).digest('hex');
-    const sources = [{kind:'system', path:loaded.systemPrompt ? loaded.systemFile : null},
+    const sources = [{kind:'system', path:loaded.sources.system || null},
+      ...(loaded.sources.append ? [{kind:'append', path:loaded.sources.append}] : []),
       ...loaded.contextFiles.map(entry => ({kind:'project', path:entry.path}))];
     return {scope, dir:cwd, content, exists, revision, ...preferences, sources, file, mode};
   }
   const publicSnapshot = value => {
     const {file, mode, ...data} = value;
-    return data;
+    return {...data, editPath:file};
   };
   function read(scope, dir) { return publicSnapshot(snapshot(scope, dir)); }
   function save(input) {

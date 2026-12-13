@@ -25,16 +25,20 @@ export function createVoiceJobs({ validate, recognize, resultTtlMs = 5 * 60_000,
   function startNext() {
     if (active || !queue.length) return;
     const job = active = queue.shift();
+    const controller = job.controller = new AbortController();
     publish(job, { phase:'preparing' });
     // Accept uploads promptly, then use the shared recognizer for one job at a time.
     setImmediate(async () => {
       try {
-        const text = await recognize(job.audio, percent => publish(job, { phase:'running', percent }));
+        controller.signal.throwIfAborted();
+        const text = await recognize(job.audio, percent => publish(job, { phase:'running', percent }), controller.signal);
+        controller.signal.throwIfAborted();
         publish(job, { phase:'succeeded', text });
       } catch (error) {
         publish(job, { phase:'failed', error:error.message || t('voice.transcribeFailed') });
       } finally {
         job.audio = null;
+        job.controller = null;
         job.listeners.clear();
         completed.add(job.id);
         job.expires = setTimeout(() => forget(job.id), resultTtlMs).unref();
@@ -63,6 +67,19 @@ export function createVoiceJobs({ validate, recognize, resultTtlMs = 5 * 60_000,
       if (!job || owner == null || job.owner !== owner) return null;
       if (!terminal(job.state)) job.listeners.add(listener);
       return { state:job.state, unsubscribe:() => job.listeners.delete(listener) };
+    },
+    cancel(owner, jobId) {
+      if (owner == null) return false;
+      if (active?.id === jobId && active.owner === owner && !terminal(active.state)) {
+        active.controller.abort(new Error(t('voice.cancelled')));
+        return true;
+      }
+      const index = queue.findIndex(job => job.id === jobId && job.owner === owner);
+      if (index === -1) return false;
+      const [job] = queue.splice(index, 1);
+      publish(job, { phase:'failed', error:t('voice.cancelled') });
+      forget(jobId);
+      return true;
     },
   };
 }

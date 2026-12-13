@@ -151,3 +151,16 @@ test('a failed extension shutdown keeps the chat live and can be retried', async
   assert.deepEqual(f.closed, ['A']);
   assert.deepEqual(f.disposed, ['A']);
 });
+
+test('invalidating Pi settings uses the original in-memory conversation on its next request', async () => {
+  const f = fixture();
+  const initial = await f.add('A');
+  await f.request('panel', 'A');
+  f.registry.invalidate(cwd);
+  assert.ok(f.registry.status('A'));
+  await f.request('panel', 'A');
+  const current = await f.registry.openLiveSession(initial.sessionManager, cwd);
+  assert.notEqual(current, initial);
+  assert.equal(current.sessionManager, initial.sessionManager);
+  assert.equal(f.registry.currentSessionId('panel'), 'A');
+});

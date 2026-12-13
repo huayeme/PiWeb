@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 
 export const searchText = text => text.replace(/\s+/gu, ' ').trim().toLowerCase();
 
-export async function findMessageSnippet(file, query, signal) {
+export async function findMessageSnippet(file, query, signal, {includeEntry = false} = {}) {
   signal?.throwIfAborted();
   const input = createReadStream(file, {encoding:'utf8', signal});
   const lines = createInterface({input, crlfDelay:Infinity});
@@ -20,7 +20,8 @@ export async function findMessageSnippet(file, query, signal) {
       const index = searchText(text).indexOf(query);
       if (index < 0) continue;
       const start = Math.max(0, index - 36), end = index + query.length + 64;
-      return `${start ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
+      const snippet = `${start ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
+      return includeEntry ? {snippet, entryId:entry.id ?? null} : snippet;
     }
     return null;
   } catch (error) {

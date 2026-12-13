@@ -13,23 +13,20 @@ export const projectModel = m => ({
 // It stands for "nothing chosen yet", so it must never reach the interface as a model name.
 export const configuredModel = session => (session?.model?.id && session.model.id !== 'unknown' ? session.model : null);
 
-export function createSessionModels({sync, available, nameFor}) {
+export function createSessionModels({available, nameFor}) {
   return Object.freeze({
-    async sync() {
+    async available(session) {
       const started = performance.now();
-      try { await sync(); }
-      finally { modelListLog.info('sync', { durationMs: Math.round(performance.now() - started) }); }
-    },
-    async available() {
-      const started = performance.now();
-      try { return await available(); }
+      try { return await available(session); }
       finally { modelListLog.info('discovery', { durationMs: Math.round(performance.now() - started) }); }
     },
 
     async project(session, models) {
       const names = new Map(await Promise.all([...new Set(models.map(m => m.provider))].map(async id => [id, await nameFor?.(id)])));
       const current = configuredModel(session);
-      return {current:current?.id ?? null, currentProvider:current?.provider ?? null, models:models.map(m => ({...projectModel(m), providerName:names.get(m.provider)}))};
+      return {current:current?.id ?? null, currentProvider:current?.provider ?? null,
+        unavailableModel:session?.unavailableModel ?? null,
+        models:models.map(m => ({...projectModel(m), providerName:names.get(m.provider)}))};
     },
   });
 }

@@ -8,6 +8,7 @@ import { appendAccountSettings } from './account-settings.js';
 import { appendMemoryLimitSettings, appendSiteSecuritySettings, appendUpdateSettings } from './site-security-settings.js';
 import { createSettingsControls, norm, sameV } from './settings-controls.js';
 import { createSettingsPageHost } from './settings-page-host.js';
+import { piResourcesPage } from './pi-resources.js';
 
 export const PiSettingsUI = (() => {
   function create({
@@ -16,7 +17,6 @@ export const PiSettingsUI = (() => {
     request: chatFetch,
     data: appData,
     accounts,
-    getModels,
     status: setStatus,
     reloadModels: loadModels,
     reloadCommands: loadCommands,
@@ -27,11 +27,28 @@ export const PiSettingsUI = (() => {
     const $ = selector => document.querySelector(selector);
     const { icons: ICON, confirm: askConfirm } = ui;
     const { pages, groups, decorate } = PiSettingsPresentation;
+    const resetGroups = {
+      all: () => true,
+      view: spec => spec.owner === 'piweb',
+      model: spec => ['model','tuning','cache'].includes(spec.group),
+      resources: spec => spec.group === 'extensions',
+      runtime: spec => spec.owner === 'pi' && !['model','tuning','cache','extensions'].includes(spec.group),
+    };
     const pageById = new Map(pages.map(page => [page.id, page]));
     const compact = matchMedia('(max-width:760px)');
 
     let SET = null, draft = {}, sheet = null, rebuildAllSettings = null, pageHost = null, dismissSettingsOverlay = null;
     let closing = false, saving = false, syncNavSelection = null;
+    let pendingPiNotice = null;
+    const invalidFields = new Map();
+    let onValidationChange = () => {};
+    function piSettingsState(pending) {
+      if (!pendingPiNotice?.isConnected) return;
+      const wasPending = pendingPiNotice.dataset.pending === 'true';
+      pendingPiNotice.dataset.pending = String(!!pending);
+      pendingPiNotice.textContent = pending ? t('settings.piPending') : wasPending ? t('settings.piApplied') : '';
+      pendingPiNotice.hidden = !pendingPiNotice.textContent;
+    }
     compact.addEventListener('change', () => syncNavSelection?.());
 
     const pendingSettings = () => SET?.settings.filter(s => !sameV(draft[s.key], SET.saved[s.key])) ?? [];
@@ -39,13 +56,19 @@ export const PiSettingsUI = (() => {
       ui,
       getSet: () => SET,
       getDraft: () => draft,
-      getModels,
-      onProviderChange: () => rebuildAllSettings?.(),
+      getModels: () => globalModels,
+      invalidFields,
+      onValidationChange: () => onValidationChange(),
     });
+    let globalModels = [];
+    async function loadGlobalModels() {
+      const result = await expectApiJson(await chatFetch('/api/settings/models'), { validate:data => Array.isArray(data.models) });
+      globalModels = result.models;
+    }
 
     async function requestCloseSettings() {
       if (!sheet || closing || saving) return;
-      const changes = pendingSettings();
+      const changes = SET?.settings.filter(s => invalidFields.has(s.key) || pendingSettings().includes(s)) || [];
       if (!changes.length) { closeSettings(); return; }
       closing = true;
       try {
@@ -68,6 +91,8 @@ export const PiSettingsUI = (() => {
       sheet = null;
       SET = null;
       draft = {};
+      invalidFields.clear();
+      onValidationChange = () => {};
       rebuildAllSettings = null;
     }
 
@@ -113,12 +138,21 @@ export const PiSettingsUI = (() => {
       const content = ui.element('div', 'ui-preferences settings-content');
       const searchHeading = ui.element('h2', 'settings-heading', t('settings.searchResults'));
       searchHeading.hidden = true;
-      content.append(ui.element('p', 'set-note settings-scope-note', t('settings.scope.global')), searchHeading);
+      pendingPiNotice = ui.element('p', 'set-note settings-scope-note');
+      pendingPiNotice.setAttribute('role', 'status');
+      pendingPiNotice.hidden = true;
+      content.append(ui.element('p', 'set-note settings-scope-note', t('settings.scope.global')), pendingPiNotice, searchHeading);
       body.append(content);
 
       const note = ui.element('div', 'foot-note');
       note.setAttribute('role', 'status');
       const reset = ui.components.button(t('settings.resetDefault'), { kind: 'danger', disabled: true });
+      let refreshResetScope = () => {};
+      const resetScope = ui.components.select({
+        label:t('settings.resetScope'),
+        options:Object.keys(resetGroups).map(value => ({value, text:t(`settings.resetGroup.${value}`)})),
+        value:'all', onChange:() => refreshResetScope(),
+      });
       const save = ui.components.button(t('common.save'), { kind: 'primary', disabled: true });
       foot.append(note, save);
       foot.hidden = true;
@@ -232,14 +266,32 @@ export const PiSettingsUI = (() => {
         ui,
         request: chatFetch,
         onListChange: applySearch,
-        reloadModels: async () => { await loadModels(); if (sheet === back) rebuildAllSettings?.(); },
+        reloadModels: async () => {
+          await Promise.allSettled([loadModels(), loadGlobalModels()]);
+          if (sheet === back) rebuildAllSettings?.();
+        },
       });
       rowGroups.get('prompts').append(PiPromptSettings.systemRow({ request: chatFetch }));
+      const resources = piResourcesPage({ request:chatFetch, global:true });
+      const openResources = ui.components.button(t('resources.title'), { onClick:() => {
+        const view = ui.components.modal({ title:t('resources.title'), onClose:() => {
+          if (!resources.busy()) view.dialog.close();
+        } });
+        view.body.append(resources.page);
+        view.dialog.addEventListener('close', () => view.back.remove(), { once:true });
+        view.open();
+        void resources.load();
+      } });
+      const resourceRow = ui.components.field(t('resources.title'), { inline:true, control:openResources }).item;
+      resourceRow.dataset.text = t('resources.title');
+      rowGroups.get('extensions').append(resourceRow);
       appendSiteSecuritySettings(rowGroups.get('security'), { ui, request: chatFetch, getPageHost: () => pageHost });
       appendMemoryLimitSettings(rowGroups.get('system'), { ui, request: chatFetch, onVisibilityChange: applySearch });
       appendUpdateSettings(rowGroups.get('updates'), { ui, request: chatFetch });
 
-      const { item: resetRow } = ui.components.field(t('settings.resetScope'), { inline: true, control: reset });
+      const { item: resetRow } = ui.components.field(t('settings.resetScope'), {
+        inline:true, control:ui.components.toolbar(resetScope, reset),
+      });
       resetRow.dataset.text = [t('settings.resetScope'), reset.textContent].join(' ');
       const resetStatus = ui.element('p', 'set-desc settings-reset-status', t('common.loading'));
       resetStatus.setAttribute('role', 'status');
@@ -255,7 +307,10 @@ export const PiSettingsUI = (() => {
 
       (async () => {
         let data;
-        try { data = decorate(await appData.read('settings')); }
+        try {
+          const [settings] = await Promise.all([appData.read('settings'), loadGlobalModels().catch(() => {})]);
+          data = decorate(settings);
+        }
         catch (e) { data = { error: t('settings.readFailed') + e.message }; }
         if (sheet !== back) return;
         loading.remove();
@@ -269,7 +324,7 @@ export const PiSettingsUI = (() => {
           applySearch();
           return;
         }
-        fillSettings(data, { rowGroups, reset, resetStatus, resetList, foot, note, save, applySearch });
+        refreshResetScope = fillSettings(data, { rowGroups, reset, resetScope, resetStatus, resetList, foot, note, save, applySearch });
         if (target?.key && selected.id === target.page && !search.value && document.activeElement === initialFocus) {
           const row = [...content.querySelectorAll('[data-key]')].find(node => node.dataset.key === target.key);
           if (row) {
@@ -281,18 +336,21 @@ export const PiSettingsUI = (() => {
       })();
     }
 
-    function fillSettings(data, { rowGroups, reset, resetStatus, resetList, foot, note: footNote, save: okBtn, applySearch }) {
+    function fillSettings(data, { rowGroups, reset, resetScope, resetStatus, resetList, foot, note: footNote, save: okBtn, applySearch }) {
       updateInputDeviceSetting(data.flat?.detectInputDevice ?? data.values?.detectInputDevice);
       updateThinkingVisibility(data.flat?.showThinking ?? data.values?.showThinking);
       updateToolPanelDefault(data.flat?.toolPanelDefault ?? data.values?.toolPanelDefault);
       SET = data;
+      piSettingsState(data.pendingPi);
       SET.saved = JSON.parse(JSON.stringify(data.flat || {}));
       draft = JSON.parse(JSON.stringify(SET.saved));
 
-      const affected = () => SET.settings.filter(s => norm(SET.saved[s.key]) !== undefined || isSet(s));
+      const affected = () => SET.settings.filter(s => (resetGroups[resetScope.value] || resetGroups.all)(s) &&
+        (norm(SET.saved[s.key]) !== undefined || isSet(s) || invalidFields.has(s.key)));
       const refreshReset = () => {
         const settings = affected();
         reset.disabled = saving || !settings.length;
+        resetScope.disabled = saving;
         resetStatus.textContent = !settings.length
           ? t('settings.resetNone')
           : t('settings.resetAffected', { n: settings.length });
@@ -305,18 +363,20 @@ export const PiSettingsUI = (() => {
       const refreshFoot = () => {
         refreshReset();
         const n = pendingSettings().length;
-        okBtn.disabled = saving || n === 0;
+        okBtn.disabled = saving || n === 0 || invalidFields.size > 0;
         okBtn.textContent = n ? t('settings.saveCount', { n }) : t('common.save');
-        foot.hidden = n === 0;
-        footNote.textContent = '';
+        foot.hidden = n === 0 && !invalidFields.size;
+        footNote.textContent = invalidFields.size ? t('settings.fixInvalid') : '';
         footNote.classList.remove('err');
       };
+      onValidationChange = refreshFoot;
 
       const renderRows = () => {
         for (const rows of rowGroups.values()) {
           for (const row of rows.querySelectorAll(':scope > [data-key]')) row.remove();
         }
         for (const s of SET.settings) {
+          if (s.key === 'defaultProvider') continue;
           const row = buildRow(s, refreshFoot);
           row.dataset.text = [s.label, s.desc, s.example, s.key].filter(Boolean).join(' ');
           rowGroups.get(s.group).append(row);
@@ -330,14 +390,20 @@ export const PiSettingsUI = (() => {
         if (saving || !targets.length) return;
         const yes = await askConfirm(
           t('settings.resetDefault'),
-          `${t('settings.resetConfirm', { n: targets.length })} ${t('settings.resetScopeDesc')}`,
+          `${t('settings.resetGroupConfirm', {group:t(`settings.resetGroup.${resetScope.value}`), n:targets.length})} ${t('settings.resetScopeDesc')}`,
           t('settings.resetDefault'),
           { danger: true },
         );
         if (!yes || !reset.isConnected || saving) return;
         const remove = targets.filter(s => norm(SET.saved[s.key]) !== undefined).map(s => s.key);
+        const clearDraft = () => {
+          for (const {key} of targets) {
+            invalidFields.delete(key);
+            delete draft[key];
+          }
+        };
         if (!remove.length) {
-          for (const s of SET.settings) draft[s.key] = undefined;
+          clearDraft();
           renderRows();
           refreshFoot();
           ui.showNotice(t('settings.resetDone'), { level: 'success' });
@@ -345,6 +411,7 @@ export const PiSettingsUI = (() => {
         }
         saving = true;
         reset.disabled = true;
+        resetScope.disabled = true;
         okBtn.disabled = true;
         let r;
         try {
@@ -367,10 +434,11 @@ export const PiSettingsUI = (() => {
         updateThinkingVisibility(r.values?.showThinking);
         updateToolPanelDefault(r.values?.toolPanelDefault);
         for (const key of remove) delete SET.saved[key];
-        for (const s of SET.settings) draft[s.key] = undefined;
+        clearDraft();
         renderRows();
         refreshFoot();
-        ui.showNotice(t('settings.resetDone'), { level: 'success' });
+        piSettingsState(r.pendingPi);
+        ui.showNotice(t(r.pendingPi ? 'settings.piPending' : 'settings.resetDone'), { level: 'success' });
         if (r.piChanged) {
           await loadModels();
           await loadCommands();
@@ -382,8 +450,9 @@ export const PiSettingsUI = (() => {
 
       okBtn.onclick = async () => {
         const changes = pendingSettings();
-        if (saving || !changes.length) return;
+        if (saving || !changes.length || invalidFields.size) return;
         saving = true;
+        refreshReset();
         const patch = {}, remove = [];
         for (const s of changes) {
           const v = norm(draft[s.key]);
@@ -412,16 +481,22 @@ export const PiSettingsUI = (() => {
         updateInputDeviceSetting(r.values?.detectInputDevice);
         updateThinkingVisibility(r.values?.showThinking);
         updateToolPanelDefault(r.values?.toolPanelDefault);
-        Object.assign(SET.saved, patch);
-        for (const key of remove) delete SET.saved[key];
+        for (const {key} of changes) {
+          const applied = key.split('.').reduce((value, part) => value?.[part], r.values);
+          const submitted = patch[key];
+          if (sameV(draft[key], submitted)) draft[key] = applied;
+          if (applied === undefined) delete SET.saved[key];
+          else SET.saved[key] = applied;
+        }
         if (pendingSettings().length) refreshFoot();
         else closeSettings();
-        ui.showNotice(t('settings.saved'), { level: 'success' });
+        ui.showNotice(t(r.pendingPi ? 'settings.piPending' : 'settings.saved'), { level: 'success' });
         if (r.piChanged) {
           await loadModels();
           await loadCommands();
         }
       };
+      return refreshReset;
     }
 
     $('#settings').onclick = () => openSettings();
@@ -438,7 +513,7 @@ export const PiSettingsUI = (() => {
     }
     document.addEventListener('keydown', e => { if (e.key === 'Escape') accounts.close(true); });
 
-    return { open: openSettings, close: requestCloseSettings, get opened() { return !!sheet; } };
+    return { open: openSettings, close: requestCloseSettings, piSettingsState, get opened() { return !!sheet; } };
   }
   return { create };
 })();

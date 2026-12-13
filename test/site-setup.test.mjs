@@ -648,7 +648,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     const edit = settings.getByRole('button', {name:'编辑系统提示词', exact:true});
     const password = settings.getByRole('button', {name:'更改站点密码', exact:true});
     const check = settings.getByRole('button', {name:'检查更新', exact:true});
-    const defaults = settings.getByText('默认服务商', {exact:true});
+    const defaults = settings.getByText('默认模型', {exact:true});
     const enter = settings.getByRole('switch', {name:'手机和平板上按回车换行', exact:true});
     assert.deepEqual(await nav.getByRole('button').allTextContents(), ['常规与外观', '账户', '模型与服务商', 'Agent 能力', '站点与安全', '高级']);
     assert.equal(await category('常规与外观').getAttribute('aria-current'), 'page');
@@ -922,7 +922,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
       assert.equal(await dialog.locator('.sheet-title').evaluate(el => el === document.activeElement), true);
       assert.ok(await dialog.locator('.set-group').evaluateAll(groups =>
         groups.length > 0 && groups.every(group => getComputedStyle(group).borderTopWidth === '0px')));
-      assert.deepEqual(await dialog.getByRole('heading', {level:3}).allTextContents(), ['AI 设定', '模型与权限']);
+      assert.deepEqual(await dialog.getByRole('heading', {level:3}).allTextContents(), ['AI 设定', '模型与工具']);
       const name = dialog.getByRole('textbox', {name:'名称', exact:true});
       const prompt = dialog.getByRole('textbox', {name:'角色提示词', exact:true});
       const save = dialog.getByRole('button', {name:'保存设置', exact:true});

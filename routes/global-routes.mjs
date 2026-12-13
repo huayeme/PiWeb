@@ -1,34 +1,42 @@
 import { t } from '../core/i18n.mjs';
+import { admitsWork, runWork, workRoute } from '../core/work-admission.mjs';
 
 export function createGlobalRequestHandler({
   json,
   readJson,
   promptSettings,
+  piResources,
   workspaces,
   providerAuth,
   sessionApi,
   settingsGet,
   settingsPost,
+  settingsModels,
   panelOf,
+  beginWork,
 }) {
+  const write = operation => runWork(beginWork, operation);
   const routes = new Map([
     ['GET /api/auth', (_req, res) => providerAuth.authProviders(res)],
-    ['POST /api/auth/login', (req, res) => providerAuth.authLogin(req, res)],
-    ['POST /api/auth/logout', (req, res) => providerAuth.authLogout(req, res)],
+    ['POST /api/auth/login', workRoute((req, res) => providerAuth.authLogin(req, res))],
+    ['POST /api/auth/logout', workRoute((req, res) => providerAuth.authLogout(req, res))],
     ['POST /api/auth/reply', (req, res) => providerAuth.authReply(req, res)],
     ['POST /api/auth/abort', (req, res) => providerAuth.authAbort(req, res)],
-    ['* /api/custom-providers', (req, res) => providerAuth.customProviderRequest(req, res)],
+    ['* /api/custom-providers', workRoute((req, res) => providerAuth.customProviderRequest(req, res))],
     ['GET /api/settings', settingsGet],
-    ['POST /api/settings', settingsPost],
+    ['POST /api/settings', settingsPost && workRoute(settingsPost)],
+    ['GET /api/settings/models', settingsModels],
     ['GET /api/sessions', (req, res, url) => sessionApi.sessions(req, res, url)],
     ['GET /api/dirs', (req, res, url) => sessionApi.dirs(req, res, url)],
     ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
-    ['POST /api/dirs/add', (req, res) => workspaces.addDir(req, res)],
-    ['POST /api/dirs/rename', (req, res) => workspaces.renameDir(req, res)],
-    ['POST /api/dirs/remove', (req, res) => workspaces.removeDir(req, res)],
-    ['POST /api/session/star', (req, res, url) => sessionApi.starSession(req, res, url)],
-    ['POST /api/session/rename', (req, res, url) => sessionApi.renameSession(req, res, url)],
-    ['POST /api/session/archive', (req, res, url) => sessionApi.archiveSession(req, res, url)],
+    ['POST /api/dirs/add', workRoute((req, res) => workspaces.addDir(req, res))],
+    ['POST /api/dirs/rename', workRoute((req, res) => workspaces.renameDir(req, res))],
+    ['POST /api/dirs/remove', workRoute((req, res) => workspaces.removeDir(req, res))],
+    ['POST /api/session/star', workRoute((req, res, url) => sessionApi.starSession(req, res, url))],
+    ['POST /api/session/rename', workRoute((req, res, url) => sessionApi.renameSession(req, res, url))],
+    ['POST /api/session/archive', workRoute((req, res, url) => sessionApi.archiveSession(req, res, url))],
+    ['GET /api/session/archive-batch', (req, res, url) => sessionApi.batchArchive(req, res, url)],
+    ['POST /api/session/archive-batch', workRoute((req, res, url) => sessionApi.batchArchive(req, res, url))],
   ]);
 
   const allowedMethods = new Map();
@@ -41,13 +49,23 @@ export function createGlobalRequestHandler({
   }
 
   return async function handle(req, res, url) {
+    if (piResources && ['/api/pi-resources', '/api/workspace/pi-resources'].includes(url.pathname)) {
+      const global = url.pathname === '/api/pi-resources';
+      const cwd = global ? workspaces.defaultCwd() : workspaces.workspaceForRequest(url, panelOf(req));
+      if (req.method === 'GET') return json(res, await piResources.list(cwd, global));
+      if (req.method === 'POST') return write(async () => json(res, await piResources.save(cwd, global, await readJson(req))));
+      return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET, POST' });
+    }
     if (url.pathname === '/api/workspace/settings') {
       try {
         if (req.method !== 'POST') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'POST' });
-        const input = await readJson(req);
-        const dir = workspaces.workspaceForRequest(url, panelOf(req));
-        return json(res, workspaces.saveSettings(dir, input));
+        return await write(async () => {
+          const input = await readJson(req);
+          const dir = workspaces.workspaceForRequest(url, panelOf(req));
+          return json(res, workspaces.saveSettings(dir, input));
+        });
       } catch (error) {
+        if (error.code === 'updateDraining') throw error;
         return json(res, { error: error.message }, error.status || 500);
       }
     }
@@ -55,9 +73,10 @@ export function createGlobalRequestHandler({
       try {
         const dir = workspaces.workspaceForRequest(url, panelOf(req));
         if (req.method === 'GET') return json(res, promptSettings.read(url.searchParams.get('scope'), dir));
-        if (req.method === 'POST') return json(res, promptSettings.save({ ...await readJson(req), dir }));
+        if (req.method === 'POST') return await write(async () => json(res, promptSettings.save({ ...await readJson(req), dir })));
         return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET, POST' });
       } catch (error) {
+        if (error.code === 'updateDraining') throw error;
         return json(res, { error: error.message }, error.status || 500);
       }
     }
@@ -67,6 +86,6 @@ export function createGlobalRequestHandler({
       if (methods?.size) return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: [...methods].join(', ') });
       return false;
     }
-    return handler(req, res, url);
+    return admitsWork(handler, req.method) ? write(() => handler(req, res, url)) : handler(req, res, url);
   };
 }

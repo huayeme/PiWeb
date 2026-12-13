@@ -28,6 +28,7 @@ export const PiSettingsPresentation = (() => {
     updates: ['update.title', 'security', 'settings.scope.piweb'],
     network: ['settings.section.connection', 'advanced'],
     retry: ['settings.section.retry', 'advanced'],
+    queue: ['settings.section.piQueue', 'advanced', 'settings.scope.pi'],
     system: ['settings.page.system', 'advanced', 'settings.scope.piweb'],
     reset: ['settings.resetDefault', 'advanced'],
   };
@@ -80,16 +81,18 @@ export const PiSettingsPresentation = (() => {
     "label": "i18n:settings.detectInputDevice.label"
   },
   "steeringMode": {
-    "group": "input",
+    "group": "queue",
     "label": "i18n:settings.steeringMode.label",
+    "desc": "i18n:settings.queuePiOnly",
     "labels": {
       "one-at-a-time": "i18n:settings.steeringMode.labels.one-at-a-time",
       "all": "i18n:settings.steeringMode.labels.all"
     }
   },
   "followUpMode": {
-    "group": "input",
+    "group": "queue",
     "label": "i18n:settings.followUpMode.label",
+    "desc": "i18n:settings.queuePiOnly",
     "labels": {
       "one-at-a-time": "i18n:settings.followUpMode.labels.one-at-a-time",
       "all": "i18n:settings.followUpMode.labels.all"

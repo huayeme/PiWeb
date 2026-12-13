@@ -34,6 +34,7 @@ export function createSlashCommandHandler({ sessionRegistry, readJson, json, syn
       if (name === 'settings') return reply({ open: 'settings' });
       if (name === 'reload') {
         await syncModels();
+        commands.reloadResources();
         return reply({ open: 'reload' });
       }
       if (name === 'new' || name === 'resume') return reply({ open: name });

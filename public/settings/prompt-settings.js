@@ -2,6 +2,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiPromptRules } from '../../shared/prompt-rules.js';
+import { piResourcesPage } from './pi-resources.js';
 
 export const PiPromptSettings = (() => {
   let active = null;
@@ -15,6 +16,7 @@ export const PiPromptSettings = (() => {
     const {dialog} = view;
     active = dialog;
     let saved = null, busy = false, closing = false, baseline = '';
+    const resources = general ? piResourcesPage({ request }) : null;
     const text = c.input({label:title, multiline:true}); text.rows = rows; text.maxLength = maxLength;
     text.spellcheck = false; text.disabled = true;
     const state = ui.element('span', 'foot-note', t('prompt.reading')); state.setAttribute('role', 'status');
@@ -37,7 +39,7 @@ export const PiPromptSettings = (() => {
     editorLoading.innerHTML = '<span class="ui-skeleton-bar"></span>'.repeat(4);
     const dirty = () => saved && text.value !== baseline;
     async function close() {
-      if (busy || closing || extraBusy()) return;
+      if (busy || closing || extraBusy() || resources?.busy()) return;
       closing = true;
       try {
         if (general) {
@@ -71,17 +73,18 @@ export const PiPromptSettings = (() => {
     editorHead.append(heading, c.toolbar(reset, save));
     const retry = c.button(t('common.retry'), {onClick:load}); retry.hidden = true;
     text.hidden = true;
-    editorPane.append(editorHead, ui.element('p', 'set-note settings-scope-note', t(system ? 'prompt.systemScope' : 'settings.scope.workspace')), state, retry, editorLoading, text, sourcesPane);
+    editorPane.append(editorHead, ui.element('p', 'set-note settings-scope-note', t(system ? 'prompt.systemScope' : 'prompt.projectScope')), state, retry, editorLoading, text, sourcesPane);
     sourcesPane.append(sourceGroup);
     sourcesPane.hidden = true;
     form.append(editorPane);
     if (general) {
       const generalPage = ui.element('div', 'ui-preferences settings-content');
       generalPage.append(ui.element('p', 'set-note settings-scope-note', t('settings.scope.workspace')), general);
-      view.body.append(generalPage, form);
+      view.body.append(generalPage, form, resources.page);
       c.settingsNavigator({...view, pages:[
         {title:'workspace.general', icon:'settings', content:generalPage},
         {title:'workspace.projectPrompt', icon:'file', content:form},
+        {title:'resources.title', icon:'settings', content:resources.page},
       ]});
     } else {
       view.body.append(form);
@@ -101,6 +104,7 @@ export const PiPromptSettings = (() => {
     }
     function renderSources(data) {
       sourceGroup.replaceChildren(sourceRow(t('prompt.workspace'), data.dir));
+      sourceGroup.append(sourceRow(t('prompt.editPath'), data.editPath));
       const effective = t(data.readParentAgents ? 'common.on' : 'common.off');
       if (inheritance) {
         inheritance.value = inheritanceSelection(data);
@@ -109,11 +113,12 @@ export const PiPromptSettings = (() => {
           control: inheritance,
           description: t('workspace.promptInheritanceEffective', { value: effective }),
         }).item);
+        sourceGroup.append(ui.element('p', 'set-note', t('workspace.promptSaveModes')));
       } else {
         sourceGroup.append(sourceRow(t('settings.readParentAgents.label'), effective));
       }
       for (const source of data.sources) {
-        const label = source.kind === 'system' ? t('prompt.system') : t('prompt.project');
+        const label = t(source.kind === 'system' ? 'prompt.system' : source.kind === 'append' ? 'prompt.append' : 'prompt.project');
         sourceGroup.append(sourceRow(label, source.path || t('prompt.piDefault')));
       }
     }
@@ -196,6 +201,7 @@ export const PiPromptSettings = (() => {
     const beforeUnload = event => { if (dirty() || extraDirty()) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     view.open();
+    if (resources) void resources.load();
     await load();
   }
   function systemRow({request}) {

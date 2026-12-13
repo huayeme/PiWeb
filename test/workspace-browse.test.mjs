@@ -105,6 +105,7 @@ test('workspace aliases retain old links and session history after migration', a
   assert.equal(restarted.workspaceForRequest(workspaceUrl(oldId)), project);
   assert.equal(restarted.workspaceForRequest(workspaceUrl(alias)), project);
   const index = createSessionIndex(root, null, {defaultWorkspace:project, resolveWorkspace:restarted.resolveDirectory});
+  t.after(() => index.close());
   const sessions = createSessionFiles({
     index, archive:{list:async()=>new Set()}, directory:root, defaultWorkspace:project, getAllowedDirs:restarted.dirs,
     managers:{open:(file, _dir, cwd)=>({file,cwd})},

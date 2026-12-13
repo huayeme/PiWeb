@@ -15,21 +15,20 @@ export function savedManagement(session) {
       .filter(e => e.type === 'custom' && e.customType === managementType)
       .at(-1)?.data || {},
   );
-  delete saved.autoCompact;
-  return saved;
+  const { name, prompt, avatar, userMember } = saved;
+  return Object.fromEntries(Object.entries({ name, prompt, avatar, userMember }).filter(([, value]) => value !== undefined));
 }
 
 export function validateManagement(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return t('config.invalidSettings');
   const invalid =
-    typeof data.name !== 'string' ||
-    data.name.length > chatRules.memberNameLength ||
-    typeof data.prompt !== 'string' ||
-    data.prompt.length > chatRules.promptLength ||
-    !chatRules.tools.includes(data.tools) ||
-    !chatRules.thinkingLevels.includes(data.thinking) ||
-    typeof data.avatar !== 'string' ||
-    (data.avatar && !chatRules.aiAvatarPattern.test(data.avatar)) ||
-    data.avatar.length > chatRules.aiAvatarLength;
+    (data.name !== undefined && (typeof data.name !== 'string' || data.name.length > chatRules.memberNameLength)) ||
+    (data.prompt !== undefined && (typeof data.prompt !== 'string' || data.prompt.length > chatRules.promptLength)) ||
+    (data.model !== undefined && (typeof data.model !== 'string' || data.model.length > 1024)) ||
+    (data.thinking !== undefined && !chatRules.thinkingLevels.includes(data.thinking)) ||
+    (data.tools !== undefined && (!Array.isArray(data.tools) || data.tools.some(name => typeof name !== 'string'))) ||
+    (data.avatar !== undefined && (typeof data.avatar !== 'string' ||
+      (data.avatar && !chatRules.aiAvatarPattern.test(data.avatar)) || data.avatar.length > chatRules.aiAvatarLength));
   if (invalid) return t('config.invalidSettings');
   if (data.userMember !== undefined && !validUserMember(data.userMember)) return t('config.invalidMember');
   return null;
@@ -42,30 +41,15 @@ export function configurationSnapshot(session) {
     ...saved,
     name: saved.name || '',
     model: model ? `${model.provider}/${model.id}` : '',
+    explicitModel: session.explicitModel ?? null,
     thinking: session.thinkingLevel,
-    tools: saved.tools || chatRules.defaultTools,
+    thinkingLevels: [...(session.getAvailableThinkingLevels?.() || [])],
     prompt: saved.prompt || '',
     avatar: saved.avatar || '',
     activeTools: [...(session.getActiveToolNames?.() || [])],
+    availableTools: session.getAllTools().filter(tool => tool.exposure !== 'hidden').map(({ name, description }) => ({ name, description })),
     configurationRecovery: structuredClone(recovery.get(session) || null),
   };
-}
-
-function applyTools(session, data) {
-  if (!data.tools) return;
-  const names = session.getAllTools().map(tool => tool.name);
-  const active = data.tools === 'none'
-    ? []
-    : data.tools === 'read'
-      ? names.filter(n => ['read', 'grep', 'find', 'ls'].includes(n))
-      : names;
-  session.setActiveToolsByName(active);
-}
-
-export function initializeManagement(session) {
-  const data = savedManagement(session);
-  if (data.thinking) session.setThinkingLevel(data.thinking, { persist: false });
-  applyTools(session, data);
 }
 
 export async function configureManagement(record, permit, { tasks, assertCurrent, discover, data }) {
@@ -79,29 +63,42 @@ export async function configureManagement(record, permit, { tasks, assertCurrent
   try {
     check();
     tasks.claim(record, permit, 'management');
-    const model = (await discover()).find(m => `${m.provider}/${m.id}` === input.model);
-    check();
-    if (!model) return null;
-    const saved = savedManagement(session);
-    stage = 'model';
-    await session.setModel(model, { persist: false });
-    check();
-    stage = 'thinking';
-    await session.setThinkingLevel(input.thinking, { persist: false });
-    check();
-    stage = 'tools';
-    applyTools(session, input);
-    check();
-    stage = 'history';
-    session.sessionManager.appendCustomEntry(managementType, {
-      ...saved,
-      name: input.name.trim(),
-      prompt: input.prompt,
-      tools: input.tools,
-      avatar: input.avatar,
-      userMember: input.userMember || saved.userMember || { name: chatRules.userName, avatar: '' },
-      thinking: input.thinking,
-    });
+    const names = new Set(session.getAllTools().filter(tool => tool.exposure !== 'hidden').map(tool => tool.name));
+    if (input.tools?.some(name => !names.has(name))) {
+      throw Object.assign(new Error(t('config.invalidSettings')), { status: 400 });
+    }
+    if (input.model === '') {
+      stage = 'model';
+      if (!await session.selectAutomaticModel()) return null;
+      check();
+    } else if (input.model !== undefined) {
+      const model = (await discover()).find(m => `${m.provider}/${m.id}` === input.model);
+      check();
+      if (!model) return null;
+      stage = 'model';
+      await session.setModel(model, { persist: false });
+      check();
+    }
+    if (input.thinking !== undefined) {
+      if (!session.getAvailableThinkingLevels().includes(input.thinking)) {
+        throw Object.assign(new Error(t('chat.thinkingUnavailable')), { status: 400 });
+      }
+      stage = 'thinking';
+      await session.setThinkingLevel(input.thinking, { persist: false });
+      check();
+    }
+    if (input.tools !== undefined) {
+      stage = 'tools';
+      session.setActiveToolsByName([...new Set(input.tools)]);
+    }
+    const identity = {};
+    for (const key of ['name', 'prompt', 'avatar', 'userMember']) {
+      if (input[key] !== undefined) identity[key] = key === 'name' ? input[key].trim() : input[key];
+    }
+    if (Object.keys(identity).length) {
+      stage = 'history';
+      session.sessionManager.appendCustomEntry(managementType, { ...savedManagement(session), ...identity });
+    }
     recovery.delete(session);
     return configurationSnapshot(session);
   } catch (error) {

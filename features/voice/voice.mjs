@@ -33,9 +33,9 @@ export function createVoiceService({ cacheDir } = {}) {
   const recognize = createVoiceWorker(directory);
   const voiceJobs = createVoiceJobs({
     validate: validateAudio,
-    async recognize(buffer, onProgress) {
+    async recognize(buffer, onProgress, signal) {
       if (!(await voiceStatus()).ready) throw voiceError('voice.notPrepared', 503);
-      return recognize(buffer, onProgress);
+      return recognize(buffer, onProgress, signal);
     },
   });
 
@@ -97,6 +97,7 @@ export function createVoiceService({ cacheDir } = {}) {
     prepareVoice,
     startVoiceJob: voiceJobs.start,
     watchVoiceJob: voiceJobs.watch,
+    cancelVoiceJob: voiceJobs.cancel,
     shutdownVoice: () => recognize.close(),
     voiceRuntimeInfo: () => ({ busy: voiceJobs.busy, workerRunning: recognize.running(), ready, preparing }),
   });

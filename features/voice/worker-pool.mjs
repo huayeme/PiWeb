@@ -20,6 +20,7 @@ export function createVoiceWorker(directory, {
     clearTimeout(slot.idle);
     const request = slot.request;
     clearTimeout(request?.timer);
+    request?.detachAbort();
     if (kill) slot.child.kill(process.platform === 'win32' ? undefined : 'SIGKILL');
     request?.reject(error);
   }
@@ -47,6 +48,7 @@ export function createVoiceWorker(directory, {
         return;
       }
       clearTimeout(request.timer);
+      request.detachAbort();
       slot.request = null;
       slot.idle = setTimeout(() => retire(slot), idleMs).unref();
       request.resolve(message.text);
@@ -54,13 +56,17 @@ export function createVoiceWorker(directory, {
     return slot;
   }
 
-  function recognize(audio, onProgress = () => {}) {
+  function recognize(audio, onProgress = () => {}, signal) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const slot = worker ?? start();
     if (slot.request) return Promise.reject(new Error(t('voice.busy')));
     clearTimeout(slot.idle);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => retire(slot, new Error(t('voice.timeout'))), deadlineMs).unref();
-      slot.request = { resolve, reject, onProgress, timer };
+      const abort = () => retire(slot, signal.reason);
+      const detachAbort = () => signal?.removeEventListener('abort', abort);
+      slot.request = { resolve, reject, onProgress, timer, detachAbort };
+      signal?.addEventListener('abort', abort, {once:true});
       try {
         slot.child.send(audio, error => {
           if (error && slot.request?.timer === timer) retire(slot, crashed());

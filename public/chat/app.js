@@ -204,7 +204,7 @@ const closeNav = workspaceUI.closeNav;
 function refreshSessions(){return workspaceUI.refresh();}
 function refreshHistory(){return workspaceUI.refreshHistory();}
 
-let models = [], currentModel = null, currentProvider = null;
+let models = [], currentModel = null, currentProvider = null, unavailableModel = null;
 const isCurrentModel = m => m.id === currentModel && (!currentProvider || m.provider === currentProvider);
 let modelSwitchTrace = null;
 let modelSelectionVersion = 0;
@@ -214,6 +214,7 @@ function applySelectedModel(model, sessionId) {
   modelSelectionVersion++;
   currentModel = model.id;
   currentProvider = model.provider ?? null;
+  unavailableModel = null;
   const index = models.findIndex(m => m.id === model.id && m.provider === model.provider);
   if (index < 0) models.push(model);
   else models[index] = {...models[index], ...model};
@@ -227,7 +228,10 @@ function applySelectedModel(model, sessionId) {
 
 const pretty = (m) => m.name || m.id;
 // No model yet (setup skipped, or no credential): name the state instead of showing a placeholder id.
-const modelLabel = () => (currentModel ? pretty(models.find(isCurrentModel) || { id: currentModel }) : t('model.none'));
+const modelLabel = () => {
+  if (currentModel) return pretty(models.find(isCurrentModel) || { id: currentModel });
+  return unavailableModel ? t('model.unavailableShort', { model:unavailableModel.id }) : t('model.none');
+};
 const shortCtx = (n) => (!n ? "" : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
 
 let modelQuery = "";
@@ -359,7 +363,11 @@ async function renderModels() {
     const selected = selectionVersion!==modelSelectionVersion ? models.find(isCurrentModel) : null;
     models = d.models || [];
 
-    if(selectionVersion===modelSelectionVersion) { currentModel = d.current || null; currentProvider = d.currentProvider || null; }
+    if(selectionVersion===modelSelectionVersion) {
+      currentModel = d.current || null;
+      currentProvider = d.currentProvider || null;
+      unavailableModel = d.unavailableModel || null;
+    }
     else if(selected && !models.some(m=>m.id===selected.id && m.provider===selected.provider))models.push(selected);
     $("#modelName").textContent = modelLabel();
     renderModelMenu();
@@ -393,6 +401,7 @@ function selectSnapshot(s) {
   modelSelectionVersion++;
   currentModel = s.model || null;
   currentProvider = s.modelProvider || null;
+  unavailableModel = s.unavailableModel || null;
   currentWorkspaceId = s.workspaceId;
   loadCommands();
   $("#modelName").textContent = modelLabel();
@@ -487,6 +496,11 @@ function receiveSessionEvent(d) {
     applyViewPreferences(d.preferences);
     return;
   }
+  if (d.kind === 'pi-settings') {
+    appData.invalidate(['settings']);
+    settingsUI.piSettingsState(d.pending);
+    return;
+  }
   if (d.kind === 'reset' && d.panelId && d.panelId !== chatPanelId) return;
   if (d.kind === 'archive') {
     if (d.archiveSessionId === currentSessionId) setArchivedView(d.archived);
@@ -570,12 +584,20 @@ const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setSt
   reload:loadState, reloadModels:loadModels,
 });
 const settingsUI = PiSettingsUI.create({ui:PiUI, appearanceRows:appearance.settingsRows, request:chatFetch, data:appData, accounts:accountsUI,
-  getModels:()=>models, status:setStatus,
+  status:setStatus,
   reloadModels:loadModels, reloadCommands:loadCommands, updateInputDeviceSetting, updateThinkingVisibility, updateToolPanelDefault,
 });
 
 PiGlobalSearch.mount({request:chatFetch, readSettings:() => appData.read('settings', {fresh:false}),
-  openSession:workspaceUI.openSession, openSetting:settingsUI.open});
+  openSession:async session => {
+    if (!await workspaceUI.openSession(session) || !session.entryId || session.id !== currentSessionId) return;
+    try {
+      const snapshot = await loadState({entryId:session.entryId, sessionId:session.id, reason:'search-result'});
+      if (!snapshot?.preview || currentSessionId !== session.id) return;
+      [...stream.querySelectorAll('[data-entry-id]')].find(element => element.dataset.entryId === session.entryId)
+        ?.scrollIntoView({block:'center'});
+    } catch (error) { stateLoadFailed(error); }
+  }, openSetting:settingsUI.open});
 
 (async () => {
   setStatus('busy', t('chat.loading'));

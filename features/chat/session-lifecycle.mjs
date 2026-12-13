@@ -7,6 +7,7 @@ export function createSessionLifecycle({
   onEvictSelected,
   remember,
   canReopen,
+  isRefreshing = /** @param {string} _id */ (_id) => false,
   onRecoveryError,
   now,
   idleMs,
@@ -14,7 +15,7 @@ export function createSessionLifecycle({
 }) {
   const idleClosures = new Map();
 
-  const inUse = record => record.requests || record.session.isIdle !== true || tasks.busy(record);
+  const inUse = record => isRefreshing(record.session.sessionId) || record.requests || record.session.isIdle !== true || tasks.busy(record);
 
   function viewedSessionIds() {
     const connected = connectedPanels();
@@ -31,9 +32,9 @@ export function createSessionLifecycle({
     if (idleClosures.has(id)) return;
     const closing = Promise.resolve().then(async () => {
       if (!shouldStillClose()) return;
-      await record.session.shutdownExtensions?.('idle');
+      await record.session.shutdownExtensions?.('quit');
       // A reconnect can reserve this chat while extensions are shutting down.
-      if (!shouldStillClose() || !canReopen(record.session.sessionManager)) return;
+      if (!shouldStillClose() || !canReopen(record.session.sessionManager, record.session)) return;
       const binding = remember(record);
       if (getSelected() === record) onEvictSelected(binding);
       liveSessions.delete(id);
@@ -48,7 +49,7 @@ export function createSessionLifecycle({
     const candidates = [];
     for (const [id, record] of liveSessions) {
       if (idleClosures.has(id) || viewed.has(id) || inUse(record)) continue;
-      if (!canReopen(record.session.sessionManager)) continue;
+      if (!canReopen(record.session.sessionManager, record.session)) continue;
       candidates.push({ id, record, lastUsed: record.lastUsed });
     }
     candidates.sort((a, b) => a.lastUsed - b.lastUsed);
@@ -74,7 +75,7 @@ export function createSessionLifecycle({
       if (viewed.has(id) || inUse(record)) { record.lastUsed = time; continue; }
       // A new conversation may still have no transcript. Don't discard its unsaved state.
       const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff && !inUse(record);
-      if (!stillIdle() || !canReopen(record.session.sessionManager)) continue;
+      if (!stillIdle() || !canReopen(record.session.sessionManager, record.session)) continue;
       scheduleClose(id, record, stillIdle);
     }
     evictOverflow(viewed);

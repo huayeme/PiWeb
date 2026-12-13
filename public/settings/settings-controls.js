@@ -4,7 +4,7 @@ export const isEmpty = v => v === undefined || v === null || v === '' || (Array.
 export const norm = v => (isEmpty(v) ? undefined : v);
 export const sameV = (a, b) => JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
 
-export function createSettingsControls({ ui, getSet, getDraft, getModels, onProviderChange }) {
+export function createSettingsControls({ ui, getSet, getDraft, getModels, invalidFields, onValidationChange }) {
   const pretty = model => model.name || model.id;
   const eff = s => {
     const v = norm(getDraft()[s.key]);
@@ -98,6 +98,13 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, onProv
         err.setAttribute('role', 'alert');
         err.hidden = true;
         ta.setAttribute('aria-describedby', err.id);
+        const previousError = invalidFields.get(s.key);
+        if (previousError) {
+          ta.value = previousError.text;
+          ta.setAttribute('aria-invalid', 'true');
+          err.hidden = false;
+          err.textContent = previousError.message;
+        }
         const parseValue = (text, line) => {
           if (shape === 'number') {
             if (!/^-?\d+(\.\d+)?$/.test(text)) throw new Error(t('settings.error.lineNumber', { line }));
@@ -133,6 +140,7 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, onProv
         };
         ta.onchange = () => {
           ta.removeAttribute('aria-invalid');
+          invalidFields.delete(s.key);
           const text = ta.value.trim();
           if (!text) { err.hidden = true; return set(undefined); }
           try {
@@ -140,9 +148,11 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, onProv
             err.hidden = true;
             set(value);
           } catch (e) {
+            invalidFields.set(s.key, {text:ta.value, message:e.message});
             ta.setAttribute('aria-invalid', 'true');
             err.hidden = false;
             err.textContent = e.message;
+            onValidationChange();
           }
         };
         const box = document.createElement('div');
@@ -160,28 +170,21 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, onProv
         if (!s.desc && !s.example) inp.placeholder = t('ui.notSet');
         inp.setAttribute('aria-label', s.label);
         inp.value = v === undefined ? '' : String(v);
-        if (s.type === 'model' || s.type === 'provider') {
-          const cur = v === undefined ? '' : String(v);
-          const items = [];
-          if (s.type === 'provider') {
-            const providers = new Map(getModels().filter(m => m.provider).map(m => [m.provider, m.providerName || m.provider]));
-            if (cur && !providers.has(cur)) items.push({ value: cur, text: cur });
-            for (const [value, text] of providers) items.push({ value, text });
-          } else {
-            const want = norm(draft.defaultProvider);
-            let ms = getModels().filter(m => m.id);
-            if (want) ms = ms.filter(m => m.provider === want);
-            if (!ms.length) ms = getModels().filter(m => m.id);
-            for (const m of ms) if (!items.some(o => o.value === m.id)) items.push({ value: m.id, text: pretty(m) });
-            if (cur && !items.some(o => o.value === cur)) items.unshift({ value: cur, text: cur + t('settings.unavailableSuffix') });
+        if (s.key === 'defaultModel') {
+          const encode = (provider, id) => JSON.stringify([provider || '', id || '']);
+          const cur = draft.defaultProvider || draft.defaultModel ? encode(draft.defaultProvider, draft.defaultModel) : '';
+          const items = getModels().map(m => ({ value:encode(m.provider,m.id), text:`${m.providerName || m.provider} / ${pretty(m)}` }));
+          if (cur && !items.some(option => option.value === cur)) {
+            items.unshift({ value:cur, text:[draft.defaultProvider, draft.defaultModel].filter(Boolean).join(' / ') + t('settings.unavailableSuffix') });
           }
           return mkSelect({
             label: s.label,
-            options: [{ value: undefined, text: s.key === 'defaultProvider' ? t('settings.autoProvider') : t('settings.autoModel') }, ...items],
-            value: v === undefined ? undefined : cur,
+            options: [{ value:'', text:t('settings.autoModel') }, ...items],
+            value:cur,
             onChange: val => {
-              set(typeof val === 'string' ? val.trim() : val);
-              if (s.type === 'provider') onProviderChange?.();
+              const [provider, model] = val ? JSON.parse(val) : [];
+              draft.defaultProvider = norm(provider);
+              set(model);
             },
           });
         }
@@ -196,7 +199,7 @@ export function createSettingsControls({ ui, getSet, getDraft, getModels, onProv
     const inline = ['switch', 'number', 'model', 'provider', 'select'].includes(s.type);
     const description = ['list', 'json', 'text', 'path'].includes(s.type) ? undefined : s.desc;
     const { item, head, label, control: ctl } = ui.components.field(s.label, { inline, description });
-    const owner = t(s.owner === 'pi' ? 'settings.scope.pi' : 'settings.scope.piweb');
+    const owner = t(s.owner === 'pi' ? (s.globalOnly ? 'settings.scope.piGlobal' : 'settings.scope.pi') : 'settings.scope.piweb');
     const scopeNote = s.workspaceOverride ? t('settings.scope.workspaceOverride', {owner}) : owner;
     const copy = ui.element('div', 'settings-row-copy');
     copy.append(label, ui.element('div', 'set-note', scopeNote));

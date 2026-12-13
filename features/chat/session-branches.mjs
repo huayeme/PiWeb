@@ -1,5 +1,6 @@
 import { t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
+import { managementType, savedManagement } from './session-configuration.mjs';
 
 // A copy of a conversation would otherwise carry the same name and read the same in the sidebar,
 // so a branch is named after its source with a suffix, numbered when that name is already taken.
@@ -35,15 +36,17 @@ export function createSessionBranches({tasks,host,managers,directory,create,arch
    const content=structuredClone(entry.message.content);
    const file=source.getSessionFile(),cwd=source.getCwd();
    mark('validateMs');
-   const manager=target?managers.open(file,directory):managers.create(cwd,directory);
+   const manager=target?managers.open(file,directory,cwd):managers.create(cwd,directory);
    if(target)manager.createBranchedSession(target);else manager.newSession({parentSession:file});
+   const identity = savedManagement(record.session);
+   if (Object.keys(identity).length) manager.appendCustomEntry(managementType, identity);
    mark('branchMs');
    agent=await create(manager,cwd);check();
    mark('sessionInitMs');
    const base=(branchBase(source)||t('session.untitled')).slice(0,Math.max(1,chatRules.sessionNameLength-12));
    let name=base+t('branch.nameSuffix');
    if(existingNames){
-    const taken=new Set(await existingNames().catch(()=>[]));
+     const taken=new Set(await existingNames(cwd).catch(()=>[]));
     for(let n=2;taken.has(name);n++)name=base+t('branch.nameSuffixN',{n});
    }
    try{agent.setSessionName(name);}catch{}

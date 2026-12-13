@@ -42,20 +42,22 @@ export function createProviderAuthService({
     }
     return modelRuntimeCache;
   }
+  const sessionRuntime = () => ModelRuntime.create(localConfig());
 
   async function syncModels() {
     if (modelsStamp === null) return;
     if (modelsMtime() === modelsStamp) return;
     const registry = getSessionRegistry();
-    if (registry.listStatus().some(r => r.streaming)) return;
+    if (registry.hasBusySessions()) return;
     modelRuntimeCache = null;
-    await registry.rebuildSession();
+    modelsStamp = modelsMtime();
+    registry.invalidate();
   }
 
   async function refreshModelState() {
     const rt = await runtime();
     try { await rt.refresh?.({ allowNetwork: false }); } catch {}
-    getSessionRegistry().clearCommandCaches();
+    getSessionRegistry().invalidate();
     send({ kind: 'model' });
   }
 
@@ -92,7 +94,7 @@ export function createProviderAuthService({
           modelsStamp = null;
           modelRuntimeCache = null;
         }
-        registry.clearCommandCaches();
+        registry.invalidate();
         broadcast({ kind: 'model' });
         return json(res, { ...saved, pending }, 200);
       } finally { savingCustomProviders = false; }
@@ -211,6 +213,7 @@ export function createProviderAuthService({
 
   return {
     runtime,
+    sessionRuntime,
     syncModels,
     refreshModelState,
     customProviderRequest,
