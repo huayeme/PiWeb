@@ -59,6 +59,7 @@ export function createGlobalRequestHandler({
     ['POST /api/settings/agent', agentSettings],
     ['GET /api/settings/default-model', defaultModel],
     ['POST /api/settings/default-model', defaultModel],
+    ['GET /api/sessions', sessionApi.searchSessions],
     ['GET /api/dirs', (req, res, url) => sessionApi.dirs(req, res, url)],
     ['GET /api/panel-selection', (req, res, url) => sessionApi.selection(req, res, url)],
     ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
@@ -67,6 +68,8 @@ export function createGlobalRequestHandler({
     ['POST /api/session/star', (req, res, url) => sessionApi.starSession(req, res, url)],
     ['POST /api/session/rename', (req, res, url) => sessionApi.renameSession(req, res, url)],
     ['POST /api/session/archive', (req, res, url) => sessionApi.archiveSession(req, res, url)],
+    ['GET /api/session/archive-batch', sessionApi.archiveBatch],
+    ['POST /api/session/archive-batch', sessionApi.archiveBatch],
   ]);
 
   const allowedMethods = new Map();

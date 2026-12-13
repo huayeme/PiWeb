@@ -60,6 +60,13 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
     });
   }
 
+  function readSearchHistory(id, cwd) {
+    const record = pool.find(id);
+    const manager = record?.session.sessionManager ?? cachedDraft(id)?.manager;
+    if (!manager || !permitted(manager.getCwd(), cwd) || pool.isPreparing(id)) return null;
+    return {name:manager.getSessionName?.(), entries:manager.getBranch()};
+  }
+
   async function create(cwd, select = null) {
     if (pool.stopping || !allows(cwd)) return null;
     const manager = files.create(cwd);
@@ -135,7 +142,7 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
   }
 
   return {
-    allows, create, open, inspect, latest, rename, retain, prune,
+    allows, create, open, inspect, readSearchHistory, latest, rename, retain, prune,
     save: record => saveManager(record.session.sessionManager),
     resume, drafts, clear:() => dormant.clear(),
   };

@@ -253,6 +253,79 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+async function checkHistoryApis(t, request, {dir, workspace, aId, bId}) {
+  const left = {'x-chat-panel':'workspace-a'};
+  const right = {'x-chat-panel':'workspace-b'};
+  const pathFor = (route, value) => workspaceRequest(route, value);
+  const json = async (route, options = {}, status = 200, id = bId) => {
+    const response = await request(pathFor(route, id), {headers:right, ...options});
+    const body = await response.text();
+    assert.equal(response.status, status, body);
+    return JSON.parse(body);
+  };
+  const fixtures = Array.from({length:8}, (_, index) => 'batch-fixture-' + index);
+  const files = fixtures.map(id => join(dir, 'sessions', id + '.jsonl'));
+  t.after(async () => {
+    for (const file of files) await rm(file, {force:true});
+  });
+  await Promise.all(fixtures.map((id, index) => {
+    const entries = [
+      {type:'session',version:3,id,cwd:workspace},
+      {type:'session_info',id:'name',parentId:null,name:'Scope check searchable fixture ' + index},
+      {type:'message',id:'prompt',parentId:'name',message:{role:'user',content:'Searchable fixture prompt'}},
+      {type:'message',id:'unused',parentId:'prompt',message:{role:'assistant',content:[{type:'text',text:'stale branch'}]}},
+      {type:'message',id:'reply',parentId:'prompt',message:{role:'assistant',content:[
+        {type:'thinking',thinking:'hidden fixture thought'},{type:'text',text:'Visible fixture reply'},
+      ]}},
+    ];
+    return writeFile(files[index], entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+  }));
+
+  const search = '/api/sessions?q=';
+  const batch = '/api/session/archive-batch';
+  assert.deepEqual(await json(search + '%20%20'), {titles:[],messages:[]});
+  const scoped = await json(search + 'scope-needle');
+  assert.deepEqual(scoped.titles.map(row => row.id), ['search-b']);
+  assert.deepEqual(scoped.messages.map(row => row.id), ['search-b']);
+  await json(search + 'scope-needle', {headers:left}, 409);
+  const opposite = await json(search + 'scope-needle', {headers:left}, 200, aId);
+  assert.deepEqual(opposite.titles.map(row => row.id), ['search-a']);
+  const acrossPages = await json(search + 'searchable%20fixture');
+  assert.equal(acrossPages.titles.length, 6);
+  assert.equal(acrossPages.messages.length, 6);
+  assert.ok(acrossPages.messages.every(row => row.entryId === 'prompt'));
+  const replies = await json(search + 'Visible%20fixture%20reply');
+  assert.equal(replies.messages.length, 6);
+  assert.ok(replies.messages.every(row => row.entryId === 'reply' && row.snippet === 'Visible fixture reply'));
+  assert.deepEqual(await json(search + 'stale%20branch'), {titles:[],messages:[]});
+  assert.deepEqual(await json(search + 'hidden%20fixture%20thought'), {titles:[],messages:[]});
+
+  const protect = id => json('/api/session/star', {data:{id,starred:true}});
+  await protect('search-b');
+  const initial = await json(batch + '?keep=0');
+  assert.equal(initial.total, fixtures.length);
+  const submit = (revision, status, options) => json(batch, {data:{keep:0,revision}, ...options}, status);
+  await submit(initial.revision, 403, {csrf:false});
+  await submit(initial.revision, 409, {headers:left});
+  await protect(fixtures[0]);
+  await submit(initial.revision, 409);
+  const refreshed = await json(batch + '?keep=0');
+  assert.equal(refreshed.total, fixtures.length - 1);
+  assert.deepEqual(await submit(refreshed.revision), {ok:true, archived:fixtures.length - 1, skipped:0});
+  assert.deepEqual((await json(search + 'searchable%20fixture')).titles.map(row => row.id), [fixtures[0]]);
+  const archived = (await json('/api/dirs?archived=1')).dirs[0].sessions;
+  assert.ok(archived.some(session => session.id === fixtures[1]));
+  const viewing = {'x-chat-panel':'viewing-archive','x-session-id':fixtures[1]};
+  const state = await json('/api/state?rounds=1&from=reply', {headers:viewing});
+  assert.equal(state.archived, true);
+  assert.ok(state.messages.some(entry => entry.entryId === 'reply'));
+  await json('/api/prompt', {headers:viewing, data:{sessionId:fixtures[1],message:'Not sent'}}, 403);
+  await json('/api/session/archive', {data:{id:fixtures[1],archived:false}});
+  assert.ok((await json(search + 'visible%20fixture%20reply')).messages.some(row => row.id === fixtures[1]));
+  await json('/api/session/star', {data:{id:'search-b',starred:false}});
+  await json('/api/session/star', {data:{id:fixtures[0],starred:false}});
+}
+
 async function checkWorkspaceRoutes(request, a, b, dir) {
   const source = { 'x-chat-panel': 'workspace-a' };
   const target = { 'x-chat-panel': 'workspace-b' };
@@ -528,9 +601,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
       openWorkspaceSettings(left),
     ]);
     assert.equal(new URL(policy.url()).searchParams.get('workspace'), aId);
-    await settings.locator('.workspace-trust [data-trust][aria-disabled="false"]').first().waitFor();
     assert.equal(await settings.locator('.workspace-directory').textContent(), a);
     await settings.locator('.workspace-rename').waitFor();
+    await settings.getByRole('button', {name:'项目信任',exact:true}).click();
+    await settings.locator('.workspace-trust [data-trust][aria-disabled="false"]').first().waitFor();
     await settings.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
@@ -852,7 +926,8 @@ for (const skip of [false, true]) {
       assert.equal((await request(workspaceRequest('/?session=search-a', join(dir, 'workspace')))).headers.get('location'), '/setup.html');
     }
     assert.match(await (await request('/setup.html')).text(), /site-install/);
-    for (const path of ['/api/state', '/api/settings', '/api/settings/agent', '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
+    for (const path of ['/api/state', '/api/settings', '/api/settings/agent', '/api/sessions', '/api/session/archive-batch',
+      '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
       assert.equal((await fetch(backend + path)).status, 401);
     }
@@ -898,8 +973,7 @@ for (const skip of [false, true]) {
     assert.equal((await request('/api/updates', {data:{version:'99.0.0'}, csrf:false})).status, 403);
     assert.equal((await request('/api/updates/check', {data:{}})).status, 405);
     for (const retired of ['/api/prompt-settings', '/api/tree', '/api/pi-resources',
-      '/api/sessions', '/api/memory-limit', '/api/chat-management',
-      '/api/settings/models', '/api/session/archive-batch', '/api/client-diagnostics']) {
+      '/api/memory-limit', '/api/chat-management', '/api/settings/models', '/api/client-diagnostics']) {
       assert.equal((await request(retired)).status, 404, retired);
     }
     assert.equal((await request('/api/appearance', {data:{theme:'light'}, csrf:false})).status, 403);
@@ -920,6 +994,8 @@ for (const skip of [false, true]) {
       const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
       await mkdir(b);
       await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
+      await t.test('workspace history search and batch archive respect visible branches and tab scope',
+        t => checkHistoryApis(t, request, {dir,workspace:b,aId:workspaces.aId,bId:workspaces.bId}));
       await t.test('agent settings preserve scope, reload Pi resources and apply tool switches to an existing conversation', {timeout:20000},
         () => checkAgentSettingsRoutes(request, {dir, agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
       const fresh = join(dir, '新工作区 B + &');

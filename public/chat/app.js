@@ -17,6 +17,7 @@ import { PiSettingsUI } from '../settings/settings-ui.js';
 import { createChatMessages } from './chat-messages.js';
 import { createChatComposer } from './chat-composer.js';
 import { createChatHistory, isChatHidden } from './chat-history.js';
+import { mountGlobalSearch } from './global-search.js';
 
 const katex = await import('/vendor/katex/katex.mjs').then(module => module.default, () => null);
 
@@ -274,6 +275,22 @@ const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setSt
 });
 const settingsUI = PiSettingsUI.create({ui:PiUI, appearance, request:chatFetch, accounts:accountsUI,
   currentWorkspaceId:() => view.workspaceId, status:setStatus, onLogout:composer.clearDrafts});
+
+mountGlobalSearch({
+  ui:PiUI, request:chatFetch, currentWorkspaceId:() => view.workspaceId,
+  openSetting:category => settingsUI.open(category),
+  async openSession(session) {
+    if (session.workspaceId !== view.workspaceId || operations.switching) return;
+    if (session.id !== view.id && !await workspaceUI.openSession(session)) return;
+    if (!session.entryId || session.id !== view.id || session.workspaceId !== view.workspaceId) return;
+    try {
+      const found = await historyView.revealEntry(session);
+      if (!found && session.id === view.id) setStatus('notice', t('search.messageUnavailable'));
+    } catch (error) {
+      if (session.id === view.id && error.name !== 'AbortError') setStatus('error', error.message);
+    }
+  },
+});
 
 (async () => {
   setStatus('busy', t('chat.loading'));

@@ -25,6 +25,7 @@ import { canReopenSession, createSessionFiles } from './features/chat/session-fi
 import { createSessionDrafts } from './features/chat/session-drafts.mjs';
 import { createSessionIndex } from './features/chat/session-index.mjs';
 import { createSessionRegistry } from './features/chat/session-registry.mjs';
+import { createSessionSearch, searchText } from './features/chat/session-search.mjs';
 import { createSessionService } from './features/chat/session-service.mjs';
 import { isManagedProvider } from './features/settings/custom-providers.mjs';
 import { createSettingsManager } from './features/settings/settings-manager.mjs';
@@ -193,6 +194,12 @@ const sessionService = createSessionService({
   sessionIndex,
   sessionArchive,
   sessionStars,
+  searchSession:createSessionSearch({
+    readHistory:sessionRegistry.application.readSearchHistory,
+    resolveDirectory:workspaces.resolveDirectory,
+    defaultWorkspace:workspaces.defaultCwd(),
+  }),
+  searchText,
   workspaces,
   moduleStatus:() => health.status().modules,
   serverEpoch,

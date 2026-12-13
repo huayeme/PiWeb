@@ -1,9 +1,11 @@
 import { expectApiJson } from './api-json.js';
 import { PiApi } from './api-base.js';
 
+const defaults = {theme:'system', style:'bubble', textSize:'standard', showVoice:true};
+
 function create() {
   const prefersDark = matchMedia('(prefers-color-scheme: dark)');
-  let values = {theme:'system', style:'bubble', textSize:'standard', showVoice:true};
+  let values = {...defaults};
 
   function apply() {
     const {theme, style, textSize, showVoice} = values;
@@ -18,7 +20,8 @@ function create() {
 
   async function sync(options) {
     const result = await PiApi.fetch('/api/appearance', options);
-    values = await expectApiJson(result, {fallback:'appearance.unavailable'});
+    const saved = await expectApiJson(result, {fallback:'appearance.unavailable'});
+    values = {...defaults, ...saved, style:saved.style === 'bare' ? 'bare' : 'bubble'};
     apply();
     return values;
   }

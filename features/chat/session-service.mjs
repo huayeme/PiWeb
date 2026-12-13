@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
@@ -7,6 +8,8 @@ import { createSlashCommandRunner } from './slash-commands.mjs';
 const failure = (key, status) => Object.assign(new Error(t(key)), {status});
 const wrongWorkspace = () => failure('workspace.wrongTab', 409);
 const missingSession = () => failure('error.sessionMissing', 404);
+const sessionTitle = text => text.replace(/\s+/g, ' ').trim().slice(0, chatRules.sessionTitleLength) || t('session.untitled');
+const searchLimit = 6;
 
 /** @import {createSessionRegistry} from './session-registry.mjs' */
 /** @import {createSessionIndex} from './session-index.mjs' */
@@ -18,16 +21,24 @@ const missingSession = () => failure('error.sessionMissing', 404);
  * @param {Pick<ReturnType<typeof createSessionIndex>, 'list'|'find'>} ports.sessionIndex
  * @param {ReturnType<typeof createSessionArchive>} ports.sessionArchive
  * @param {ReturnType<typeof createSessionArchive>} ports.sessionStars
+ * @param {(row: {id:string, cwd:string, path?:string}, query:string, signal?:AbortSignal) => Promise<{name?:string, firstText:string, match:{snippet:string,entryId:string|null}|null}|null>} ports.searchSession
+ * @param {(text:string) => string} ports.searchText
  * @param {Pick<ReturnType<typeof createWorkspaceService>, 'workspaceFor'|'workspaceIdFor'|'directoryForId'|'dirs'|'suggest'|'labels'|'allows'|'unavailableWorkspace'>} ports.workspaces
  * @param {() => Promise<void>} ports.syncModels
  * @param {() => object[]} [ports.moduleStatus]
  * @param {string} [ports.serverEpoch]
  * @param {ReadonlyArray<unknown>} [ports.log]
  */
-export function createSessionService({runtime, sessionIndex, sessionArchive, sessionStars, workspaces, syncModels,
+export function createSessionService({runtime, sessionIndex, sessionArchive, sessionStars, searchSession, searchText, workspaces, syncModels,
   moduleStatus = () => [], serverEpoch = null, log = []}) {
   const {allows, workspaceFor, workspaceIdFor, directoryForId, unavailableWorkspace} = workspaces;
   const runCommand = createSlashCommandRunner({commandOperations:runtime.commandOperations, syncModels});
+  let catalogWrites = Promise.resolve();
+  function writeCatalog(operation) {
+    const result = catalogWrites.then(operation);
+    catalogWrites = result.catch(() => {});
+    return result;
+  }
 
   async function listRows(panel, cwd) {
     const [history, stars, archived] = await Promise.all([sessionIndex.list(cwd), sessionStars.list(), sessionArchive.list()]);
@@ -46,7 +57,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     const activeIds = new Set(active.map(row => row.id));
     const sessions = [...rows.values()].sort((a, b) => b.modified - a.modified).map(row => ({
       id:row.id, workspaceId:workspaceIdFor(row.cwd),
-      title:(row.name || row.firstMessage || '').replace(/\s+/g, ' ').trim().slice(0, chatRules.sessionTitleLength) || t('session.untitled'),
+      title:sessionTitle(row.name || row.firstMessage || ''),
       archived:archived.has(row.id), starred:stars.has(row.id),
       current:row.id === selected, running:activeIds.has(row.id) || !!runtime.status(row.id)?.streaming,
       modified:row.modified.getTime(), messageCount:row.messageCount, draft:!!row.draft,
@@ -89,19 +100,84 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     return cwd;
   }
 
-  async function starSession(scope, id, starred) {
-    const cwd = await savedWorkspace(id, scope);
-    await sessionStars.set(id, starred);
-    runtime.broadcastWorkspace(cwd, {kind:'star', starSessionId:id, starred});
-    return {ok:true, starred};
+  function starSession(scope, id, starred) {
+    return writeCatalog(async () => {
+      const cwd = await savedWorkspace(id, scope);
+      await sessionStars.set(id, starred);
+      runtime.broadcastWorkspace(cwd, {kind:'star', starSessionId:id, starred});
+      return {ok:true, starred};
+    });
   }
 
-  async function archiveSession(scope, id, archived) {
-    const cwd = await savedWorkspace(id, scope);
-    if (runtime.status(id)?.busy) throw failure('session.waitBeforeArchive', 409);
-    await sessionArchive.set(id, archived);
-    runtime.broadcastWorkspace(cwd, {kind:'archive', archiveSessionId:id, archived});
-    return {ok:true, archived};
+  function archiveSession(scope, id, archived) {
+    return writeCatalog(async () => {
+      const cwd = await savedWorkspace(id, scope);
+      if (runtime.status(id)?.busy) throw failure('session.waitBeforeArchive', 409);
+      await sessionArchive.set(id, archived);
+      runtime.broadcastWorkspace(cwd, {kind:'archive', archiveSessionId:id, archived});
+      return {ok:true, archived};
+    });
+  }
+
+  async function searchSessions(scope, rawQuery, signal) {
+    const cwd = workspaceFor(scope);
+    const query = searchText(rawQuery.slice(0, 160));
+    const titles = [], messages = [];
+    if (!query) return {titles, messages};
+    signal.throwIfAborted();
+    const {sessions, listed} = await listRows(scope.panel, cwd);
+    const active = sessions.filter(session => !session.archived);
+    for (let offset = 0; offset < active.length && (messages.length < searchLimit || titles.length < searchLimit); offset += searchLimit) {
+      signal.throwIfAborted();
+      const batch = active.slice(offset, offset + searchLimit);
+      const results = await Promise.all(batch.map(session => searchSession(listed.get(session.id), query, signal)));
+      for (const [index, result] of results.entries()) {
+        if (!result && !batch[index].draft) continue;
+        const session = {...batch[index]};
+        if (result) session.title = sessionTitle(result.name || result.firstText);
+        if (titles.length < searchLimit && searchText(session.title).includes(query)) titles.push(session);
+        if (messages.length < searchLimit && result?.match) messages.push({...session, ...result.match});
+      }
+    }
+    signal.throwIfAborted();
+    const archived = await sessionArchive.list();
+    if (workspaceFor(scope) !== cwd) throw wrongWorkspace();
+    const stillVisible = session => !archived.has(session.id);
+    return {titles:titles.filter(stillVisible), messages:messages.filter(stillVisible)};
+  }
+
+  function archiveBatch(scope, input, confirm) {
+    const keep = Number(input?.keep);
+    if (!/^\d+$/.test(String(input?.keep ?? '')) || !Number.isSafeInteger(keep)) {
+      throw failure('session.batchInvalid', 400);
+    }
+    const checkedWorkspace = () => {
+      const cwd = workspaceFor(scope);
+      if (scope.panel && scope.sessionId && scope.sessionId !== runtime.currentSessionId(scope.panel)) {
+        throw failure('error.sessionChangedRefresh', 409);
+      }
+      return cwd;
+    };
+    const cwd = checkedWorkspace();
+    async function plan() {
+      const {sessions} = await listRows(scope.panel, cwd);
+      if (checkedWorkspace() !== cwd) throw wrongWorkspace();
+      const candidates = sessions.filter(session => !session.archived && !session.draft)
+        .slice(keep).filter(session => !session.starred);
+      const targets = [], busy = [];
+      for (const {id} of candidates) (runtime.isPreparing(id) || runtime.status(id)?.busy ? busy : targets).push(id);
+      const revision = createHash('sha256')
+        .update(JSON.stringify([workspaceIdFor(cwd), scope.panel ?? null, keep, targets, busy])).digest('hex');
+      if (!confirm) return {total:targets.length, skipped:busy.length, revision};
+      if (input.revision !== revision) throw failure('session.batchChanged', 409);
+      await sessionArchive.addAll(targets);
+      for (const id of targets) {
+        if (runtime.status(id)) runtime.broadcastWorkspace(cwd, {kind:'archive', archiveSessionId:id, archived:true});
+      }
+      if (targets.length) runtime.broadcastWorkspace(cwd, {kind:'session'});
+      return {ok:true, archived:targets.length, skipped:busy.length};
+    }
+    return confirm ? writeCatalog(plan) : plan();
   }
 
   async function renameSession(scope, id, value) {
@@ -175,7 +251,8 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
   }
 
   return Object.freeze({
-    workspaceFor, listDirectories, starSession, archiveSession, renameSession, pickWorkspace, selectSession, startSession, readState, readPanelSelection,
+    workspaceFor, listDirectories, searchSessions, starSession, archiveSession, archiveBatch, renameSession,
+    pickWorkspace, selectSession, startSession, readState, readPanelSelection,
     pickModel, pickThinking:level => runtime.configureRequest({kind:'thinking', value:level}), runCommand, connectEvents,
     readWorkspaceFiles:query => workspaceFiles(runtime.readRequestContext().cwd, query),
     fork:runtime.forkRequest, prompt:runtime.promptRequest, abort:runtime.abortRequest, upload:runtime.uploadInput,

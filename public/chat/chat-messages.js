@@ -321,6 +321,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
           if (!c.text || !c.text.trim()) return;
           let p = b.messageTextParts[i];
           if (!p) { closeText(b); p = textPart(b); }
+          if (e.entryId) p.node.dataset.searchEntryId = e.entryId;
           p.text = c.text;
           paint(p);
         });
@@ -377,6 +378,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
           if (c.type === 'text') {
             if (!c.text || !c.text.trim()) continue;
             const p = textPart(b);
+            if (m.entryId) p.node.dataset.searchEntryId = m.entryId;
             p.text = c.text;
             paint(p);
           } else if (c.type === 'thinking') steps.addThinking(b, c.text);

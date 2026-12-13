@@ -5,7 +5,8 @@ import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
 const themes = new Set(['light', 'dark', 'system']);
 const sizes = new Set(['standard', 'large']);
 const styles = new Set(['bubble', 'bare']);
-const supported = {theme:value => themes.has(value), textSize:value => sizes.has(value), showVoice:value => typeof value === 'boolean'};
+const supported = {theme:value => themes.has(value), style:value => styles.has(value),
+  textSize:value => sizes.has(value), showVoice:value => typeof value === 'boolean'};
 
 export function createAppearanceStore(directory) {
   const file = path.join(directory, 'appearance.json');

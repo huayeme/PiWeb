@@ -1,10 +1,12 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
-import { createSessionRowBuilder } from './session-row.js';
+import { anchorMenu, createSessionRowBuilder } from './session-row.js';
 import { createSidebarShell } from './sidebar-shell.js';
 import { openWorkspacePicker } from './workspace-picker.js';
 import { openWorkspaceSettings } from './workspace-settings.js';
+import { openArchivedSessions } from './archived-sessions.js';
+import { restoreFocus } from '../core/overlay.js';
 
 export const PiWorkspaceUI = { create };
 
@@ -13,11 +15,9 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   const $ = selector => document.querySelector(selector);
   const sessionList = $('#sessions');
   const workspaceInfo = $('#workspace-info');
-  let workspace = null, workspaceSettings = null;
-  let showArchived = false, pending = false, pageVersion = 0, summaryVersion = 0;
-  let page = null, pageError = '', filterTimer;
+  let workspace = null, workspaceSettings = null, archivedSessions = null;
+  let summaryVersion = 0;
   let recoveringDraft = false;
-  const query = () => filter.input.value.trim();
 
   function closeSessionMenus() {
     sessionList.querySelectorAll('.session-menu:popover-open').forEach(menu => menu.hidePopover());
@@ -26,7 +26,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   window.visualViewport?.addEventListener('resize', closeSessionMenus);
   window.visualViewport?.addEventListener('scroll', closeSessionMenus);
   sessionList.addEventListener('scroll', closeSessionMenus, {passive:true});
-  const { closeNav, openNav } = createSidebarShell({
+  const { closeNav } = createSidebarShell({
     openButton: $('#nav'),
     closeButton: $('#sideToggle'),
     backdrop: $('#backdrop'),
@@ -79,7 +79,10 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({id:session.id}),
       }), {fallback:'session.switchFailed', validate:apiAcknowledged});
+      archivedSessions?.dialog.close();
       closeNav();
+      if (session.archived) restoreFocus($('.archive-readonly'), true);
+      return true;
     } catch (error) {
       if (error.status !== 404) return status('error', error.message);
       if (recoveringDraft) return;
@@ -105,29 +108,31 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     refreshAll: () => Promise.all([refreshSessions(), refreshHistory()]),
     setStatus: status,
   });
-  const filter = ui.components.searchField({
-    placeholder:t('sidebar.filter'), label:t('sidebar.filterByName'), onChange:filterChanged,
-  });
-  const searchButton = $('#globalSearch');
-  searchButton.onclick = () => openNav(filter.input);
-  document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || searchButton.disabled || document.body.classList.contains('sheet-open') ||
-        !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
-    event.preventDefault();
-    openNav(filter.input);
-  });
-  const archiveToggle = ui.components.button('', {onClick:toggleHistory});
-  archiveToggle.classList.add('sidebar-archive-toggle');
-  archiveToggle.setAttribute('aria-label', t('history.title'));
-  archiveToggle.setAttribute('aria-controls', 'sessions');
-  const archiveIcon = ui.element('span');
-  const archiveLabel = ui.element('span');
-  archiveToggle.append(archiveIcon, archiveLabel);
-  updateArchiveToggle();
-  const sidebarTools = ui.element('div', 'sidebar-tools');
-  sidebarTools.hidden = true;
-  sidebarTools.append(filter.root, archiveToggle);
-  $('#newChat').after(sidebarTools);
+  const recentHeader = ui.element('div', 'sidebar-section-header');
+  const recentTrigger = ui.element('button', 'ui-icon sidebar-recent-more');
+  recentTrigger.type = 'button';
+  recentTrigger.id = 'recentActions';
+  recentTrigger.title = recentTrigger.ariaLabel = t('sidebar.recentActions');
+  recentTrigger.innerHTML = ui.icons.more;
+  const recentMenu = ui.element('div', 'session-menu');
+  recentMenu.setAttribute('popover', 'auto');
+  anchorMenu(recentTrigger, recentMenu);
+  for (const [id, label, icon, action] of [
+    ['historyManage', t('sidebar.historyManage'), ui.icons.history, openHistory],
+    ['batchArchive', t('sidebar.batchArchive'), ui.icons.archive, batchArchive],
+  ]) {
+    const button = ui.components.button('', {onClick:() => {
+      recentMenu.hidePopover();
+      restoreFocus(recentTrigger);
+      void action(button);
+    }});
+    button.id = id;
+    button.className = '';
+    button.innerHTML = icon;
+    button.append(ui.element('span', '', label));
+    recentMenu.append(button);
+  }
+  recentHeader.append(ui.element('h2', 'sidebar-section-title', t('sidebar.recent')), recentTrigger, recentMenu);
 
   const head = ui.element('div', 'workspace-identity');
   const name = ui.element('span', 'name');
@@ -161,7 +166,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
 
   function appendGroup(container, label, sessions, empty) {
     const group = ui.element('section', 'dir-group');
-    group.append(ui.element('h2', 'sidebar-section-title', t(label)));
+    group.append(label === 'sidebar.recent' ? recentHeader : ui.element('h2', 'sidebar-section-title', t(label)));
     if (sessions.length) {
       const list = ui.element('div', 'dir-list');
       list.append(...sessions.map(sessionRow));
@@ -175,122 +180,107 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   function paintSessionList() {
     if (!workspace) return;
     const groups = document.createDocumentFragment();
-    let sessions = page?.sessions ?? [];
+    let sessions = workspace.sessions || [];
     const drafts = new Map(listDrafts(workspace.id).map(item => [item.id, item]));
     sessions = sessions.map(row => {
       const local = drafts.get(row.id);
       return local ? {...row, hasDraft:true, title:row.draft && local.title || row.title} : row;
     });
-    const search = query().toLocaleLowerCase();
-    let localOnly = [];
-    if (!showArchived) {
-      localOnly = (page?.localDraftIds ?? []).map(id => drafts.get(id))
-        .filter(item => item?.title.toLocaleLowerCase().includes(search))
-        .map(item => ({...item, current:item.id === currentSession(), title:item.title || t('session.untitled')}));
-    }
-    const muted = pending || pageError;
-    if (showArchived) {
-      appendGroup(groups, 'history.title', sessions, muted ? null : query() ? 'sidebar.noNameMatch' : 'history.noneArchived');
-    } else {
-      const starred = sessions.filter(session => session.starred);
-      if (starred.length) appendGroup(groups, 'sidebar.starred', starred);
-      const empty = muted || sessions.length || localOnly.length ? null : query() ? 'sidebar.noNameMatch' : 'workspace.noChats';
-      appendGroup(groups, 'sidebar.recent', sessions.filter(session => !session.starred), empty);
-      if (localOnly.length) appendGroup(groups, 'draft.localSection', localOnly);
-    }
-    if (pageError) {
-      const retry = ui.components.button(t('common.retry'), {onClick:() => loadPage()});
-      retry.classList.add('history-more');
-      groups.append(ui.element('div', 'dir-empty', pageError), retry);
-    } else if (pending) {
-      const loading = ui.element('div', 'dir-empty', t('history.reading'));
-      loading.setAttribute('role', 'status');
-      groups.append(loading);
-    } else if (page?.nextOffset != null) {
-      const more = ui.components.button(t(showArchived ? 'history.loadMore' : 'sidebar.loadMore'), {
-        onClick:() => loadPage(page.nextOffset),
-      });
+    const localOnly = (workspace.localDraftIds ?? []).map(id => drafts.get(id))
+      .filter(Boolean)
+      .map(item => ({...item, current:item.id === currentSession(), title:item.title || t('session.untitled')}));
+    const starred = sessions.filter(session => session.starred);
+    const focused = document.activeElement === recentTrigger;
+    if (starred.length) appendGroup(groups, 'sidebar.starred', starred);
+    const empty = sessions.length || localOnly.length ? null : 'workspace.noChats';
+    appendGroup(groups, 'sidebar.recent', sessions.filter(session => !session.starred), empty);
+    if (localOnly.length) appendGroup(groups, 'draft.localSection', localOnly);
+    if (workspace.nextOffset != null) {
+      const more = ui.components.button(t('sidebar.loadMore'), {onClick:() => loadMore(more)});
       more.classList.add('history-more');
       groups.append(more);
     }
     sessionList.replaceChildren(groups);
-  }
-
-  function preserveDepth(params) {
-    if (!page) return params;
-    const depth = page.nextOffset ?? page.sessions.filter(session => showArchived || !session.starred).length;
-    if (depth > PiChatRules.sessionListLimit) params.set('limit', depth);
-    return params;
+    if (focused) restoreFocus(recentTrigger);
   }
 
   function includeLocalDrafts(params, workspaceId) {
-    if (workspaceId && !showArchived) {
+    if (workspaceId) {
       const ids = new Set(listDrafts(workspaceId).map(item => item.id));
       for (const id of [...ids].slice(0, 100)) params.append('draft', id);
     }
     return params;
   }
 
-  async function loadPage(offset, {preserve = false} = {}) {
-    if (!workspace) return;
-    const version = ++pageVersion;
-    const workspaceId = workspace.id;
-    pending = true;
-    pageError = '';
-    paintSessionList();
+  async function loadMore(button) {
+    if (!workspace || workspace.nextOffset == null || button.disabled) return;
+    const version = summaryVersion;
+    const source = workspace;
+    button.disabled = true;
     try {
-      const params = new URLSearchParams();
-      if (showArchived) params.set('archived', '1');
-      if (query()) params.set('q', query());
-      if (offset != null) params.set('offset', offset);
-      if (preserve) preserveDepth(params);
-      includeLocalDrafts(params, workspaceId);
-      const result = await data.read('dirs', {url:params.size ? '/api/dirs?' + params : '/api/dirs'});
-      if (version !== pageVersion || workspace?.id !== workspaceId) return;
-      const current = result.dirs.find(dir => dir.current && dir.id === workspaceId);
+      const params = new URLSearchParams({workspace:source.id, offset:String(source.nextOffset)});
+      includeLocalDrafts(params, source.id);
+      const result = await data.read('dirs', {url:'/api/dirs?' + params});
+      if (version !== summaryVersion || workspace !== source) return;
+      const current = result.dirs.find(dir => dir.current && dir.id === source.id);
       if (!current) return;
-      const existing = new Map((offset == null ? [] : page?.sessions || []).map(session => [session.id, session]));
+      const existing = new Map(source.sessions.map(session => [session.id, session]));
+      const firstNew = current.sessions.find(session => !existing.has(session.id));
       for (const session of current.sessions) existing.set(session.id, session);
-      page = {...current, sessions:[...existing.values()]};
-    } catch (error) {
-      if (version === pageVersion && error.name !== 'AbortError') pageError = error.message;
-    } finally {
-      if (version === pageVersion) { pending = false; paintSessionList(); }
-    }
-  }
-
-  function filterChanged() {
-    clearTimeout(filterTimer);
-    pageVersion++;
-    page = null;
-    pending = true;
-    pageError = '';
-    paintSessionList();
-    filterTimer = setTimeout(() => loadPage(), 160);
-  }
-
-  function refreshHistory() { return showArchived ? loadPage(undefined, {preserve:true}) : Promise.resolve(); }
-
-  function updateArchiveToggle() {
-    archiveToggle.setAttribute('aria-pressed', String(showArchived));
-    const label = t(showArchived ? 'sidebar.backToSessions' : 'sidebar.archive');
-    archiveToggle.title = archiveLabel.textContent = label;
-    archiveIcon.innerHTML = showArchived ? ui.icons.chevronRight : ui.icons.archive;
-  }
-
-  function toggleHistory() {
-    clearTimeout(filterTimer);
-    showArchived = !showArchived;
-    updateArchiveToggle();
-    page = null;
-    if (!showArchived && !query()) {
-      pageVersion++;
-      pending = false;
-      pageError = '';
-      page = workspace;
+      workspace = {...current, sessions:[...existing.values()]};
+      const focused = document.activeElement === button || document.activeElement === document.body;
       paintSessionList();
-      void refreshSessions();
-    } else void loadPage();
+      if (focused) {
+        const newRow = [...sessionList.querySelectorAll('.sess')].find(row => row.dataset.sessionId === firstNew?.id);
+        restoreFocus(newRow || sessionList.querySelector('.history-more') || recentTrigger);
+      }
+    } catch (error) {
+      if (version === summaryVersion && error.name !== 'AbortError') status('error', error.message);
+    } finally { button.disabled = false; }
+  }
+
+  function refreshHistory() {
+    return archivedSessions?.refresh() ?? Promise.resolve();
+  }
+
+  function openHistory() {
+    if (!workspace || archivedSessions) return;
+    archivedSessions = openArchivedSessions({
+      ui, data, workspaceId:workspace.id, trigger:recentTrigger, sessionRow,
+    });
+    archivedSessions.dialog.addEventListener('close', () => { archivedSessions = null; }, {once:true});
+  }
+
+  async function batchArchive(button) {
+    if (!workspace || button.disabled) return;
+    const workspaceId = workspace.id;
+    const isCurrent = () => workspace?.id === workspaceId && currentWorkspaceId() === workspaceId;
+    button.disabled = true;
+    try {
+      const input = await ui.prompt(t('session.batchPrompt'), '0');
+      if (input === null || !isCurrent()) return;
+      const keep = Number(input);
+      if (!/^\d+$/.test(input.trim()) || !Number.isSafeInteger(keep)) {
+        status('error', t('session.batchInvalid'));
+        return;
+      }
+      const route = '/api/session/archive-batch?' + new URLSearchParams({workspace:workspaceId});
+      const plan = await expectApiJson(await request(route + '&keep=' + keep), {
+        validate:value => Number.isSafeInteger(value.total) && typeof value.revision === 'string',
+      });
+      if (!isCurrent()) return;
+      if (!plan.total) { status('notice', t(plan.skipped ? 'session.batchBusy' : 'session.batchEmpty')); return; }
+      const skipped = plan.skipped ? '\n' + t('session.batchSkipped', {n:plan.skipped}) : '';
+      if (!await ui.confirmText(t('session.batchConfirm', {keep, total:plan.total}) + skipped) || !isCurrent()) return;
+      const result = await expectApiJson(await request(route, {
+        method:'POST', headers:{'content-type':'application/json'},
+        body:JSON.stringify({keep, revision:plan.revision}),
+      }), {fallback:'session.archiveFailed', validate:value => apiAcknowledged(value) && Number.isSafeInteger(value.archived)});
+      status('notice', t('session.archivedCount', {n:result.archived}));
+      data.invalidate(['dirs']);
+      await Promise.all([refreshSessions(), refreshHistory()]);
+    } catch (error) { status('error', error.message); }
+    finally { button.disabled = false; }
   }
 
   function refreshSessions() {
@@ -313,9 +303,9 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   async function renderSessions() {
     const version = ++summaryVersion;
     let result;
-    const defaultList = !showArchived && !query();
     const params = new URLSearchParams();
-    if (defaultList) preserveDepth(params);
+    const depth = workspace?.nextOffset ?? workspace?.sessions.filter(session => !session.starred).length;
+    if (depth > PiChatRules.sessionListLimit) params.set('limit', String(depth));
     includeLocalDrafts(params, currentWorkspaceId());
     try { result = params.size ? await data.read('dirs', {url:'/api/dirs?' + params}) : await data.read('dirs'); }
     catch (error) {
@@ -336,31 +326,15 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     const current = result.dirs.find(dir => dir.current) || null;
     if (current?.id !== workspace?.id) {
       workspaceSettings?.close();
-      showArchived = false;
-      pageVersion++;
-      pending = false;
-      pageError = '';
-      page = null;
-      clearTimeout(filterTimer);
-      updateArchiveToggle();
-      filter.clearValue();
-      clearTimeout(filterTimer);
+      archivedSessions?.dialog.close();
     }
     workspace = current;
-    sidebarTools.hidden = !workspace;
-    searchButton.disabled = !workspace;
     if (!workspace) {
       workspaceInfo.replaceChildren();
       sessionList.replaceChildren();
       return;
     }
-    if (!showArchived && !query()) {
-      pageVersion++;
-      pending = false;
-      pageError = '';
-      page = workspace;
-      paintSessionList();
-    } else if (!showArchived) void loadPage(undefined, {preserve:true});
+    paintSessionList();
 
     name.textContent = name.title = workspace.label;
     path.textContent = ui.shortPath(workspace.dir);
@@ -368,5 +342,5 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     if (!head.isConnected) workspaceInfo.replaceChildren(head);
   }
 
-  return {refresh:refreshSessions, refreshHistory, closeNav};
+  return {refresh:refreshSessions, refreshHistory, closeNav, openSession};
 }

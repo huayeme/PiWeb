@@ -1,0 +1,122 @@
+import { closeSelect } from '../core/select.js';
+import { t } from '../../shared/i18n.js';
+
+export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, fallback }) {
+  const { button, sheet } = ui.components;
+  const { element, icons } = ui;
+  const compact = matchMedia('(max-width:760px)');
+  const view = sheet({ title, className: 'settings-sheet ' + className, onClose });
+  const { sheet: dialog, body } = view;
+  view.foot.remove();
+
+  const head = dialog.querySelector('.sheet-head');
+  const heading = head.querySelector('.sheet-title');
+  heading.tabIndex = -1;
+  const back = button('', { title: t('settings.back') });
+  back.className = 'ui-icon settings-back';
+  back.innerHTML = icons.chevronLeft;
+  head.prepend(back);
+  const layout = element('div', 'settings-layout');
+  const sidebar = element('div', 'settings-sidebar');
+  const nav = element('nav', 'settings-nav');
+  nav.setAttribute('aria-label', t('settings.categories'));
+  sidebar.append(nav);
+  head.after(layout);
+  layout.append(sidebar, body);
+
+  let dismiss, detailOpen = false;
+  const entries = categories.map(({ id, name, icon, sections }) => {
+    const page = element('div', 'settings-page');
+    page.id = className + '-page-' + id;
+    page.dataset.category = id;
+    page.append(...sections);
+    const item = element('button', 'settings-nav-item ui-nav-row');
+    item.type = 'button';
+    item.dataset.category = id;
+    item.setAttribute('aria-controls', page.id);
+    const glyph = element('span', 'settings-nav-icon');
+    glyph.innerHTML = icon;
+    const arrow = element('span', 'settings-nav-arrow');
+    arrow.innerHTML = icons.chevronRight;
+    item.append(glyph, element('span', 'settings-nav-label', name), arrow);
+    item.onclick = () => select(id, compact.matches);
+    nav.append(item);
+    body.append(page);
+    return { id, name, item, page };
+  });
+  let selected = entries[0];
+
+  function syncLayout() {
+    const showDetail = compact.matches && detailOpen;
+    layout.classList.toggle('settings-detail', showDetail);
+    sidebar.hidden = showDetail;
+    body.hidden = compact.matches && !showDetail;
+    back.hidden = !showDetail;
+    heading.textContent = showDetail ? selected.name : title;
+    for (const entry of entries) {
+      entry.page.hidden = entry !== selected;
+      if (entry === selected && !compact.matches) entry.item.setAttribute('aria-current', 'page');
+      else entry.item.removeAttribute('aria-current');
+    }
+    if (dismiss) onCategoryChange(body.hidden ? null : selected.id);
+  }
+
+  function select(id, focus) {
+    const next = entries.find(entry => entry.id === id);
+    if (!next) return;
+    selected = next;
+    detailOpen = true;
+    syncLayout();
+    body.scrollTop = 0;
+    if (focus) heading.focus({ preventScroll: true });
+  }
+
+  back.onclick = () => {
+    detailOpen = false;
+    syncLayout();
+    selected.item.focus({ preventScroll: true });
+  };
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || back.hidden || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    back.click();
+  });
+
+  function syncViewport() {
+    const active = document.activeElement;
+    const openPicker = body.querySelector('.custom-sel[aria-expanded="true"]');
+    if (compact.matches && (body.contains(active) || view.back.inert || openPicker)) detailOpen = true;
+    if (openPicker) closeSelect();
+    syncLayout();
+    if (openPicker) openPicker.focus({ preventScroll: true });
+    else if (!compact.matches && active === back) selected.item.focus({ preventScroll: true });
+    else if (sidebar.hidden && sidebar.contains(active)) heading.focus({ preventScroll: true });
+  }
+
+  function open(category = undefined) {
+    if (dismiss) {
+      select(category, true);
+      return;
+    }
+    if (category) select(category, false);
+    syncLayout();
+    dismiss = view.open({ focus: heading, fallback });
+    compact.addEventListener('change', syncViewport);
+    onCategoryChange(body.hidden ? null : selected.id);
+  }
+
+  function close() {
+    if (!dismiss) return false;
+    compact.removeEventListener('change', syncViewport);
+    dismiss(true);
+    dismiss = null;
+    onCategoryChange(null);
+    dialog.dispatchEvent(new Event('close'));
+    return true;
+  }
+
+  Object.defineProperty(dialog, 'open', { get: () => !!dismiss });
+  dialog.close = close;
+  return { dialog, closeButton: head.querySelector('.x'), open, close };
+}

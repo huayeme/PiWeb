@@ -28,6 +28,26 @@ export function createSessionApi({service, readJson, json}) {
     return json(res, body);
   }
 
+  async function searchSessions(req, res, url) {
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    res.once('close', cancel);
+    if (res.destroyed) cancel();
+    try {
+      const result = await service.searchSessions(scopeOf(req, url), url.searchParams.get('q') ?? '', abort.signal);
+      if (!abort.signal.aborted) return json(res, result);
+    } catch (error) {
+      if (!abort.signal.aborted) throw error;
+    } finally { res.off('close', cancel); }
+  }
+
+  async function archiveBatch(req, res, url) {
+    const scope = {...scopeOf(req, url), sessionId:req.headers['x-session-id']};
+    const confirm = req.method === 'POST';
+    const input = confirm ? await readJson(req) : {keep:url.searchParams.get('keep')};
+    return json(res, await service.archiveBatch(scope, input, confirm));
+  }
+
   async function pickDir(req, res, url) {
     const {workspaceId} = await readJson(req);
     return json(res, await service.pickWorkspace(scopeOf(req, url), workspaceId));
@@ -205,5 +225,6 @@ export function createSessionApi({service, readJson, json}) {
   const allowedChatMethods = pathname => [...(chatMethods.get(pathname) || [])].join(', ');
   const archivedWritePaths = new Set(['/api/fork', '/api/model', '/api/thinking', '/api/upload']);
 
-  return {dirs, selection, starSession, renameSession, archiveSession, eventStream, chatRoutes, chatPaths, allowedChatMethods, archivedWritePaths};
+  return {dirs, searchSessions, selection, starSession, renameSession, archiveSession, archiveBatch,
+    eventStream, chatRoutes, chatPaths, allowedChatMethods, archivedWritePaths};
 }

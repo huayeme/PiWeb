@@ -235,6 +235,9 @@ test('state stores cache reads and appearance always reads the configuration fil
   assert.deepEqual(appearance.read(), { theme:'dark', style:'bubble', textSize:'standard', showVoice:true });
   await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({ theme: 'light', style: 'bare', sidebarCollapsed: true }));
   assert.deepEqual(appearance.read(), { theme:'light', style:'bare', textSize:'standard', showVoice:true });
+  assert.deepEqual(appearance.update({style:'bubble'}), {theme:'light', style:'bubble', textSize:'standard', showVoice:true});
+  assert.throws(() => appearance.update({style:'invalid'}), {status:400});
+  assert.equal(createAppearanceStore(dir).read().style, 'bubble');
 });
 
 test('assertSignetCompatibility passes for current node-signet and rejects outdated implementations', async () => {

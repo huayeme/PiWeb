@@ -244,6 +244,7 @@ export function createSessionRegistry({
     readRequestContext:requests.readRequestContext, readPanelContext:panels.read, currentSessionId:requests.currentSessionId,
     readPanelSelection:requests.readPanelSelection,
     isPreparing:pool.isPreparing, drafts:sessions.drafts, status:pool.status, runningSessions:pool.runningSessions,
+    readSearchHistory:sessions.readSearchHistory,
     subscribe:events.subscribe, write:events.write, broadcastWorkspace:events.broadcastWorkspace,
     renameSession, selectSession:requests.selectSession, selectLatest:requests.selectLatest, startSession,
     abortRequest, promptRequest, forkRequest, configureRequest, openDeliveredFile, uploadInput,

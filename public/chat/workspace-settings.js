@@ -1,7 +1,7 @@
 import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
-import { restoreFocus } from '../core/overlay.js';
+import { createSettingsShell } from '../settings/settings-shell.js';
 
 const trustSources = {
   web: 'resources.trustSource.web',
@@ -11,14 +11,8 @@ const trustSources = {
 
 export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent, trigger, refreshSessions, onTrustChange }) {
   const c = ui.components;
-  const view = c.modal({
-    title: t('workspace.settings'),
-    className: 'workspace-settings-dialog',
-    onClose: () => { if (!busy) view.dialog.close(); },
-  });
-  const { dialog } = view;
   const controller = new AbortController();
-  const active = () => dialog.open && isCurrent();
+  const active = () => view.dialog.open && isCurrent();
   const trustRoute = '/api/workspace/pi-resources?' + new URLSearchParams({workspace:workspace.id});
   let busy = false, trustLoading = false, policy = null;
 
@@ -70,8 +64,16 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   const instructions = c.section(t('workspace.projectInstructions'));
   instructions.classList.add('workspace-project-instructions');
   instructions.append(ui.element('p', 'set-desc', t('workspace.projectInstructionsNote')));
-  view.body.classList.add('ui-preferences');
-  view.body.append(general, trust, instructions);
+  const view = createSettingsShell({
+    ui, title: t('workspace.settings'), className: 'workspace-settings-dialog',
+    onClose: () => { if (!busy) view.close(); },
+    fallback: () => trigger?.isConnected ? trigger : document.querySelector('.workspace-settings-trigger')
+      ?? document.querySelector('#nav'),
+    categories: [
+      { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.folder, sections:[general, instructions] },
+      { id:'trust', name:t('workspace.projectTrust'), icon:ui.icons.shieldCheck, sections:[trust] },
+    ],
+  });
 
   async function copyPath() {
     try {
@@ -100,7 +102,7 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   function setBusy(value) {
     busy = value;
     rename.setAttribute('aria-disabled', String(value));
-    view.close.setAttribute('aria-disabled', String(value));
+    view.closeButton.setAttribute('aria-disabled', String(value));
     updateTrustActions();
   }
 
@@ -153,7 +155,7 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
       }), {validate:apiAcknowledged});
       if (!active()) return;
       void onTrustChange();
-      trustDetails.focus({preventScroll:true});
+      if (!trust.closest('[hidden]')) trustDetails.focus({preventScroll:true});
       policy = null;
       trustSource.textContent = '';
       delete trustStatus.dataset.trusted;
@@ -190,13 +192,8 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
     } finally { setBusy(false); }
   }
 
-  dialog.addEventListener('close', () => {
-    controller.abort();
-    view.back.remove();
-    restoreFocus(trigger) || restoreFocus(document.querySelector('.workspace-settings-trigger')) ||
-      restoreFocus(document.querySelector('#nav'));
-  }, {once:true});
+  view.dialog.addEventListener('close', () => controller.abort(), {once:true});
   view.open();
   void loadTrust();
-  return dialog;
+  return view.dialog;
 }

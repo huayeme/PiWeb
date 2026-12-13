@@ -138,11 +138,60 @@ export function createChatPreferences({ ui, request, status, appearance }) {
     return item;
   }
 
+  function chatStylePreference() {
+    const label = t('appearance.chatStyle');
+    const control = element('div', 'appearance-style');
+    control.setAttribute('role', 'radiogroup');
+    control.setAttribute('aria-label', label);
+    const inputs = ['bare', 'bubble'].map(style => {
+      const option = element('label');
+      const input = element('input');
+      input.type = 'radio';
+      input.name = 'appearance-chat-style';
+      input.value = style;
+      input.disabled = true;
+      option.append(input, element('span', '', t('appearance.' + style)));
+      control.append(option);
+      return input;
+    });
+    const { item } = field(label, { inline: true, control });
+    const show = (style, disabled) => {
+      for (const input of inputs) {
+        input.checked = input.value === style;
+        input.disabled = disabled;
+      }
+    };
+    show('bubble', true);
+    void appearance.ready().then(values => {
+      if (!item.isConnected) return;
+      let saved = values.style === 'bare' ? 'bare' : 'bubble';
+      show(saved, false);
+      control.onchange = async () => {
+        const selected = inputs.find(input => input.checked);
+        if (!selected || selected.disabled || selected.value === saved) return;
+        const returnFocus = document.activeElement === selected;
+        show(selected.value, true);
+        try {
+          saved = (await appearance.save({ style: selected.value })).style;
+        } catch (error) {
+          status('error', error.message);
+        } finally {
+          show(saved, false);
+          if (returnFocus && document.activeElement === document.body) {
+            inputs.find(input => input.checked)?.focus({ preventScroll: true });
+          }
+        }
+      };
+    });
+    return item;
+  }
+
   const display = section(t('settings.display'));
   display.append(group(
     preference(t('settings.theme'), 'theme', [
       ['system', t('settings.autoTheme')], ['light', t('settings.light')], ['dark', t('settings.dark')],
     ]),
+    chatStylePreference(),
     preference(t('settings.textSize'), 'textSize', [
       ['standard', t('settings.standard')], ['large', t('settings.large')],
     ]),

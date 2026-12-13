@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { createStaticFileHandler } from '../core/static-files.mjs';
+import { createAppearanceStore } from '../features/settings/appearance-store.mjs';
 
 const origin = 'http://piweb.test';
 const publicDir = new URL('../public/', import.meta.url);
@@ -50,6 +55,7 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     }));
     let workspaceName = 'PiWeb';
     let trustOverride = null;
+    let currentSession = 'recent';
     window.workspaceWrites = [];
     Object.defineProperty(navigator, 'clipboard', {value:{
       async writeText(value) { window.copiedWorkspacePath = value; },
@@ -57,7 +63,7 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
     const workspace = PiWorkspaceUI.create({
       ui: PiUI,
       listDrafts:() => [],
-      currentSession:() => 'recent',
+      currentSession:() => currentSession,
       currentWorkspaceId:() => workspaceId,
       request:async (path, options) => {
         const {pathname, searchParams} = new URL(path, location.origin);
@@ -75,18 +81,37 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
           return Response.json({trusted:trustOverride === true, trustOverride, trustSource:trustOverride === null ? 'pi' : 'web',
             inheritedOverrides:true});
         }
+        if (pathname === '/api/session') {
+          currentSession = payload.id;
+          return Response.json({ok:true, id:currentSession, workspaceId});
+        }
+        if (pathname === '/api/session/archive') {
+          const row = sessions.find(item => item.id === payload.id);
+          if (row) row.archived = payload.archived;
+          return Response.json({ok:true});
+        }
+        if (pathname === '/api/session/archive-batch') {
+          return options?.method === 'POST'
+            ? Response.json({ok:true, archived:2, skipped:1})
+            : Response.json({total:2, skipped:1, revision:'fixture-revision'});
+        }
         return Response.json({error:'Unexpected workspace request'}, {status:404});
       },
+      onArchive() {},
       onTrustChange() {},
       capabilities: { workspaces: true },
       data: {
         read: async (_, options) => {
           const params = new URL(options?.url || '/api/dirs', location.origin).searchParams;
-          const rows = params.get('archived') === '1' ? sessions :
-            [{...sessions[0], id:'recent', title:'最近会话', archived:false, current:true, starred}];
+          const archived = params.get('archived') === '1';
+          const offset = Number(params.get('offset') ?? 0);
+          const limit = Number(params.get('limit') ?? 1);
+          const rows = archived ? sessions.filter(session => session.archived) :
+            [...sessions.filter(session => !session.archived), {...sessions[0], id:'recent', title:'最近会话', archived:false, starred}];
           return {current:workspaceId, dirs:[{
             id:workspaceId, dir:cwd, label:workspaceName, current:true,
-            sessions:rows.filter(session => session.title.includes(params.get('q') || '')),
+            sessions:(archived ? rows.slice(offset, offset + limit) : rows).map(session => ({...session, current:session.id === currentSession})),
+            nextOffset:archived && offset + limit < rows.length ? offset + limit : null,
           }]};
         },
         run: async (_, __, render) => render(),
@@ -214,6 +239,158 @@ test('ordinary controls share the text font and code keeps its monospace font', 
     };
   });
   assert.deepEqual(fonts, {input:true, placeholder:true, code:true, patterns:true, chineseHint:true, sharedCjk:true});
+});
+
+test('deployed fonts render chat, input and settings while chat style survives a reload', {timeout:30000}, async t => {
+  const temporary = await mkdtemp(join(tmpdir(), 'piweb-appearance-layout-'));
+  t.after(() => rm(temporary, {recursive:true,force:true}));
+  await writeFile(join(temporary, 'appearance.json'), JSON.stringify({theme:'light', style:'bare', sidebarCollapsed:true}));
+  const appearance = createAppearanceStore(temporary);
+  const serve = createStaticFileHandler({
+    dir:resolve(fileURLToPath(new URL('../', import.meta.url))), publicDir:resolve(fileURLToPath(publicDir)),
+  });
+  const server = createServer((req, res) => {
+    void serve(req, res, new URL(req.url, 'http://localhost'), {getUser:() => ({id:'fixture'}),complete:true});
+  });
+  await new Promise(resolveListen => server.listen(0,'127.0.0.1',resolveListen));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise(resolveClose => server.close(resolveClose));
+  });
+  const site = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:820}, reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  await installChatEvents(page);
+  const fontResponses = new Map();
+  page.on('response', response => {
+    const {pathname} = new URL(response.url());
+    if (pathname.startsWith('/vendor/fonts/')) fontResponses.set(pathname.split('/').at(-1), response);
+  });
+  const messages = [
+    ['user','这是一条中文消息'],
+    ['assistant','中文回复和 Latin 字符\n\n**中文粗体**\n\n`codeSample`'],
+  ].map(([role,text],i) => ({
+    role, entryId:String(i), timestamp:Date.now(), content:[{type:'text',text}],
+  }));
+  const snapshot = {sessionId:'fonts',workspaceId,streaming:false,serverEpoch:'fixture',sequence:1,messages,history:{hasMore:false}};
+  await page.route(`${site}/api/**`, route => {
+    const {pathname} = new URL(route.request().url());
+    if (pathname === '/api/appearance') {
+      const data = route.request().method() === 'POST' ? appearance.update(route.request().postDataJSON()) : appearance.read();
+      return route.fulfill({json:data});
+    }
+    const responses = {
+      '/api/state':snapshot,
+      '/api/dirs':{dirs:[{id:workspaceId,dir:cwd,label:'PiWeb',current:true,sessions:[]}],current:workspaceId},
+      '/api/models':{models:[]},
+      '/api/commands':{commands:[]},
+      '/api/account':{name:'测试用户'},
+      '/api/auth':{providers:[]},
+      '/api/custom-providers':{providers:[]},
+      '/api/settings/default-model':{models:[],current:null},
+      '/api/updates':{version:'0.2.1',canInstall:true},
+    };
+    return route.fulfill({json:responses[pathname] || {}});
+  });
+  await page.goto(site);
+  await page.getByText('中文回复和 Latin 字符',{exact:true}).waitFor();
+  await page.waitForFunction(() => document.documentElement.dataset.style === 'bare');
+  const message = page.locator('.msg.assistant .body');
+  assert.equal(await page.locator('.msg.assistant .who').isVisible(), false);
+  assert.equal(await message.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+  const input = page.locator('#input');
+  await input.fill('中文输入 Latin');
+  await page.evaluate(() => document.fonts.ready);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const fontsFor = async selector => {
+    const {root} = await cdp.send('DOM.getDocument');
+    const {nodeId} = await cdp.send('DOM.querySelector', {nodeId:root.nodeId,selector});
+    if (selector === '#input') {
+      const value = await input.inputValue();
+      const {node} = await cdp.send('DOM.describeNode', {nodeId,depth:2,pierce:true});
+      const editor = node.shadowRoots?.flatMap(root => root.children ?? [])
+        .find(child => child.children?.some(text => text.nodeType === 3 && text.nodeValue === value));
+      assert.ok(editor, JSON.stringify(node.shadowRoots));
+      const {nodeIds} = await cdp.send('DOM.pushNodesByBackendIdsToFrontend', {backendNodeIds:[editor.backendNodeId]});
+      return (await cdp.send('CSS.getPlatformFontsForNode', {nodeId:nodeIds[0]})).fonts;
+    }
+    const {fonts} = await cdp.send('CSS.getPlatformFontsForNode', {nodeId});
+    return fonts;
+  };
+  const usingFonts = async (selector, ...families) => {
+    const fonts = await fontsFor(selector);
+    for (const family of families) {
+      assert.ok(fonts.some(font => font.isCustomFont && font.glyphCount > 0 && family.test(font.familyName)),
+        `${selector} uses ${family} for rendered text: ${JSON.stringify(fonts)}`);
+    }
+  };
+  const cjk = /^HarmonyOS Sans SC/i, latin = /^Inter/i, mono = /^JetBrains Mono/i;
+  await usingFonts('.msg.assistant .part p', cjk, latin);
+  await usingFonts('.msg.assistant .part b', cjk);
+  await usingFonts('.msg.assistant .part code', mono);
+  await usingFonts('#input', cjk, latin);
+  await usingFonts('.sidebar-account #sidebarAccountName', cjk);
+  const typography = locator => locator.evaluate(el => {
+    const style = getComputedStyle(el);
+    return {size:style.fontSize,weight:style.fontWeight};
+  });
+  assert.deepEqual(await typography(message), {size:'15px',weight:'400'});
+  assert.deepEqual(await typography(message.locator('b')), {size:'15px',weight:'700'});
+  assert.deepEqual(await typography(input), {size:'15px',weight:'400'});
+
+  const trigger = page.locator('#settings');
+  const settings = page.getByRole('dialog',{name:'系统设置',exact:true});
+  const openAppearance = async () => {
+    if (page.viewportSize().width < 761 && await page.locator('#nav').getAttribute('aria-expanded') !== 'true') await page.locator('#nav').click();
+    await trigger.click();
+    await settings.getByRole('button',{name:'外观与输入',exact:true}).click();
+    return settings.getByRole('radiogroup',{name:'聊天样式',exact:true});
+  };
+  const style = await openAppearance();
+  const basic = style.getByRole('radio',{name:'简约',exact:true});
+  const bubble = style.getByRole('radio',{name:'气泡',exact:true});
+  assert.equal(await basic.isChecked(), true);
+  await page.evaluate(() => document.fonts.ready);
+  await usingFonts('.settings-sheet .sheet-title', cjk);
+  await usingFonts('.settings-sheet .settings-nav-item[aria-current="page"] .settings-nav-label', cjk);
+  assert.deepEqual(await typography(settings.locator('.sheet-title')), {size:'17px',weight:'600'});
+  assert.deepEqual(await typography(settings.getByRole('button',{name:'外观与输入',exact:true})), {size:'13px',weight:'500'});
+  for (const file of [
+    'inter-latin-wght-normal.woff2', 'jetbrains-mono-latin-wght-normal.woff2',
+    'HarmonyOS_Sans_SC_Regular.woff2', 'HarmonyOS_Sans_SC_Medium.woff2', 'HarmonyOS_Sans_SC_Bold.woff2',
+  ]) {
+    const response = fontResponses.get(file);
+    assert.equal(response?.status(), 200, file);
+    assert.equal(response.headers()['content-type'], 'font/woff2');
+    assert.match(response.headers()['cache-control'], /public.*immutable/);
+  }
+
+  await basic.press('ArrowRight');
+  await page.waitForFunction(() => document.documentElement.dataset.style === 'bubble');
+  assert.equal(await bubble.isChecked(), true);
+  assert.equal(appearance.read().style, 'bubble');
+  await settings.getByRole('button',{name:'关闭',exact:true}).click();
+  assert.notEqual(await message.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+  assert.equal(await page.locator('.msg.assistant .who').isVisible(), true);
+
+  await page.setViewportSize({width:390,height:844});
+  await page.reload();
+  await message.waitFor();
+  await page.waitForFunction(() => document.documentElement.dataset.style === 'bubble');
+  assert.deepEqual(await typography(input), {size:'16px',weight:'400'});
+  await openAppearance();
+  assert.equal(await bubble.isChecked(), true);
+  await basic.check();
+  await page.waitForFunction(() => document.documentElement.dataset.style === 'bare');
+  assert.equal(appearance.read().style, 'bare');
+  await page.reload();
+  await message.waitFor();
+  await page.waitForFunction(() => document.documentElement.dataset.style === 'bare');
+  assert.equal(await page.locator('.msg.assistant .who').isVisible(), false);
 });
 
 test('voice keeps recording, recognition errors and retry in one compact popup', {timeout:30000}, async t => {
@@ -352,6 +529,22 @@ for (const [mode, viewport, isMobile, theme] of [
     await activate(picker.locator('.x'));
     await activate(workspaceSettings);
     const workspaceDialog = page.getByRole('dialog', {name:'工作区设置'});
+    const workspaceNav = workspaceDialog.getByRole('navigation', {name:'设置类别', exact:true});
+    const workspaceBody = workspaceDialog.locator('.sheet-body');
+    const generalCategory = workspaceNav.getByRole('button', {name:'常规', exact:true});
+    const trustCategory = workspaceNav.getByRole('button', {name:'项目信任', exact:true});
+    assert.deepEqual(await workspaceNav.getByRole('button').allTextContents(), ['常规','项目信任']);
+    assert.equal(await workspaceBody.isVisible(), !isMobile);
+    if (isMobile) {
+      await activate(generalCategory);
+      await workspaceDialog.getByRole('heading', {name:'常规', exact:true}).waitFor();
+    } else {
+      const [navBounds, contentBounds, frame] = await Promise.all(
+        [workspaceNav, workspaceBody, workspaceDialog].map(locator => locator.boundingBox()));
+      assert.ok(navBounds.x + navBounds.width <= contentBounds.x);
+      assert.deepEqual([frame.width, frame.height], [832,544]);
+      assert.equal(await generalCategory.getAttribute('aria-current'), 'page');
+    }
     await workspaceDialog.getByRole('heading', {name:'基本信息', exact:true}).waitFor();
     const general = workspaceDialog.locator('.workspace-general');
     assert.ok((await general.textContent()).includes(cwd));
@@ -365,12 +558,24 @@ for (const [mode, viewport, isMobile, theme] of [
     const renameDialog = page.getByRole('dialog', {name:'工作区名称', exact:true});
     const name = renameDialog.getByRole('textbox');
     assert.equal(await name.inputValue(), 'PiWeb');
+    await name.fill('不保存的工作区名称');
+    await name.press('Escape');
+    assert.equal(await rename.evaluate(el => el === document.activeElement), true);
+    assert.deepEqual(await page.evaluate(() => window.workspaceWrites), []);
+    await activate(rename);
+    assert.equal(await name.inputValue(), 'PiWeb');
     const newName = 'VeryLongWorkspaceNameWithoutSpaces'.repeat(2);
     await name.fill(newName);
     await name.press('Enter');
     await workspaceDialog.getByText(newName, {exact:true}).waitFor();
     await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
 
+    if (isMobile) {
+      await page.keyboard.press('Escape');
+      assert.equal(await generalCategory.evaluate(el => el === document.activeElement), true);
+    }
+    await activate(trustCategory);
+    assert.equal(await general.isVisible(), false);
     const trust = workspaceDialog.locator('.workspace-trust');
     await trust.getByText('可在系统设置中的「工具、扩展与技能」管理扩展和技能。', {exact:true}).waitFor();
     const trustButton = trust.locator('[data-trust="true"]');
@@ -387,14 +592,15 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
       pathname:'/api/workspace/pi-resources', queryWorkspace:workspaceId, payload:{action:'trust',value:true},
     });
+    if (isMobile) {
+      await activate(workspaceDialog.getByRole('button', {name:'返回设置类别', exact:true}));
+      assert.equal(await trustCategory.evaluate(el => el === document.activeElement), true);
+    }
     await activate(workspaceDialog.getByRole('button', {name:'关闭', exact:true}));
     assert.equal(await workspaceSettings.evaluate(el => el === document.activeElement), true);
     assert.equal(await page.locator('.workspace-identity > .name').textContent(), newName);
     await assertFits(sidebar.locator('.side-head'), viewport.width);
 
-    const archive = sidebar.locator('.sidebar-archive-toggle');
-    await activate(archive);
-    assert.equal(await archive.getAttribute('aria-pressed'), 'true');
     const account = sidebar.locator('.sidebar-account');
     await page.evaluate(async () => {
       const { PiUserMember } = await import('/core/member-identity.js');
@@ -402,18 +608,47 @@ for (const [mode, viewport, isMobile, theme] of [
     });
     await account.locator('img').waitFor();
     assert.equal(await account.locator('#sidebarAccountName').textContent(), '测试用户');
-    const rows = sidebar.locator('#sessions .session-row');
-    await rows.last().waitFor();
+    assert.equal(await sidebar.locator('.sidebar-controls input').count(), 0);
+    const recent = sidebar.locator('#recentActions');
+    const openArchived = async () => {
+      await activate(recent);
+      await activate(sidebar.getByRole('button', {name:'历史管理', exact:true}));
+    };
+    await openArchived();
+    const archived = page.getByRole('dialog', {name:'已归档会话', exact:true});
+    const rows = archived.locator('.session-row');
+    await rows.first().waitFor();
+    assert.deepEqual(await rows.locator('.session-title').allTextContents(), archivedTitles.slice(0, 1));
+    await activate(archived.getByRole('button', {name:'查看更多归档', exact:true}));
+    await rows.nth(1).waitFor();
     assert.deepEqual(await rows.locator('.session-title').allTextContents(), archivedTitles);
     assert.equal(await rows.locator('.session-archive-action').count(), archivedTitles.length);
-    const filter = sidebar.locator('input[type=search]');
-    await filter.fill('no-such-session');
-    assert.equal(await rows.count(), 0);
-    await filter.fill('');
-    await rows.last().waitFor();
-    assert.equal(await rows.count(), archivedTitles.length);
-    await activate(archive);
-    assert.equal(await archive.getAttribute('aria-pressed'), 'false');
+    await assertFits(archived, viewport.width);
+    await activate(rows.first().locator('.session-archive-action'));
+    await archived.getByText(archivedTitles[0], {exact:true}).waitFor({state:'hidden'});
+    await activate(archived.getByRole('button', {name:'关闭', exact:true}));
+    assert.equal(await recent.evaluate(el => el === document.activeElement), true);
+    const writesBeforeBatch = await page.evaluate(() => window.workspaceWrites.length);
+    const confirmBatch = async action => {
+      await activate(recent);
+      await activate(sidebar.getByRole('button', {name:'批量归档', exact:true}));
+      const prompt = page.locator('.modal').filter({hasText:'保留最近多少个会话'});
+      await prompt.locator('input').fill('1');
+      await activate(prompt.getByRole('button', {name:'确定', exact:true}));
+      const confirm = page.locator('.modal').filter({hasText:'并归档其余 2 个会话'});
+      await confirm.getByText(/跳过运行中的 1 个会话/).waitFor();
+      await activate(confirm.getByRole('button', {name:action, exact:true}));
+    };
+    await confirmBatch('取消');
+    assert.equal(await page.evaluate(() => window.workspaceWrites.length), writesBeforeBatch);
+    await confirmBatch('确定');
+    assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
+      pathname:'/api/session/archive-batch', queryWorkspace:workspaceId, payload:{keep:1, revision:'fixture-revision'},
+    });
+    await openArchived();
+    await activate(archived.locator('.sess[data-session-id="archive-1"]'));
+    await archived.waitFor({state:'hidden'});
+    assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1).payload), {id:'archive-1'});
     assert.deepEqual(errors, []);
   });
 }
@@ -441,7 +676,7 @@ test('system settings categories, writes and focus work across viewports and the
       const {PiAccountsUI} = await import('/settings/accounts-ui.js');
       const {PiSettingsUI} = await import('/settings/settings-ui.js');
       let current = defaults[0];
-      let appearanceValues = {theme, textSize:'standard', showVoice:true};
+      let appearanceValues = {theme, style:'bubble', textSize:'standard', showVoice:true};
       window.settingsWrites = [];
       const request = async (path, options) => {
         if (path === '/api/auth') return Response.json({providers:[
@@ -467,12 +702,14 @@ test('system settings categories, writes and focus work across viewports and the
           window.settingsWrites.push(patch);
           appearanceValues = {...appearanceValues,...patch};
           document.documentElement.dataset.theme = appearanceValues.theme;
+          document.documentElement.dataset.style = appearanceValues.style;
           return appearanceValues;
         },
       };
       const status = () => {};
       const accounts = PiAccountsUI.create({ui:PiUI, request, status});
-      PiSettingsUI.create({ui:PiUI, request, accounts, status, appearance});
+      const settings = PiSettingsUI.create({ui:PiUI, request, accounts, status, appearance});
+      window.openFixtureSettings = settings.open;
     }, {theme, provider, defaults});
     if (mobile) await page.locator('#nav').tap();
 
@@ -534,6 +771,10 @@ test('system settings categories, writes and focus work across viewports and the
     const nextTheme = theme === 'light' ? 'dark' : 'light';
     await settings.getByRole('option', {name:nextTheme === 'dark' ? '深色' : '浅色',exact:true}).click();
     await page.waitForFunction(value => document.documentElement.dataset.theme === value, nextTheme);
+    const chatStyle = settings.getByRole('radiogroup', {name:'聊天样式',exact:true});
+    assert.equal(await chatStyle.getByRole('radio', {name:'气泡',exact:true}).isChecked(), true);
+    await chatStyle.getByRole('radio', {name:'简约',exact:true}).check();
+    await page.waitForFunction(() => document.documentElement.dataset.style === 'bare');
     const voice = settings.getByRole('switch', {name:'显示语音输入按钮',exact:true});
     assert.equal(await voice.isChecked(), true);
     await voice.click();
@@ -541,6 +782,7 @@ test('system settings categories, writes and focus work across viewports and the
     assert.deepEqual(await page.evaluate(() => window.settingsWrites), [
       {provider:'fixture',id:'second'},
       {theme:nextTheme},
+      {style:'bare'},
       {showVoice:false},
     ]);
     if (mobile) {
@@ -561,6 +803,17 @@ test('system settings categories, writes and focus work across viewports and the
     await openCategory('软件更新');
     await settings.getByRole('button', {name:'检查更新',exact:true}).click();
     await settings.getByText('已是最新版本。', {exact:true}).waitFor();
+    await settings.getByRole('button', {name:'关闭',exact:true}).click();
+    assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+    await page.evaluate(() => window.openFixtureSettings('appearance'));
+    await settings.getByRole('radiogroup', {name:'聊天样式',exact:true}).waitFor();
+    assert.equal(await nav.isVisible(), !mobile, 'direct opening shows the selected detail on mobile');
+    await page.evaluate(() => window.openFixtureSettings('security'));
+    await settings.getByRole('button', {name:'更改站点密码',exact:true}).waitFor();
+    if (mobile) {
+      await back.click();
+      assert.equal(await nav.getByRole('button', {name:'站点安全',exact:true}).evaluate(el => el === document.activeElement), true);
+    }
     await settings.getByRole('button', {name:'关闭',exact:true}).click();
     assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
     assert.deepEqual(errors, []);
@@ -1326,6 +1579,107 @@ async function installChatEvents(page) {
   });
 }
 
+for (const [width, mobile] of [[320, true], [1280, false]]) {
+  test(`global search handles shortcuts, IME, paged results and settings at ${width}px`, {timeout:20000}, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport:{width,height:740}, isMobile:mobile, hasTouch:mobile, reducedMotion:'reduce',
+    });
+    await installChatEvents(page);
+    const activate = locator => mobile ? locator.tap() : locator.click();
+    const firstId = 'recent', targetId = 'other-session', hitId = 'old-answer';
+    const model = {id:'fixture-model', provider:'fixture'};
+    let selected = firstId;
+    const searchQueries = [];
+    const positionRequests = [];
+    const row = {id:targetId, workspaceId, title:'搜索命中的会话', modified:Date.now(), messageCount:3};
+    const message = (role, entryId, text) => ({
+      role, entryId, timestamp:Date.now(), content:[{type:'text', text}],
+    });
+    await page.route(`${origin}/**`, route => {
+      const url = new URL(route.request().url());
+      const {pathname} = url;
+      if (pathname === '/') return route.fulfill({contentType:'text/html', path:fileURLToPath(new URL('index.html', publicDir))});
+      if (pathname === '/api/sessions') {
+        searchQueries.push({q:url.searchParams.get('q'), workspace:url.searchParams.get('workspace')});
+        return route.fulfill({json:url.searchParams.get('q') === '预算' ? {
+          titles:[row],messages:[{...row, entryId:hitId, snippet:'命中的较早预算正文'}],
+        } : {titles:[],messages:[]}});
+      }
+      if (pathname === '/api/session') {
+        selected = route.request().postDataJSON().id;
+        return route.fulfill({json:{ok:true, id:selected, workspaceId}});
+      }
+      if (pathname === '/api/state') {
+        const from = url.searchParams.get('from');
+        if (from) positionRequests.push({from, sessionId:url.searchParams.get('sessionId')});
+        const latest = Array.from({length:12}, (_,i) => message('user', 'later-' + i, '较新的消息段落 ' + i));
+        return route.fulfill({json:{
+          sessionId:selected, workspaceId, model:model.id, modelProvider:model.provider, thinkingLevel:'medium',
+          history:{hasMore:selected === targetId, before:'later-0'}, streaming:false, serverEpoch:'fixture', sequence:1,
+          messages:selected === firstId ? [message('user', 'draft-original', '原会话正文')] : from === hitId ? [
+            message('user', 'older-question', '命中前的问题'),
+            message('assistant', hitId, '命中的较早预算正文'),
+            message('assistant', 'other-answer', '同一气泡中的后续回答'),
+            ...latest,
+          ] : latest,
+        }});
+      }
+      if (pathname.startsWith('/api/')) return route.fulfill({json:({
+        '/api/dirs':{dirs:[{id:workspaceId,dir:cwd,label:'PiWeb',current:true,sessions:[{...row,current:selected === targetId}]}]},
+        '/api/models':{models:[model],current:model.id,currentProvider:model.provider},
+        '/api/commands':{commands:[]},
+      })[pathname] || {}});
+      return fulfillAsset(route, pathname);
+    });
+    await page.goto(origin);
+    const trigger = page.getByRole('button', {name:'全局搜索', exact:true});
+    const dialog = page.getByRole('dialog', {name:'全局搜索', exact:true});
+    const input = dialog.getByRole('combobox', {name:'全局搜索'});
+    const draft = page.locator('#input');
+    await trigger.waitFor();
+    await draft.fill('保留在原会话中的草稿');
+    await page.keyboard.press('Control+k');
+    assert.equal(await input.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await draft.evaluate(el => el === document.activeElement), true);
+    assert.equal(await draft.inputValue(), '保留在原会话中的草稿');
+
+    await activate(trigger);
+    await input.evaluate(el => {
+      el.dispatchEvent(new CompositionEvent('compositionstart'));
+      el.value = '预算';
+      el.dispatchEvent(new InputEvent('input', {bubbles:true,isComposing:true}));
+      el.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,isComposing:true}));
+    });
+    assert.equal(await dialog.getByRole('option').count(), 0);
+    await input.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend')));
+    const snippet = dialog.getByRole('option', {name:/命中的较早预算正文/});
+    await snippet.waitFor();
+    assert.deepEqual(searchQueries, [{q:'预算', workspace:workspaceId}]);
+    await assertFits(dialog, width);
+    await input.press('ArrowUp');
+    assert.equal(await snippet.getAttribute('aria-selected'), 'true');
+    await input.press('Enter');
+    await dialog.waitFor({state:'hidden'});
+    const match = page.locator(`[data-search-entry-id="${hitId}"]`);
+    await match.waitFor();
+    assert.ok(positionRequests.some(entry => entry.from === hitId && entry.sessionId === targetId));
+    assert.equal(await match.evaluate(el => el === document.activeElement), true);
+    assert.equal(await match.evaluate(el => el.closest('.msg').dataset.entryId), 'other-answer');
+    assert.equal(await draft.inputValue(), '');
+    assert.equal(await page.evaluate(() => Object.values(sessionStorage).some(value => value.includes('保留在原会话中的草稿'))), true);
+
+    await activate(trigger);
+    await input.fill('简约');
+    await activate(dialog.getByRole('option', {name:/聊天样式/}));
+    await page.locator('.settings-page[data-category=appearance]').waitFor();
+    await dialog.waitFor({state:'hidden'});
+  });
+}
+
 for (const [width, isMobile] of [[320, true], [390, true], [1280, false]]) {
 test(`composer controls, usage and search stay usable at ${width}px`, {timeout:20000}, async t => {
   const browser = await chromium.launch();
@@ -1380,7 +1734,7 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
     );
     assert.ok(tools.x + tools.width <= level.x);
     assert.ok(level.x + level.width <= model.x);
-    assert.ok(model.x + model.width <= submit.x);
+    assert.ok(model.x + model.width <= submit.x, JSON.stringify({tools, level, model, submit}));
     assert.ok([tools, level, model].every(box => Math.abs(centerY(box) - centerY(submit)) < 1));
     assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));
     await assertFits(toolbar, width);
@@ -1388,9 +1742,11 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await assertComposerRow();
   assert.equal(await header.locator('#model,#thinkingLevel').count(), 0);
   await assertFits(header, width);
-  await activate(header.getByRole('button', {name:'搜索会话', exact:true}));
-  assert.equal(await page.getByRole('searchbox', {name:'按会话名称筛选'}).evaluate(el => el === document.activeElement), true);
-  if (isMobile) await activate(page.locator('#sideToggle'));
+  await activate(header.getByRole('button', {name:'全局搜索', exact:true}));
+  const search = page.getByRole('dialog', {name:'全局搜索', exact:true});
+  assert.equal(await search.getByRole('combobox', {name:'全局搜索'}).evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press('Escape');
+  await search.waitFor({state:'hidden'});
   await activate(modelButton);
   const modelMenu = page.locator('#modelMenu');
   await modelMenu.getByRole('option').first().waitFor();
