@@ -55,7 +55,7 @@ function workspaceRequest(path, workspace) {
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-async function checkWorkspaceRoutes(request, a, b, dir, legacy) {
+async function checkWorkspaceRoutes(request, a, b, dir) {
   const source = { 'x-chat-panel': 'workspace-a' };
   const target = { 'x-chat-panel': 'workspace-b' };
   const state = async (workspace, headers) => {
@@ -67,9 +67,7 @@ async function checkWorkspaceRoutes(request, a, b, dir, legacy) {
   const aId = initial.workspaceId;
   assert.match(aId, workspaceIdPattern);
   assert.ok(!JSON.stringify(initial).includes(a), 'state does not expose the working directory');
-  assert.equal((await state(a, source)).workspaceId, aId, 'a registered legacy URL resolves to the new ID');
-  assert.equal((await state(legacy.path, source)).workspaceId, aId);
-  assert.equal((await state(legacy.id, source)).workspaceId, aId);
+  assert.equal((await request(workspaceRequest('/api/state', a), { headers:source })).status, 404);
   assert.equal((await request(workspaceRequest('/api/state', b), { headers:target })).status, 404, 'an unregistered directory never falls back');
   const registered = await request(workspaceRequest('/api/dirs/add', aId), { headers:source, data:{dir:b} });
   assert.equal(registered.status, 200);
@@ -107,7 +105,7 @@ async function checkWorkspaceRoutes(request, a, b, dir, legacy) {
   assert.equal((await request(workspaceRequest('/api/dirs/rename', bId), {...bScope,data:{workspaceId:bId,name:'Workspace B'}})).status, 200);
   const search = (id, scope) => request(workspaceRequest('/api/sessions?q=scope-needle', id), scope);
   await mkdir(join(dir, 'sessions'), {recursive:true});
-  const fixtures = [['search-a', legacy.path], ['search-b', b], ['search-archived', b]];
+  const fixtures = [['search-a', a], ['search-b', b], ['search-archived', b]];
   for (const [id, cwd] of fixtures) {
     const entries = [
       {type:'session', id, cwd},
@@ -116,7 +114,7 @@ async function checkWorkspaceRoutes(request, a, b, dir, legacy) {
     ];
     await writeFile(join(dir, 'sessions', `${id}.jsonl`), entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
   }
-  const bookmarked = await state(legacy.id, {'x-chat-panel':'legacy-reopen','x-session-id':'search-a'});
+  const bookmarked = await state(aId, {'x-chat-panel':'bookmark-reopen','x-session-id':'search-a'});
   assert.equal(bookmarked.sessionId, 'search-a');
   assert.equal(bookmarked.workspaceId, aId);
   assert.equal((await request('/api/session/archive', {...aScope, data:{id:'search-archived', archived:true}})).status, 409);
@@ -158,7 +156,7 @@ async function checkWorkspaceRoutes(request, a, b, dir, legacy) {
   assert.equal(parentSource(await readPrompt(bId, bScope)), true);
   assert.equal((await request(workspaceRequest('/api/new', bId), {...bScope, data:{workspaceId:bId}})).status, 200);
   const session = await state(bId, target);
-  for (const [id, dir, expected, headers] of [[aId, a, 'Legacy workspace', source], [bId, b, 'Workspace B', target]]) {
+  for (const [id, dir, expected, headers] of [[aId, a, 'workspace', source], [bId, b, 'Workspace B', target]]) {
     const dirs = await (await request(workspaceRequest('/api/dirs', id), { headers })).json();
     assert.equal(dirs.current, id);
     const chosen = dirs.dirs.filter(dir => dir.current);
@@ -239,8 +237,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   await left.locator('#login-password').fill(password);
   await left.locator('#site-login .ui-primary').click();
   const leftId = await ready(left, a, aId);
-  // Old authenticated bookmarks convert in place without losing the selected chat.
-  await left.goto(origin + workspaceRequest('/?session=' + leftId, a));
+  await left.goto(origin + workspaceRequest('/?session=' + leftId, aId));
   assert.equal(await ready(left, a, aId), leftId);
   await t.test('refresh reveals the shell together after the sidebar finishes', async () => {
     const dirsUrl = /\/api\/dirs(?:\?|$)/;
@@ -440,7 +437,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
   }
 
   await t.test('sidebar and hidden workspace rows stay in the current tab until reload', async () => {
-    const defaultWorkspaceRow = picker => picker.locator('.workspace-picker-row:has(.workspace-picker-name:text-is("Legacy workspace"))');
+    const defaultWorkspaceRow = picker => picker.locator('.workspace-picker-row:has(.workspace-picker-name:text-is("workspace"))');
 
     await left.bringToFront();
     await left.locator('#sideToggle').click();
@@ -681,7 +678,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b) {
     await thinking.waitFor();
     assert.equal(await content.getByText('不影响思考级别和费用。', {exact:true}).count(), 0);
     const fields = await content.locator('[data-key]').evaluateAll(rows => rows.map(row => row.dataset.key).sort());
-    assert.deepEqual(fields, SETTINGS.map(field => field.key).sort());
+    assert.deepEqual(fields, SETTINGS.map(field => field.key).filter(key => key !== 'defaultProvider').sort());
+    assert.equal(await content.getByText('默认服务商', {exact:true}).count(), 0);
     const original = await thinking.getAttribute('aria-checked');
     await thinking.click();
     const save = settings.getByRole('button', {name:'保存 1 项', exact:true});
@@ -1072,17 +1070,6 @@ for (const skip of [false, true]) {
       const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'test', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
       res.end(chunk({ role: 'assistant', content: 'OK' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
     }));
-    const legacy = { path:join(dir, 'Workspace link'), id:randomUUID(), canonicalId:randomUUID() };
-    if (!skip) {
-      const dirA = join(dir, 'workspace');
-      await mkdir(dirA);
-      await symlink(dirA, legacy.path, process.platform === 'win32' ? 'junction' : 'dir');
-      await mkdir(join(dir, 'config'));
-      await writeFile(join(dir, 'config', 'directories.json'), JSON.stringify({
-        dirs:[dirA, legacy.path], ids:{[dirA]:legacy.canonicalId, [legacy.path]:legacy.id},
-        labels:{[dirA]:'Legacy workspace'}, current:dirA,
-      }));
-    }
     const modelsPath = join(agent, 'models.json');
     await writeFile(modelsPath, JSON.stringify({ providers: { fixture: {
       baseUrl: `${provider}/v1`, api: 'openai-completions', authHeader: true, models: [{ id: 'fixture-model' }],
@@ -1130,10 +1117,11 @@ for (const skip of [false, true]) {
     assert.equal(first.status, 303);
     assert.equal(first.headers.get('location'), '/setup.html');
     if (!skip) {
-      await rm(legacy.path, {force:true});
-      const bookmarked = await request(workspaceRequest('/?session=search-a', legacy.path));
-      const query = new URLSearchParams({workspace:legacy.canonicalId, session:'search-a'});
+      const workspace = randomUUID();
+      const bookmarked = await request(workspaceRequest('/?session=search-a', workspace));
+      const query = new URLSearchParams({workspace, session:'search-a'});
       assert.equal(bookmarked.headers.get('location'), `/setup.html?${query}`);
+      assert.equal((await request(workspaceRequest('/?session=search-a', join(dir, 'workspace')))).headers.get('location'), '/setup.html');
     }
     assert.match(await (await request('/setup.html')).text(), /site-install/);
     for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
@@ -1195,7 +1183,7 @@ for (const skip of [false, true]) {
     if (!skip) {
       const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
       await mkdir(b);
-      await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir, legacy); });
+      await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
       // Use a fresh directory so the browser also exercises first-time registration.
       const fresh = join(dir, '新工作区 B + &');
       await mkdir(fresh);

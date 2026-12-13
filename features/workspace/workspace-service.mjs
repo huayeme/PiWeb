@@ -27,17 +27,9 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
 
   const dirs = () => state.dirs;
   const labels = () => state.labels;
-  const registeredDirectory = dir => Object.hasOwn(state.ids, dir) ? dir : state.pathAliases[dir];
-  function resolveDirectory(cwd) {
-    const dir = path.resolve(cwd);
-    return registeredDirectory(dir) ?? canonicalizePath(dir);
-  }
+  const resolveDirectory = cwd => canonicalizePath(cwd);
   const workspaceIdFor = cwd => state.ids[cwd];
-  // Before login, translate only paths already recorded by this installation.
-  const workspaceIdForBookmark = value => typeof value === 'string' && path.isAbsolute(value)
-    ? workspaceIdFor(registeredDirectory(path.resolve(value))) : undefined;
-  const directoryForId = id => typeof id === 'string' &&
-    (Object.hasOwn(state.idAliases, id) ? state.idAliases[id] : state.dirs.find(dir => workspaceIdFor(dir) === id));
+  const directoryForId = id => typeof id === 'string' ? state.dirs.find(dir => workspaceIdFor(dir) === id) : undefined;
   const defaultCwd = () => defaultWorkspace;
   const unavailableWorkspace = () => Object.assign(new Error(t('workspace.unavailable')), { status: 404 });
   const readParentAgentsOverride = cwd => state.settings[cwd]?.readParentAgents ?? null;
@@ -59,9 +51,7 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   function workspaceForRequest(url, panel) {
     const requested = url.searchParams.get('workspace');
     const bound = getPanelCwd(panel);
-    // Old bookmarks may name a registered directory. The first snapshot replaces it with its ID.
-    const cwd = requested === null ? bound ?? defaultCwd()
-      : directoryForId(requested) || (path.isAbsolute(requested) ? resolveDirectory(requested) : null);
+    const cwd = requested === null ? bound ?? defaultCwd() : directoryForId(requested);
     if (!cwd || !state.dirs.includes(cwd) || !isWorkspaceDirectory(cwd)) throw unavailableWorkspace();
     if (panel && bound && bound !== cwd) throw Object.assign(new Error(t('workspace.wrongTab')), { status: 409 });
     return cwd;
@@ -138,7 +128,6 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     labels,
     resolveDirectory,
     workspaceIdFor,
-    workspaceIdForBookmark,
     directoryForId,
     defaultCwd,
     unavailableWorkspace,

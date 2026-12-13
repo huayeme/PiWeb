@@ -25,18 +25,8 @@ function selectedModel(manager) {
   const count = manager.getEntryCount?.();
   const cached = selectedModels.get(manager);
   if (cached && count !== undefined && cached.count === count) return cached.selection;
-  const entries = manager.getEntries();
-  const explicit = entries.findLast(entry => entry.type === 'custom' && entry.customType === explicitModelEntry);
-  let selection = explicit?.data ?? null;
-  if (!explicit) {
-    const first = entries.find(entry => entry.type === 'model_change');
-    const last = entries.findLast(entry => entry.type === 'model_change');
-    // Earlier PiWeb records did not identify manual choices. A change to a different model
-    // after initialization is the only legacy signal safe to use here.
-    if (first && last && (first.provider !== last.provider || first.modelId !== last.modelId)) {
-      selection = {provider:last.provider, id:last.modelId};
-    }
-  }
+  const explicit = manager.getEntries().findLast(entry => entry.type === 'custom' && entry.customType === explicitModelEntry);
+  const selection = explicit?.data ?? null;
   selectedModels.set(manager, {count, selection});
   return selection;
 }

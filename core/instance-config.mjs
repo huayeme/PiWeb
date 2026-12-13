@@ -277,29 +277,30 @@ export function acquireInstanceLock(dataDir, meta = {}) {
   });
 }
 
-export function verifyInstanceSchema(dataDir, { appVersion = '', schemaVersion = DATA_SCHEMA_VERSION } = {}) {
+export function assertInstanceSchema(dataDir, schemaVersion = DATA_SCHEMA_VERSION) {
   const metaFile = resolveInstancePaths(dataDir).metaFile;
-  let saved = null;
+  let saved;
   try {
     saved = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
   } catch (error) {
-    if (error.code !== 'ENOENT') {
-      throw new Error(`Failed to read instance metadata ${metaFile}: ${error.message}`);
-    }
+    if (error.code === 'ENOENT') return metaFile;
+    throw new Error(`Failed to read instance metadata ${metaFile}: ${error.message}`);
   }
-  if (saved !== null) {
-    const savedSchema = saved?.schemaVersion;
-    if (!Number.isSafeInteger(savedSchema) || savedSchema < 1) {
-      throw new Error(`Invalid schemaVersion in ${metaFile}: expected a positive integer.`);
-    }
-    if (savedSchema > schemaVersion) {
-      const writer = typeof saved.appVersion === 'string' && saved.appVersion ? `v${saved.appVersion}` : 'a newer version';
-      throw new Error(
-        `Instance data at ${dataDir} uses schema v${savedSchema} (written by PiWeb ${writer}), ` +
-        `which is newer than this app's supported schema v${schemaVersion}. Start with a newer PiWeb release.`
-      );
-    }
+  const savedSchema = saved?.schemaVersion;
+  if (!Number.isSafeInteger(savedSchema) || savedSchema < 1) {
+    throw new Error(`Invalid schemaVersion in ${metaFile}: expected a positive integer.`);
   }
+  if (savedSchema !== schemaVersion) {
+    throw new Error(
+      `Instance data at ${dataDir} uses schema v${savedSchema}. This release requires schema v${schemaVersion}. ` +
+      'Use a new data directory for this release.'
+    );
+  }
+  return metaFile;
+}
+
+export function verifyInstanceSchema(dataDir, { appVersion = '', schemaVersion = DATA_SCHEMA_VERSION } = {}) {
+  const metaFile = assertInstanceSchema(dataDir, schemaVersion);
   const next = {
     schemaVersion,
     appVersion: String(appVersion || ''),

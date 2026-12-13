@@ -58,9 +58,8 @@ test('only newer stable signed releases from official download URLs are recogniz
     },
   });
 
-  // Also accepts legacy -linux-src.tar.gz naming.
-  const legacy = 'PiWeb-v0.3.0-20261212-linux-src.tar.gz';
-  assert.ok(parseRelease(metadata([asset(legacy, 2048), asset(`${legacy}.sigstore.json`, 256)])).files);
+  const otherName = 'PiWeb-v0.3.0-20261212-linux-src.tar.gz';
+  assert.equal(parseRelease(metadata([asset(otherName, 2048), asset(`${otherName}.sigstore.json`, 256)])).files, null);
 
   // Missing bundle, spoofed URL, or oversized bundle -> files: null.
   assert.equal(parseRelease(metadata([asset(archive, 4096)])).files, null);

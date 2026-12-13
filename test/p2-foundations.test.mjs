@@ -301,30 +301,36 @@ test('bindRequestContext preserves AsyncLocalStorage fields for external EventEm
   assert.equal(entries[0].totalMs, 2100);
 });
 
-test('sessionRegistry.invalidate shuts down extensions before disposing live sessions', async () => {
+test('new settings preserve the conversation and stop old extensions before rebuilding it', async () => {
   const events = [];
+  const manager = {getSessionId:() => 's1', getCwd:() => '/tmp', getSessionFile:() => '/tmp/s1.jsonl'};
   const registry = createSessionRegistry({
     buildSession: async manager => ({
       sessionId: manager.getSessionId(),
       isIdle: true,
-      sessionManager: { getSessionId: () => manager.getSessionId(), getCwd: () => '/tmp', getSessionFile: () => '/tmp/s1.jsonl' },
+      sessionManager: manager,
       subscribe: () => () => events.push('unsubscribe'),
       shutdownExtensions: async () => { events.push('shutdownExtensions'); },
       dispose: () => { events.push('dispose'); },
     }),
-    recentUnarchived: async () => ({ getSessionId: () => 's1' }),
+    recentUnarchived: async () => manager,
     getCurrentCwd: () => '/tmp',
     loadSession: async () => null,
-    reopenSession: async () => null,
     archived: async () => false,
     commandModels: { match: () => null },
   });
 
-  await registry.openLiveSession({ getSessionId: () => 's1' }, '/tmp');
+  const previous = await registry.openLiveSession(manager, '/tmp');
   registry.invalidate();
-  await Promise.resolve();
-
-  assert.deepEqual(events, ['unsubscribe', 'shutdownExtensions', 'dispose']);
+  assert.deepEqual(events, []);
+  assert.ok(registry.status('s1'));
+  assert.equal(await registry.runRequest({method:'GET', panel:'fixture', cwd:'/tmp', requested:'s1'},
+    () => registry.bindRequestPanel()), true);
+  const current = await registry.openLiveSession(manager, '/tmp');
+  assert.notEqual(current, previous);
+  assert.equal(current.sessionManager, manager);
+  assert.equal(registry.currentSessionId('fixture'), 's1');
+  assert.deepEqual(events, ['shutdownExtensions', 'unsubscribe', 'dispose']);
 });
 
 test('canReopenSession allows reclaiming completely blank unsaved chats while protecting unsaved entries', () => {

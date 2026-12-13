@@ -8,7 +8,7 @@ import { admitsWork, runWork } from './core/work-admission.mjs';
 
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
-import { acquireInstanceLock, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, rootServiceId, verifyInstanceSchema } from './core/instance-config.mjs';
+import { acquireInstanceLock, assertInstanceSchema, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, rootServiceId, verifyInstanceSchema } from './core/instance-config.mjs';
 import { sameFilesystemPath } from './core/instance-paths.mjs';
 import { bindRequestContext, createLogger, isTraceEnabled, runWithRequestContext, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
@@ -46,6 +46,7 @@ let instanceConfig;
 try {
   initializeConfigFile(DIR);
   instanceConfig = loadInstanceConfig(DIR);
+  assertInstanceSchema(instanceConfig.dataDir);
 } catch (error) {
   console.error(`[PiWeb] Invalid configuration: ${error.message}`);
   process.exit(1);
@@ -260,7 +261,7 @@ const sessionApi = createSessionApi({
 });
 
 const serveStatic = createStaticFileHandler({
-  dir: DIR, publicDir: path.join(DIR, 'public'), workspaceIdForBookmark: workspaces.workspaceIdForBookmark,
+  dir: DIR, publicDir: path.join(DIR, 'public'),
 });
 
 const independentRequest = await createIndependentRequestHandler({

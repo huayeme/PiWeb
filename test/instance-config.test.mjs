@@ -284,7 +284,7 @@ test('instance lock blocks live duplicate processes (including cross-app) and cl
   }
 });
 
-test('verifyInstanceSchema records metadata and refuses older apps opening newer schema data', t => {
+test('verifyInstanceSchema initializes fresh data and rejects other schema versions without rewriting them', t => {
   const dir = makeTempDir(t);
   const metaFile = resolveInstancePaths(dir).metaFile;
   const first = verifyInstanceSchema(dir, { appVersion: '0.2.0' });
@@ -292,14 +292,15 @@ test('verifyInstanceSchema records metadata and refuses older apps opening newer
   assert.equal(first.appVersion, '0.2.0');
   assert.equal(fs.existsSync(metaFile), true);
 
-  writeJsonFileAtomic(metaFile, { schemaVersion: DATA_SCHEMA_VERSION + 1, appVersion: '0.9.0' });
-  assert.throws(
-    () => verifyInstanceSchema(dir, { appVersion: '0.2.0', schemaVersion: DATA_SCHEMA_VERSION }),
-    /schema v2.*v0\.9\.0/
-  );
-
-  const upgraded = verifyInstanceSchema(dir, { appVersion: '0.9.0', schemaVersion: DATA_SCHEMA_VERSION + 1 });
-  assert.equal(upgraded.schemaVersion, DATA_SCHEMA_VERSION + 1);
+  for (const schemaVersion of [DATA_SCHEMA_VERSION - 1, DATA_SCHEMA_VERSION + 1]) {
+    const other = {schemaVersion, appVersion:'0.9.0'};
+    writeJsonFileAtomic(metaFile, other);
+    assert.throws(() => verifyInstanceSchema(dir, {appVersion:'0.2.0'}), /Use a new data directory/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(metaFile, 'utf8')), other);
+  }
+  writeJsonFileAtomic(metaFile, null);
+  assert.throws(() => verifyInstanceSchema(dir), /Invalid schemaVersion/);
+  assert.equal(JSON.parse(fs.readFileSync(metaFile, 'utf8')), null);
 });
 
 test('instance lock stays inside dataDir/run and works when dataDir root is read-only', {

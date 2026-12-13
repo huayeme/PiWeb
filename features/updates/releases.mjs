@@ -28,7 +28,7 @@ export function parseRelease(data) {
   const expectedUrl = `https://github.com/${REPOSITORY}/releases/tag/${tag}`;
   const url = typeof data.html_url === 'string' && data.html_url === expectedUrl ? data.html_url : expectedUrl;
   const base = `https://github.com/${REPOSITORY}/releases/download/${tag}/`;
-  const archiveName = new RegExp(`^PiWeb-v${version.replaceAll('.', '\\.')}-[0-9]{8}(?:-linux)?-src\\.tar\\.gz$`);
+  const archiveName = new RegExp(`^PiWeb-v${version.replaceAll('.', '\\.')}-[0-9]{8}-src\\.tar\\.gz$`);
   const assets = Array.isArray(data.assets) ? data.assets.filter(asset => asset && typeof asset.name === 'string') : [];
   const permitted = (asset, limit) => asset.state === 'uploaded'
     && Number.isSafeInteger(asset.size)

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,74 +44,53 @@ test('expandWorkspacePath expands leading tilde to home directory', () => {
   assert.equal(expandWorkspacePath('~/demo'), path.resolve(path.join(os.homedir(), 'demo')));
 });
 
-test('workspace aliases retain old links and session history after migration', async t => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-workspace-alias-')));
-  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+test('workspaces register one real directory and use one ID across restarts', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-workspace-')));
   const project = path.join(root, 'Project');
   const other = path.join(root, 'Other');
-  const alias = path.join(root, 'Project link');
-  const aliasOnly = path.join(root, 'Other link');
+  const link = path.join(root, 'Project link');
   fs.mkdirSync(project);
   fs.mkdirSync(other);
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  fs.symlinkSync(project, alias, linkType);
-  fs.symlinkSync(other, aliasOnly, linkType);
+  fs.symlinkSync(project, link, process.platform === 'win32' ? 'junction' : 'dir');
   const file = path.join(root, 'directories.json');
-  const projectId = randomUUID(), oldId = randomUUID(), otherId = randomUUID();
-  fs.writeFileSync(file, JSON.stringify({
-    dirs:[alias, project, aliasOnly],
-    ids:{[project]:projectId, [alias]:oldId, [aliasOnly]:otherId},
-    labels:{[project]:'Project label', [alias]:'Duplicate label', [aliasOnly]:'Other label'},
-    settings:{[project]:{readParentAgents:false}, [alias]:{readParentAgents:true}},
-  }));
   const start = () => createWorkspaceService({
     dirsFile:file, defaultWorkspace:project, getPanelCwd:()=>undefined,
     readJson:async body=>body, json:(res, data)=>Object.assign(res,data),
   });
   const current = start();
+  const projectId = current.workspaceIdFor(project);
+  assert.ok(projectId);
+  const added = {};
+  await current.addDir({dir:link}, added);
+  assert.deepEqual(added, {ok:true,workspaceId:projectId,dir:project});
+  const addedOther = {};
+  await current.addDir({dir:other}, addedOther);
+  assert.notEqual(addedOther.workspaceId, projectId);
   assert.deepEqual(current.dirs(), [project, other]);
-  assert.equal(current.workspaceIdFor(project), projectId);
-  assert.equal(current.labels()[project], 'Project label');
-  assert.equal(current.readParentAgentsOverride(project), false);
-  assert.equal(current.workspaceIdFor(other), otherId);
-  const alternateCase = path.join(root, 'project');
-  const spellings = fs.existsSync(alternateCase) ? [alias, alternateCase] : [alias];
-  for (const dir of spellings) {
-    const added = {};
-    await current.addDir({dir}, added);
-    assert.deepEqual(added, {ok:true,workspaceId:projectId,dir:project});
-  }
-  if (!fs.existsSync(alternateCase)) {
-    fs.mkdirSync(alternateCase);
-    const distinct = {};
-    await current.addDir({dir:alternateCase}, distinct);
-    assert.notEqual(distinct.workspaceId, projectId);
-  }
+  await current.renameDir({workspaceId:projectId, name:'Project label'}, {});
+  current.saveSettings(project, {readParentAgents:false});
 
-  const history = path.join(root, 'old-session.jsonl');
-  const original = [
-    {type:'session',id:'old-session',cwd:alias},
-    {type:'message',message:{role:'user',content:'A message from the old entry'}},
-  ].map(entry => JSON.stringify(entry)).join('\n') + '\n';
-  fs.writeFileSync(history, original);
-  fs.rmSync(alias, {force:true});
+  const history = path.join(root, 'session-a.jsonl');
+  fs.writeFileSync(history, JSON.stringify({type:'session',id:'session-a',cwd:project}) + '\n');
+  fs.rmSync(link, {force:true});
   const restarted = start();
-  const workspaceUrl = workspace => {
-    const url = new URL('http://localhost');
-    url.searchParams.set('workspace', workspace);
-    return url;
-  };
-  assert.equal(restarted.workspaceForRequest(workspaceUrl(oldId)), project);
-  assert.equal(restarted.workspaceForRequest(workspaceUrl(alias)), project);
+  const url = value => new URL('/?workspace=' + encodeURIComponent(value),'http://localhost');
+  assert.equal(restarted.workspaceForRequest(url(projectId)), project);
+  assert.throws(() => restarted.workspaceForRequest(url(project)), {status:404});
+  assert.equal(restarted.labels()[project], 'Project label');
+  assert.equal(restarted.readParentAgentsOverride(project), false);
+
   const index = createSessionIndex(root, null, {defaultWorkspace:project, resolveWorkspace:restarted.resolveDirectory});
-  t.after(() => index.close());
+  t.after(async () => {
+    await index.close();
+    fs.rmSync(root, {recursive:true, force:true});
+  });
   const sessions = createSessionFiles({
     index, archive:{list:async()=>new Set()}, directory:root, defaultWorkspace:project, getAllowedDirs:restarted.dirs,
     managers:{open:(file, _dir, cwd)=>({file,cwd})},
   });
   assert.equal((await index.list())[0].cwd, project);
   assert.deepEqual(await sessions.recentUnarchived(project), {file:history,cwd:project});
-  assert.equal((await sessions.load('old-session', project)).cwd, project);
-  assert.equal(await sessions.load('old-session', other), null);
-  assert.equal(fs.readFileSync(history, 'utf8'), original);
+  assert.equal((await sessions.load('session-a', project)).cwd, project);
+  assert.equal(await sessions.load('session-a', other), null);
 });
