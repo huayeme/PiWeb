@@ -28,12 +28,57 @@ const backendFiles = [
 ];
 const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/gm;
 
+// Leaf modules have no feature dependencies unless a collaboration is listed here.
+const chatImports = new Map([
+  ['session-registry', [
+    'transcript', 'session-fork', 'session-routes', 'state-query', 'targets-query', 'session-models',
+    'session-actions', 'reply-timing', 'chat-tasks', 'session-events', 'session-command-operations',
+    'session-attachments', 'session-files', 'runtime-pool', 'session-directory', 'panel-bindings', 'panel-requests',
+  ]],
+  ['session-service', ['session-actions', 'slash-commands', '../workspace/workspace-files']],
+  ['session-drafts', ['prompt-receipts', 'session-files']],
+  ['session-command-operations', ['session-commands', 'session-models']],
+  ['session-routes', ['session-models', 'prompt-receipts']],
+  ['state-query', ['transcript', 'reply-timing', 'history-page', 'session-models']],
+  ['targets-query', ['transcript']],
+  ['runtime-pool', ['session-files', 'session-lifecycle']],
+  ['session-directory', ['session-files']],
+  ['panel-requests', ['session-files', 'panel-bindings']],
+  ['session-events', ['session-models']],
+].map(([name, deps]) => ['features/chat/' + name + '.mjs', new Set(deps.map(dep => path.posix.join('features/chat', dep + '.mjs')))]));
+
+// Check injected capabilities too. Import checks alone do not catch a manager passed to an HTTP handler.
+function checkChatAccess(name, source) {
+  const http = name.startsWith('routes/') || name === 'features/chat/session-api.mjs';
+  if (http && /\b(?:SessionManager|sessionManager|sessionRegistry|sessionIndex|sessionArchive|sessionStars|sessionsDir|createRuntimePool)\b/.test(source)) {
+    errors.push(`[chat-http] ${name} must use the session service`);
+  }
+  if (!name.startsWith('features/chat/')) return;
+  if (name !== 'features/chat/runtime-pool.mjs' && /\.(?:shutdownExtensions|dispose|registerSession)\s*(?:\?\.)?\(/.test(source)) {
+    errors.push(`[chat-lifecycle] ${name} cannot register or dispose an instance`);
+  }
+  if (name !== 'features/chat/session-actions.mjs' && /\.(?:setModel|setThinkingLevel)\s*\(/.test(source)) {
+    errors.push(`[chat-settings] ${name} must change session settings through session actions`);
+  }
+}
+
 for (const file of backendFiles) {
   const source = fs.readFileSync(file, 'utf8');
+  const name = rel(file);
+  checkChatAccess(name, source);
+  if (!['core/pi-adapter.mjs', 'core/pi-resource-adapter.mjs'].includes(name) && source.includes('@earendil-works/pi-coding-agent')) {
+    errors.push(`[pi-boundary] ${name} must use the Pi adapter`);
+  }
   for (const match of source.matchAll(importRe)) {
     const spec = match[1] || match[2];
     if (!spec || !spec.startsWith('.')) continue;
     const resolved = rel(path.resolve(path.dirname(file), spec));
+    if (name.startsWith('core/') && /^(features|routes)\//.test(resolved)) {
+      errors.push(`[core-boundary] ${name} imports application code ${spec}`);
+    }
+    if (name.startsWith('features/chat/') && !resolved.startsWith('core/') && !resolved.startsWith('shared/') && !chatImports.get(name)?.has(resolved)) {
+      errors.push(`[chat-boundary] ${name} cannot depend on ${resolved}`);
+    }
     if (resolved.startsWith('public/')) {
       errors.push(`[boundary] ${rel(file)} imports browser module "${spec}" (move shared logic to shared/)`);
     }
@@ -46,6 +91,13 @@ const sharedImportedByBrowser = new Set();
 
 for (const file of publicFiles) {
   const source = fs.readFileSync(file, 'utf8');
+  const name = rel(file);
+  if (name === 'public/chat/composer-attachments.js' && /\b(?:new\s+Map|sessionStorage)\b/.test(source)) {
+    errors.push('[chat-drafts] attachment operations must update the composer draft store');
+  }
+  if (name === 'public/chat/chat-selection.js' && /\bdraft(?:s|For)?\b/.test(source)) {
+    errors.push('[chat-drafts] selection must not store unsent content');
+  }
   for (const match of source.matchAll(importRe)) {
     const spec = match[1] || match[2];
     if (!spec) continue;
@@ -53,6 +105,9 @@ for (const file of publicFiles) {
       sharedImportedByBrowser.add(spec);
     } else if (spec.startsWith('.')) {
       const resolved = rel(path.resolve(path.dirname(file), spec));
+      if (!/^(public|shared)\//.test(resolved) || !fs.existsSync(path.join(root, resolved))) {
+        errors.push(`[browser-import] ${name} refers to missing or server module ${resolved}`);
+      }
       if (resolved.startsWith('shared/')) sharedImportedByBrowser.add('/' + resolved);
     }
   }
@@ -165,7 +220,7 @@ if (fs.existsSync(jsconfigPath)) {
     const jsconfig = JSON.parse(fs.readFileSync(jsconfigPath, 'utf8'));
     for (const pattern of jsconfig.include || []) {
       if (pattern.includes('*')) {
-        const dir = path.join(root, path.dirname(pattern));
+        const dir = path.join(root, pattern.slice(0, pattern.indexOf('*')));
         if (!fs.existsSync(dir)) errors.push(`[jsconfig] include directory missing: ${pattern}`);
       } else if (!fs.existsSync(path.join(root, pattern))) {
         errors.push(`[jsconfig] include file missing: ${pattern}`);
@@ -190,6 +245,9 @@ for (const file of hostFiles) {
     const spec = match[1] || match[2];
     if (!spec || !spec.startsWith('.')) continue;
     const resolved = rel(path.resolve(path.dirname(file), spec));
+    if (!fs.existsSync(path.join(root, resolved))) {
+      errors.push(`[missing-import] ${name} refers to ${resolved}`);
+    }
     if (resolved.startsWith('extensions/') || resolved.startsWith('agent/extensions/')) {
       errors.push(`[extension-boundary] PiWeb host ${name} must not import extension "${resolved}"`);
     }

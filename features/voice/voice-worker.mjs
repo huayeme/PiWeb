@@ -22,6 +22,7 @@ function decodeChunk(samples) {
 
 process.on('message', wav => {
   try {
+    if (!Buffer.isBuffer(wav)) throw new TypeError('Expected a voice recording buffer');
     recognizer ??= new sherpa.OfflineRecognizer({
       featConfig: { sampleRate:rules.sampleRate, featureDim:80 },
       modelConfig: { ...cpu, senseVoice: { model:path.join(directory, assets.models.int8.name), language:'auto', useInverseTextNormalization:1 }, tokens:path.join(directory, assets.tokens.name) },

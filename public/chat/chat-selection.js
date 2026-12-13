@@ -1,6 +1,6 @@
-export function createChatSelection(href, panel) {
+export function createChatSelection(href) {
   const initial = new URL(href);
-  const storageKey = 'pi-chat-selection:' + panel;
+  const storageKey = 'pi-chat-selection';
   const initialWorkspace = initial.searchParams.get('workspace');
   const initialSession = initial.searchParams.get('session');
   let restored;
@@ -13,10 +13,9 @@ export function createChatSelection(href, panel) {
   let version = 0;
   let pending = null;
 
-  function remember(sessionId, workspaceId, draft = null) {
+  function remember(sessionId, workspaceId) {
     try {
       sessionStorage.setItem(storageKey, JSON.stringify({sessionId, workspaceId}));
-      if (draft) sessionStorage.setItem(storageKey, JSON.stringify({sessionId, workspaceId, draft}));
     } catch {}
   }
 
@@ -24,14 +23,9 @@ export function createChatSelection(href, panel) {
     get id() { return id; },
     get workspaceId() { return workspaceId; },
     get archived() { return archived; },
-    get scope() { return `${panel}:${version}`; },
+    get scope() { return `chat:${version}`; },
     get pending() { return pending; },
     setArchived(value) { archived = !!value; },
-    draftFor(sessionId) {
-      if (pending?.sessionId === sessionId) return pending.draft;
-      if (restored?.sessionId === sessionId) return restored.draft;
-      return null;
-    },
     requestScope:() => ({
       workspaceId,
       sessionId:id || initialSession || restored?.sessionId,
@@ -41,7 +35,7 @@ export function createChatSelection(href, panel) {
     acknowledge(selection) {
       pending = selection;
       version++;
-      remember(pending.sessionId, pending.workspaceId, pending.draft);
+      remember(pending.sessionId, pending.workspaceId);
       try {
         const page = new URL(location.href);
         if (page.searchParams.has('session') && page.searchParams.get('session') !== pending.sessionId) {

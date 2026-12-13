@@ -8,6 +8,7 @@
     "noEmit": true,
     "strict": false,
     "skipLibCheck": true,
+    "paths": {"/vendor/katex/katex.mjs": ["./node_modules/katex/types/katex.d.ts"]},
     "types": ["node"]
   },
   "include": [
@@ -15,26 +16,10 @@
     "deploy/*.mjs",
     "deploy/backends/*.mjs",
     "shared/*.js",
-    "core/http-response.mjs",
-    "core/instance-config.mjs",
-    "core/instance-paths.mjs",
-    "core/json-store.mjs",
-    "core/logger.mjs",
-    "core/module-health.mjs",
-    "core/process-lock.mjs",
-    "core/runtime-registry.mjs",
-    "core/uploads-cleanup.mjs",
-    "features/chat/prompt-receipts.mjs",
-    "features/chat/session-archive.mjs",
-    "features/chat/session-drafts.mjs",
-    "features/chat/session-lifecycle.mjs",
-    "features/settings/account-store.mjs",
-    "features/settings/appearance-store.mjs",
-    "features/settings/legacy-pending.mjs",
-    "public/chat/chat-selection.js",
-    "public/core/chat-connection.js",
-    "public/core/chat-history-sync.js",
-    "public/core/chat-outbox.js",
-    "public/core/viewport-layout.js"
+    "server.mjs",
+    "routes/*.mjs",
+    "core/*.mjs",
+    "features/**/*.mjs",
+    "public/**/*.js"
   ]
 }

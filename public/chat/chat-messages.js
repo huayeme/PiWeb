@@ -48,9 +48,11 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     isStreaming: () => streaming,
   });
 
+  const copyTimers = new WeakMap();
   document.addEventListener('click', async event => {
+    if (!(event.target instanceof Element)) return;
     const button = event.target.closest('.code-copy');
-    if (!button || !button.closest('.code-block')) return;
+    if (!(button instanceof HTMLButtonElement) || !button.closest('.code-block')) return;
     event.stopPropagation();
     const code = button.closest('.code-block').querySelector('pre code');
     const ok = await copyText(code.textContent);
@@ -58,13 +60,13 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     button.toggleAttribute('data-copied', ok);
     button.title = ok ? t('chat.copied') : t('chat.copyFailedRetry');
     button.setAttribute('aria-label', ok ? t('chat.codeCopied') : t('chat.copyFailedRetry'));
-    clearTimeout(button._copyTimer);
-    button._copyTimer = setTimeout(() => {
+    clearTimeout(copyTimers.get(button));
+    copyTimers.set(button, setTimeout(() => {
       button.innerHTML = ICON.copy;
       button.removeAttribute('data-copied');
       button.title = t('chat.copyCode');
       button.setAttribute('aria-label', t('chat.copyCode'));
-    }, 1500);
+    }, 1500));
   });
 
   function splitQuotedMessage(text) {
@@ -74,21 +76,24 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       : { text: text || '' };
   }
 
-  const FORK_ICON = ICON.fork;
   function addForkButton(el, meta, stats, entryId = null) {
-    addQuoteButton(el, meta, { session, activeReply: () => turn?.el, status: actions.status, quote: actions.quote });
-    const fork = document.createElement('button');
-    fork.type = 'button';
-    fork.className = 'copy fork';
+    addQuoteButton(el, meta, {session, activeReply:() => turn?.el, status:actions.status, quote:actions.quote});
     const isUser = el.classList.contains('user');
-    fork.title = isUser ? t('chat.forkFromUser') : t('chat.forkFromAssistant');
-    fork.setAttribute('aria-label', fork.title);
-    fork.innerHTML = FORK_ICON;
     el.dataset.entryId = entryId || '';
-    fork.hidden = session.archived();
-    fork.disabled = session.archived() || !entryId;
-    fork.onclick = () => actions.fork(el, fork, isUser);
-    meta.insertBefore(fork, stats);
+    function action(title, icon, regenerate) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = regenerate ? 'copy fork regenerate' : 'copy fork';
+      button.title = title;
+      button.setAttribute('aria-label', title);
+      button.innerHTML = icon;
+      button.hidden = session.archived();
+      button.disabled = session.archived() || !entryId;
+      button.onclick = () => actions.fork(el, button, isUser, regenerate);
+      meta.insertBefore(button, stats);
+    }
+    action(isUser ? t('chat.forkFromUser') : t('chat.forkFromAssistant'), ICON.fork, false);
+    if (!isUser) action(t('chat.regenerate'), ICON.regenerate, true);
   }
 
   function addUser(text, images = [], ts = 0, entryId = null) {
@@ -99,7 +104,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     const body = el.querySelector('.body');
     const quoted = splitQuotedMessage(text);
     el.dataset.messageText = quoted.text;
-    el.quoteContent = { text: text || '', images };
+    Object.assign(el, {quoteContent:{text:text || '', images}});
     body.append(renderMentionText(quoted.text));
     if (quoted.quote) {
       const card = document.createElement('blockquote');
@@ -138,7 +143,10 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     if (targets.length !== rows.length || rows.some((el, i) => !el.classList.contains(targets[i].role))) return;
     rows.forEach((el, i) => {
       el.dataset.entryId = targets[i].entryId || '';
-      el.querySelector('.fork').disabled = session.archived() || !targets[i].entryId || targets[i].standalone;
+      if (targets[i].role === 'custom') return;
+      el.querySelectorAll('.fork').forEach(action => {
+        action.disabled = session.archived() || !targets[i].entryId || targets[i].standalone;
+      });
     });
   }
 
@@ -263,7 +271,32 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     b.el.hidden = false;
   }
 
+  function addCustom(message) {
+    stream.querySelector('.empty')?.remove();
+    turn = null;
+    const el = PiUI.element('div', 'msg assistant custom');
+    const col = PiUI.element('div', 'col');
+    const body = PiUI.element('div', 'body');
+    const line = PiUI.element('div', 'line');
+    const who = PiUI.element('div', 'who');
+    who.innerHTML = ICON.pi;
+    body.append(PiUI.element('div', 'speaker-name', t('cmd.source.extension')));
+    line.append(who, body);
+    col.append(line);
+    el.append(col);
+    stream.append(el);
+    for (const block of message.content) {
+      if (block.type === 'text') body.append(PiUI.element('div', 'part', block.text));
+      if (block.type === 'image') body.append(attachmentStrip([block]));
+    }
+    const {meta, stats} = usage.addMeta(el, () => [...body.querySelectorAll('.part')].map(part => part.textContent).join('\n'));
+    addQuoteButton(el, meta, {session, activeReply:() => turn?.el, status:actions.status, quote:actions.quote});
+    stats.textContent = fmtTime(message.timestamp || Date.now());
+    schedule();
+  }
+
   function handleEvent(e) {
+    if (e.type === 'message_end' && e.message?.role === 'custom') return addCustom(e.message);
     if (e.type === 'entry_appended' && ['usage','compaction','branch_summary'].includes(e.entry?.type)) {
       usage.bumpTotal(e.entry.usage);
     }
@@ -351,7 +384,8 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       if (m.role === 'user') {
         const parts = Array.isArray(m.content) ? m.content : [{ type: 'text', text: m.content || '' }];
         addUser(parts.filter(c => c.type === 'text').map(c => c.text || '').join(''), parts.filter(c => c.type === 'image'), m.timestamp, m.entryId);
-      } else if (m.role === 'assistant') {
+      } else if (m.role === 'custom') addCustom(m);
+      else if (m.role === 'assistant') {
         if (m.standalone) turn = null;
         const b = ensureTurn();
         closeText(b);
@@ -379,9 +413,9 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   }
 
   function updateArchived() {
-    document.querySelectorAll('.fork').forEach(button => {
+    stream.querySelectorAll('.fork').forEach(button => {
       button.hidden = session.archived();
-      button.disabled = session.archived() || !button.closest('.msg').dataset.entryId;
+      button.disabled = session.archived() || !button.closest('.msg')?.getAttribute('data-entry-id');
     });
   }
 

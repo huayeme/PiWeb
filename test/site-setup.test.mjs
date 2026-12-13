@@ -625,7 +625,11 @@ for (const skip of [false, true]) {
       '/api/settings/models', '/api/session/archive-batch', '/api/client-diagnostics']) {
       assert.equal((await request(retired)).status, 404, retired);
     }
-    for (const path of ['/api/settings', '/api/account', '/api/appearance']) {
+    assert.equal((await request('/api/appearance', {data:{theme:'light'}, csrf:false})).status, 403);
+    assert.equal((await request('/api/appearance', {data:{theme:'invalid'}})).status, 400);
+    assert.equal((await request('/api/appearance', {data:{theme:'light'}})).status, 200);
+    assert.equal((await (await request('/api/appearance')).json()).theme, 'light');
+    for (const path of ['/api/settings', '/api/account']) {
       assert.equal((await request(path, {data:{}, csrf:false})).status, 403);
       assert.equal((await request(path, {data:{}})).status, 405);
     }

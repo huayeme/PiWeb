@@ -14,7 +14,7 @@ export function historyPage(entries, {rounds: count, before, from}) {
   const end = before ? entries.findIndex(entry => entry.id === before) : entries.length;
   if (end < 0) throw new Error(t('history.positionChanged'));
   const starts = [];
-  for (let i = 0; i < end; i++) if (entries[i].message.role === 'user') starts.push(i);
+  for (let i = 0; i < end; i++) if (entries[i].message?.role === 'user') starts.push(i);
   let start = starts.length > rounds ? starts[starts.length - rounds] : 0;
   if (!before && from != null) {
     const restored = entries.findIndex(entry => entry.id === from);

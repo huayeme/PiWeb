@@ -20,7 +20,7 @@ export function projectReplyTiming(manager, entry) {
     return {replyStartedAt:data.replyStartedAt,replyEndedAt:data.replyEndedAt,durationMs:data.replyEndedAt-data.replyStartedAt};
   } catch { return {}; }
 }
-export function createReplyTiming(manager, {io=fs,onError=()=>{}}={}) {
+export function createReplyTiming(manager, {io=fs,onError=_error=>{}}={}) {
   let startedAt;const pending=new Map();
   function flush() {
     if(!pending.size)return;

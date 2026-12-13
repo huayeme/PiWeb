@@ -20,19 +20,25 @@ test('downloads declared files without directory exclusions, retaining session a
   const large = join(cwd, 'large.bin');
   await writeFile(large, '');
   await truncate(large, 50 * 1024 * 1024 + 1);
-  const registry = createSessionRegistry({ archived: async () => false, commandModels: { match: () => null } });
   const links = paths => [{ type: 'text', text: paths.map(path => `[file](${path})`).join('\n') }];
-  registry.switchSession({
-    sessionId: 'session', subscribe: () => () => {},
-    sessionManager: {
-      getCwd: () => cwd,
-      getEntries: () => [
-        { type: 'message', message: { role: 'assistant', content: links([...targets, 'large.bin']) } },
-        { type: 'message', message: { role: 'user', content: links(['./large.bin']) } },
-      ],
+  const manager = {
+    getCwd: () => cwd,
+    getSessionId: () => 'session',
+    getEntries: () => [
+      { type: 'message', message: { role: 'assistant', content: links([...targets, 'large.bin']) } },
+      { type: 'message', message: { role: 'user', content: links(['./large.bin']) } },
+    ],
+  };
+  const {application} = createSessionRegistry({
+    archived: async () => false, commandModels: { match: () => null },
+    files: {
+      find: id => id === 'session' ? {id, cwd} : null,
+      open: () => manager,
     },
+    buildSession: async sessionManager => ({sessionManager, sessionId:'session', subscribe:() => () => {}}),
   });
-  const download = (target, sessionId = 'session') => registry.openDeliveredFile({ target, sessionId });
+  assert.equal(await application.runRequest({method:'GET', cwd, requested:'session'}, () => {}), true);
+  const download = (target, sessionId = 'session') => application.openDeliveredFile({target, sessionId});
   for (const target of targets) {
     const file = await download(target);
     try {

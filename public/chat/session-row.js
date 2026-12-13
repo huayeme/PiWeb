@@ -62,6 +62,9 @@ export function createSessionRowBuilder({
     if (session.current) button.setAttribute('aria-current', 'true');
     button.innerHTML = `<div class="t"><span class="session-title">${esc(session.title || t('session.untitled'))}</span></div>
         <div class="s"><span>${esc(relativeTime(session.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: session.messageCount }))}</span></div>`;
+    if (session.draft || session.hasDraft) {
+      button.querySelector('.session-title').textContent = t('draft.label') + ' · ' + button.title;
+    }
     button.onclick = () => openSession(session);
 
     const row = document.createElement('div');
@@ -75,6 +78,8 @@ export function createSessionRowBuilder({
       row.append(indicator);
       return row;
     }
+
+    if (session.draft) return row;
 
     const archiveBtn = document.createElement('button');
     archiveBtn.type = 'button';

@@ -1,19 +1,21 @@
+import { createChatPreferences } from './chat-preferences.js';
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 import { openPasswordSettings } from './site-security-settings.js';
 import { createUpdateSettings } from './update-settings.js';
 
 export const PiSettingsUI = {
-  create({ ui, request, accounts, status }) {
+  create({ ui, request, accounts, status, appearance, onLogout }) {
     const { button, field, group, section, sheet, toolbar } = ui.components;
     const trigger = document.getElementById('settings');
-    let dismiss, closePassword;
+    let dismiss, closePassword, preferences;
 
     function close() {
       if (closePassword?.() === false) return;
       accounts.close();
       dismiss?.(true);
       dismiss = null;
+      preferences = null;
     }
 
     function open() {
@@ -33,9 +35,12 @@ export const PiSettingsUI = {
       const actions = toolbar(logout);
       actions.classList.add('ui-actions-end');
       security.append(group(field(t('site.password'), { inline: true, control: password }).item), actions);
-      view.body.append(providers, security, updates);
+      preferences = createChatPreferences({ui, request, status, appearance});
+      view.body.append(providers, preferences.preferences, security, updates);
       dismiss = view.open({ focus: view.sheet.querySelector('.x'), fallback: () => trigger });
       accounts.append(providers);
+      providers.append(preferences.defaultModel);
+      void preferences.refreshModels();
       void updateSettings.load();
     }
 
@@ -45,6 +50,7 @@ export const PiSettingsUI = {
       try {
         const result = await request('/api/logout', { method: 'POST' });
         if (!result.ok) throw new Error();
+        onLogout?.();
         location.replace('/setup.html' + PiWorkspaceLink.search(location.search));
       } catch {
         status('notice', t('site.tryAgain'));
@@ -53,6 +59,6 @@ export const PiSettingsUI = {
     }
 
     trigger.onclick = open;
-    return { open, close, get opened() { return !!dismiss; } };
+    return { open, close, refreshModels:() => preferences?.refreshModels(), get opened() { return !!dismiss; } };
   },
 };

@@ -5,6 +5,16 @@ export const projectModel = m => ({
 
 export const configuredModel = session => (session?.model?.id && session.model.id !== 'unknown' ? session.model : null);
 
+export function sessionUsage(session) {
+  let usage;
+  // Optional telemetry must not prevent a completed turn from being delivered.
+  try { usage = session.getContextUsage?.(); } catch { usage = null; }
+  return {
+    thinkingLevel:session.thinkingLevel ?? null,
+    contextPercent:Number.isFinite(usage?.percent) ? Math.round(usage.percent) : null,
+  };
+}
+
 export function createSessionModels({available, nameFor}) {
   return Object.freeze({
     available,
@@ -12,7 +22,7 @@ export function createSessionModels({available, nameFor}) {
     async project(session, models) {
       const ids = [...new Set(models.map(model => model.provider))];
       const names = new Map(await Promise.all(ids.map(async id =>
-        [id, session?.modelRuntime?.getProvider?.(id)?.name ?? await nameFor?.(id)])));
+        /** @type {const} */ ([id, session?.modelRuntime?.getProvider?.(id)?.name ?? await nameFor?.(id)]))));
       const current = configuredModel(session);
       return {current:current?.id ?? null, currentProvider:current?.provider ?? null,
         unavailableModel:session?.unavailableModel ?? null,

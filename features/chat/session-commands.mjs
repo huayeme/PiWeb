@@ -1,13 +1,11 @@
 import { t } from '../../core/i18n.mjs';
+import { PiChatRules } from '../../shared/chat-rules.js';
 
-const WEB_COMMANDS = [
-  ['settings'], ['model', '<provider/model>'], ['thinking', '<level>'],
-  ['copy'], ['name'], ['session'], ['new'], ['resume'], ['reload'],
-];
+const hints = new Map([['model', '<provider/model>'], ['thinking', '<level>']]);
 
 export function createSessionCommands({fallbackCwd}) {
-  const builtin = WEB_COMMANDS.map(([name, argumentHint]) => ({
-    name, description: t(`cmd.desc.${name}`), argumentHint, source: 'builtin',
+  const builtin = PiChatRules.webCommands.map(name => ({
+    name, description: t(`cmd.desc.${name}`), argumentHint:hints.get(name), source: 'builtin',
   }));
   const builtinNames = new Set(builtin.map(c => c.name));
   return Object.freeze({

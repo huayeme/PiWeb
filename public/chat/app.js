@@ -3,8 +3,6 @@ import { createChatRequests } from './chat-requests.js';
 import { createModelPicker } from './model-picker.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
-import { PiPanelBridge } from '../core/panel-bridge.js';
-import { PiToast } from '../core/toast.js';
 import { PiChatTransport } from '../core/chat-transport.js';
 import { createChatEvents } from './chat-events.js';
 import { PiData } from '../core/app-data.js';
@@ -32,7 +30,6 @@ function randomId() {
 
 PiUI.initialize();
 PiI18n.apply();
-PiToast.attachPanel(PiPanelBridge);
 const chat = $("#chat"), stream = $("#stream"), input = $("#input");
 const sendBtn = $("#send"), statusEl = $("#status"), totalEl = $("#total");
 
@@ -47,7 +44,7 @@ function updateToolPanelDefault(value) {
 }
 updateToolPanelDefault();
 
-PiAppearance.create();
+const appearance = PiAppearance.create();
 
 const chatPaintHidden = () => isChatHidden(chat);
 const { placePanel, forgetPanel, resizeInput, refreshViewport } = createViewportLayout({
@@ -58,12 +55,14 @@ const { placePanel, forgetPanel, resizeInput, refreshViewport } = createViewport
   isHidden: chatPaintHidden,
 });
 
-const panelBridge = PiPanelBridge;
-const chatPanelId = panelBridge.panelId;
-const view = createChatSelection(location.href, new URLSearchParams(location.search).get('panel') || 'chat');
+// Do not reuse a server binding when a link or a tab is duplicated.
+const chatPanelId = randomId();
+const view = createChatSelection(location.href);
+Object.defineProperty(window, 'chatSessionId', {get:() => view.id});
 const chatTransport = PiChatTransport.create({panelId:chatPanelId, selection:view.requestScope});
 const operations = createChatRequests({
   transport:chatTransport, view, getData:() => appData,
+  seedDraft:(target, draft) => composer.seedDraft(target, draft),
   loadState:options => { closeMenu(); return loadState(options); },
   stateLoadFailed:error => stateLoadFailed(error),
 });
@@ -73,10 +72,10 @@ const appData = PiData.create({
   routes:{state:'/api/state', targets:'/api/targets', dirs:'/api/dirs', models:'/api/models', commands:'/api/commands', settings:'/api/settings'},
 });
 const dataScope = () => view.scope;
-panelBridge.handle('workspace-refresh', () => refreshSessions());
-panelBridge.handle('status', data => setStatus(data.level, data.text));
 
+let activeRunId = null;
 const sessionView = {
+  runId:() => activeRunId,
   id: () => view.id, workspaceId: () => view.workspaceId,
   archived: () => view.archived, model: () => modelPicker.selected(),
   streaming: () => messages.streaming,
@@ -91,7 +90,7 @@ const messages = createChatMessages({stream, totalEl, katex, session:sessionView
     quote:value => composer.quote(value), fork:forkMessage},
 });
 const composer = createChatComposer({stream, input, sendBtn, session:sessionView, request:chatFetch,
-  outboxKey:'pi-chat-outbox:' + (new URLSearchParams(location.search).get('panel') || 'chat'),
+  outboxKey:'pi-chat-outbox:v2',
   data:appData, dataScope, capabilities:chatTransport.capabilities, mentions:chatTransport.mentions, panels, messages, randomId,
   actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query),
     openSettings:() => $("#settings").click(), newSession:() => newSession(), loadModels:() => loadModels()},
@@ -123,10 +122,11 @@ function setArchivedView(archived) {
   view.setArchived(archived);
   document.body.classList.toggle('session-readonly', view.archived);
   input.readOnly = view.archived;
-  document.querySelector('.archive-readonly').hidden = !view.archived;
-  document.querySelector('.composer').hidden = view.archived;
+  $('.archive-readonly').hidden = !view.archived;
+  $('.composer').hidden = view.archived;
   messages.updateArchived();
   $("#model").disabled = view.archived;
+  $('#thinkingLevel').disabled = view.archived || messages.streaming;
   if (view.archived) { composer.cancelVoice(); composer.closeCmds(); closeMenu(); }
 }
 
@@ -149,7 +149,19 @@ function setStatus(kind, text, options) {
   PiUI.showNotice(text, { ...options, level });
 }
 
-function setStreaming(value) {
+function applyUsage({thinkingLevel, contextPercent}) {
+  const thinking = $('#thinkingLevel');
+  thinking.hidden = !thinkingLevel;
+  thinking.textContent = thinkingLevel ? t('chat.thinking') + ' · ' + thinkingLevel : '';
+  const usage = $('#contextUsage');
+  usage.hidden = !Number.isFinite(contextPercent);
+  usage.textContent = usage.hidden ? '' : t('usage.context', {percent:contextPercent});
+}
+$('#thinkingLevel').onclick = () => composer.openThinking();
+
+function setStreaming(value, runId = null) {
+  activeRunId = value ? runId : null;
+  $('#thinkingLevel').disabled = view.archived || value;
   messages.setStreaming(value);
   composer.setStreaming(value);
   if (value || statusEl.dataset.state !== 'error') setAIStatus(value ? 'running' : 'idle');
@@ -158,13 +170,15 @@ function setStreaming(value) {
 const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appData,
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus,
   onArchive:(id,value)=>{if(id===view.id)setArchivedView(value);},
-  onTrustChange:loadCommands,
+  onTrustChange:loadCommands, listDrafts:composer.listDrafts, currentSession:() => view.id,
+  canRecoverDraft:composer.canRecoverDraft, recoverDraft:composer.recoverDraft, createSession,
 });
 const closeNav = workspaceUI.closeNav;
 function refreshSessions(){return workspaceUI.refresh();}
 function refreshHistory(){return workspaceUI.refreshHistory();}
 
 document.addEventListener("click", (e) => {
+  if (!(e.target instanceof Element)) return;
   if (!e.target.closest("#picker")) closeMenu();
   if (!e.target.closest(".composer")) composer.closeCmds();
 });
@@ -175,16 +189,11 @@ function observeSnapshot(snapshot) {
 }
 
 function selectSnapshot(snapshot) {
-  const draft = view.draftFor(snapshot.sessionId);
-  composer.switchSession(snapshot.sessionId);
+  if (composer.switchSession(snapshot.sessionId, snapshot.workspaceId)) input.focus();
   view.select(snapshot);
-  window.chatSessionId = snapshot.sessionId;
   setArchivedView(snapshot.archived);
   modelPicker.snapshot(snapshot);
-  if (draft) {
-    composer.restoreDraft(draft);
-    input.focus();
-  }
+  applyUsage(snapshot);
   void loadCommands();
 }
 
@@ -192,12 +201,12 @@ function afterMessages(s) {
   composer.reconcileOutgoing(s.messages, s.promptDeliveries, s.streaming);
   messages.bindForkTargets(s.messages);
   setAIStatus(s.streaming ? 'running' : 'idle');
-  setStreaming(s.streaming);
+  setStreaming(s.streaming, s.runId);
 }
 
 let forkBusy = false;
 
-async function forkMessage(el, fork, isUser) {
+async function forkMessage(el, fork, isUser, regenerate = false) {
   if (forkBusy || view.archived || operations.switching) return;
   const sourceScope = view.scope;
   const entryId = el.dataset.entryId;
@@ -210,9 +219,14 @@ async function forkMessage(el, fork, isUser) {
   fork.disabled = true;
   setStatus('notice', t('chat.forking'), { id: 'fork' });
   try {
-    const response = await chatFetch("/api/fork", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entryId, sessionId:view.id }) });
-    await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
+    const response = await chatFetch("/api/fork", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entryId, sessionId:view.id, regenerate }) });
+    const result = await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
     closeNav();
+    if (regenerate) {
+      setStatus('notice', t('chat.forkCreated'), {id:'fork'});
+      await composer.sendSeededDraft({sessionId:result.sessionId, workspaceId:result.workspaceId ?? view.workspaceId});
+      return;
+    }
     setStatus('notice', isUser ? t('chat.forkCreatedUser') : t('chat.forkCreated'), { id: 'fork' });
   } catch (e) { setStatus("error", e.message, { id: 'fork' }); }
   finally {
@@ -221,31 +235,39 @@ async function forkMessage(el, fork, isUser) {
 }
 
 const chatEvents = createChatEvents({
-  panelBridge, view, historyView, appData, messages, composer, transport:chatTransport,
+  chatPanelId, view, historyView, appData, messages, composer, transport:chatTransport,
   reportModuleFault, setArchivedView, setStreaming, refreshSessions, refreshHistory,
-  applySelectedModel, loadModels, loadCommands, chatPaintHidden,
-  handleAuth:event => accountsUI.handleEvent(event),
+  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyUsage,
+  handleAuth:event => {
+    accountsUI.handleEvent(event);
+    if (event.type === 'done') settingsUI.refreshModels();
+  },
   switching:() => forkBusy || operations.switching,
 });
 const {connect:connectEvents, scheduleSummaryRefresh} = chatEvents;
 
+async function createSession(workspaceId) {
+  const response = await chatFetch('/api/new', {
+    method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({workspaceId}),
+  });
+  return expectApiJson(response, {fallback:'session.createFailed', validate:apiAcknowledged});
+}
+
 async function newSession() {
   try {
-    const response = await chatFetch('/api/new', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({workspaceId:view.workspaceId})});
-    await expectApiJson(response, {fallback:'session.createFailed', validate:apiAcknowledged});
+    await createSession(view.workspaceId);
   } catch (error) { setStatus('error', error.message); }
 }
 
 const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setStatus,
   reload:loadState, reloadModels:loadModels,
 });
-PiSettingsUI.create({ui:PiUI, request:chatFetch, accounts:accountsUI, status:setStatus});
+const settingsUI = PiSettingsUI.create({ui:PiUI, appearance, request:chatFetch, accounts:accountsUI, status:setStatus, onLogout:composer.clearDrafts});
 
 (async () => {
   setStatus('busy', t('chat.loading'));
   const events = connectEvents();
   await events.ready;
-  await panelBridge.ready;
   const modelsReady = loadModels();
   const accountReady = chatFetch('/api/account', {cache:'no-store'})
     .then(response => response.ok ? expectApiJson(response, {validate:data => typeof data?.name === 'string'}) : null)

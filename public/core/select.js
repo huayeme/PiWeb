@@ -153,8 +153,8 @@ export function enhanceSelect(select) {
       menu.showPopover();
     }
     menu.onkeydown = event => {
-      const items = [...menu.querySelectorAll('.item:not(:disabled)')];
-      const index = items.indexOf(document.activeElement);
+      const items = [.../** @type {NodeListOf<HTMLButtonElement>} */ (menu.querySelectorAll('.item:not(:disabled)'))];
+      const index = items.findIndex(item => item === document.activeElement);
       if (event.key === 'ArrowDown') {
         event.preventDefault();
         (items[index + 1] || items[0])?.focus();
@@ -170,7 +170,8 @@ export function enhanceSelect(select) {
     modal?.addEventListener('close', state.onModalClose, { once: true });
     button.setAttribute('aria-expanded', 'true');
     requestAnimationFrame(() => menu.classList.add('on'));
-    (menu.querySelector('[aria-checked="true"]') || menu.firstElementChild)?.focus({ preventScroll: true });
+    const selected = /** @type {HTMLButtonElement|null} */ (menu.querySelector('[aria-checked="true"]') || menu.firstElementChild);
+    selected?.focus({ preventScroll: true });
   };
 
   button.onkeydown = event => {

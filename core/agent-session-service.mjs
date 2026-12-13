@@ -1,9 +1,7 @@
 import path from 'node:path';
 import { createPromptLoader } from './prompt-loader.mjs';
-import { readSessionIdentity } from '../features/chat/session-identity.mjs';
-import { createPiResources } from '../features/workspace/pi-resources.mjs';
 
-export function createAgentSessionService({pi, health, workspaces, paths, settings, getRegistry, getModelRuntime}) {
+export function createAgentSessionService({pi, health, workspaces, paths, settings, getRegistry, getModelRuntime, createPiResources}) {
   const {resourceLoader, contextFiles} = health.create('promptLoader', () => createPromptLoader(pi));
 
   function reloadResources(cwd) {
@@ -31,7 +29,6 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
         const readParentAgents = workspaces.readParentAgentsOverride(cwd) ?? (settings.readLocal().readParentAgents !== false);
         return {
           contextFiles:contextFiles(cwd, {readParentAgents}),
-          appendPrompt:readSessionIdentity(manager).prompt,
         };
       },
     });

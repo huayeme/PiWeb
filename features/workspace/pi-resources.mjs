@@ -17,11 +17,13 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
   };
 
   function trust(cwd) {
-    const trustOverride = policy(cwd).trust ?? null;
+    const current = policy(cwd);
+    const trustOverride = current.trust ?? null;
     const report = pi.resourceReport(cwd);
     return {
       trusted: trustOverride ?? report?.trusted ?? pi.projectTrust(cwd, agentDir),
       trustOverride,
+      inheritedOverrides:kinds.some(kind => Object.keys(current[kind]).length > 0),
       trustSource: trustOverride !== null ? 'web' : report ? 'runtime' : 'pi',
     };
   }

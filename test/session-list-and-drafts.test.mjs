@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { createSessionApi } from '../features/chat/session-api.mjs';
 import { createSessionDrafts } from '../features/chat/session-drafts.mjs';
+import { createSessionService } from '../features/chat/session-service.mjs';
 import { PiChatRules } from '../shared/chat-rules.js';
 
 test('older favourites stay reachable and title filtering searches beyond the initial conversation page', async () => {
@@ -16,12 +17,17 @@ test('older favourites stay reachable and title filtering searches beyond the in
   rows.push({id:'old-star', cwd, name:'Retained favourite', modified:new Date(0), messageCount:2});
   rows.push({id:'old-archive', cwd, name:'Archived needle', modified:new Date(0), messageCount:2});
   rows.push({id:'other-dir', cwd:'/outside', name:'Leaked needle', modified:new Date(0), messageCount:2});
-  const api = createSessionApi({
-    sessionRegistry:{currentSessionId:() => null, status:() => null},
+  const service = createSessionService({
+    runtime:{currentSessionId:() => null, status:() => null, runningSessions:() => [], drafts:() => [], isPreparing:() => false},
     sessionIndex:{list:async () => rows},
     sessionStars:{list:async () => new Set(['old-star'])},
     sessionArchive:{list:async () => new Set(['old-archive'])},
-    workspaces:{dirs:() => [cwd], workspaceIdFor:() => 'fixture', workspaceForRequest:() => cwd, labels:() => ({}), suggest:() => []},
+    workspaces:{dirs:() => [cwd], allows:dir => dir === cwd, workspaceIdFor:() => 'fixture',
+      workspaceFor:() => cwd, labels:() => ({}), suggest:() => []},
+  });
+  assert.equal(Object.isFrozen(service), true);
+  const api = createSessionApi({
+    service,
     json:(res, body, status) => Object.assign(res, {body, status}),
   });
   async function list(query) {
@@ -66,6 +72,8 @@ test('draft model and thinking can be reloaded outside the history index within 
   const manager = managers.create(cwd, directory, {id:sessionId});
   createSessionDrafts(options).save(manager);
   const reopened = createSessionDrafts(options);
+  assert.deepEqual(reopened.list(cwd).map(row => row.id), [sessionId]);
+  assert.deepEqual(reopened.list('/other'), []);
   assert.equal(reopened.load(sessionId, '/other'), null);
   const loaded = reopened.load(sessionId, cwd);
   assert.equal(loaded.manager.getSessionId(), sessionId);
@@ -73,4 +81,29 @@ test('draft model and thinking can be reloaded outside the history index within 
   assert.deepEqual(restored, originalPreferences);
   allowed = [];
   assert.equal(reopened.load(sessionId, cwd), null);
+});
+
+test('catalog merges saved, draft and running rows without leaking other workspaces', async () => {
+  const cwd = '/A';
+  const item = id => ({id, cwd, modified:new Date(1)});
+  const empty = {list:async () => new Set()};
+  const service = createSessionService({
+    sessionArchive:empty, sessionStars:empty, workspaces:{
+      dirs:() => [cwd, '/B'], allows:dir => [cwd, '/B'].includes(dir), workspaceFor:() => cwd,
+      workspaceIdFor:dir => dir, labels:() => ({}), suggest:() => [],
+    },
+    sessionIndex:{list:async () => [{...item('saved'), messageCount:2}]},
+    runtime:{
+      currentSessionId:() => 'running', status:() => null,
+      runningSessions:() => [item('running'), item('saved'), {...item('other'), cwd:'/B'}],
+      drafts:() => [item('draft'), item('saved'), item('reserved'), {...item('other-draft'), cwd:'/B'}],
+      isPreparing:id => id === 'reserved',
+    },
+  });
+  const result = await service.listDirectories({panel:'panel'}, {offset:0, limit:20, query:'', paginate:true, archived:false});
+  const rows = result.dirs[0].sessions;
+  assert.deepEqual(rows.map(row => row.id).sort(), ['draft', 'running', 'saved']);
+  assert.equal(rows.find(row => row.current).id, 'running');
+  assert.equal(rows.find(row => row.id === 'saved').messageCount, 2);
+  assert.equal(rows.find(row => row.id === 'saved').running, true);
 });

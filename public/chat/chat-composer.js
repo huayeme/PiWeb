@@ -1,5 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
+import { createComposerDrafts, steeringText } from './composer-drafts.js';
 import { createComposerDelivery } from './composer-delivery.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiInputKeyboard } from '../core/input-keyboard.js';
@@ -20,12 +21,24 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const {status: setStatus, activity: setAIStatus, resize: resizeInput} = actions;
   const {captureReplyStop} = messages;
 
-  const sessionDrafts = new Map();
-  let messageQuote = null, pendingMentions = [];
+  const drafts = createComposerDrafts({
+    key:outboxKey + ':drafts', warn:() => setStatus('warning', t('draft.storageLimited')),
+  });
+  let activeDraft = null, seeded = null;
+  const matchesDraft = target => !!activeDraft && !!target &&
+    target.sessionId === activeDraft.sessionId && target.workspaceId === activeDraft.workspaceId;
+  const currentDraft = () => drafts.read(activeDraft);
+  const updateText = () => {
+    drafts.updateText(activeDraft, input.value);
+    updateSteerButton();
+  };
+  window.addEventListener('pagehide', drafts.flush);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) drafts.flush(); });
   const composerMentions = PiUI.element('div', 'composer-mentions');
   composerMentions.hidden = true;
   input.before(composerMentions);
   function renderMentions() {
+    const target = activeDraft, {mentions:pendingMentions} = drafts.read(target);
     composerMentions.replaceChildren();
     composerMentions.hidden = !pendingMentions.length;
     for (const [index, item] of pendingMentions.entries()) {
@@ -39,7 +52,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       remove.innerHTML = ICON.close;
       remove.title = remove.ariaLabel = t('common.remove');
       remove.onclick = () => {
-        pendingMentions.splice(index, 1);
+        if (!matchesDraft(target)) return;
+        drafts.update(target, {mentions:pendingMentions.filter((_, position) => position !== index)});
         renderMentions();
         input.focus();
       };
@@ -48,7 +62,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     }
     placeMentions();
   }
-  const quoteDrafts = new Map();
   const plainPreview = raw => String(raw || '')
     .replace(/```[a-zA-Z0-9+-]*\n?([\s\S]*?)```/g, '$1')
     .replace(/`([^`]*)`/g, '$1')
@@ -64,37 +77,50 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     .replace(/(^|[^_])_([^_\n]+)_/g, '$1$2')
     .replace(/\s+/g, ' ')
     .trim();
-  function setMessageQuote(quote) {
-    messageQuote = quote;
+  function renderQuote() {
+    const target = activeDraft, {quote} = drafts.read(target);
     const box = $("#messageQuote"); box.hidden = !quote; box.replaceChildren();
     if (!quote) return;
     const text = document.createElement('span'); text.textContent = plainPreview(quote.text);
     const cancel = PiUI.element('button','ui-icon'); cancel.type = 'button'; cancel.innerHTML = ICON.close; cancel.title = cancel.ariaLabel = t('chat.cancelQuote');
-    cancel.onclick = () => setMessageQuote(null); box.append(text, cancel);
+    cancel.onclick = () => {
+      if (!matchesDraft(target)) return;
+      drafts.update(target, {quote:null});
+      renderQuote();
+    };
+    box.append(text, cancel);
 
     if (quote.images?.length) box.append(attachmentStrip(quote.images));
   }
 
-  function switchComposerSession(sessionId) {
-    if (sessionId === session.id()) return;
+  function switchComposerSession(sessionId, workspaceId) {
+    const target = {sessionId, workspaceId};
+    if (matchesDraft(target)) return false;
     cancelVoice();
     closeMentions();
-    if (session.id()) {
-      if (messageQuote) quoteDrafts.set(session.id(), messageQuote); else quoteDrafts.delete(session.id());
-      if (input.value || pendingMentions.length) sessionDrafts.set(session.id(), { text: input.value, mentions: [...pendingMentions] });
-      else sessionDrafts.delete(session.id());
+    drafts.flush();
+    activeDraft = target;
+    renderDraft();
+    if (currentDraft().incomplete) setStatus('warning', t('draft.incomplete'));
+    if (seeded && matchesDraft(seeded.target) && !seeded.focused) {
+      seeded.focused = true;
+      return true;
     }
-    const draft = sessionDrafts.get(sessionId);
-    input.value = draft?.text || "";
-    attachments.activate(sessionId);
-    pendingMentions = [...(draft?.mentions || [])];
-    setMessageQuote(quoteDrafts.get(sessionId) || null);
+    return false;
+  }
+
+  function renderDraft() {
+    input.value = currentDraft().text;
+    attachments.render();
+    renderQuote();
     renderMentions();
     commands.close();
     resizeInput();
+    updateSteerButton();
   }
 
   const composer = $(".composer");
+  const steerBtn = $("#steer");
   const commands = createComposerCommands({
     input,
     cmdEl: $("#cmdMenu"),
@@ -116,6 +142,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     pickFileBtn: $("#pickFile"),
     input,
     session,
+    drafts,
+    activeTarget:() => activeDraft,
     request,
     setStatus,
   });
@@ -123,27 +151,86 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const voiceUI = PiVoiceInput.create({input, request, session});
   function cancelVoice(){voiceUI.cancel();}
 
-  const delivery = createComposerDelivery({request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus});
+  const delivery = createComposerDelivery({
+    request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus,
+    steerChanged, onChanged:updateSteerButton,
+  });
 
-  async function send(text0) {
-    if (session.archived() || !session.started() || session.loading() || session.switching()) return;
-    if (delivery.busy()) return;
-    if (session.streaming()) { setStatus('notice', t('chat.stopBeforeSend')); return; }
-    let text = (typeof text0 === "string" ? text0 : input.value).trim();
+  function steerChanged(item) {
+    const settled = drafts.settleSteer(item);
+    if (!matchesDraft(item)) return;
+    if (settled && (item.state === 'accepted' || item.state === 'handled')) {
+      input.value = currentDraft().text;
+      resizeInput();
+    }
+    if (item.state === 'failed') setStatus('error', item.error || t('error.sendFailed'));
+    if (item.state === 'unknown' && currentDraft().steerId === item.id) setStatus('warning', t('chat.steerUnknown'));
+  }
 
-    if (!text && !attachments.count() && !pendingMentions.length) return;
-    const blocked = attachments.blocked();
+  function reconcileSteer(requestId, state, error) {
+    if (!requestId || requestId !== currentDraft().steerId) return;
+    steerChanged({...activeDraft, id:requestId, state, error});
+    updateSteerButton();
+  }
+
+  const available = () => !!activeDraft?.sessionId && !!activeDraft.workspaceId &&
+    !session.archived() && session.started() && !session.loading() && !session.switching();
+  function canSubmit() {
+    if (!available() || delivery.busy()) return false;
+    if (currentDraft().steerId) {
+      setStatus('warning', t('chat.steerUnknown'));
+      return false;
+    }
+    return true;
+  }
+
+  function updateSteerButton() {
+    const live = session.streaming() && !!session.runId();
+    const busy = delivery.busy();
+    steerBtn.hidden = !live;
+    steerBtn.disabled = !live || !currentDraft().text.trim() || busy;
+    steerBtn.title = busy ? t('msg.sending') : t('chat.steer');
+  }
+
+  async function steer() {
+    const runId = session.runId();
+    if (!session.streaming() || !runId || !canSubmit()) return;
+    const text = steeringText(currentDraft());
+    if (text === null) return setStatus('notice', t('chat.steerTextOnly'));
+    if (!text) return;
+    const target = activeDraft;
+    const item = {id:randomId(), text, images:[], steer:true, runId, ...target, timestamp:Date.now(), state:'sending'};
+    if (!drafts.beginSteer(target, item.id)) return;
+    delivery.track(item);
+    commands.close();
+    closeMentions();
+    await delivery.send(item);
+    updateSteerButton();
+  }
+
+  async function send() {
+    if (session.streaming() || !canSubmit()) return false;
+    const {text:raw, quote:messageQuote, mentions:pendingMentions, attachments:items} = currentDraft();
+    let text = raw.trim();
+    if (!text && !items.length && !pendingMentions.length) return false;
+    const blocked = items.find(item => item.state !== 'ready')?.state;
     if (blocked) {
       setStatus(blocked === 'failed' ? 'error' : 'notice', t(blocked === 'failed' ? 'att.retryBeforeSend' : 'att.preparing'));
       return;
     }
 
     let extension = false;
-    if (!messageQuote && !attachments.count() && !pendingMentions.length && text.startsWith("/")) {
+    if (text.startsWith("/")) {
       const route = commands.route(text);
+      if (route === 'retired') return setStatus('notice', t('cmd.retired'));
+      if (route !== 'send' && (messageQuote || items.length || pendingMentions.length)) {
+        return setStatus('notice', t('cmd.noAttachments'));
+      }
       extension = route === "server";
       if (route === "builtin") {
-        input.value = "";
+        drafts.updateText(activeDraft, '');
+        drafts.flush();
+        input.value = '';
         input.style.height = "auto";
         commands.close();
         return commands.runBuiltin(text);
@@ -156,72 +243,100 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       text = text ? `${prefix} ${text}` : prefix;
     }
     if (messageQuote) text = PiChatQuote.format(messageQuote.text, quoteImages.length, text);
-    const files = attachments.list().filter(item => item.kind === 'file').map(item => item.path);
+    const files = items.filter(item => item.kind === 'file').map(item => item.path);
     if (files.length) text = [text, ...files].filter(Boolean).join('\n');
-    const images = [...quoteImages, ...attachments.list().filter(item => item.kind === 'image')]
+    const images = [...quoteImages, ...items.filter(item => item.kind === 'image')]
       .map(({data, mimeType}) => ({data, mimeType}));
-    const item = {id:randomId(), text, images, extension, sessionId:session.id(), timestamp:Date.now(), state:'sending'};
-    delivery.track(item);
-    setMessageQuote(null); quoteDrafts.delete(session.id());
-    attachments.clear(); pendingMentions = []; renderMentions(); input.value = ''; resizeInput(); commands.close();
+    const target = activeDraft;
+    const item = {id:randomId(), text, images, extension, ...target, timestamp:Date.now(), state:'sending'};
+    delivery.track(item, () => drafts.discard(target));
+    renderDraft();
     await delivery.send(item);
-
+    updateSteerButton();
+    return true;
   }
   async function stopReply() {
     const scope = dataScope();
+    const runId = session.runId();
+    if (!runId) return setStatus('notice', t('error.runChanged'));
     const markStopped = captureReplyStop();
+    const sameReply = () => {
+      const currentRunId = session.runId();
+      return scope === dataScope() && (!currentRunId || currentRunId === runId);
+    };
     try {
-      const response = await request('/api/abort', { method: 'POST' });
+      const response = await request('/api/abort', {method:'POST', headers:{'x-run-id':runId}});
       await expectApiJson(response, {fallback:'chat.stopFailed', validate:apiAcknowledged});
-      if (scope === dataScope()) { markStopped(); setStatus('notice', t('chat.stopped')); }
-    } catch (error) { if (scope === dataScope()) setStatus('error', error.message); }
+      if (sameReply()) { markStopped(); setStatus('notice', t('chat.stopped')); }
+    } catch (error) { if (sameReply()) setStatus('error', error.message); }
   }
   sendBtn.onclick = () => (session.streaming() ? stopReply() : send());
+  steerBtn.onclick = () => steer();
   input.addEventListener("keydown", (e) => {
     if (composingInput(e) || (e.key === "Enter" && enterCreatesNewline())) return;
-    if (commands.handleKeydown(e)) return;
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+    if (!session.streaming() && commands.handleKeydown(e)) return;
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (session.streaming()) void steer();
+      else void send();
+    }
   });
   input.addEventListener("input", () => {
     resizeInput();
-    commands.onInput();
+    updateText();
+    if (!session.streaming()) commands.onInput();
   });
 
   const mentionMenu = $('#mentionMenu');
   let mentionVersion = 0, mentionItems = [], mentionSelected = 0, mentionTimer, mentionEmptyTimer;
   function mentionQuery() {
+    if (session.streaming()) return null;
     const end = input.selectionStart;
     if (end !== input.selectionEnd) return null;
     const before = input.value.slice(0, end);
     const match = /(?:^|\s)@([^\n@]*)$/.exec(before);
     return match ? {start:end - match[1].length - 1, end, query:match[1]} : null;
   }
-  function closeMentions() { ++mentionVersion; clearTimeout(mentionTimer); clearTimeout(mentionEmptyTimer); mentionMenu.hidden = true; mentionItems = []; }
+  function closeMentions() {
+    ++mentionVersion;
+    clearTimeout(mentionTimer);
+    clearTimeout(mentionEmptyTimer);
+    forgetPanel(mentionMenu);
+    mentionMenu.hidden = true;
+    mentionItems = [];
+  }
   function placeMentions() { if (!mentionMenu.hidden) placePanel(mentionMenu, $('.composer'), {above:true, matchWidth:true}); }
   function selectMention(entry, browse = false) {
     const q = mentionQuery(); if (!q) return closeMentions();
-    if (entry.member) { input.setRangeText('@' + entry.name + ' ', q.start, q.end, 'end'); closeMentions(); input.focus(); resizeInput(); return; }
+    if (entry.member) {
+      input.setRangeText('@' + entry.name + ' ', q.start, q.end, 'end');
+      updateText();
+      closeMentions(); input.focus(); resizeInput(); return;
+    }
     if (browse) {
       input.setRangeText('@' + entry.relative + '/', q.start, q.end, 'end');
+      updateText();
       input.focus(); updateMentions(); return;
     }
     const label = t(entry.directory ? 'mention.folderLabel' : 'mention.fileLabel', { path: entry.relative }).replace(/[\[\]\n]/g, '');
     const target = entry.path.replace(/%/g, '%25').replace(/</g, '%3C').replace(/>/g, '%3E');
     const markdown = `[${label}](<${target}>)`;
-    if (!pendingMentions.some(item => item.path === entry.path)) {
-      pendingMentions.push({ name: entry.name, path: entry.path, relative: entry.relative, directory: !!entry.directory, markdown });
-    }
+    const pendingMentions = currentDraft().mentions;
+    if (!pendingMentions.some(item => item.path === entry.path)) drafts.update(activeDraft, {mentions:[
+      ...pendingMentions, {name:entry.name, path:entry.path, relative:entry.relative, directory:!!entry.directory, markdown},
+    ]});
     input.setRangeText('', q.start, q.end, 'end');
+    updateText();
     renderMentions();
     closeMentions(); input.focus(); resizeInput();
   }
   async function updateMentions() {
     const q = mentionQuery(); if (!q || session.archived()) return closeMentions();
-    const version = ++mentionVersion, sessionId = session.id();
+    const version = ++mentionVersion, target = activeDraft;
     commands.close(); mentionItems = []; mentionSelected = 0;
     try {
       const data = await mentions(q.query);
-      if (version !== mentionVersion || sessionId !== session.id()) return;
+      if (version !== mentionVersion || target !== activeDraft) return;
       mentionItems = data.entries || [];
       if (!mentionItems.length) {
         mentionMenu.hidden = false;
@@ -259,8 +374,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   input.addEventListener('input', () => { clearTimeout(mentionTimer); if (!mentionQuery()) closeMentions(); else { ++mentionVersion; mentionTimer = setTimeout(updateMentions, 100); } });
   input.addEventListener('click', () => { if (mentionQuery()) updateMentions(); else closeMentions(); });
   input.addEventListener('keydown', event => {
+    const pendingMentions = currentDraft().mentions;
     if (event.key === 'Backspace' && !composingInput(event) && mentionMenu.hidden && pendingMentions.length && input.selectionStart === 0 && input.selectionEnd === 0) {
-      pendingMentions.pop();
+      drafts.update(activeDraft, {mentions:pendingMentions.slice(0, -1)});
       renderMentions();
       return;
     }
@@ -281,23 +397,89 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   window.visualViewport?.addEventListener('resize', placeMentions);
   window.visualViewport?.addEventListener('scroll', placeMentions);
 
-  function restoreDraft({text, images}) {
-    attachments.restoreImages(images);
-    input.value = text || "";
-    resizeInput();
+  function seedDraft(target, {text, images}) {
+    if (drafts.read(target).modified) return;
+    const ready = (images || []).map(image => ({...image, kind:'image', name:t('att.image'), state:'ready'}));
+    if (!drafts.update(target, {text:text || '', attachments:ready})) return;
+    seeded = {target, revision:drafts.read(target).revision, focused:false};
+    drafts.flush();
+  }
+
+  async function sendSeededDraft(target) {
+    const draft = currentDraft(), seed = seeded;
+    seeded = null;
+    if (seed && matchesDraft(target) && matchesDraft(seed.target) && seed.revision === draft.revision && !draft.text.trimStart().startsWith('/') &&
+      await send()) return true;
+    setStatus('notice', t('chat.sendSeededDraftManually'));
+    return false;
+  }
+
+  function canRecoverDraft(source) {
+    return drafts.canRecover(source) && !delivery.hasPendingSteer(source);
+  }
+
+  function recoverDraft(source, target) {
+    if (!available() || !matchesDraft(target) || target.sessionId !== session.id() ||
+      target.workspaceId !== session.workspaceId() || input.value || !canRecoverDraft(source) ||
+      !drafts.recover(source, target)) return false;
+    renderDraft();
+    if (currentDraft().incomplete) setStatus('warning', t('draft.incomplete'));
+    input.focus();
+    return true;
   }
 
   function setStreaming(value) {
     sendBtn.textContent = value ? t('chat.stop') : t('chat.send');
     sendBtn.classList.toggle('stop', value);
+    if (value) { commands.close(); closeMentions(); }
+    updateSteerButton();
   }
 
   return Object.freeze({
-    closeCmds: commands.close, cancelVoice, loadCommands: commands.load, receiveUser:delivery.receiveUser, reconcileOutgoing:delivery.reconcile,
-    restoreDraft, setStreaming, switchSession: switchComposerSession,
+    closeCmds: commands.close, cancelVoice, loadCommands: commands.load,
+    seedDraft, sendSeededDraft, canRecoverDraft, recoverDraft, setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
-    receiveDelivery:delivery.receiveDelivery,
-    hasDraft: () => Boolean(input.value.trim() || attachments.count() || pendingMentions.length),
-    quote(value) { setMessageQuote(value); input.focus(); },
+    receiveUser(message) {
+      delivery.receiveUser(message);
+      reconcileSteer(message.requestId, 'accepted');
+    },
+    receiveDelivery(receipt, sessionId) {
+      if (!delivery.receiveDelivery(receipt, sessionId) && sessionId === activeDraft?.sessionId && receipt.steer) {
+        reconcileSteer(receipt.requestId, receipt.status, receipt.error);
+      }
+    },
+    reconcileOutgoing(messages, receipts = [], streaming = false) {
+      delivery.reconcile(messages, receipts, streaming);
+      const id = currentDraft().steerId;
+      if (!id) return;
+      if (messages.some(message => message.requestId === id)) reconcileSteer(id, 'accepted');
+      else {
+        const receipt = receipts.find(receipt => receipt.requestId === id && receipt.steer);
+        if (receipt && ['accepted', 'handled', 'failed'].includes(receipt.status)) reconcileSteer(id, receipt.status, receipt.error);
+      }
+    },
+    openThinking() {
+      if (session.archived() || session.streaming() || session.loading() || session.switching()) return;
+      return commands.runBuiltin('/thinking');
+    },
+    listDrafts:workspaceId => [...delivery.pending(workspaceId), ...drafts.list(workspaceId)],
+    clearDrafts() {
+      cancelVoice();
+      activeDraft = seeded = null;
+      drafts.clear();
+      delivery.clear();
+      closeMentions();
+      renderDraft();
+    },
+    hasDraft() {
+      const {text, quote, mentions, attachments:items} = currentDraft();
+      return Boolean(text.trim() || quote || mentions.length || items.length);
+    },
+    quote(value) {
+      if (!available()) return;
+      drafts.update(activeDraft, {quote:value});
+      renderQuote();
+      input.focus();
+    },
   });
 }

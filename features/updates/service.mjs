@@ -57,7 +57,7 @@ export async function spawnDetachedUpdater({
       rootDir,
       tag,
     });
-    await new Promise((resolve, reject) => {
+    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
       const child = spawn(systemdRun, args, {
         cwd: rootDir,
         stdio: 'ignore',
@@ -67,7 +67,7 @@ export async function spawnDetachedUpdater({
         if (code === 0) resolve();
         else reject(error(503, 'updateUnavailable'));
       });
-    });
+    }));
     return;
   }
 
@@ -77,15 +77,30 @@ export async function spawnDetachedUpdater({
     stdio: 'ignore',
     windowsHide: true,
   });
-  await new Promise((resolve, reject) => {
+  await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('spawn', () => {
       child.unref();
       resolve();
     });
-  });
+  }));
 }
 
+/**
+ * @param {object} [options]
+ * @param {string} [options.version]
+ * @param {string} [options.mode]
+ * @param {string} [options.rootDir]
+ * @param {string} [options.statusFile]
+ * @param {string} [options.lockFile]
+ * @param {() => ReturnType<typeof latestRelease>} [options.findRelease]
+ * @param {typeof findGhExecutable} [options.findGh]
+ * @param {typeof findSystemdRun} [options.findSystemdRunner]
+ * @param {typeof spawnDetachedUpdater} [options.enqueue]
+ * @param {() => boolean} [options.hasActiveWork]
+ * @param {() => Promise<void>} [options.pause]
+ * @param {() => number} [options.now]
+ */
 export async function createUpdates({
   version,
   mode = 'unmanaged',

@@ -99,7 +99,7 @@ test('global routes return 405 with Allow header for unsupported methods on know
     workspaces: {},
     providerAuth: {},
     sessionApi: {},
-    settingsGet: () => {},
+    settings: {viewPreferences:() => ({})},
     panelOf: () => undefined,
   });
 

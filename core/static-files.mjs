@@ -102,8 +102,8 @@ export function createStaticFileHandler({ dir, publicDir }) {
     ['/shared/message-content.js', 'shared/message-content.js'],
     ['/shared/voice-rules.js', 'shared/voice-rules.js'],
     ['/shared/workspace-link.js', 'shared/workspace-link.js'],
-    ...(signetStyle ? [['/signet/style.css', signetStyle]] : []),
   ]);
+  if (signetStyle) assets.set('/signet/style.css', signetStyle);
 
   return async function serveStatic(req, res, url, site) {
     if (!['GET', 'HEAD'].includes(req.method)) {

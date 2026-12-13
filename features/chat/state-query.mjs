@@ -1,13 +1,13 @@
-import {readSessionIdentity} from './session-identity.mjs';
+import {visibleEntries, visibleMessages} from './transcript.mjs';
 import {projectReplyTiming} from './reply-timing.mjs';
 import {historyPage} from './history-page.mjs';
-import {configuredModel} from './session-models.mjs';
+import {configuredModel, sessionUsage} from './session-models.mjs';
 
 const serialize = m => ({role:m.role, content:m.content, timestamp:m.timestamp, standalone:m.standalone===true,
   stopReason:m.stopReason, errorMessage:m.errorMessage, usage:m.usage || null,
   durationMs:m.durationMs ?? null, replyStartedAt:m.replyStartedAt, replyEndedAt:m.replyEndedAt});
 
-export function createStateQuery({archived, workspaceIdFor = () => null, sessionEntryToContextMessages, promptSnapshot = _record => ({entryRequests:new Map(), deliveries:[]})}) {
+export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessionEntryToContextMessages, promptSnapshot = _record => ({entryRequests:new Map(), deliveries:[]})}) {
   return async function read(record, input = {}) {
     const {rounds, before, from} = input;
     const agent = record.session;
@@ -16,12 +16,12 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
     const isArchived = await archived(agent.sessionId);
 
     const entries = manager.getBranch();
-    const visible = entries.filter(entry => entry.type === 'message' && ['user', 'assistant'].includes(entry.message.role));
+    const visible = visibleEntries(entries);
     const {entryRequests, deliveries} = promptSnapshot(record);
     const live = record.liveMessage;
     if (live) visible.push({message:live});
     const page = historyPage(visible, {rounds, before, from});
-    const messages = page.entries.flatMap(entry => entry.type === 'message' ? sessionEntryToContextMessages(entry)
+    const messages = page.entries.flatMap(entry => entry.type ? visibleMessages(entry, sessionEntryToContextMessages)
       .map(message => ({...serialize(message), ...projectReplyTiming(manager, entry), entryId:entry.id, requestId:entryRequests.get(entry.id)})) : [serialize(entry.message)]);
     const calls = page.history && new Set(messages.flatMap(message => (Array.isArray(message.content) ? message.content : [])
       .filter(block => block.type === 'toolCall').map(block => block.id)));
@@ -36,11 +36,11 @@ export function createStateQuery({archived, workspaceIdFor = () => null, session
     }
     const model = configuredModel(agent);
     return {
-      sessionId:agent.sessionId, management:readSessionIdentity(manager), archived:isArchived,
-      model:model?.id ?? null, modelProvider:model?.provider ?? null, thinkingLevel:agent.thinkingLevel ?? null,
+      sessionId:agent.sessionId, archived:isArchived,
+      model:model?.id ?? null, modelProvider:model?.provider ?? null, ...sessionUsage(agent),
       unavailableModel:agent.unavailableModel ?? null,
       workspaceId:workspaceIdFor(manager.getCwd()),
-      streaming:record.streaming, sequence:record.sequence,
+      streaming:record.streaming, runId:record.runId ?? null, sequence:record.sequence,
       toolResults, messages,
       ...(!before && deliveries.length ? {promptDeliveries:deliveries} : {}),
       ...(page.history ? {history:page.history, historyUsage:before ? undefined : entries.flatMap(entry => {

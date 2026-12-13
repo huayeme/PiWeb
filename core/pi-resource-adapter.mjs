@@ -78,7 +78,7 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
       if (beforeAgentStart) {
         options.extensionFactories = [...(options.extensionFactories || []), pi => {
           pi.on('before_agent_start', event => {
-            const {contextFiles, appendPrompt} = beforeAgentStart();
+            const {contextFiles} = beforeAgentStart();
             const current = event.systemPromptOptions;
             if (current.customPrompt === loader.getSystemPrompt()) {
               current.customPrompt = readPromptFile(loader.discoverSystemPromptFile());
@@ -94,8 +94,6 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
                 })) {
               current.contextFiles = contextFiles;
             }
-            if (appendPrompt) event.systemPromptOptions.appendSystemPrompt =
-              [event.systemPromptOptions.appendSystemPrompt, appendPrompt].filter(Boolean).join('\n\n');
           });
         }];
       }

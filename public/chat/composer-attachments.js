@@ -12,25 +12,18 @@ export function createComposerAttachments({
   pickFileBtn,
   input,
   session,
+  drafts,
+  activeTarget,
   request,
   setStatus,
 }) {
-  const drafts = new Map();
-  let activeId;
-  function list() { return drafts.get(activeId) || []; }
-
-  function remove(item) {
-    item.controller?.abort();
-    const remaining = list().filter(entry => entry !== item);
-    if (remaining.length) drafts.set(activeId, remaining);
-    else drafts.delete(activeId);
-    render();
-  }
-
   function render() {
-    const items = list();
+    const target = activeTarget();
+    const items = drafts.read(target).attachments;
     attsEl.hidden = !items.length;
-    const pending = attachmentStrip(items, remove, {
+    const pending = attachmentStrip(items, item => {
+      if (drafts.replaceAttachment(target, item, null) && target === activeTarget()) render();
+    }, {
       content(item, cell, renderImage) {
         if (item.kind === 'image' && item.state === 'ready') { renderImage(); return; }
         cell.classList.add('att-item');
@@ -45,7 +38,9 @@ export function createComposerAttachments({
           cell.append(status);
         }
         if (item.state === 'failed') {
-          const retry = PiUI.components.button(t('common.retry'), {onClick:() => prepare(activeId, item)});
+          const retry = PiUI.components.button(t('common.retry'), {onClick:() => {
+            if (canAdd(target)) void prepare(target, item);
+          }});
           retry.title = item.error;
           cell.append(retry);
         }
@@ -54,15 +49,15 @@ export function createComposerAttachments({
     attsEl.replaceChildren(...(items.length ? [pending] : []));
   }
 
-  async function downscale(file, max = 1568) {
+  async function downscale(file, signal, max = 1568) {
     const url = URL.createObjectURL(file);
+    const img = new Image();
+    const cancel = () => { img.src = ''; };
+    signal.addEventListener('abort', cancel, {once:true});
     try {
-      const img = await new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = reject;
-        image.src = url;
-      });
+      img.src = url;
+      await img.decode();
+      signal.throwIfAborted();
       const ratio = Math.min(1, max / Math.max(img.width, img.height));
       const width = Math.max(1, Math.round(img.width * ratio));
       const height = Math.max(1, Math.round(img.height * ratio));
@@ -72,23 +67,25 @@ export function createComposerAttachments({
       canvas.getContext('2d').drawImage(img, 0, 0, width, height);
       const mimeType = file.type === 'image/png' && ratio === 1 ? 'image/png' : 'image/jpeg';
       const dataUrl = canvas.toDataURL(mimeType, 0.9);
-      return { data: dataUrl.split(',')[1], mimeType, url: dataUrl };
+      return {data:dataUrl.split(',')[1], mimeType};
     } finally {
+      signal.removeEventListener('abort', cancel);
       URL.revokeObjectURL(url);
     }
   }
 
-  async function prepare(sessionId, item) {
-    const included = () => drafts.get(sessionId)?.includes(item);
-    if (!included()) return;
+  async function prepare(target, item) {
+    const {sessionId, workspaceId} = target;
     const controller = new AbortController();
-    item.controller = controller;
-    item.state = 'preparing';
-    if (activeId === sessionId) render();
+    const pending = {...item, controller, state:'preparing'};
+    if (!drafts.replaceAttachment(target, item, pending)) return;
+    if (target === activeTarget()) render();
     try {
-      if (item.kind === 'image') Object.assign(item, await downscale(item.file));
+      let result;
+      if (item.kind === 'image') result = await downscale(item.file, controller.signal);
       else {
-        const response = await request(`/api/upload?name=${encodeURIComponent(item.name)}`, {
+        const params = new URLSearchParams({name:item.name, workspace:workspaceId});
+        const response = await request('/api/upload?' + params, {
           method:'POST',
           headers:{'x-session-id':sessionId},
           body:item.file,
@@ -98,40 +95,61 @@ export function createComposerAttachments({
           fallback:'att.serverRejected',
           validate:payload => typeof payload.path === 'string' && !!payload.path,
         });
-        item.path = data.path;
+        result = {path:data.path};
       }
-      if (!included()) return;
-      item.state = 'ready';
-      item.file = null;
+      const ready = {kind:item.kind, name:item.name, state:'ready', ...result};
+      if (drafts.replaceAttachment(target, pending, ready) && isCurrent(target)) render();
     } catch (error) {
-      if (!included()) return;
-      item.state = 'failed';
-      item.error = item.kind === 'image' ? t('att.imageOpenFailed') : error.message || t('att.uploadFailed');
-      if (activeId === sessionId) setStatus('error', t('att.failed', {
-        detail:t('att.failedOne', {name:item.name, reason:item.error}),
-      }));
-    } finally {
-      item.controller = null;
-      if (included() && activeId === sessionId) render();
+      const reason = item.kind === 'image' ? t('att.imageOpenFailed') : error.message || t('att.uploadFailed');
+      const failed = {...item, error:reason, state:'failed'};
+      if (drafts.replaceAttachment(target, pending, failed) && isCurrent(target)) {
+        render();
+        setStatus('error', t('att.failed', {
+          detail:t('att.failedOne', {name:item.name, reason}),
+        }));
+      }
     }
   }
 
-  function addFiles(files) {
-    const sessionId = activeId;
-    if (!sessionId || session.archived() || session.loading() || !files.length) return;
+  function isCurrent(target) {
+    const active = activeTarget();
+    return active?.sessionId === target.sessionId && active.workspaceId === target.workspaceId;
+  }
+
+  function canAdd(target) {
+    return target === activeTarget() && !!target && !session.archived() && !session.loading() && !session.switching();
+  }
+
+  function addFiles(files, target = activeTarget()) {
+    if (!canAdd(target) || !files.length) return;
     const items = files.map(file => {
       const kind = file.type.startsWith('image/') ? 'image' : 'file';
       return {kind, name:file.name || t(kind === 'image' ? 'att.image' : 'att.file'), file, state:'preparing'};
     });
-    drafts.set(sessionId, [...list(), ...items]);
-    for (const item of items) void prepare(sessionId, item);
+    const attachments = [...drafts.read(target).attachments, ...items];
+    if (drafts.update(target, {attachments})) {
+      for (const item of items) void prepare(target, item);
+    }
   }
 
-  pickImageBtn.onclick = () => imgInput.click();
-  imgInput.onchange = () => { addFiles([...imgInput.files].filter(file => file.type.startsWith('image/'))); imgInput.value = ''; };
+  /** @param {HTMLButtonElement} button @param {HTMLInputElement} picker @param {(file: File) => boolean} [filter] */
+  function bindPicker(button, picker, filter = () => true) {
+    let target;
+    button.onclick = () => {
+      target = activeTarget();
+      if (canAdd(target)) picker.click();
+    };
+    picker.onchange = () => {
+      if (target) addFiles([...picker.files].filter(filter), target);
+      target = null;
+      picker.value = '';
+    };
+  }
+  bindPicker(pickImageBtn, imgInput, file => file.type.startsWith('image/'));
+  bindPicker(pickFileBtn, fileInput);
   input.addEventListener('paste', event => {
     const files = [...(event.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
-    if (!files.length || !activeId || session.archived() || session.loading()) return;
+    if (!files.length || !canAdd(activeTarget())) return;
     event.preventDefault();
     const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
     if (text) {
@@ -140,7 +158,7 @@ export function createComposerAttachments({
     }
     addFiles(files);
   });
-  for (const type of ['dragenter', 'dragover']) {
+  for (const type of /** @type {const} */ (['dragenter', 'dragover'])) {
     document.addEventListener(type, event => {
       if (![...(event.dataTransfer?.types || [])].includes('Files')) return;
       event.preventDefault();
@@ -156,23 +174,5 @@ export function createComposerAttachments({
     composer.classList.remove('drop');
     addFiles([...event.dataTransfer.files]);
   });
-  pickFileBtn.onclick = () => fileInput.click();
-  fileInput.onchange = () => { addFiles([...fileInput.files]); fileInput.value = ''; };
-
-  return Object.freeze({
-    list,
-    count: () => list().length,
-    blocked: () => list().find(item => item.state !== 'ready')?.state,
-    activate(id) { activeId = id; render(); },
-    restoreImages(images) {
-      for (const item of list()) item.controller?.abort();
-      drafts.set(activeId, (images || []).map(image => ({...image, kind:'image', name:t('att.image'), state:'ready'})));
-      render();
-    },
-    clear() {
-      for (const item of list()) item.controller?.abort();
-      drafts.delete(activeId);
-      render();
-    },
-  });
+  return Object.freeze({render});
 }

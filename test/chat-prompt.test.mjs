@@ -8,13 +8,14 @@ import {createChatTasks} from '../features/chat/chat-tasks.mjs';
 import {createSessionFork} from '../features/chat/session-fork.mjs';
 import {createSessionRoutes} from '../features/chat/session-routes.mjs';
 import {createStateQuery} from '../features/chat/state-query.mjs';
+import {removeSteering} from '../core/pi-steering.mjs';
 
 const text = text => ({type:'text', text});
 const image = {type:'image', data:'fixture-image', mimeType:'image/png'};
 const message = (role, ...content) => ({role, content, timestamp:Date.now()});
 const archived = async () => false;
 
-function fixture({previous = true} = {}) {
+function fixture({previous = true, checkArchived = archived} = {}) {
   const manager = SessionManager.inMemory();
   const tasks = createChatTasks();
   const started = Promise.withResolvers();
@@ -22,6 +23,7 @@ function fixture({previous = true} = {}) {
   const done = Promise.withResolvers();
   const events = [];
   let runs = 0;
+  let selectedInPanel = true;
   let priorAnswer;
   if (previous) {
     manager.appendMessage(message('user', text('Earlier question')));
@@ -41,14 +43,15 @@ function fixture({previous = true} = {}) {
     if (payload.kind === 'done') done.resolve();
   }
   const routes = createSessionRoutes({
-    tasks, archived, emit,
+    tasks, archived:checkArchived, emit,
     host:{
       assertLive:record => assert.equal(record, selected),
-      isSelected:record => record === selected,
+      isSelected:record => selectedInPanel && record === selected,
     },
   });
   const readState = createStateQuery({archived, sessionEntryToContextMessages, promptSnapshot:routes.snapshot});
   return {tasks, events, started, finish, done, priorAnswer, selected, routes, readState, runs:() => runs,
+    selectInPanel: selected => { selectedInPanel = selected; },
     async send(input, acknowledge = () => {}, panel = 'test-panel') {
       const sessionId = selected.session.sessionId;
       let ack;
@@ -58,6 +61,181 @@ function fixture({previous = true} = {}) {
     },
   };
 }
+
+function steeringFixture(options = {}) {
+  const f = fixture(options);
+  const {session} = f.selected;
+  const queue = [];
+  let steerCalls = 0;
+  let abortCalls = 0;
+  Object.assign(session, {
+    canSteer:true,
+    async steer(input, {validate, onQueued}) {
+      steerCalls++;
+      if (await options.beforeQueue?.(input) === 'handled') return 'handled';
+      validate();
+      const user = message('user', text(input));
+      onQueued(user);
+      queue.push(user);
+      return 'queued';
+    },
+    removeSteering(owned) {
+      const removed = queue.filter(user => owned.has(user));
+      queue.splice(0, queue.length, ...queue.filter(user => !owned.has(user)));
+      return removed;
+    },
+    async abort() { abortCalls++; },
+  });
+  return Object.assign(f, {
+    queue, steerCalls:() => steerCalls, abortCalls:() => abortCalls,
+    steerBody: (requestId, input = 'The same user text') => ({steer:true, runId:f.selected.runId, requestId, message:input}),
+    agentEvent: type => f.tasks.agentEvent(f.selected, {type}),
+    persist(user) {
+      const entryId = session.sessionManager.appendMessage(user);
+      f.routes.userPersisted(f.selected, session.sessionManager.getBranch().at(-1));
+      return entryId;
+    },
+  });
+}
+
+test('duplicates of one steering request share the native admission and correlate the saved object', async () => {
+  const f = steeringFixture();
+  const original = {requestId:'original-prompt-fixture', message:'The same user text'};
+  await f.send(original);
+  (await f.started.promise).options.preflightResult('started');
+  f.agentEvent('agent_start');
+  const first = f.steerBody('first-steering-fixture');
+  const second = f.steerBody('second-steering-fixture');
+  assert.equal(f.events.find(event => event.kind === 'streaming').runId, first.runId);
+
+  const [one, duplicate, two] = await Promise.all([f.send(first), f.send(first), f.send(second)]);
+  assert.deepEqual([one.status, duplicate.status, two.status], ['received', 'received', 'received']);
+  assert.equal(f.steerCalls(), 2);
+  assert.equal(f.runs(), 1);
+  assert.equal(f.events.some(event => event.kind === 'user'), false);
+
+  const firstId = f.persist(message('user', text(original.message)));
+  const steerIds = f.queue.splice(0).map(user => f.persist(user));
+  assert.deepEqual(f.events.filter(event => event.kind === 'user').map(event => event.message.requestId),
+    [original.requestId, first.requestId, second.requestId]);
+  const state = await f.readState(f.selected);
+  assert.deepEqual(state.messages.slice(-3).map(user => [user.entryId, user.requestId]),
+    [[firstId, original.requestId], [steerIds[0], first.requestId], [steerIds[1], second.requestId]]);
+  assert.equal((await f.send(first)).status, 'accepted');
+
+  f.agentEvent('agent_end');
+  f.agentEvent('agent_settled');
+  f.finish.resolve();
+  await f.done.promise;
+  assert.deepEqual(f.events.filter(event => event.kind === 'streaming').map(event => event.value), [true, false]);
+  assert.equal(f.events.filter(event => event.kind === 'done').length, 1);
+});
+
+test('an idle, ended, archived, or switched session rejects steering without a new prompt', async () => {
+  let locked = false;
+  const f = steeringFixture({checkArchived:async () => locked});
+  const requestId = 'disallowed-steering-fixture';
+  const runId = '11111111-1111-4111-a111-111111111111';
+  await assert.rejects(f.send({...f.steerBody(requestId), runId}), {status:409});
+  f.agentEvent('agent_start');
+  const input = f.steerBody(requestId);
+  for (const change of [{requestId:undefined}, {runId:undefined}, {message:' /demo'}, {images:[image]},
+    {extension:true}, {message:123}, {steer:'true'}]) {
+    await assert.rejects(f.send({...input, ...change}), {status:400});
+  }
+  locked = true;
+  await assert.rejects(f.send(input), {status:403});
+  locked = false;
+  f.selectInPanel(false);
+  await assert.rejects(f.send(input), {status:409});
+  f.selectInPanel(true);
+  f.agentEvent('agent_end');
+  await assert.rejects(f.send(input), {status:409});
+  f.agentEvent('agent_settled');
+  f.agentEvent('agent_start');
+  await assert.rejects(f.send(input), {status:409});
+  assert.equal(f.steerCalls(), 0);
+  assert.equal(f.runs(), 0);
+});
+
+test('stopping removes pending steering and still accepts a message Pi already took for persistence', async () => {
+  const f = steeringFixture();
+  f.agentEvent('agent_start');
+  const consumed = f.steerBody('already-consumed-fixture');
+  const remaining = f.steerBody('still-in-queue-fixture');
+  await f.send(consumed);
+  await f.send(remaining);
+  const inFlight = f.queue.shift();
+  await f.tasks.stop(f.selected);
+  assert.equal(f.abortCalls(), 1);
+  assert.deepEqual(f.queue, []);
+  f.persist(inFlight);
+  f.agentEvent('agent_settled');
+
+  assert.deepEqual(f.events.filter(event => event.kind === 'prompt-delivery').map(({delivery}) => [delivery.requestId, delivery.status]),
+    [[remaining.requestId, 'failed'], [consumed.requestId, 'accepted']]);
+  f.agentEvent('agent_start');
+  assert.equal((await f.send(remaining)).status, 'failed');
+  await assert.rejects(f.send({message:remaining.message, requestId:remaining.requestId}), {status:409});
+  assert.equal(f.steerCalls(), 2);
+  assert.equal(f.runs(), 0);
+});
+
+test('settlement expires the native queue and invalidates an input hook from the previous run', async () => {
+  const inputEntered = Promise.withResolvers();
+  const finishInput = Promise.withResolvers();
+  const delayed = 'Wait in Pi input';
+  const f = steeringFixture({async beforeQueue(value) {
+    if (value === delayed) {
+      inputEntered.resolve();
+      await finishInput.promise;
+    }
+  }});
+  f.agentEvent('agent_start');
+  const queued = f.steerBody('never-persisted-fixture');
+  await f.send(queued);
+  const delayedResponse = f.send(f.steerBody('pending-input-hook-fixture', delayed));
+  await inputEntered.promise;
+  f.agentEvent('agent_end');
+  f.agentEvent('agent_settled');
+  f.agentEvent('agent_start');
+  finishInput.resolve();
+  await assert.rejects(delayedResponse, {status:409});
+  assert.deepEqual(f.queue, []);
+  assert.equal((await f.send(queued)).status, 'failed');
+  assert.equal(f.events.some(event => event.kind === 'user' || event.kind === 'done'), false);
+});
+
+test('Pi may handle steering in an input hook without adding a user row', async () => {
+  const f = steeringFixture({beforeQueue:() => 'handled'});
+  f.agentEvent('agent_start');
+  const body = f.steerBody('handled-steering-fixture');
+  assert.equal((await f.send(body)).status, 'handled');
+  assert.equal((await f.send(body)).status, 'handled');
+  assert.equal(f.steerCalls(), 1);
+  assert.deepEqual(f.queue, []);
+  assert.equal(f.events.some(event => event.kind === 'user'), false);
+});
+
+test('Pi queue cleanup preserves unrelated steering order, mode and follow-ups', () => {
+  const first = {}, web = {}, second = {}, followUp = {};
+  const steering = [first, web, second];
+  const followUps = [followUp];
+  const agent = {
+    steeringMode:'one-at-a-time',
+    peekQueuedMessages() {
+      const queue = steering.length ? steering : followUps;
+      return queue.slice(0, this.steeringMode === 'all' ? queue.length : 1);
+    },
+    clearSteeringQueue:() => { steering.length = 0; },
+    steer:user => steering.push(user),
+  };
+  assert.deepEqual(removeSteering({agent}, new Set([web])), [web]);
+  assert.equal(agent.steeringMode, 'one-at-a-time');
+  assert.equal(steering[0], first);
+  assert.equal(steering[1], second);
+  assert.deepEqual(followUps, [followUp]);
+});
 
 for (const previous of [true, false]) {
   test(`HTTP receipt and Pi persistence remain distinct ${previous ? 'after an earlier turn' : 'in a new conversation'}`, async () => {
@@ -202,13 +380,21 @@ for (const fromUser of [true, false]) {
     let target, published;
     const {fork} = createSessionFork({
       tasks, archived,
-      host:{assertLive:record => assert.equal(record, selected), isSelected:record => record === selected,
-        publish:agent => { published = agent; }},
-      managers:{
-        create:() => ({newSession:() => { target = null; }}),
-        open:() => ({createBranchedSession:id => { target = id; }}),
+      host:{
+        assertLive:record => assert.equal(record, selected), isSelected:record => record === selected,
+        reserve:id => { assert.equal(id, 'new-session'); return () => {}; },
+        isPublished:() => !!published,
+        async publishBranch(_manager, _cwd, _reservation, prepare) {
+          const agent = {sessionId:'new-session', setSessionName(name) { assert.ok(name); }};
+          prepare(agent);
+          published = agent;
+          return true;
+        },
       },
-      create:async () => ({sessionId:'new-session', setSessionName(name) { assert.ok(name); }}),
+      managers:{
+        create:() => ({getSessionId:() => 'new-session', newSession:() => { target = null; }}),
+        open:() => ({getSessionId:() => 'new-session', createBranchedSession:id => { target = id; }}),
+      },
     });
     const result = await fork(selected, async () => ({
       sessionId:selected.session.sessionId, entryId:fromUser ? question : answer,
@@ -238,25 +424,28 @@ for (const scenario of ['created', 'pre-existing', 'replaced']) {
     let reserved = false;
     const {fork} = createSessionFork({
       tasks, directory, archived,
-      host:{assertLive:() => {}, isSelected:() => true, isPublished:() => false, reserve() {
-        reserved = true;
-        return () => { reserved = false; };
-      }},
+      host:{
+        assertLive:() => {}, isSelected:() => true, isPublished:() => false,
+        reserve() {
+          reserved = true;
+          return () => { reserved = false; };
+        },
+        async publishBranch() {
+          assert.equal(reserved, true);
+          if (scenario === 'replaced') {
+            const replacement = path.join(directory, 'replacement.jsonl');
+            writeFileSync(replacement, 'replacement');
+            rmSync(targetPath);
+            renameSync(replacement, targetPath);
+          }
+          throw new Error('fixture create failed');
+        },
+      },
       managers:{open:() => ({
         getSessionId:() => 'temporary-fork',
         getSessionFile:() => targetPath,
         createBranchedSession() { if (scenario !== 'pre-existing') writeFileSync(targetPath, 'fork'); },
       })},
-      async create() {
-        assert.equal(reserved, true);
-        if (scenario === 'replaced') {
-          const replacement = path.join(directory, 'replacement.jsonl');
-          writeFileSync(replacement, 'replacement');
-          rmSync(targetPath);
-          renameSync(replacement, targetPath);
-        }
-        throw new Error('fixture create failed');
-      },
     });
     await assert.rejects(fork(selected, async () => ({sessionId:selected.session.sessionId, entryId:entry.id})), /fixture create failed/);
     assert.equal(reserved, false);
@@ -266,3 +455,16 @@ for (const scenario of ['created', 'pre-existing', 'replaced']) {
     else assert.equal(readFileSync(targetPath, 'utf8'), scenario === 'pre-existing' ? 'existing' : 'replacement');
   });
 }
+
+test('removed Web commands and extension commands with images never become prompts', async () => {
+  const f = fixture();
+  f.selected.session.hasExtensionCommand = value => value.startsWith('/demo');
+  for (const name of ['compact', 'tree', 'export']) {
+    await assert.rejects(f.send({message:'/' + name}), {status:400});
+  }
+  for (const extension of [true, false]) {
+    await assert.rejects(f.send({message:'/demo redraw', images:[image], extension}), {status:400});
+  }
+  assert.equal(f.runs(), 0);
+  assert.equal(f.tasks.busy(f.selected), false);
+});

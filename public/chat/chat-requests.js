@@ -10,7 +10,7 @@ const invalidations = new Map([
   ['/api/workspace/pi-resources', ['models', 'commands']],
 ]);
 
-export function createChatRequests({transport, view, getData, loadState, stateLoadFailed}) {
+export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed}) {
   let switching = false;
   let switchQueue = Promise.resolve();
 
@@ -54,10 +54,9 @@ export function createChatRequests({transport, view, getData, loadState, stateLo
         if (response.ok) {
           const selectedId = data => route === '/api/session' ? data.id : data.sessionId;
           const data = await expectApiJson(response.clone(), {validate:data => apiAcknowledged(data) && typeof selectedId(data) === 'string' && !!selectedId(data)});
-          view.acknowledge({
-            sessionId:selectedId(data), workspaceId:data.workspaceId ?? view.workspaceId,
-            draft:route === '/api/fork' ? {text:data.text, images:data.images} : null,
-          });
+          const selection = {sessionId:selectedId(data), workspaceId:data.workspaceId ?? view.workspaceId};
+          if (route === '/api/fork') seedDraft(selection, {text:data.text, images:data.images});
+          view.acknowledge(selection);
           getData().invalidate(['state', 'targets', 'dirs', 'models', 'commands']);
           try { await loadState({reason:'view-mutation'}); }
           catch (error) { stateLoadFailed(error); }

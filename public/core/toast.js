@@ -38,7 +38,7 @@ export const PiToast = (() => {
     const overlay = [...document.querySelectorAll('.sheet-back:not([hidden]),.modal-back:not([hidden]),.chat-image-viewer:not([hidden])')]
       .filter(el => {
         const d = el.matches('[role="dialog"]') ? el : el.querySelector(':scope > [role="dialog"]');
-        return !d || d.open !== false;
+        return !d || !('open' in d) || d.open !== false;
       }).at(-1);
     const modal = overlay ? (overlay.matches('[role="dialog"]') ? overlay : overlay.querySelector(':scope > [role="dialog"]')) : null;
     const target = modal ?? document.body;
@@ -133,22 +133,12 @@ export const PiToast = (() => {
     requestAnimationFrame(() => { if (!row.closing) element.classList.add('on'); });
   }
 
-  let bridge;
-  function embedded() {
-    return Boolean(bridge?.embedded) && typeof bridge.notify === 'function';
-  }
-
+  /** @param {unknown} text @param {{level?:string, duration?:number, id?:string|null}} [options] */
   function show(text, { level = 'notice', duration, id = null } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return false;
     const value = level === 'error' || level === 'warning' ? formatUserError(raw, null) : raw;
     if (!value) return false;
-    if (embedded()) {
-      try {
-        bridge.notify('toast', { level, text: value, id, duration });
-        return true;
-      } catch {}
-    }
     const key = id ? `id:${id}` : value;
     const ms = duration ?? levelDurations[level] ?? defaultMs;
     if (current) {
@@ -170,12 +160,6 @@ export const PiToast = (() => {
   }
 
   function hide(id) {
-    if (embedded()) {
-      try {
-        bridge.notify('toast', { id, hide: true });
-        return true;
-      } catch {}
-    }
     if (current?.key === `id:${id}`) remove(current, { immediate: true });
   }
 
@@ -183,12 +167,5 @@ export const PiToast = (() => {
     if (current) remove(current, { immediate: true });
   }
 
-  function attachPanel(panelBridge) {
-    bridge = panelBridge;
-    if (bridge.onHost && !bridge.embedded) {
-      bridge.onHost('toast', data => (data?.hide ? hide(data.id) : show(data?.text, { level: data?.level, id: data?.id, duration: data?.duration })));
-    }
-  }
-
-  return Object.freeze({ show, hide, clear, rehome, attachPanel });
+  return Object.freeze({ show, hide, clear, rehome });
 })();

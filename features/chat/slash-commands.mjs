@@ -1,17 +1,16 @@
 import { t } from '../../core/i18n.mjs';
 
-export function createSlashCommandHandler({ sessionRegistry, readJson, json, syncModels }) {
-  return async function runCommand(req, res) {
-    const commands = sessionRegistry.commandOperations();
-    const { text: raw } = await readJson(req);
+export function createSlashCommandRunner({ commandOperations, syncModels }) {
+  return async function runCommand(raw) {
+    const commands = commandOperations();
     const text = String(raw || '').trim();
     const m = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text);
-    if (!m) return json(res, { error: t('cmd.notACommand') }, 400);
+    if (!m) throw Object.assign(new Error(t('cmd.notACommand')), {status:400});
     const name = m[1], rest = (m[2] || '').trim();
     if ((await commands.archived()) && !['session', 'copy'].includes(name)) {
-      return json(res, { error: t('error.archivedReadOnlyUnarchive') }, 403);
+      throw Object.assign(new Error(t('error.archivedReadOnlyUnarchive')), {status:403});
     }
-    const reply = out => json(res, { command: name, ...out });
+    const reply = out => ({command:name, ...out});
     try {
       if (commands.streaming()) return reply({ error: t('error.runningStopFirst') });
 

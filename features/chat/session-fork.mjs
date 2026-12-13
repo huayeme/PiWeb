@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
-import { readSessionIdentity, sessionIdentityType } from './session-identity.mjs';
 
 const nameKey = name => process.platform === 'win32' ? name.toLowerCase() : name;
 
@@ -30,10 +29,7 @@ function forkBase(manager) {
   return String(text || '').replace(/\s+/g, ' ').trim();
 }
 
-export function createSessionFork({tasks, host, managers, directory, create, archived, existingNames, discard = async agent => {
-  try { await agent.shutdownExtensions?.('quit'); }
-  finally { agent.dispose?.(); }
-}, onError = () => {}}) {
+export function createSessionFork({tasks, host, managers, directory, archived, existingNames, onError = _error => {}}) {
   const fail = (key, status) => { throw Object.assign(new Error(t(key)), {status}); };
 
   async function fork(record, load) {
@@ -48,7 +44,7 @@ export function createSessionFork({tasks, host, managers, directory, create, arc
       tasks.assertPermit(record, release, 'fork');
       if (!host.isSelected(record)) fail('error.sessionChangedRefresh', 409);
     };
-    let agent, branch, sessionId, releaseReservation, published = false;
+    let branch, sessionId, releaseReservation, published = false;
     try {
       tasks.claim(record, release, 'fork');
       const input = await load();
@@ -58,9 +54,14 @@ export function createSessionFork({tasks, host, managers, directory, create, arc
       check();
 
       const source = record.session.sessionManager;
-      const entry = source.getBranch().find(e => e.id === input.entryId);
-      if (entry?.type !== 'message' || !['user','assistant'].includes(entry.message.role)) {
-        fail('branch.onlyMessage', 400);
+      const entries = source.getBranch();
+      const index = entries.findIndex(e => e.id === input.entryId);
+      let entry = entries[index];
+      if (entry?.type !== 'message' || !['user','assistant'].includes(entry.message.role)) fail('branch.onlyMessage', 400);
+      if (input.regenerate === true) {
+        if (entry.message.role !== 'assistant') fail('branch.onlyMessage', 400);
+        entry = entries.slice(0, index).findLast(e => e.type === 'message' && e.message.role === 'user');
+        if (!entry) fail('branch.onlyMessage', 400);
       }
       const isUser = entry.message.role === 'user';
       const target = isUser ? entry.parentId : entry.id;
@@ -84,19 +85,16 @@ export function createSessionFork({tasks, host, managers, directory, create, arc
         else manager.newSession({parentSession:file});
       } finally {
         sessionId = manager.getSessionId?.();
-        if (sessionId !== source.getSessionId()) {
-          releaseReservation = host.reserve?.(sessionId);
-          if (target) branch = branchOwnership(manager.getSessionFile?.(), directory, previousNames, file);
-        }
+        if (sessionId !== source.getSessionId() && target) branch = branchOwnership(manager.getSessionFile?.(), directory, previousNames, file);
       }
-      const identity = readSessionIdentity(source);
-      if (Object.keys(identity).length) manager.appendCustomEntry(sessionIdentityType, identity);
-      agent = await create(manager, cwd);
-      check();
-      agent.setSessionName(name);
-      host.publish(agent);
+      if (sessionId === source.getSessionId()) fail('error.sessionInvalid', 409);
+      releaseReservation = host.reserve(sessionId);
+      const selected = await host.publishBranch(manager, cwd, releaseReservation, agent => {
+        check();
+        agent.setSessionName(name);
+      });
+      if (!selected) fail('error.sessionInvalid', 409);
       published = true;
-      sessionId = agent.sessionId;
       return {
         ok:true, sessionId,
         text: typeof content === 'string' ? content : content.filter(c => c.type === 'text').map(c => c.text).join('\n'),
@@ -104,11 +102,8 @@ export function createSessionFork({tasks, host, managers, directory, create, arc
       };
     } finally {
       try {
-        if (!published && !host.isPublished?.(sessionId)) {
-          if (agent) await discard(agent).catch(onError);
-          if (branch && !host.isPublished?.(sessionId)) {
-            try { removeOwnedBranch(branch); } catch (error) { onError(error); }
-          }
+        if (!published && branch && !host.isPublished(sessionId)) {
+          try { removeOwnedBranch(branch); } catch (error) { onError(error); }
         }
       } finally {
         releaseReservation?.();

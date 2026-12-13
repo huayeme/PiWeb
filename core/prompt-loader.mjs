@@ -8,7 +8,7 @@ export function createPromptLoader({ getAgentDir, loadProjectContextFiles, creat
       [path.resolve(cwd), path.resolve(agentDir)].includes(path.resolve(path.dirname(file))));
   }
 
-  function resourceLoader(cwd, { beforeAgentStart, resourcePolicy } = {}) {
+  function resourceLoader(cwd, { beforeAgentStart = undefined, resourcePolicy = undefined } = {}) {
     return createResourceLoader({
       cwd,
       agentDir: getAgentDir(),

@@ -1,10 +1,29 @@
-import { apiAcknowledged, apiNetworkError, expectApiJson } from './api-json.js';
+import { apiAcknowledged, apiNetworkError, expectApiJson, readApiJson } from './api-json.js';
 
-const keyFor = (id, sessionId) => JSON.stringify([sessionId, id]);
+/**
+ * @typedef {object} OutboxItem
+ * @property {string} id
+ * @property {string} sessionId
+ * @property {string} workspaceId
+ * @property {string} text
+ * @property {Array<{data:string, mimeType?:string}>} images
+ * @property {number} timestamp
+ * @property {'sending'|'received'|'accepted'|'handled'|'failed'|'unknown'} state
+ * @property {boolean} [extension]
+ * @property {boolean} [steer]
+ * @property {string} [runId]
+ * @property {string} [error]
+ * @property {number} [missingImages]
+ * @property {HTMLElement} [el]
+ */
+
+const keyFor = (id, sessionId, workspaceId) => JSON.stringify([workspaceId, sessionId, id]);
+const sessionKey = (sessionId, workspaceId) => keyFor(null, sessionId, workspaceId);
 const terminal = new Set(['accepted', 'handled', 'failed', 'unknown']);
 
 export const PiChatOutbox = {
-  create({request, changed = (/** @type {object} */ _item) => {}, timeout = () => AbortSignal.timeout(120000), storageKey = null, storage = null, storageWarning = (/** @type {boolean} */ _textSaved) => {}}) {
+  create({request, changed = (/** @type {OutboxItem} */ _item) => {}, timeout = () => AbortSignal.timeout(120000), storageKey = null, storage = null, storageWarning = (/** @type {boolean} */ _textSaved) => {}}) {
+    /** @type {Map<string, OutboxItem>} */
     const items = new Map();
     const active = new Set();
     let storageLimited = false;
@@ -13,8 +32,9 @@ export const PiChatOutbox = {
       try {
         cache ??= globalThis.sessionStorage;
         for (const item of JSON.parse(cache.getItem(storageKey) || '[]')) {
+          if (!item?.id || !item.sessionId || !item.workspaceId || typeof item.text !== 'string' || !Array.isArray(item.images)) continue;
           if (item.state === 'sending' || item.state === 'received') item.state = 'unknown';
-          items.set(keyFor(item.id, item.sessionId), item);
+          items.set(keyFor(item.id, item.sessionId, item.workspaceId), item);
         }
       } catch {}
     }
@@ -23,7 +43,8 @@ export const PiChatOutbox = {
       if (!storageKey) return;
       const pending = [...items.values()].map(({el, ...item}) => item);
       try {
-        cache.setItem(storageKey, JSON.stringify(pending));
+        if (pending.length) cache.setItem(storageKey, JSON.stringify(pending));
+        else cache.removeItem(storageKey);
         storageLimited = false;
       } catch {
         let textSaved = false;
@@ -47,9 +68,9 @@ export const PiChatOutbox = {
       changed(item);
     }
 
-    function receive(delivery, sessionId) {
-      const item = items.get(keyFor(delivery.requestId, sessionId));
-      if (!item || item.sessionId !== sessionId) return false;
+    function receive(delivery, sessionId, workspaceId) {
+      const item = items.get(keyFor(delivery.requestId, sessionId, workspaceId));
+      if (!item) return false;
       if (delivery.status === 'received') {
         if (item.state === 'sending') update(item, 'received');
       } else if (terminal.has(delivery.status) && !['accepted', 'handled'].includes(item.state)) {
@@ -59,41 +80,54 @@ export const PiChatOutbox = {
     }
 
     async function deliver(item) {
-      if (item.missingImages || !['sending', 'failed'].includes(item.state) || active.has(item.sessionId)) return false;
-      active.add(item.sessionId);
+      const {id, sessionId, workspaceId} = item;
+      const key = keyFor(id, sessionId, workspaceId);
+      const scope = sessionKey(sessionId, workspaceId);
+      if (items.get(key) !== item || item.missingImages || active.has(scope) ||
+        (item.steer ? item.state !== 'sending' : !['sending', 'failed'].includes(item.state))) return false;
+      active.add(scope);
       update(item, 'sending');
-      const headers = {'content-type':'application/json', 'x-session-id':item.sessionId};
+      const headers = {'content-type':'application/json', 'x-session-id':sessionId};
+      const body = item.steer
+        ? {message:item.text, steer:true, runId:item.runId, sessionId, requestId:id}
+        : {message:item.text, images:item.images, extension:item.extension, sessionId, requestId:id};
       try {
         const response = await request('/api/prompt', {
-          method:'POST', headers, signal:timeout(),
-          body:JSON.stringify({message:item.text, images:item.images, extension:item.extension, sessionId:item.sessionId, requestId:item.id}),
+          method:'POST', headers, signal:timeout(), body:JSON.stringify(body),
         });
-        const delivery = await expectApiJson(response, {
+        const readDelivery = response.ok ? readApiJson : expectApiJson;
+        const delivery = await readDelivery(response, {
           fallback:'error.sendFailed',
-          validate:data => apiAcknowledged(data) && (data.status === 'received' || terminal.has(data.status)),
+          validate:data => apiAcknowledged(data) && (!item.steer || data.requestId === id) &&
+            (data.status === 'received' || terminal.has(data.status)),
         });
-        receive({...delivery, requestId:item.id}, item.sessionId);
+        receive({...delivery, requestId:id}, sessionId, workspaceId);
         return true;
       } catch (error) {
-        if (item.state === 'sending') {
+        if (items.get(key) === item && item.state === 'sending') {
           const rejected = error.rejected || (error.status >= 400 && error.status < 500 && error.status !== 408);
           update(item, rejected ? 'failed' : 'unknown', apiNetworkError(error).message);
         }
         return item.state === 'accepted' || item.state === 'handled';
       } finally {
-        active.delete(item.sessionId);
+        active.delete(scope);
       }
     }
 
     return Object.freeze({
-      track(item) { items.set(keyFor(item.id, item.sessionId), item); save(); },
-      get:(id, sessionId) => items.get(keyFor(id, sessionId)),
+      track(item, releaseDraft = () => {}) {
+        items.set(keyFor(item.id, item.sessionId, item.workspaceId), item);
+        releaseDraft();
+        save();
+      },
+      get:(id, sessionId, workspaceId) => items.get(keyFor(id, sessionId, workspaceId)),
       values:() => items.values(),
-      busy:sessionId => active.has(sessionId) || [...items.values()].some(item =>
-        item.sessionId === sessionId && (item.state === 'sending' || item.state === 'received')),
+      clear() { items.clear(); save(); },
+      busy:(sessionId, workspaceId) => active.has(sessionKey(sessionId, workspaceId)) || [...items.values()].some(item =>
+        item.sessionId === sessionId && item.workspaceId === workspaceId && (item.state === 'sending' || item.state === 'received')),
       unknown(item) { if (item.state === 'received') update(item, 'unknown'); },
       receive,
-      forget(id, sessionId) { items.delete(keyFor(id, sessionId)); save(); },
+      forget(id, sessionId, workspaceId) { items.delete(keyFor(id, sessionId, workspaceId)); save(); },
       deliver,
     });
   },

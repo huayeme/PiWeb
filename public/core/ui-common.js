@@ -21,6 +21,7 @@ function element(tag, cls, text) {
   return node;
 }
 
+/** @param {{title:string, tip?:string, okText?:string, danger?:boolean, value?:string, notice?:boolean, cancelText?:string}} options */
 function decision({ title, tip = '', okText = t('ui.ok'), danger = false, value, notice = false, cancelText = t('ui.cancel') }) {
   return new Promise(resolve => {
     const dialog = element('div', 'modal-back' + (danger ? ' danger-confirm' : ''));
@@ -74,6 +75,7 @@ function askPrompt(title, value = '') {
   return decision({ title, value });
 }
 
+/** @param {string} message @param {{title?:string, okText?:string, danger?:boolean, cancelText?:string}} [options] */
 function confirmText(message, { title = t('ui.confirmTitle'), okText = t('ui.ok'), danger = false, cancelText } = {}) {
   return askConfirm(title, esc(message), okText, { danger, cancelText });
 }
@@ -127,14 +129,14 @@ function initialize() {
   if (initialized) return;
   initialized = true;
   for (const button of document.querySelectorAll('[data-ui-icon]')) {
-    button.innerHTML = ICON[button.dataset.uiIcon];
+    button.innerHTML = ICON[button.getAttribute('data-ui-icon')];
   }
   for (const field of document.querySelectorAll('.ui-guided-field')) {
     syncGuidedField(field, field.querySelector('input,textarea'));
   }
   document.addEventListener('click', event => {
-    const image = event.target.closest?.('img.output-image');
-    if (!image) return;
+    const image = event.target instanceof Element && event.target.closest('img.output-image');
+    if (!(image instanceof HTMLImageElement)) return;
     event.preventDefault();
     viewImage(image.currentSrc || image.src);
   });
@@ -142,6 +144,7 @@ function initialize() {
 }
 
 const components = Object.freeze({
+  /** @param {{label?:string, options?:{text:string, value:string}[], value?:string, onChange?:(value:string)=>void}} [config] */
   select({ label = '', options = [], value, onChange } = {}) {
     const select = element('select', 'sel ui-toolbar-kit-select');
     select.setAttribute('aria-label', label || t('ui.select'));
@@ -166,6 +169,7 @@ const components = Object.freeze({
     const showFallback = () => { image.hidden = true; fallback.hidden = false; root.classList.remove('avatar-ready'); };
     image.onload = showImage;
     image.onerror = showFallback;
+    /** @param {{name?:string, glyph?:string|null, src?:string}} [next] */
     function set(next = {}) {
       if ('name' in next) name = next.name;
       if ('glyph' in next) glyph = next.glyph;
@@ -184,6 +188,7 @@ const components = Object.freeze({
     set({ src });
     return { root, set };
   },
+  /** @param {{placeholder?:string, label?:string, value?:string, onChange?:(value:string)=>void}} [config] */
   searchField({ placeholder = t('ui.search'), label = placeholder, value = '', onChange } = {}) {
     const root = element('div', 'ui-search-field');
     const input = element('input');
@@ -212,6 +217,7 @@ const components = Object.freeze({
     root.append(glyph, input, clear);
     return { root, input, clearValue };
   },
+  /** @param {string} label @param {{kind?:string, onClick?:(event:MouseEvent)=>void, disabled?:boolean, type?:'button'|'submit'|'reset', title?:string}} [config] */
   button(label, { kind = 'secondary', onClick, disabled = false, type = 'button', title = '' } = {}) {
     const variant = kind === 'primary' ? ' ui-primary primary' : kind === 'danger' ? ' ui-danger danger' : '';
     const button = element('button', 'ui-button' + variant, label);
@@ -229,6 +235,7 @@ const components = Object.freeze({
     if (label) input.setAttribute('aria-label', label);
     return input;
   },
+  /** @param {HTMLInputElement|HTMLTextAreaElement} input @param {{id?:string, hint?:string, example?:string, control?:HTMLElement}} [config] */
   guidedField(input, { id, hint, example, control = input } = {}) {
     if (!hint && !example) return control;
     const field = element('div', 'ui-guided-field');
@@ -275,6 +282,7 @@ const components = Object.freeze({
   },
   group(...items) { const group = element('div', 'set-group'); group.append(...items); return group; },
   toolbar(...items) { const row = element('div', 'set-acts ui-toolbar'); row.append(...items); return row; },
+  /** @param {string} label @param {{control?:Node, description?:string, inline?:boolean}} [config] */
   field(label, { control, description = '', inline = false } = {}) {
     const item = element('div', 'set-item');
     const head = element('div', 'set-head');
@@ -287,6 +295,7 @@ const components = Object.freeze({
     if (description) item.append(element('div', 'set-desc', description));
     return { item, head, label: text, control: ctl };
   },
+  /** @param {{title?:string, onClose?:()=>void, className?:string}} [config] */
   sheet({ title, onClose, className = '' } = {}) {
     const back = element('div', 'sheet-back');
     const sheet = element('div', 'sheet ui-scope');
@@ -324,6 +333,7 @@ const components = Object.freeze({
       open: options => activateOverlay(back, options.focus, options.fallback),
     };
   },
+  /** @param {{title?:string, label?:string, className?:string, sheet?:boolean, footer?:boolean, onClose?:()=>void, dismissOnBackdrop?:boolean}} [config] */
   modal({ title = '', label = '', className = '', sheet = true, footer = false, onClose, dismissOnBackdrop = false } = {}) {
     const back = element('div', 'sheet-back');
     back.hidden = true;

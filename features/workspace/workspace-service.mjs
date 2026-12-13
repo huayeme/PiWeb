@@ -33,14 +33,17 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   const unavailableWorkspace = () => Object.assign(new Error(t('workspace.unavailable')), { status: 404 });
   const readParentAgentsOverride = cwd => state.settings[cwd]?.readParentAgents ?? null;
 
-  function workspaceForRequest(url, panel) {
-    const requested = url.searchParams.get('workspace');
+  const allows = cwd => state.dirs.includes(cwd) && isWorkspaceDirectory(cwd);
+
+  function workspaceFor({workspaceId, panel}) {
     const bound = getPanelCwd(panel);
-    const cwd = requested === null ? bound ?? defaultCwd() : directoryForId(requested);
-    if (!cwd || !state.dirs.includes(cwd) || !isWorkspaceDirectory(cwd)) throw unavailableWorkspace();
+    const cwd = workspaceId == null ? bound ?? defaultCwd() : directoryForId(workspaceId);
+    if (!allows(cwd)) throw unavailableWorkspace();
     if (panel && bound && bound !== cwd) throw Object.assign(new Error(t('workspace.wrongTab')), { status: 409 });
     return cwd;
   }
+
+  const workspaceForRequest = (url, panel) => workspaceFor({workspaceId:url.searchParams.get('workspace'), panel});
 
   function registerDirectory(cwd) {
     cwd = canonicalizePath(cwd);
@@ -106,6 +109,8 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     directoryForId,
     defaultCwd,
     unavailableWorkspace,
+    allows,
+    workspaceFor,
     workspaceForRequest,
     readParentAgentsOverride,
     registerDirectory,

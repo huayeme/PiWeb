@@ -70,8 +70,15 @@ export async function findTarExecutable() {
   return (await searchPath(['tar'], ['/usr/bin', '/bin'])) || 'tar';
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {import('node:child_process').SpawnOptions & {capture?: boolean}} [options]
+ * @returns {Promise<{stdout: string, stderr: string}>}
+ */
 function runCommand(command, args, { capture = false, ...options } = {}) {
   return new Promise((resolve, reject) => {
+    /** @type {import('node:child_process').StdioOptions} */
     const stdio = [
       'ignore',
       capture ? 'pipe' : 'inherit',
@@ -133,6 +140,7 @@ export async function downloadReleaseAsset({ url, size }, destination) {
   throw new Error('Too many release download redirects');
 }
 
+/** @param {{archive: string, bundle: string, tag: string, sha: string, stage: string, ghPath?: string}} files */
 export async function verifyAttestation({ archive, bundle, tag, sha, stage, ghPath }) {
   const gh = ghPath || await findGhExecutable();
   if (!gh) throw new Error('GitHub CLI (gh) is required to verify release signatures');
@@ -191,6 +199,13 @@ export async function unpackArchive(archive, stage) {
   return path.join(stage, 'PiWeb');
 }
 
+/**
+ * @callback UpdateProgress
+ * @param {'downloading'|'verifying'|'installing'|'restarting'} step
+ * @returns {void|Promise<void>}
+ */
+
+/** @param {{sourceDir: string, rootDir: string, baseline?: string, progress?: UpdateProgress}} options */
 export async function deployExtractedRelease({
   sourceDir,
   rootDir,
@@ -220,6 +235,7 @@ export function writeUpdateStatus(statusFile, payload) {
   writeJsonFileAtomic(statusFile, payload, { mode: 0o600, indent: 2 });
 }
 
+/** @param {{tag: string, current: string, stage: string, rootDir: string, baseline?: string, progress?: UpdateProgress}} options */
 export async function applyUpdate({
   tag,
   current,

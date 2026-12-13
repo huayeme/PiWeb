@@ -7,7 +7,8 @@ import { openWorkspacePicker } from './workspace-picker.js';
 
 export const PiWorkspaceUI = { create };
 
-function create({ui, request, data, panelId, capabilities, onArchive, onTrustChange, status}) {
+function create({ui, request, data, panelId, capabilities, onArchive, onTrustChange, status,
+  listDrafts, currentSession, canRecoverDraft, recoverDraft, createSession}) {
   const $ = selector => document.querySelector(selector);
   const sessionList = $('#sessions');
   let workspace = null;
@@ -31,6 +32,8 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   });
 
   async function openSession(session) {
+    const source = {sessionId:session.id, workspaceId:session.workspaceId};
+    const before = currentSession();
     try {
       await expectApiJson(await request('/api/session', {
         method: 'POST',
@@ -38,7 +41,19 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
         body: JSON.stringify({id:session.id}),
       }), {fallback:'session.switchFailed', validate:apiAcknowledged});
       closeNav();
-    } catch (error) { status('error', error.message); }
+    } catch (error) {
+      if (error.status !== 404 || !canRecoverDraft(source)) return status('error', error.message);
+      if (!await ui.confirm(t('draft.expired'), t('draft.recoverHint'), t('draft.recover'))) return;
+      if (workspace?.id !== source.workspaceId || currentSession() !== before || !canRecoverDraft(source)) return;
+      try {
+        const target = await createSession(source.workspaceId);
+        if (target.sessionId !== currentSession() || !recoverDraft(source, target)) {
+          return status('warning', t('draft.notMoved'));
+        }
+        closeNav();
+        await refreshSessions();
+      } catch (failure) { status('error', failure.message); }
+    }
   }
 
   const sessionRow = createSessionRowBuilder({
@@ -71,7 +86,18 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   function paintSessionList() {
     if (!workspace) return;
     const groups = document.createDocumentFragment();
-    const sessions = page?.sessions ?? [];
+    let sessions = page?.sessions ?? [];
+    if (!showArchived) {
+      const drafts = new Map(listDrafts(workspace.id).map(item => [item.id, item]));
+      sessions = sessions.map(row => {
+        const local = drafts.get(row.id);
+        drafts.delete(row.id);
+        return local ? {...row, hasDraft:true, title:row.draft && local.title || row.title} : row;
+      });
+      const extra = [...drafts.values()].filter(item => item.title.toLocaleLowerCase().includes(query().toLocaleLowerCase()))
+        .map(item => ({...item, current:item.id === currentSession(), title:item.title || t('session.untitled')}));
+      sessions = [...extra, ...sessions];
+    }
     const muted = pending || pageError;
     if (showArchived) {
       appendGroup(groups, 'history.title', sessions, muted ? null : query() ? 'sidebar.noNameMatch' : 'history.noneArchived');
@@ -159,7 +185,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   }
 
   function refreshSessions() {
-    if (!capabilities.workspaces || new URLSearchParams(location.search).has('chatOnly')) return Promise.resolve();
+    if (!capabilities.workspaces) return Promise.resolve();
     return data.run('dirs', panelId, renderSessions);
   }
 
@@ -168,11 +194,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     if (button.disabled || !workspace) return;
     button.disabled = true;
     try {
-      await expectApiJson(await request('/api/new', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({workspaceId:workspace.id}),
-      }), {fallback:'session.createFailed', validate:apiAcknowledged});
+      await createSession(workspace.id);
       closeNav();
       await refreshSessions();
     } catch (error) { status('error', error.message); }

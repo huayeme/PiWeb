@@ -7,6 +7,7 @@ import { PiChatOutbox } from '../public/core/chat-outbox.js';
 import { t } from '../shared/i18n.js';
 
 const html = status => new Response('<!doctype html><title>Gateway error</title>', {status, headers:{'Content-Type':'text/html'}});
+const scope = {sessionId:'session', workspaceId:'workspace'};
 
 test('JSON API readers turn proxy responses and malformed JSON into localized errors', async () => {
   for (const [status, key] of [[200,'data.invalidResponse'], [413,'error.tooLarge'], [504,'data.requestTimeout']]) {
@@ -50,7 +51,7 @@ test('the outbox retries a rejection with the same ID but treats HTTP receipt as
     posted.push(JSON.parse(options.body).requestId);
     return responses.shift();
   }});
-  const item = {id:'message-id', sessionId:'session', text:'test', images:[{data:'image', mimeType:'image/png'}], state:'sending'};
+  const item = {id:'message-id', ...scope, text:'test', images:[{data:'image', mimeType:'image/png'}], state:'sending'};
   outbox.track(item);
   assert.equal(await outbox.deliver(item), false);
   assert.equal(item.state, 'failed');
@@ -59,22 +60,22 @@ test('the outbox retries a rejection with the same ID but treats HTTP receipt as
   assert.equal(await outbox.deliver(item), true);
   assert.equal(item.state, 'received');
   assert.deepEqual(posted, ['message-id', 'message-id']);
-  assert.equal(outbox.receive({requestId:item.id, status:'accepted'}, 'another-session'), false);
+  assert.equal(outbox.receive({requestId:item.id, status:'accepted'}, 'another-session', item.workspaceId), false);
   assert.equal(item.state, 'received');
-  outbox.receive({requestId:item.id, status:'accepted'}, item.sessionId);
+  outbox.receive({requestId:item.id, status:'accepted'}, item.sessionId, item.workspaceId);
   assert.equal(item.state, 'accepted');
 });
 
 test('unknown HTTP results are retained without retrying, and confirmed SSE wins over them', async () => {
   const unresolved = PiChatOutbox.create({request:async () => html(504)});
-  const item = {id:'message-id', sessionId:'session', text:'test', images:[], state:'sending'};
+  const item = {id:'message-id', ...scope, text:'test', images:[], state:'sending'};
   unresolved.track(item);
   assert.equal(await unresolved.deliver(item), false);
   assert.equal(item.state, 'unknown');
   assert.equal(await unresolved.deliver(item), false);
 
   const outbox = PiChatOutbox.create({request:async () => {
-    outbox.receive({requestId:item.id, status:'accepted'}, item.sessionId);
+    outbox.receive({requestId:item.id, status:'accepted'}, item.sessionId, item.workspaceId);
     return html(504);
   }});
   const confirmed = {...item, state:'sending'};
@@ -87,14 +88,14 @@ test('unknown HTTP results are retained without retrying, and confirmed SSE wins
 test('a late HTTP receipt cannot replace the terminal unknown delivery or keep the outbox busy', async () => {
   let respond;
   const outbox = PiChatOutbox.create({request:() => new Promise(resolve => { respond = resolve; })});
-  const item = {id:'message-id', sessionId:'session', text:'test', images:[], state:'sending'};
+  const item = {id:'message-id', ...scope, text:'test', images:[], state:'sending'};
   outbox.track(item);
   const delivery = outbox.deliver(item);
-  outbox.receive({requestId:item.id, status:'unknown'}, item.sessionId);
+  outbox.receive({requestId:item.id, status:'unknown'}, item.sessionId, item.workspaceId);
   respond(Response.json({ok:true, status:'received'}));
   await delivery;
   assert.equal(item.state, 'unknown');
-  assert.equal(outbox.busy(item.sessionId), false);
+  assert.equal(outbox.busy(item.sessionId, item.workspaceId), false);
 });
 
 test('image quota fallback reloads the original text and prevents retries with missing images', async () => {
@@ -113,7 +114,7 @@ test('image quota fallback reloads the original text and prevents retries with m
     request:async () => { sends++; return Response.json({error:'preflight rejected', rejected:true}, {status:409}); },
   };
   const outbox = PiChatOutbox.create(options);
-  const item = {id:'message-id', sessionId:'session', text:'keep my full message', images:[{data:'image-payload'}], state:'sending'};
+  const item = {id:'message-id', ...scope, text:'keep my full message', images:[{data:'image-payload'}], state:'sending'};
   outbox.track(item);
   await outbox.deliver(item);
   assert.equal(item.state, 'failed');
@@ -121,7 +122,7 @@ test('image quota fallback reloads the original text and prevents retries with m
   assert.deepEqual(warnings, [true]);
 
   const reopened = PiChatOutbox.create(options);
-  const restored = reopened.get(item.id, item.sessionId);
+  const restored = reopened.get(item.id, item.sessionId, item.workspaceId);
   assert.equal(restored.text, item.text);
   assert.equal(restored.missingImages, 1);
   assert.equal(restored.state, 'failed');

@@ -6,12 +6,17 @@ import { PiUI } from '../core/ui-common.js';
 
 (() => {
   const $ = id => document.getElementById(id);
+  const inputById = id => {
+    const input = $(id);
+    if (!(input instanceof HTMLInputElement)) throw new Error(id);
+    return input;
+  };
   const forms = { install: $('site-install'), login: $('site-login'), model: $('site-model') };
   const retry = $('site-retry'), status = $('site-status');
   const providerSlot = $('model-provider'), modelSlot = $('model-id');
-  const save = $('site-model-save'), skip = $('site-model-skip');
-  const confirmInput = $('install-confirm');
-  const passwordInput = $('install-password');
+  const save = /** @type {HTMLButtonElement} */ ($('site-model-save')), skip = $('site-model-skip');
+  const confirmInput = inputById('install-confirm');
+  const passwordInput = inputById('install-password');
   let csrf, providers = [], stage, waiting = false;
   let providerValue = '', modelValue = '';
   PiUI.initialize();
@@ -146,18 +151,18 @@ import { PiUI } from '../core/ui-common.js';
     const password = passwordInput.value;
     if (password !== confirmInput.value) return mismatch(t('site.passwordMismatch'));
     mismatch();
-    void submit('install', '/api/setup', { code: $('install-code').value.trim(), password });
+    void submit('install', '/api/setup', { code: inputById('install-code').value.trim(), password });
   };
   for (const input of [passwordInput, confirmInput]) {
     input.oninput = () => { if (confirmInput.getAttribute('aria-invalid') === 'true' && passwordInput.value === confirmInput.value) mismatch(); };
   }
   forms.login.onsubmit = event => {
     event.preventDefault();
-    void submit('login', '/api/login', { password: $('login-password').value });
+    void submit('login', '/api/login', { password: inputById('login-password').value });
   };
   forms.model.onsubmit = event => {
     event.preventDefault();
-    if (providerValue && modelValue) void submit('model', '/api/site/setup', { provider: providerValue, model: modelValue, apiKey: $('model-key').value });
+    if (providerValue && modelValue) void submit('model', '/api/site/setup', { provider: providerValue, model: modelValue, apiKey: inputById('model-key').value });
   };
   skip.onclick = () => void submit('model', '/api/site/setup', { skip: true });
   void load();

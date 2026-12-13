@@ -9,6 +9,8 @@ function storedReceipts(manager) {
 
 export function createPromptReceipts({emit, onError, onChanged, rememberFailure = _record => false}) {
   const active = new WeakMap();
+  const steering = new WeakMap();
+  const steeredMessages = new WeakMap();
   const recent = new Map();
   const keyFor = (record, id) => `${record.session.sessionId}:${id}`;
 
@@ -16,7 +18,7 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     if (!id) return null;
     const pending = active.get(record);
     if (pending?.requestId === id) return pending;
-    return recent.get(keyFor(record, id)) ??
+    return steering.get(record)?.get(id) ?? recent.get(keyFor(record, id)) ??
       storedReceipts(record.session.sessionManager).findLast(receipt => receipt.requestId === id);
   }
 
@@ -27,14 +29,16 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
   }
 
   function publish(record, delivery, status, details = {}) {
-    const receipt = {sessionId:record.session.sessionId, requestId:delivery.requestId, status, ...details};
+    const receipt = {sessionId:record.session.sessionId, requestId:delivery.requestId, status, ...details,
+      ...(delivery.steer ? {steer:true, runId:delivery.runId} : {})};
     Object.assign(delivery, receipt);
     if (receipt.requestId) {
       const key = keyFor(record, receipt.requestId);
       recent.delete(key);
       recent.set(key, receipt);
       if (recent.size > recentLimit) recent.delete(recent.keys().next().value);
-      const persisted = status === 'accepted' || status === 'handled' || (status === 'failed' && rememberFailure(record));
+      const persisted = status === 'accepted' || status === 'handled' ||
+        (status === 'failed' && (delivery.steer || rememberFailure(record)));
       if (persisted) {
         const stored = {...receipt, error:undefined};
         try { record.session.sessionManager.appendCustomEntry?.(promptReceiptType, stored); }
@@ -45,23 +49,56 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     }
   }
 
+  function rememberUnknown(record, delivery) {
+    if (!delivery.requestId) return;
+    const marker = {sessionId:record.session.sessionId, requestId:delivery.requestId, status:'unknown',
+      ...(delivery.steer ? {steer:true, runId:delivery.runId} : {})};
+    try { record.session.sessionManager.appendCustomEntry?.(promptReceiptType, marker); }
+    catch (error) {
+      onError(error);
+      if (delivery.steer) throw error;
+    }
+    onChanged(record);
+  }
+
   function preflight(record, delivery, result) {
     if (result === 'handled') publish(record, delivery, 'handled');
     if (result === 'started' || result === 'queued') {
       delivery.started = true;
       // This marker is flushed no later than the first user entry. A crash between
       // that entry and its receipt must not turn an uncertain send into a fresh one.
-      if (delivery.requestId) {
-        try { record.session.sessionManager.appendCustomEntry?.(promptReceiptType, {sessionId:record.session.sessionId, requestId:delivery.requestId, status:'unknown'}); }
-        catch (error) { onError(error); }
-        onChanged(record);
-      }
+      rememberUnknown(record, delivery);
     }
   }
 
+  function beginSteer(record, requestId, runId) {
+    const delivery = {requestId, runId, steer:true, status:'received'};
+    // Native input hooks may handle the request before any user entry exists.
+    rememberUnknown(record, delivery);
+    let pending = steering.get(record);
+    if (!pending) {
+      pending = new Map();
+      steering.set(record, pending);
+    }
+    pending.set(requestId, delivery);
+    return delivery;
+  }
+
+  function queuedSteer(delivery, message) {
+    steeredMessages.set(message, delivery);
+  }
+
+  function finishSteer(record, delivery, status, details) {
+    if (!steering.get(record)?.delete(delivery.requestId)) return;
+    publish(record, delivery, status, details);
+  }
+
   function userPersisted(record, entry) {
-    const delivery = active.get(record);
-    if (delivery?.started && delivery.status === 'received') {
+    const steered = steeredMessages.get(entry.message);
+    const delivery = steered ?? active.get(record);
+    if (steered) {
+      finishSteer(record, steered, 'accepted', {entryId:entry.id});
+    } else if (delivery?.started && delivery.status === 'received') {
       publish(record, delivery, 'accepted', {entryId:entry.id});
     }
     const {content, timestamp} = entry.message;
@@ -96,12 +133,14 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     }
     const pending = active.get(record);
     if (pending?.requestId) deliveries.set(pending.requestId, pending);
+    for (const delivery of steering.get(record)?.values() ?? []) deliveries.set(delivery.requestId, delivery);
     return {
       entryRequests,
       deliveries:[...deliveries.values()].slice(-snapshotLimit)
-        .map(({requestId, status, entryId, error}) => ({requestId, status, entryId, error})),
+        .map(({requestId, status, entryId, error, steer, runId}) => ({requestId, status, entryId, error,
+          ...(steer ? {steer:true, runId} : {})})),
     };
   }
 
-  return {find, begin, preflight, userPersisted, settle, snapshot};
+  return {find, begin, preflight, beginSteer, queuedSteer, finishSteer, userPersisted, settle, snapshot};
 }

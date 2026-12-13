@@ -7,7 +7,7 @@ import { writeJsonFileAtomicAsync } from '../../core/json-store.mjs';
 const stamp = s => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 
 export function createSessionIndex(directory, cacheFile = null, {
-  onError, resolveWorkspace = path.resolve, defaultWorkspace = '',
+  onError = _error => {}, resolveWorkspace = path.resolve, defaultWorkspace = '',
   watchDir = watch, now = Date.now, rescanMs = 60_000, unmonitoredMs = 1000,
 } = {}) {
   const cache = new Map();
@@ -192,7 +192,7 @@ export function createSessionIndex(directory, cacheFile = null, {
     if (name.endsWith('.jsonl')) dirtyFiles.add(name);
   }
 
-  async function find(id) {
+  async function find(id, preferredFile = null) {
     if (typeof id !== 'string' || !id) return null;
     async function header(name) {
       const file = path.join(directory, name);
@@ -200,6 +200,7 @@ export function createSessionIndex(directory, cacheFile = null, {
       const lines = createInterface({input, crlfDelay:Infinity});
       try {
         for await (const line of lines) {
+          if (!line.trim()) continue;
           const entry = JSON.parse(line);
           return entry?.type === 'session' && entry.id === id
             ? {id, path:file, cwd:resolveCwd(entry.cwd)} : null;
@@ -212,8 +213,14 @@ export function createSessionIndex(directory, cacheFile = null, {
     }
 
     const tried = new Set();
+    if (preferredFile && path.relative(directory, path.dirname(preferredFile)) === '') {
+      const name = path.basename(preferredFile);
+      tried.add(name);
+      const target = await header(name);
+      if (target) return target;
+    }
     const indexed = snapshot?.ids.get(id);
-    if (indexed) {
+    if (indexed && !tried.has(path.basename(indexed.path))) {
       const name = path.basename(indexed.path);
       tried.add(name);
       const target = await header(name);

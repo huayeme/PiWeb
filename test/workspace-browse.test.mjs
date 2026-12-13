@@ -7,6 +7,7 @@ import { browseWorkspaceDirectories, expandWorkspacePath } from '../features/wor
 import { createWorkspaceService } from '../features/workspace/workspace-service.mjs';
 import { createSessionIndex } from '../features/chat/session-index.mjs';
 import { createSessionFiles } from '../features/chat/session-files.mjs';
+import { createSessionRegistry } from '../features/chat/session-registry.mjs';
 
 test('browseWorkspaceDirectories lists subdirectories and filters by partial name', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-browse-'));
@@ -87,13 +88,26 @@ test('workspaces register one real directory and use one ID across restarts', as
     await index.close();
     fs.rmSync(root, {recursive:true, force:true});
   });
-  const sessions = createSessionFiles({
-    index, archive:{list:async()=>new Set()}, directory:root, defaultWorkspace:project, getAllowedDirs:restarted.dirs,
-    managers:{open:(file, _dir, cwd)=>({file,cwd,getSessionId:() => 'session-a'})},
+  const files = createSessionFiles({
+    index, archive:{list:async()=>new Set()}, directory:root,
+    managers:{open:(file, _dir, cwd)=>({file,getCwd:() => cwd,getSessionId:() => 'session-a'})},
   });
+  const {application, shutdown} = createSessionRegistry({
+    files, getCurrentCwd:restarted.defaultCwd, allowsWorkspace:restarted.allows,
+    archived:async () => false, commandModels:{match:() => null},
+    async buildSession(sessionManager) {
+      assert.equal(sessionManager.file, history);
+      return {sessionManager, sessionId:sessionManager.getSessionId(), subscribe:() => () => {}};
+    },
+  });
+  t.after(shutdown);
   assert.equal((await index.list())[0].cwd, project);
-  const latest = await sessions.recentUnarchived(project);
-  assert.deepEqual({file:latest.file, cwd:latest.cwd, id:latest.getSessionId()}, {file:history,cwd:project,id:'session-a'});
-  assert.equal((await sessions.load('session-a', project)).cwd, project);
-  assert.equal(await sessions.load('session-a', other), null);
+  const latest = await files.recent(project, []);
+  assert.deepEqual({file:latest.path, cwd:latest.cwd, id:latest.id}, {file:history,cwd:project,id:'session-a'});
+  const visit = cwd => application.runRequest({method:'GET', cwd, requested:'session-a'}, () => {
+    assert.equal(application.readRequestContext().cwd, project);
+  });
+  assert.equal(await visit(other), false);
+  assert.equal(await visit(project), true);
+  assert.equal(await visit(other), false);
 });

@@ -1,4 +1,5 @@
 html,body{height:100%}
+html[data-text-size="large"]{font-size:112.5%}
 body{
   --app-header-height:50px;
   position:fixed;inset:var(--app-top,0px) 0 auto;margin:0;display:flex;flex-direction:column;height:var(--app-height,100dvh);overflow:hidden;
@@ -155,6 +156,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .msg.assistant .body{--content-gap:var(--space-6);display:flex;flex-direction:column;gap:var(--content-gap);min-width:0;max-width:100%;padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-surface);font-size:var(--fs);line-height:var(--lh)}
 .msg.assistant .body > *{margin-block:0}
 .msg.assistant .part{display:flow-root}
+.msg.custom .part{white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.assistant .part:empty{display:none}
 .msg.assistant .part > :first-child{margin-top:0}
 .msg.assistant .part > :last-child{margin-bottom:0}

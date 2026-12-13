@@ -77,14 +77,15 @@ export function createMessageUsage({ totalEl, getTurn, isStreaming }) {
     btn.title = t('chat.copyMessage');
     btn.setAttribute('aria-label', t('chat.copy'));
     btn.innerHTML = COPY_ICON;
+    let copyTimer;
     btn.onclick = async e => {
       e.stopPropagation();
       const ok = await copyText(getText());
       btn.classList.toggle('done', ok);
       btn.innerHTML = ok ? DONE_ICON : COPY_ICON;
       btn.title = ok ? t('chat.copiedShort') : t('chat.copyFailed');
-      clearTimeout(btn._t);
-      btn._t = setTimeout(() => {
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
         btn.innerHTML = COPY_ICON;
         btn.classList.remove('done');
         btn.title = t('chat.copyMessage');

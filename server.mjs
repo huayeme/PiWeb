@@ -11,6 +11,7 @@ import { sameFilesystemPath } from './core/instance-paths.mjs';
 import { createLogger, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
+import { createPiResources } from './features/workspace/pi-resources.mjs';
 import { createAgentSessionService } from './core/agent-session-service.mjs';
 import { readJson } from './core/request-json.mjs';
 import { createRuntimeRegistry } from './core/runtime-registry.mjs';
@@ -24,6 +25,7 @@ import { canReopenSession, createSessionFiles } from './features/chat/session-fi
 import { createSessionDrafts } from './features/chat/session-drafts.mjs';
 import { createSessionIndex } from './features/chat/session-index.mjs';
 import { createSessionRegistry } from './features/chat/session-registry.mjs';
+import { createSessionService } from './features/chat/session-service.mjs';
 import { isManagedProvider } from './features/settings/custom-providers.mjs';
 import { createSettingsManager } from './features/settings/settings-manager.mjs';
 import { createSiteAccess } from './features/settings/site-access.mjs';
@@ -101,7 +103,7 @@ const broadcast = payload => sessionRegistry.broadcast(payload);
 const workspaces = createWorkspaceService({
   dirsFile: paths.directoriesFile,
   defaultWorkspace: paths.workspaceDir,
-  getPanelCwd: panel => sessionRegistry.readPanelContext(panel).cwd,
+  getPanelCwd: panel => sessionRegistry.application.readPanelContext(panel).cwd,
   onDirectoriesChanged: () => sessionIndex.remapWorkspaces(),
   readJson,
   json,
@@ -117,10 +119,6 @@ const sessionFiles = createSessionFiles({
   archive: sessionArchive,
   managers: SessionManager,
   directory: paths.sessionsDir,
-  defaultWorkspace: workspaces.defaultCwd(),
-  getAllowedDirs: workspaces.dirs,
-  preparingSessionIds:() => sessionRegistry.preparingSessionIds(),
-  getCurrentCwd: workspaces.defaultCwd,
 });
 
 const draftStore = createSessionDrafts({
@@ -131,11 +129,10 @@ const draftStore = createSessionDrafts({
 const settingsManager = createSettingsManager({
   piFile: paths.settingsFile,
   localFile: paths.localSettingsFile,
-  pendingFile: path.join(paths.configDir, 'pending-pi-settings.json'),
 });
 
 const agentSessions = createAgentSessionService({
-  pi, health, workspaces, paths, settings:settingsManager,
+  pi, health, workspaces, paths, settings:settingsManager, createPiResources,
   getRegistry:() => sessionRegistry,
   getModelRuntime:() => providerAuth.sessionRuntime(),
 });
@@ -176,10 +173,9 @@ sessionRegistry = createSessionRegistry({
     try { return await agentSessions.build(manager, cwd); }
     finally { finish?.(); }
   },
-  recentUnarchived: sessionFiles.recentUnarchived,
+  files: sessionFiles,
   getCurrentCwd: workspaces.defaultCwd,
-  loadSession: (...args) => sessionFiles.load(...args),
-  archivedSessions: isArchivedSession,
+  allowsWorkspace:workspaces.allows,
   managers: SessionManager,
   directory: paths.sessionsDir,
   attachmentDir: paths.uploadsDir,
@@ -192,23 +188,18 @@ sessionRegistry = createSessionRegistry({
   },
 });
 
-const sessionApi = createSessionApi({
-  sessionRegistry,
+const sessionService = createSessionService({
+  runtime:sessionRegistry.application,
   sessionIndex,
   sessionArchive,
   sessionStars,
-  recentUnarchived: sessionFiles.recentUnarchived,
-  SessionManager,
-  sessionsDir: paths.sessionsDir,
   workspaces,
-  readJson,
-  json,
-  broadcastWorkspace: (cwd, payload) => sessionRegistry.broadcastWorkspace(cwd, payload),
-  health,
+  moduleStatus:() => health.status().modules,
   serverEpoch,
   log,
   syncModels: providerAuth.syncModels,
 });
+const sessionApi = createSessionApi({service:sessionService, readJson, json});
 
 const serveStatic = createStaticFileHandler({
   dir: DIR, publicDir: path.join(DIR, 'public'),
@@ -217,6 +208,7 @@ const serveStatic = createStaticFileHandler({
 const independentRequest = await createIndependentRequestHandler({
   configDirectory: paths.configDir,
   voiceCacheDir: paths.voiceCacheDir,
+  readJson,
   json,
   health,
 });
@@ -247,7 +239,7 @@ const globalRequest = createGlobalRequestHandler({
   workspaces,
   providerAuth,
   sessionApi,
-  settingsGet: (_req, res) => json(res, { values:settingsManager.viewPreferences() }),
+  settings:settingsManager,
   panelOf,
 });
 
@@ -272,8 +264,6 @@ async function bootstrap() {
     sessionCookie: cookies.session,
     csrfCookie: cookies.csrf,
   });
-  try { settingsManager.migratePending(); }
-  catch (error) { health.recordTransient('settings', error); }
   const site = createSiteAccess({
     signet,
     readAppearance: independentRequest.readAppearance,
@@ -287,7 +277,7 @@ async function bootstrap() {
 
   const dispatch = createRequestDispatcher({
     independentRequest, globalRequest, updateRequest, beginWork: updates?.beginWork, site, serveStatic, cookies, serverLog, health, json,
-    paths, runtimeRegistry, startedAt, sessionApi, providerAuth, workspaces, sessionRegistry,
+    paths, runtimeRegistry, startedAt, sessionApi, sessionService, providerAuth,
   });
 
   const server = http.createServer((req, res) => {
@@ -299,7 +289,7 @@ async function bootstrap() {
   });
 
   server.on('error', error => {
-    if (error.code === 'EADDRINUSE') {
+    if ('code' in error && error.code === 'EADDRINUSE') {
       console.error(`[PiWeb] Port ${HOST}:${PORT} is already in use. Update "port" in ${instanceConfig.configPath} and try again.`);
       releaseInstanceLock();
       process.exit(1);
@@ -313,7 +303,8 @@ async function bootstrap() {
   runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
 
   server.listen(PORT, HOST, () => {
-    listeningPort = server.address().port;
+    const address = server.address();
+    if (address && typeof address !== 'string') listeningPort = address.port;
     idleSweep = setInterval(async () => {
       try { await sessionRegistry.sweepIdle(); }
       catch (error) { health.recordTransient('sessionRegistry', error); }
@@ -341,9 +332,9 @@ async function bootstrap() {
     clearInterval(uploadSweep);
     clearInterval(resourceSweep);
     try { await runtimeRegistry.shutdownAll(); } catch {}
-    try { signet.close?.(); } catch {}
+    try { if ('close' in signet && typeof signet.close === 'function') signet.close(); } catch {}
     try { server.closeIdleConnections?.(); } catch {}
-    await new Promise(resolve => server.close(() => resolve()));
+    await new Promise(resolve => server.close(() => resolve(undefined)));
     clearTimeout(forceExit);
     releaseInstanceLock();
     process.exit(code);
@@ -352,7 +343,7 @@ async function bootstrap() {
   process.once('SIGTERM', () => void shutdown(0));
   process.once('SIGINT', () => void shutdown(0));
   process.on('message', message => {
-    if (message && typeof message === 'object' && message.type === 'piweb:shutdown') {
+    if (message && typeof message === 'object' && 'type' in message && message.type === 'piweb:shutdown') {
       void shutdown(0);
     }
   });

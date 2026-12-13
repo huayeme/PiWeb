@@ -30,11 +30,12 @@ const clockLabel = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60
 export const PiVoiceInput = {
   create({input, request, session, browser = globalThis, ui = PiUI}) {
     const { document, navigator, MediaRecorder, AudioContext, OfflineAudioContext } = browser;
-    const voiceBtn = document.querySelector('#voice');
+    const voiceBtn = /** @type {HTMLButtonElement} */ (document.querySelector('#voice'));
     voiceBtn.setAttribute('aria-label', t('chat.voice'));
     voiceBtn.setAttribute('aria-haspopup', 'dialog');
     let active = null, view = null;
 
+    /** @param {string} text @param {{hint?:string, action?:()=>void, actionText?:string, timer?:boolean}} [options] */
     function show(text, {hint = '', action, actionText, timer = false} = {}) {
       if (!view) {
         const panel = ui.components.modal({title:t('voice.dialogTitle'), className:'voice-dialog', sheet:false, footer:true, onClose:cancel});
@@ -279,6 +280,7 @@ export const PiVoiceInput = {
 
     voiceBtn.onclick = async () => {
       if (active || session.archived()) return;
+      /** @type {{sessionId:string, controller:AbortController, stream?:MediaStream, recorder?:MediaRecorder}} */
       const job = active = {sessionId:session.id(), controller:new AbortController()};
       show(t('voice.starting'));
       try {

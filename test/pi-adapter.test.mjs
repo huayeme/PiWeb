@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { createPiAdapter } from '../core/pi-adapter.mjs';
-import { createSavedChat } from '../features/chat/new-chat.mjs';
 import { createSessionCommands } from '../features/chat/session-commands.mjs';
 
 test('Pi adapter preserves custom session storage and resolves model references', async t => {
@@ -15,13 +14,14 @@ test('Pi adapter preserves custom session storage and resolves model references'
   const manager = pi.SessionManager.create(dir, sessions);
   assert.equal(manager.getSessionDir(), sessions);
   assert.equal(manager.getCwd(), dir);
-  const saved = createSavedChat(pi.SessionManager, dir, sessions);
-  const source = saved.getSessionFile();
+  const source = manager.getSessionFile();
+  await mkdir(sessions, {recursive:true});
+  await writeFile(source, JSON.stringify(manager.getHeader()) + '\n', {flag:'wx', mode:0o600});
   const timestamp = Date.now();
   const message = {type:'message', id:'fixture-entry', parentId:null, timestamp:new Date(timestamp).toISOString(), message:{role:'user', content:'saved prompt', timestamp}};
   await appendFile(source, JSON.stringify(message) + '\n');
   const reopened = pi.SessionManager.open(source, sessions);
-  assert.equal(reopened.getSessionId(), saved.getSessionId());
+  assert.equal(reopened.getSessionId(), manager.getSessionId());
   const entry = reopened.appendCustomEntry('test', {value:'persisted'});
   const fork = reopened.createBranchedSession(entry);
   assert.notEqual(fork, source);

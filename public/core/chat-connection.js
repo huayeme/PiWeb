@@ -37,7 +37,8 @@ export const PiChatConnection = (() => {
       startSnapshot() { snapshotStarted = true; },
       dispose() {
         if (disposed) return;
-        disposed = true; clearTimer(timer); finish();
+        disposed = true; clearTimer(timer);
+        source.close?.(); finish();
         if (usesListenerApi) {
           source.removeEventListener?.('message', onMessage);
           source.removeEventListener?.('open', onOpen);

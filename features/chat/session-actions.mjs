@@ -27,11 +27,11 @@ export function createSessionActions({tasks, assertCurrent, sendFor, archived, d
     if (locked) throw failure(t('error.archivedReadOnlyUnarchive'), 403);
   }
 
-  function rename(record, name, {notify = true} = {}) {
+  function rename(record, name) {
     assertCurrent(record);
     record.session.setSessionName(sessionName(name));
     assertCurrent(record);
-    if (notify) sendFor(record, {kind:'session'});
+    sendFor(record, {kind:'session'});
   }
 
   async function configure(record, {kind, value, match = matchModel}) {

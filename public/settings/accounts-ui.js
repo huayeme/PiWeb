@@ -56,7 +56,8 @@ export const PiAccountsUI = {
       }
       if (version !== refreshVersion || !root.isConnected) return;
       const accounts = providers.filter(provider => provider.status.configured || provider.status.stored);
-      const focusProvider = root.contains(document.activeElement) ? document.activeElement.dataset.provider : null;
+      const active = document.activeElement;
+      const focusProvider = root.contains(active) ? active?.getAttribute('data-provider') : null;
       root.replaceChildren(...accounts.map(accountRow));
       if (!accounts.length) root.append(element('div', 'acc-empty ui-empty', t('acc.none')));
       if (focusProvider) {

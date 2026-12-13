@@ -8,9 +8,9 @@ const transcriptKinds = new Set([
 ]);
 
 export function createChatEvents({
-  panelBridge, view, historyView, appData, messages, composer, transport,
+  chatPanelId, view, historyView, appData, messages, composer, transport,
   reportModuleFault, setArchivedView, setStreaming, refreshSessions, refreshHistory,
-  applySelectedModel, loadModels, loadCommands, chatPaintHidden, handleAuth, switching,
+  applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyUsage, handleAuth, switching,
 }) {
   const reload = reason => historyView.load({reason}).catch(historyView.failed);
   let summaryTimer = null, summaryTargets = false;
@@ -59,9 +59,9 @@ export function createChatEvents({
       void refreshSessions(); void refreshHistory(); return;
     }
     if (kind === 'reset') {
-      if (panelId && panelId !== panelBridge.panelId) return;
-      if (historyView.started && !panelBridge.state.restoring && !switching() &&
-          (!sessionId || sessionId === view.id || panelId === panelBridge.panelId)) {
+      if (panelId && panelId !== chatPanelId) return;
+      if (historyView.started && !switching() &&
+          (!sessionId || sessionId === view.id || panelId === chatPanelId)) {
         appData.invalidate(['state', 'targets', 'commands']);
         void reload('server-reset');
       }
@@ -76,10 +76,6 @@ export function createChatEvents({
     if (!historyView.started && chatPaintHidden()) {
       if (summaryKinds.has(kind)) scheduleSummaryRefresh();
       if (kind === 'archive') { void refreshSessions(); void refreshHistory(); }
-      if (kind === 'done' || kind === 'error') {
-        const level = kind === 'done' ? 'done' : 'error';
-        panelBridge.notify('session-notice', {sessionId, level, text:t(level === 'done' ? 'notice.done' : 'notice.failed')});
-      }
       return;
     }
 
@@ -88,6 +84,7 @@ export function createChatEvents({
     if (disposition === 'foreign' && summaryKinds.has(kind)) scheduleSummaryRefresh();
     if (disposition !== 'accepted') return;
 
+    if (Object.hasOwn(event, 'thinkingLevel')) applyUsage?.(event);
     if (kind === 'archive') {
       appData.invalidate(['dirs']);
       if (event.archiveSessionId === view.id) {
@@ -98,6 +95,7 @@ export function createChatEvents({
       void refreshHistory();
     } else if (kind === 'model' || kind === 'thinking') {
       historyView.invalidateSnapshot();
+      scheduleSummaryRefresh();
       if (event.selectedModel) applySelectedModel(event.selectedModel, sessionId);
       appData.invalidate(['commands']);
       void loadCommands();
@@ -112,11 +110,9 @@ export function createChatEvents({
       composer.receiveUser(event.message);
       scheduleSummaryRefresh();
     } else if (kind === 'streaming') {
-      if (event.value) panelBridge.notify('notice-clear');
-      setStreaming(event.value);
+      setStreaming(event.value, event.runId);
       scheduleSummaryRefresh();
     } else if (kind === 'error') {
-      panelBridge.notify('notice', {level:'error', text:t('notice.failed')});
       messages.systemError(event.message);
     } else if (kind === 'done') {
       setStreaming(false);

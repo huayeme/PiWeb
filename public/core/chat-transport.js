@@ -1,6 +1,5 @@
 import { expectApiJson } from './api-json.js';
 import { PiApi } from './api-base.js';
-import { PiAppEvents } from './app-events.js';
 
 export const PiChatTransport = (() => {
   function create({panelId, selection, fetch: request = PiApi.fetch}) {
@@ -21,7 +20,12 @@ export const PiChatTransport = (() => {
       const data = await expectApiJson(response, {fallback:'file.readFailed'});
       return data;
     }
-    function events() { return PiAppEvents.connect(); }
+    function events() {
+      const params = new URLSearchParams({panel:panelId});
+      const {workspaceId} = selection();
+      if (workspaceId) params.set('workspace', workspaceId);
+      return PiApi.eventSource('/api/events?' + params);
+    }
     return Object.freeze({capabilities,request:send,mentions,events});
   }
   return {create};

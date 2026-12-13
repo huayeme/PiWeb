@@ -7,16 +7,32 @@ export function createGlobalRequestHandler({
   workspaces,
   providerAuth,
   sessionApi,
-  settingsGet,
+  settings,
   panelOf,
 }) {
+  async function defaultModel(req, res) {
+    const input = req.method === 'POST' ? await readJson(req) : null;
+    await providerAuth.syncModels();
+    const models = (await (await providerAuth.runtime()).getAvailable())
+      .map(({provider, id, name}) => ({provider, id, name}));
+    if (req.method === 'POST') {
+      const model = models.find(item => item.provider === input?.provider && item.id === input?.id);
+      if (!model) return json(res, {error:t('error.modelUnavailable')}, 400);
+      settings.saveDefault({defaultProvider:model.provider, defaultModel:model.id});
+      return json(res, {ok:true});
+    }
+    return json(res, {models, current:settings.defaultModel()});
+  }
+
   const routes = new Map([
     ['GET /api/auth', (_req, res) => providerAuth.authProviders(res)],
     ['POST /api/auth/login', (req, res) => providerAuth.authLogin(req, res)],
     ['POST /api/auth/logout', (req, res) => providerAuth.authLogout(req, res)],
     ['POST /api/auth/reply', (req, res) => providerAuth.authReply(req, res)],
     ['POST /api/auth/abort', (req, res) => providerAuth.authAbort(req, res)],
-    ['GET /api/settings', settingsGet],
+    ['GET /api/settings', (_req, res) => json(res, {values:settings.viewPreferences()})],
+    ['GET /api/settings/default-model', defaultModel],
+    ['POST /api/settings/default-model', defaultModel],
     ['GET /api/dirs', (req, res, url) => sessionApi.dirs(req, res, url)],
     ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
     ['POST /api/dirs/add', (req, res) => workspaces.addDir(req, res)],

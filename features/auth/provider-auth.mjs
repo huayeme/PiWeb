@@ -50,7 +50,7 @@ export function createProviderAuthService({
     registry.invalidate();
   }
 
-  async function refreshModelState({signal} = {}) {
+  async function refreshModelState({signal = undefined} = {}) {
     const rt = await runtime();
     try { await rt.refresh?.({allowNetwork:false, signal}); } catch {}
     getSessionRegistry().invalidate();

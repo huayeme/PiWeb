@@ -4,6 +4,22 @@ import { t } from '../../core/i18n.mjs';
 const workerFile = new URL('./voice-worker.mjs', import.meta.url);
 const crashed = () => new Error(t('voice.crashed'));
 
+/**
+ * @typedef {object} VoiceWorkerRequest
+ * @property {(text:string) => void} resolve
+ * @property {(error:Error) => void} reject
+ * @property {(percent:number) => void} onProgress
+ * @property {NodeJS.Timeout} timer
+ * @property {() => void} detachAbort
+ */
+
+/**
+ * @typedef {object} VoiceWorkerSlot
+ * @property {import('node:child_process').ChildProcess} child
+ * @property {VoiceWorkerRequest|null} [request]
+ * @property {NodeJS.Timeout} [idle]
+ */
+
 export function createVoiceWorker(directory, {
   launch = () => fork(workerFile, [directory], {
     execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced',
@@ -12,6 +28,7 @@ export function createVoiceWorker(directory, {
   deadlineMs = 6 * 60_000,
   log = console.error,
 } = {}) {
+  /** @type {VoiceWorkerSlot|null|undefined} */
   let worker;
 
   function retire(slot, error, kill = true) {
@@ -27,6 +44,7 @@ export function createVoiceWorker(directory, {
 
   function start() {
     const child = launch();
+    /** @type {VoiceWorkerSlot} */
     const slot = worker = { child };
     child.stderr?.setEncoding('utf8').on('data', chunk => log('[voice-worker]', chunk.trimEnd()));
     child.on('error', error => {
@@ -38,12 +56,15 @@ export function createVoiceWorker(directory, {
     child.on('message', message => {
       const request = worker === slot && slot.request;
       if (!request) return;
-      if (Number.isInteger(message?.percent) && message.percent >= 0 && message.percent < 100) {
-        request.onProgress(message.percent);
+      const response = message && typeof message === 'object' ? message : {};
+      const percent = 'percent' in response ? response.percent : undefined;
+      if (typeof percent === 'number' && Number.isInteger(percent) && percent >= 0 && percent < 100) {
+        request.onProgress(percent);
         return;
       }
-      if (typeof message?.text !== 'string') {
-        if (message?.error) log('[voice-worker]', message.error);
+      const text = 'text' in response ? response.text : undefined;
+      if (typeof text !== 'string') {
+        if ('error' in response && response.error) log('[voice-worker]', response.error);
         retire(slot, new Error(t('voice.transcribeFailed')));
         return;
       }
@@ -51,11 +72,12 @@ export function createVoiceWorker(directory, {
       request.detachAbort();
       slot.request = null;
       slot.idle = setTimeout(() => retire(slot), idleMs).unref();
-      request.resolve(message.text);
+      request.resolve(text);
     });
     return slot;
   }
 
+  /** @param {Buffer} audio @param {(percent:number)=>void} [onProgress] @param {AbortSignal} [signal] */
   function recognize(audio, onProgress = () => {}, signal) {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const slot = worker ?? start();

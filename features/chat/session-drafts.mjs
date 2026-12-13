@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import { createSyncJsonStore } from '../../core/json-store.mjs';
-import { readSessionIdentity, sessionIdentityType } from './session-identity.mjs';
 import { promptReceiptType } from './prompt-receipts.mjs';
 import { isSessionDraft } from './session-files.mjs';
 
@@ -24,13 +23,12 @@ export function createSessionDrafts({file, managers, directory, allowed, readPre
       return;
     }
     const preferences = readPreferences(manager);
-    const identity = readSessionIdentity(manager);
     const name = manager.getSessionName?.();
     const parentSession = manager.getHeader?.()?.parentSession;
     const receipts = manager.getEntries().filter(entry => entry.type === 'custom' && entry.customType === promptReceiptType)
       .map(entry => entry.data).slice(-20);
     const updatedAt = now();
-    const row = {cwd:manager.getCwd(), preferences, identity, name, parentSession, receipts};
+    const row = {cwd:manager.getCwd(), preferences, name, parentSession, receipts};
     const previous = all[id];
     if (previous) {
       const {updatedAt:lastSaved, ...details} = previous;
@@ -43,17 +41,31 @@ export function createSessionDrafts({file, managers, directory, allowed, readPre
     store.write(Object.fromEntries(available));
   }
 
-  function load(id, cwd) {
+  function find(id) {
     if (!validId(id)) return null;
     const row = store.read()[id];
-    if (!row || row.updatedAt <= now() - maxAge || (cwd !== undefined && cwd !== row.cwd) || !allowed().includes(row.cwd)) return null;
+    return row?.updatedAt > now() - maxAge && allowed().includes(row.cwd) ? row : null;
+  }
+
+  function load(id, cwd) {
+    const row = find(id);
+    if (!row || (cwd !== undefined && cwd !== row.cwd)) return null;
     const manager = managers.create(row.cwd, directory, {id, parentSession:row.parentSession});
     restorePreferences(manager, row.preferences ?? {});
     if (row.name) manager.appendSessionInfo(row.name);
-    if (row.identity && Object.keys(row.identity).length) manager.appendCustomEntry(sessionIdentityType, row.identity);
     if (Array.isArray(row.receipts)) for (const receipt of row.receipts) manager.appendCustomEntry(promptReceiptType, receipt);
     return {manager, cwd:row.cwd};
   }
 
-  return {load, save};
+  function list(cwd) {
+    const dirs = new Set(allowed());
+    const cutoff = now() - maxAge;
+    return Object.entries(store.read()).flatMap(([id, row]) => {
+      if (!validId(id) || !(row?.updatedAt > cutoff) || !dirs.has(row.cwd) || (cwd !== undefined && cwd !== row.cwd)) return [];
+      if (!row.name && !row.preferences?.model && !row.preferences?.thinking && !row.parentSession) return [];
+      return [{id, cwd:row.cwd, name:row.name, modified:new Date(row.updatedAt)}];
+    });
+  }
+
+  return {find, load, save, list};
 }

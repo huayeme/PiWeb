@@ -35,7 +35,7 @@ export function createSiteAccess({ signet, readAppearance = null, setupFile, rea
   async function setup(req, res) {
     if (req.method === 'GET') {
       if (complete) {
-        const hasModels = await Promise.resolve().then(runtime)
+        const hasModels = await Promise.resolve().then(() => runtime())
           .then(rt => rt.getAvailableSnapshot().length > 0).catch(() => false);
         return sendSiteJson(res, 200, { complete, hasModels });
       }

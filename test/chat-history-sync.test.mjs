@@ -12,13 +12,19 @@ const message = (role, ...content) => ({role, content, timestamp:Date.now()});
 function fixture() {
   const manager = SessionManager.inMemory();
   const sessionId = manager.getSessionId();
+  const managers = new Map([[sessionId, manager]]);
+  const agents = new Map();
   const registry = createSessionRegistry({
-    getCurrentCwd:() => manager.getCwd(), recentUnarchived:async() => manager,
-    archived, archivedSessions:archived, commandModels:{match:() => null},
+    getCurrentCwd:() => manager.getCwd(),
+    files:{
+      find:id => managers.has(id) ? {id, cwd:manager.getCwd()} : null,
+      open:({id}) => managers.get(id),
+    },
+    archived, commandModels:{match:() => null},
     stateQuery:{archived, sessionEntryToContextMessages},
     async buildSession(sessionManager) {
       let listener;
-      return {
+      const agent = {
         sessionManager, sessionId:sessionManager.getSessionId(), model:{id:'fixture'}, dispose(){},
         subscribe(fn) { listener = fn; return () => { listener = null; }; },
         emit(event) { listener(event); },
@@ -32,44 +38,52 @@ function fixture() {
           sessionManager.appendMessage(reply);
         },
       };
+      agents.set(agent.sessionId, agent);
+      return agent;
     },
   });
+  const sessions = registry.application;
   async function inPanel(panel, requested, handler, method = 'GET') {
-    const handled = await registry.runRequest({method, panel, requested}, async () => {
-      registry.bindRequestPanel();
+    const handled = await sessions.runRequest({method, panel, requested}, async () => {
+      sessions.bindRequestPanel();
       await handler();
     });
     assert.equal(handled, true);
   }
   async function connect(panel, id = sessionId) {
-    await registry.ensureDefaultSession();
     const events = [];
     const done = Promise.withResolvers();
     let initial;
     await inPanel(panel, id, async () => {
-      registry.subscribe({write(frame) {
+      sessions.subscribe({write(frame) {
         const event = JSON.parse(frame.slice('data: '.length));
         events.push(event);
         if (event.kind === 'done') done.resolve();
       }}, panel);
-      initial = await registry.readState({});
+      initial = await sessions.readState({});
     });
     return {events, done:done.promise, initial};
   }
-  return {manager, sessionId, registry, inPanel, connect};
+  function createUnrelated() {
+    const manager = SessionManager.inMemory();
+    const id = manager.getSessionId();
+    managers.set(id, manager);
+    return id;
+  }
+  return {manager, sessionId, sessions, agents, createUnrelated, inPanel, connect};
 }
 
 test('panels sharing a conversation receive the new turn and switch independently', async () => {
-  const {manager, sessionId, registry, inPanel, connect} = fixture();
+  const {manager, sessionId, sessions, createUnrelated, inPanel, connect} = fixture();
   manager.appendMessage(message('user', text('Question')));
   const oldAnswer = manager.appendMessage(message('assistant', text('Old answer')));
   const first = await connect('A');
   const second = await connect('B');
-  const unrelated = await registry.openLiveSession(SessionManager.inMemory(), manager.getCwd());
-  const third = await connect('C', unrelated.sessionId);
+  const unrelated = createUnrelated();
+  const third = await connect('C', unrelated);
   assert.equal(second.initial.messages.at(-1).entryId, oldAnswer);
 
-  await inPanel('A', sessionId, () => registry.promptRequest(async () => ({sessionId, message:'Follow-up'}), ack => {
+  await inPanel('A', sessionId, () => sessions.promptRequest(async () => ({sessionId, message:'Follow-up'}), ack => {
     assert.equal(ack.status, 'received');
     assert.equal(ack.ok, true);
   }), 'POST');
@@ -79,23 +93,23 @@ test('panels sharing a conversation receive the new turn and switch independentl
   }
   assert.ok(!third.events.some(e => e.kind === 'reset' || e.kind === 'user'));
   await inPanel('B', sessionId, async () => {
-    const {messages} = await registry.readState({});
+    const {messages} = await sessions.readState({});
     assert.deepEqual(messages.map(m => m.content[0].text), ['Question','Old answer','Follow-up','New answer']);
   });
 
   for (const {events} of [first, second, third]) events.length = 0;
-  await inPanel('A', sessionId, () => registry.switchSession(unrelated), 'POST');
+  await inPanel('A', sessionId, async () => assert.equal(await sessions.selectSession(unrelated, manager.getCwd()), true), 'POST');
   assert.equal(first.events[0].reason, 'panel-switch');
   assert.deepEqual(second.events, []);
   assert.deepEqual(third.events, []);
 });
 
 test('a reconnect snapshot includes completed tools even before their batch is saved', async () => {
-  const {manager, sessionId, registry, inPanel, connect} = fixture();
+  const {manager, sessionId, sessions, agents, inPanel, connect} = fixture();
   manager.appendMessage(message('user', text('Run two tools')));
   manager.appendMessage(message('assistant', ...['fast', 'slow'].map(id => ({type:'toolCall', id, name:'fixture', arguments:{}}))));
   const {events} = await connect('A');
-  const agent = registry.selected.session;
+  const agent = agents.get(sessionId);
   const content = [text('fast output'), {type:'image', data:'test', mimeType:'image/png'}];
   agent.emit({type:'agent_start'});
   agent.emit({type:'tool_execution_end', toolCallId:'fast', result:{content}, isError:true});
@@ -104,7 +118,7 @@ test('a reconnect snapshot includes completed tools even before their batch is s
   const version = sync.begin();
   assert.equal(sync.event(completion, {loading:true,currentSessionId:sessionId}), 'queued');
   await inPanel('A', sessionId, async () => {
-    const snapshot = await registry.readState({rounds:10});
+    const snapshot = await sessions.readState({rounds:10});
     assert.deepEqual(snapshot.toolResults, [{toolCallId:'fast', content, isError:true}]);
     sync.snapshot(version, snapshot, {});
     assert.equal(sync.event(sync.drain(version)[0], {loading:false,currentSessionId:sessionId}), 'duplicate');
@@ -113,11 +127,15 @@ test('a reconnect snapshot includes completed tools even before their batch is s
   const saved = manager.appendMessage({...message('toolResult', ...content), toolCallId:'fast', isError:true});
   const slow = manager.appendMessage({...message('toolResult', text('slow output')), toolCallId:'slow', isError:false});
   await inPanel('A', sessionId, async () => {
-    const {toolResults} = await registry.readState({rounds:10});
+    const {toolResults} = await sessions.readState({rounds:10});
     assert.deepEqual(toolResults.map(r => [r.toolCallId, r.entryId]), [['fast',saved], ['slow',slow]]);
   });
+  agent.emit({type:'tool_execution_end', toolCallId:'unfinished', result:{content}});
   agent.emit({type:'turn_end'});
-  assert.equal(registry.selected.liveToolResults.size, 0);
+  await inPanel('A', sessionId, async () => {
+    const {toolResults} = await sessions.readState({});
+    assert.deepEqual(toolResults.map(result => result.toolCallId), ['fast', 'slow']);
+  });
 });
 
 
@@ -158,4 +176,26 @@ test('an unchanged reconnect still invalidates and refreshes recent and archived
   await new Promise(setImmediate);
   assert.deepEqual(work, [['state', 'dirs'], 'recent', 'archive']);
   events.dispose();
+});
+
+test('only explicitly public extension content appears in live and restored transcripts', async () => {
+  const {manager, sessions, agents, connect, sessionId, inPanel} = fixture();
+  manager.appendMessage(message('user', text('Question')));
+  const {events} = await connect('A');
+  const emit = agents.get(sessionId).emit;
+  for (const display of [false, true]) {
+    const content = [text(display ? 'public result' : 'private result')];
+    manager.appendCustomMessageEntry('demo', content, display, {private:'details'});
+    emit({type:'message_end', message:{role:'custom', content, display, details:{private:'details'}}});
+  }
+  const visible = events.filter(e => e.event?.message?.role === 'custom');
+  assert.equal(visible.length, 1);
+  assert.deepEqual(visible[0].event.message.content, [text('public result')]);
+  assert.equal(visible[0].event.message.details, undefined);
+  await inPanel('A', sessionId, async () => {
+    const {messages} = await sessions.readState({rounds:1});
+    assert.deepEqual(messages.map(m => m.role), ['user', 'custom']);
+    assert.deepEqual(messages[1].content, visible[0].event.message.content);
+    assert.equal(messages[1].details, undefined);
+  });
 });

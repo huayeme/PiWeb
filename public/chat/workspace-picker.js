@@ -56,6 +56,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
       trust.replaceChildren(c.field(t(data.trusted ? 'resources.trusted' : 'resources.blocked'), {
         control:c.toolbar(...buttons),
       }).item);
+      if (data.inheritedOverrides) trust.append(ui.element('p', 'ui-note', t('workspace.legacyOverrides')));
     } catch (error) {
       if (dialog.open) trust.replaceChildren(ui.element('p', 'ui-error', error.message),
         c.button(t('common.retry'), {disabled:busy, onClick:loadTrust}));
@@ -174,7 +175,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
   const scheduleBrowse = () => {
     clearTimeout(browseTimer);
     if (!input.value.trim()) { clearBrowse(); return; }
-    browseTimer = setTimeout(() => { void loadBrowse(input.value); }, 100);
+    browseTimer = window.setTimeout(() => { void loadBrowse(input.value); }, 100);
   };
 
   function openTab(entry, retry = false) {

@@ -4,7 +4,7 @@ import { moduleFailure } from '../core/module-health.mjs';
 import { t } from '../core/i18n.mjs';
 
 
-export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, json, health }) {
+export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {
     const namespace = await health.load(module, here(specifier));
@@ -39,11 +39,16 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   };
 
   async function handle(req, res, url, site) {
-    if (url.pathname === '/api/appearance' || url.pathname === '/api/account') {
+    if (url.pathname === '/api/appearance') {
+      return use('appearance', res, async () => {
+        if (req.method === 'GET') return json(res, appearance.read());
+        if (req.method === 'POST') return json(res, appearance.update(await readJson(req)));
+        return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET, POST'});
+      });
+    }
+    if (url.pathname === '/api/account') {
       if (req.method !== 'GET') return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET'});
-      return url.pathname === '/api/account'
-        ? use('account', res, () => json(res, account.read()))
-        : use('appearance', res, () => json(res, appearance.read()));
+      return use('account', res, () => json(res, account.read()));
     }
     if (url.pathname === '/api/voice') {
       return use("voice", res, async () => {

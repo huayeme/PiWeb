@@ -30,7 +30,12 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     const messages = [...stream.querySelectorAll('.msg')];
     const index = messages.findIndex(element => element.offsetTop + element.offsetHeight > chat.scrollTop);
     const anchor = messages[index];
-    sessionStorage.setItem(scrollKey(session.id()), JSON.stringify({version:2,top:chat.scrollTop,bottom:stick,index,entryId:anchor?.dataset.entryId,offset:anchor ? chat.scrollTop-anchor.offsetTop : 0}));
+    try {
+      sessionStorage.setItem(scrollKey(session.id()), JSON.stringify({
+        version:2, top:chat.scrollTop, bottom:stick, index, entryId:anchor?.dataset.entryId,
+        offset:anchor ? chat.scrollTop-anchor.offsetTop : 0,
+      }));
+    } catch { /* Scroll restoration must never block switching conversations. */ }
   }
   chat.addEventListener("scroll", () => {
     if (restoringScroll || !chat.clientHeight || chatPaintHidden()) return;
@@ -43,7 +48,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   const scroll = () => { if (!restoringScroll && stick && !chatPaintHidden()) chat.scrollTop = chat.scrollHeight; };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = null; scroll(); }); };
 
-  async function loadState({reason} = {}) {
+  async function loadState({reason = undefined} = {}) {
     if (historySync.version) savePosition();
     const selection = viewActions.pendingSelection();
     if (selection) {
@@ -181,6 +186,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   }
   new ResizeObserver(scheduleHistoryFill).observe(chat);
   window.addEventListener('workbenchresize', scheduleHistoryFill);
+  /** @param {number} [rounds] */
   async function loadOlderHistory(rounds = PiChatRules.history.rounds) {
     if (olderLoading || loadingState || viewActions.pendingSelection() || !historyPaging?.hasMore) return;
     olderLoading = true; updateHistoryMore();
@@ -251,7 +257,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
         observer.disconnect();
         window.removeEventListener('workbenchresize', check);
         document.removeEventListener('visibilitychange', check);
-        resolve();
+        resolve(undefined);
       }
       observer.observe(chat);
       window.addEventListener('workbenchresize', check);

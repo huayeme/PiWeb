@@ -1,3 +1,4 @@
+import { PiChatRules } from '../../shared/chat-rules.js';
 import { readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
@@ -16,7 +17,7 @@ export function createComposerCommands({
 }) {
   const { escape: esc } = PiUI;
   const { place: placePanel, forget: forgetPanel } = panels;
-  const { status: setStatus, activity: setAIStatus, resize: resizeInput } = actions;
+  const { status: setStatus, activity: setAIStatus } = actions;
 
   let commands = [];
   let commandScope;
@@ -122,7 +123,7 @@ export function createComposerCommands({
     const rest = input.value.slice(q.len);
     input.value = '/' + cmd.name + rest;
     input.setSelectionRange(input.value.length, input.value.length);
-    resizeInput();
+    input.dispatchEvent(new Event('input', {bubbles:true}));
     close();
     input.focus();
   }
@@ -168,10 +169,13 @@ export function createComposerCommands({
 
   function route(text) {
     const matched = /^\/([^\s]+)/.exec(text);
-    if (!matched || commandScope !== dataScope() || isPathToken(matched[1])) return 'send';
-    const command = commands.find(c => c.name === matched[1]);
+    if (!matched || isPathToken(matched[1])) return 'send';
+    const name = matched[1];
+    if (PiChatRules.webCommands.includes(name)) return 'builtin';
+    const command = commandScope === dataScope() && commands.find(c => c.name === name);
     if (command?.source === 'extension') return 'server';
-    return command?.source === 'builtin' ? 'builtin' : 'send';
+    if (!command && PiChatRules.retiredCommands.includes(name)) return 'retired';
+    return 'send';
   }
 
   function handleKeydown(event) {

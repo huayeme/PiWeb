@@ -16,6 +16,7 @@ export function validateAudio(buffer) {
   }
 }
 
+/** @param {{cacheDir?:string}} [options] */
 export function createVoiceService({ cacheDir } = {}) {
   if (!cacheDir || typeof cacheDir !== 'string') {
     throw new Error('createVoiceService requires an explicit cacheDir');

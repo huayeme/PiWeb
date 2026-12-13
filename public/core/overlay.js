@@ -29,7 +29,7 @@ function syncOverlayBackground() {
   }
   if (top) {
     for (const node of document.body.children) {
-      if (node !== top && !node.inert) {
+      if (node instanceof HTMLElement && node !== top && !node.inert) {
         node.inert = true;
         isolated.add(node);
       }
@@ -54,7 +54,7 @@ export function restoreFocus(target, allowTemporaryTabIndex = false) {
 
 function closePopovers() {
   for (const node of document.querySelectorAll('[popover]:popover-open')) {
-    if (node.classList.contains('toast-host') || node.classList.contains('menu')) continue;
+    if (!(node instanceof HTMLElement) || node.classList.contains('toast-host') || node.classList.contains('menu')) continue;
     try { node.hidePopover(); } catch {}
   }
 }

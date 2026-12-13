@@ -3,22 +3,34 @@ import { formatUserError } from '../../shared/error-format.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
 import { PiUI } from '../core/ui-common.js';
 
-export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus}) {
+export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus, steerChanged, onChanged}) {
   const {addUser} = messages;
+  const current = item => item.sessionId === session.id() && item.workspaceId === session.workspaceId();
+  const forget = item => outbox.forget(item.id, item.sessionId, item.workspaceId);
+  const busy = () => outbox.busy(session.id(), session.workspaceId());
   const outbox = PiChatOutbox.create({
     request, storageKey,
     storageWarning:textSaved => setStatus('warning', t(textSaved ? 'msg.outboxImagesMemoryOnly' : 'msg.outboxMemoryOnly')),
     changed:item => {
+      if (item.steer) {
+        steerChanged(item);
+        if (item.state === 'handled' || item.state === 'failed') forget(item);
+        if (current(item)) onChanged();
+        return;
+      }
       if (!session.loading()) paintOutgoing(item);
       if (item.state === 'handled') {
-        outbox.forget(item.id, item.sessionId);
-        if (session.id() === item.sessionId && !session.loading()) messages.showEmpty();
+        forget(item);
+        if (current(item) && !session.loading()) messages.showEmpty();
       }
-      if (item.state === 'failed' && item.sessionId === session.id()) setAIStatus('error');
+      if (current(item)) {
+        if (item.state === 'failed') setAIStatus('error');
+        onChanged();
+      }
     },
   });
   function paintOutgoing(item) {
-    if (item.sessionId !== session.id()) return;
+    if (!current(item) || item.steer) return;
     if (item.state === 'handled') { item.el?.remove(); return; }
     if (!item.el?.isConnected) {
       stream.querySelector('.empty')?.remove();
@@ -37,23 +49,25 @@ export function createComposerDelivery({stream, messages, session, request, stor
     if (item.missingImages) status.append(' ', t('msg.outboxImagesMissing'));
     if (item.state === 'failed' && item.error) status.append(' · ', formatUserError(item.error));
     if (item.state === 'failed' && !item.missingImages) {
-      const retry = PiUI.components.button(t('common.retry'), {onClick:() => { if (!outbox.busy(session.id()) && !session.streaming()) void deliverOutgoing(item); }});
+      const retry = PiUI.components.button(t('common.retry'), {onClick:() => {
+        if (!busy() && !session.streaming()) void deliverOutgoing(item);
+      }});
       status.append(retry);
     }
     if (item.state === 'unknown' || item.state === 'failed') {
       status.append(PiUI.components.button(t('chat.remove'), {onClick:() => {
         item.el.remove();
-        outbox.forget(item.id, item.sessionId);
+        forget(item);
         if (!stream.querySelector('.msg')) messages.showEmpty();
       }}));
     }
   }
   function deliverOutgoing(item) {
-    if (session.archived() || session.loading() || session.switching() || item.sessionId !== session.id()) return;
+    if (session.archived() || session.loading() || session.switching() || !current(item)) return;
     return outbox.deliver(item);
   }
   function receiveDelivery(delivery, sessionId) {
-    outbox.receive(delivery, sessionId);
+    return outbox.receive(delivery, sessionId, session.workspaceId());
   }
 
   function reconcileOutgoing(snapshotMessages, deliveries = [], streaming = false) {
@@ -62,9 +76,11 @@ export function createComposerDelivery({stream, messages, session, request, stor
     const receipts = new Set(deliveries.map(delivery => delivery.requestId));
     for (const delivery of deliveries) receiveDelivery(delivery, sessionId);
     for (const item of outbox.values()) {
-      if (item.sessionId !== sessionId) continue;
-      if (ids.has(item.id) || item.state === 'accepted') outbox.forget(item.id, item.sessionId);
-      else {
+      if (!current(item)) continue;
+      if (ids.has(item.id) || (!item.steer && item.state === 'accepted')) {
+        if (item.steer) steerChanged({...item, state:'accepted'});
+        forget(item);
+      } else {
         if (!streaming && !receipts.has(item.id)) outbox.unknown(item);
         paintOutgoing(item);
       }
@@ -72,22 +88,28 @@ export function createComposerDelivery({stream, messages, session, request, stor
   }
 
   function receiveUser(message) {
-    const item = outbox.get(message.requestId, session.id());
+    const item = outbox.get(message.requestId, session.id(), session.workspaceId());
     const previous = item?.el;
+    if (item?.steer) steerChanged({...item, state:'accepted'});
     if (message.entryId && stream.querySelector(`.user[data-entry-id="${CSS.escape(message.entryId)}"]`)) {
       previous?.remove();
-      if (item) outbox.forget(item.id, item.sessionId);
+      if (item) { forget(item); onChanged(); }
       return;
     }
     stream.querySelector('.empty')?.remove();
     const row = addUser(message.content, message.images || [], message.timestamp, message.entryId);
     if (previous?.isConnected) previous.replaceWith(row);
-    if (item) outbox.forget(item.id, item.sessionId);
+    if (item) { forget(item); onChanged(); }
   }
 
   return {
-    busy:() => outbox.busy(session.id()),
-    track(item) { outbox.track(item); paintOutgoing(item); },
+    pending:workspaceId => [...outbox.values()].filter(item => !item.steer && item.workspaceId === workspaceId && item.state !== 'accepted')
+      .map(item => ({id:item.sessionId, workspaceId, title:item.text.slice(0,60), modified:item.timestamp, messageCount:0, draft:true})),
+    hasPendingSteer:({sessionId, workspaceId}) => [...outbox.values()].some(item => item.steer &&
+      item.sessionId === sessionId && item.workspaceId === workspaceId && ['sending', 'received', 'unknown'].includes(item.state)),
+    clear:() => outbox.clear(),
+    busy,
+    track(item, releaseDraft) { outbox.track(item, releaseDraft); paintOutgoing(item); },
     send:deliverOutgoing,
     reconcile:reconcileOutgoing,
     receiveDelivery,

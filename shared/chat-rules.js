@@ -5,6 +5,8 @@ export const PiChatRules = (() => {
       maxMiB:10,outputSide:128,outputMime:'image/png',
     });
   return Object.freeze({
+    webCommands:Object.freeze(['settings','model','thinking','copy','name','session','new','resume','reload']),
+    retiredCommands:Object.freeze(['tree','compact','export']),
     avatar,
     userAvatarPattern:new RegExp('^data:(?:'+avatar.formats.map(f=>escaped(f.mime)).join('|')+');base64,[A-Za-z0-9+/=]+$'),
     sessionNameLength: 200,

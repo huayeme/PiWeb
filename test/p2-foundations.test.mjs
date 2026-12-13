@@ -126,6 +126,7 @@ test('runtime registry aggregates subsystem metrics safely and runs all shutdown
 test('session registry evicts oldest idle reopenable sessions when exceeding maxLiveSessions', async () => {
   let clock = 1000;
   const disposed = [];
+  const evicted = Promise.withResolvers();
   const makeSession = id => ({
     sessionId: id,
     isIdle: true,
@@ -133,16 +134,17 @@ test('session registry evicts oldest idle reopenable sessions when exceeding max
     browserLastUsed: -Infinity,
     sessionManager: { getSessionId: () => id, getCwd: () => '/tmp', getSessionFile: () => `/tmp/${id}.jsonl` },
     subscribe: () => () => {},
-    dispose: () => disposed.push(id),
+    dispose: () => { disposed.push(id); evicted.resolve(); },
     closeIdleBrowser: async () => {},
   });
 
   const registry = createSessionRegistry({
     buildSession: async manager => makeSession(manager.getSessionId()),
-    recentUnarchived: async () => ({ getSessionId: () => 's1' }),
     getCurrentCwd: () => '/tmp',
-    loadSession: async () => null,
-    reopenSession: async () => null,
+    files:{
+      find:id => ({id, cwd:'/tmp'}),
+      open:({id, cwd}) => ({getSessionId:() => id, getCwd:() => cwd}),
+    },
     archived: async () => false,
     commandModels: { match: () => null },
     canReopen: () => true,
@@ -151,12 +153,14 @@ test('session registry evicts oldest idle reopenable sessions when exceeding max
     maxLiveSessions: 2,
   });
 
-  await registry.openLiveSession({ getSessionId: () => 's1' }, '/tmp');
+  const visit = id => registry.application.runRequest({method:'GET', cwd:'/tmp', requested:id}, () => {});
+  assert.equal(await visit('s1'), true);
   clock += 100;
-  await registry.openLiveSession({ getSessionId: () => 's2' }, '/tmp');
+  assert.equal(await visit('s2'), true);
   clock += 100;
-  await registry.openLiveSession({ getSessionId: () => 's3' }, '/tmp');
+  assert.equal(await visit('s3'), true);
   await registry.sweepIdle();
+  await evicted.promise;
 
   assert.deepEqual(disposed, ['s1']);
   assert.equal(registry.metrics().liveSessions, 2);
@@ -228,9 +232,9 @@ test('state stores cache reads and appearance always reads the configuration fil
 
   const appearance = createAppearanceStore(dir);
   await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({theme:'dark'}));
-  assert.deepEqual(appearance.read(), { theme: 'dark', style: 'bubble' });
+  assert.deepEqual(appearance.read(), { theme:'dark', style:'bubble', textSize:'standard', showVoice:true });
   await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({ theme: 'light', style: 'bare', sidebarCollapsed: true }));
-  assert.deepEqual(appearance.read(), { theme: 'light', style: 'bare' });
+  assert.deepEqual(appearance.read(), { theme:'light', style:'bare', textSize:'standard', showVoice:true });
 });
 
 test('assertSignetCompatibility passes for current node-signet and rejects outdated implementations', async () => {
@@ -268,33 +272,37 @@ test('bindRequestContext preserves AsyncLocalStorage fields for external EventEm
 
 test('new settings preserve the conversation and stop old extensions before rebuilding it', async () => {
   const events = [];
+  const agents = [];
   const manager = {getSessionId:() => 's1', getCwd:() => '/tmp', getSessionFile:() => '/tmp/s1.jsonl'};
   const registry = createSessionRegistry({
-    buildSession: async manager => ({
-      sessionId: manager.getSessionId(),
-      isIdle: true,
-      sessionManager: manager,
-      subscribe: () => () => events.push('unsubscribe'),
-      shutdownExtensions: async () => { events.push('shutdownExtensions'); },
-      dispose: () => { events.push('dispose'); },
-    }),
-    recentUnarchived: async () => manager,
+    async buildSession(manager) {
+      const agent = {
+        sessionId:manager.getSessionId(), isIdle:true, sessionManager:manager,
+        subscribe:() => () => events.push('unsubscribe'),
+        shutdownExtensions:async () => { events.push('shutdownExtensions'); },
+        dispose:() => { events.push('dispose'); },
+      };
+      agents.push(agent);
+      return agent;
+    },
     getCurrentCwd: () => '/tmp',
-    loadSession: async () => null,
+    files:{find:() => ({id:'s1', cwd:'/tmp'}), open:() => manager},
     archived: async () => false,
     commandModels: { match: () => null },
   });
 
-  const previous = await registry.openLiveSession(manager, '/tmp');
+  const sessions = registry.application;
+  const visit = () => sessions.runRequest({method:'GET', panel:'fixture', cwd:'/tmp', requested:'s1'}, sessions.bindRequestPanel);
+  assert.equal(await visit(), true);
+  const previous = agents.at(-1);
   registry.invalidate();
   assert.deepEqual(events, []);
-  assert.ok(registry.status('s1'));
-  assert.equal(await registry.runRequest({method:'GET', panel:'fixture', cwd:'/tmp', requested:'s1'},
-    () => registry.bindRequestPanel()), true);
-  const current = await registry.openLiveSession(manager, '/tmp');
+  assert.ok(sessions.status('s1'));
+  assert.equal(await visit(), true);
+  const current = agents.at(-1);
   assert.notEqual(current, previous);
   assert.equal(current.sessionManager, manager);
-  assert.equal(registry.currentSessionId('fixture'), 's1');
+  assert.equal(sessions.currentSessionId('fixture'), 's1');
   assert.deepEqual(events, ['unsubscribe', 'shutdownExtensions', 'dispose']);
 });
 

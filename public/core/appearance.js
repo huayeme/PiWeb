@@ -3,20 +3,37 @@ import { PiApi } from './api-base.js';
 
 function create() {
   const prefersDark = matchMedia('(prefers-color-scheme: dark)');
-  let theme = 'system';
+  let values = {theme:'system', style:'bubble', textSize:'standard', showVoice:true};
+
   function apply() {
+    const {theme, style, textSize, showVoice} = values;
+    const root = document.documentElement;
     const dark = theme === 'system' ? prefersDark.matches : theme === 'dark';
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.dataset.style = style;
+    root.dataset.textSize = textSize;
+    document.getElementById('voice').hidden = !showVoice;
+    window.dispatchEvent(new Event('workbenchresize'));
   }
+
+  async function sync(options) {
+    const result = await PiApi.fetch('/api/appearance', options);
+    values = await expectApiJson(result, {fallback:'appearance.unavailable'});
+    apply();
+    return values;
+  }
+
   apply();
   prefersDark.addEventListener('change', apply);
-  PiApi.fetch('/api/appearance', { cache:'no-store' })
-    .then(response => expectApiJson(response, {fallback:'appearance.unavailable'}))
-    .then(saved => {
-      theme = saved.theme;
-      document.documentElement.dataset.style = saved.style;
-      apply();
-    }).catch(() => {});
+  let queue = sync({cache:'no-store'}).catch(() => values);
+  function save(patch) {
+    const write = queue.then(() => sync({
+      method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(patch),
+    }));
+    queue = write.catch(() => values);
+    return write;
+  }
+  return Object.freeze({ready:() => queue, save});
 }
 
-export const PiAppearance = { create };
+export const PiAppearance = {create};

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { createPiResourceAdapter } from './pi-resource-adapter.mjs';
 import { createModuleHealth } from './module-health.mjs';
 import { t } from './i18n.mjs';
+import { canSteer, removeSteering, steer } from './pi-steering.mjs';
 
 const requireSdk = createRequire(import.meta.url);
 const packageName = '@earendil-works/pi-coding-agent';
@@ -12,11 +13,16 @@ const draftThinking = new WeakMap();
 const commandPrompts = new WeakMap();
 function selectedModel(manager) {
   const count = manager.getEntryCount?.();
+  const leaf = manager.getLeafId();
   const cached = selectedModels.get(manager);
-  if (cached && count !== undefined && cached.count === count) return cached.selection;
-  const explicit = manager.getEntries().findLast(entry => entry.type === 'custom' && entry.customType === explicitModelEntry);
-  const selection = explicit?.data ?? null;
-  selectedModels.set(manager, {count, selection});
+  if (cached && count !== undefined && cached.count === count && cached.leaf === leaf) return cached.selection;
+  const branch = manager.getBranch();
+  const index = branch.findLastIndex(entry => entry.type === 'custom' && entry.customType === explicitModelEntry);
+  let selection = branch[index]?.data ?? null;
+  // A later native change (for example, from an extension) supersedes a Web pin.
+  if (selection && branch.slice(index + 1).some(entry => entry.type === 'model_change' &&
+      (entry.provider !== selection.provider || entry.modelId !== selection.id))) selection = null;
+  selectedModels.set(manager, {count, leaf, selection});
   return selection;
 }
 
@@ -96,7 +102,7 @@ const sessions = createPort(instance => ({
     'abort', 'setSessionName',
   ], [
     'dispose', 'abortCompaction',
-    'getAvailableThinkingLevels', 'getLastAssistantText', 'getSessionStats',
+    'getAvailableThinkingLevels', 'getLastAssistantText', 'getSessionStats', 'getContextUsage',
   ]),
   subscribe(listener) {
     return instance.subscribe(event => {
@@ -122,6 +128,9 @@ const sessions = createPort(instance => ({
   get unavailableModel() { return unavailableModel(instance); },
   get thinkingLevel() { return instance.thinkingLevel; },
   get isIdle() { return instance.isIdle; },
+  get canSteer() { return !!canSteer(instance); },
+  steer: (text, options) => steer(instance, text, options),
+  removeSteering: owned => removeSteering(instance, owned),
   async setModel(model, options) {
     await instance.setModel(model, options);
     if (draftThinking.has(instance.sessionManager)) draftThinking.set(instance.sessionManager, instance.thinkingLevel);
@@ -240,7 +249,7 @@ export function createPiAdapter(health = createModuleHealth()) {
     async findExactModelReferenceMatch(query, models) {
       modelResolver ??= (async () => {
         try {
-          const mod = await import(new URL('core/model-resolver.js', sdkEntry()));
+          const mod = await import(new URL('core/model-resolver.js', sdkEntry()).href);
           if (typeof mod.findExactModelReferenceMatch !== 'function') throw new Error('Missing Pi model resolver');
           return mod.findExactModelReferenceMatch;
         } catch (error) {

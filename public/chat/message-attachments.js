@@ -5,7 +5,7 @@ export function attachmentStrip(list, onRemove, {content = (_item, _cell, render
   const box = document.createElement('div');
   box.className = 'atts';
   for (const im of list) {
-    const cell = document.createElement('div');
+    const cell = /** @type {HTMLDivElement & {quoteImage?: typeof im}} */ (document.createElement('div'));
     cell.className = 'att';
     content(im, cell, () => {
       cell.quoteImage = im;

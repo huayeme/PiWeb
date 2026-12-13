@@ -17,6 +17,8 @@ export function createMessageSteps({
   const { icons: ICON, escape: esc } = PiUI;
   const showThinking = () => document.documentElement.dataset.showThinking !== 'false';
   const expandTools = () => document.documentElement.dataset.toolPanelDefault === 'expanded';
+  const toggledSteps = new WeakSet();
+  const forcedGroups = new WeakSet();
 
   const brief = (_name, args) => {
     const a = args || {};
@@ -32,7 +34,7 @@ export function createMessageSteps({
     group.dataset.mode = 'empty';
     group.hidden = true;
     group.innerHTML = `<summary class="step-group-summary"><span class="step-group-label"><span class="step-running-dot" aria-hidden="true"></span><span class="step-group-status"></span><span class="step-group-sep" aria-hidden="true" hidden> · </span><span class="step-group-errors" hidden><span class="step-error-dot" aria-hidden="true"></span><span class="step-error-text"></span></span></span><span class="step-group-chevron" aria-hidden="true">${ICON.chevronDown}</span></summary><div class="step-group-items"></div>`;
-    group.querySelector('.step-group-summary').addEventListener('click', () => { group._userToggled = true; });
+    group.querySelector('.step-group-summary').addEventListener('click', () => { toggledSteps.add(group); });
     b.body.appendChild(group);
     b.stepGroup = group;
     return group;
@@ -55,7 +57,7 @@ export function createMessageSteps({
     } else {
       const wasGroup = group.dataset.mode === 'group';
       group.dataset.mode = 'group';
-      if (!wasGroup && !group._userToggled && !group._forceOpen) group.open = expandTools();
+      if (!wasGroup && !toggledSteps.has(group) && !forcedGroups.has(group)) group.open = expandTools();
     }
     group.dataset.running = running ? 'true' : 'false';
     const statusEl = group.querySelector(':scope > .step-group-summary .step-group-status');
@@ -96,9 +98,9 @@ export function createMessageSteps({
     const expanded = expandTools();
     for (const group of stream.querySelectorAll('details.step-group')) {
       syncStepGroup(group);
-      if (group.dataset.mode === 'group' && !group._userToggled && !group._forceOpen) group.open = expanded;
+      if (group.dataset.mode === 'group' && !toggledSteps.has(group) && !forcedGroups.has(group)) group.open = expanded;
       for (const item of group.querySelectorAll(':scope > .step-group-items > details.tool-call')) {
-        if (!item._userToggled && item.dataset.toolName !== 'image') item.open = expanded;
+        if (!toggledSteps.has(item) && item.dataset.toolName !== 'image') item.open = expanded;
       }
     }
   }
@@ -129,7 +131,7 @@ export function createMessageSteps({
     el.dataset.stepStatus = isStreaming() ? 'running' : 'done';
     el.innerHTML = `<summary><span class="step-item-chevron" aria-hidden="true">${ICON.chevronRight}</span><span class="badge">${esc(call.name)}</span><span class="brief">${esc(brief(call.name, call.arguments))}</span></summary>
       <pre><code>${esc(JSON.stringify(call.arguments, null, 2))}</code></pre>`;
-    el.querySelector('summary').addEventListener('click', () => { el._userToggled = true; });
+    el.querySelector('summary').addEventListener('click', () => { toggledSteps.add(el); });
     group.querySelector(':scope > .step-group-items').appendChild(el);
     syncStepGroup(group);
     b.el.hidden = false;
@@ -177,7 +179,7 @@ export function createMessageSteps({
       if (el.dataset.toolName === 'image') {
         el.open = true;
         const group = el.closest('details.step-group');
-        if (group) { group._forceOpen = true; group.open = true; }
+        if (group) { forcedGroups.add(group); group.open = true; }
       }
     }
     syncStepGroup(el.closest('details.step-group'));
