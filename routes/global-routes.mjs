@@ -39,7 +39,8 @@ export function createGlobalRequestHandler({
   async function systemPrompt(req, res, url) {
     const cwd = workspaces.workspaceForRequest(url, panelOf(req));
     const snapshot = req.method === 'GET' ? systemPrompts.read() : systemPrompts.save(await readJson(req));
-    return json(res, {...snapshot, sources:piResources.promptSources(cwd)});
+    const {readParentAgents} = projectPreferences(cwd);
+    return json(res, {...snapshot, workspaceDirectory:cwd, readParentAgents, sources:piResources.promptSources(cwd)});
   }
 
   async function defaultModel(req, res) {

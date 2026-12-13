@@ -1,5 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
+import { advancedGroups } from './settings-presentation.js';
 
 const route = '/api/settings/advanced';
 const scopes = ['all', 'model', 'conversation', 'network', 'resources', 'view'];
@@ -7,9 +8,25 @@ const groupLabel = group => t('settings.advanced.group.' + group);
 const optionLabel = value => t('settings.advanced.option.' + String(value));
 const validSnapshot = value => Array.isArray(value.fields) && !!value.values && !!value.resetValues && !!value.resetGroups;
 
-function display(value, type) {
+const lineFields = new Map([
+  ['modelThinkingLevels', value => value],
+  ['thinkingBudgets', value => {
+    const number = Number(value);
+    if (!Number.isSafeInteger(number) || number < 0) throw new Error();
+    return number;
+  }],
+  ['compaction.modelOverrides', value => JSON.parse(value)],
+]);
+
+function display(value, {key, type}) {
   if (value === null || value === undefined) return '';
-  if (type === 'json') return JSON.stringify(value, null, 2);
+  if (type === 'json') {
+    if (lineFields.has(key) && typeof value === 'object' && !Array.isArray(value)) {
+      return Object.entries(value).map(([name, setting]) => name + '=' +
+        (typeof setting === 'string' ? setting : JSON.stringify(setting))).join('\n');
+    }
+    return JSON.stringify(value, null, 2);
+  }
   if (type === 'list') return Array.isArray(value) && value.every(entry => typeof entry === 'string') ? value.join('\n') : '';
   return String(value);
 }
@@ -25,95 +42,132 @@ function parse(spec, value) {
       if (!Number.isSafeInteger(count) || count < 0 || count > spec.max) throw new Error();
       return count;
     }
-    case 'json': return JSON.parse(value);
+    case 'json': {
+      const parseLine = lineFields.get(spec.key);
+      if (!parseLine || value.trimStart().startsWith('{')) return JSON.parse(value);
+      const pairs = value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+        const separator = line.indexOf('=');
+        const name = line.slice(0, separator).trim();
+        const setting = line.slice(separator + 1).trim();
+        if (separator < 1 || !name || !setting) throw new Error();
+        return [name, parseLine(setting)];
+      });
+      return Object.fromEntries(pairs);
+    }
     case 'list': return value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     default: return value;
   }
 }
 
-export function createAdvancedSettings({ui, request, queuePreference, onReset}) {
+export function createAdvancedSettings({ui, request, queuePreference, onReset, sections, foot, onLayoutChange}) {
   const c = ui.components;
-  const section = c.section(t('settings.advanced.title'));
-  section.classList.add('advanced-settings');
-  const search = c.searchField({
-    label:t('settings.advanced.search'), placeholder:t('settings.advanced.search'), onChange:filter,
-  });
   const form = ui.element('form', 'advanced-settings-form');
-  const groups = ui.element('div', 'advanced-settings-groups');
-  const empty = ui.element('p', 'set-note', t('settings.advanced.noMatch'));
-  empty.hidden = true;
-  const feedback = ui.element('p', 'set-desc');
-  feedback.setAttribute('role', 'status');
-  const pending = ui.element('p', 'set-note');
+  form.id = 'system-advanced-settings';
+  const pending = ui.element('p', 'set-note settings-advanced-pending');
   pending.setAttribute('role', 'status');
   const discard = c.button(t('settings.discardConflicts'), { onClick:() => void discardConflicts() });
   discard.hidden = true;
-  const failure = ui.element('p', 'set-err');
+  const failure = ui.element('p', 'foot-note ui-error');
   failure.setAttribute('role', 'alert');
   const reload = c.button(t('settings.advanced.reload'), {onClick:() => void load(true)});
   reload.hidden = true;
-  const save = c.button(t('settings.advanced.save'), {kind:'primary', disabled:true, type:'submit'});
-  const note = ui.element('p', 'set-note', t('settings.advanced.applies'));
-  const resetSection = c.section(t('settings.advanced.reset'));
+  const save = c.button(t('common.save'), {kind:'primary', disabled:true, type:'submit'});
+  save.setAttribute('form', form.id);
   const scope = c.select({label:t('settings.advanced.resetScope'),
     options:scopes.map(value => ({value, text:groupLabel(value)}))});
   const reset = c.button(t('settings.advanced.reset'), {kind:'danger', onClick:() => void restore()});
-  reset.dataset.settingLabel = t('settings.advanced.reset');
-  resetSection.append(ui.element('p', 'set-note', t('settings.advanced.resetNote')), c.toolbar(scope, reset));
+  const {item:resetRow} = c.field(t('settings.resetScope'), {inline:true, control:c.toolbar(scope, reset)});
+  resetRow.classList.add('settings-inline-row');
+  const resetStatus = ui.element('p', 'set-desc settings-reset-status');
+  resetStatus.setAttribute('role', 'status');
+  const resetList = ui.element('ul', 'settings-reset-list');
+  resetRow.append(ui.element('p', 'set-desc', t('settings.advanced.resetNote')), resetStatus, resetList, pending, discard);
+  sections.get('reset').rows.append(resetRow);
   ui.enhanceSelect(scope);
-  resetSection.hidden = true;
-  const actions = c.toolbar(reload, save);
-  actions.classList.add('ui-actions-end');
-  form.append(search.root, groups, empty, failure, feedback, actions);
-  section.append(note, pending, discard, form, resetSection);
+  scope.addEventListener('change', sync);
+  foot.append(form, failure, reload, save);
 
-  let snapshot, loading = false, saving = false, confirming = false;
+  let snapshot, reading, saving = false, confirming = false;
   let conflicts = [];
   const entries = new Map();
-  const dirty = () => [...entries.values()].some(entry => entry.input.value !== entry.start || entry.clear);
+  const changed = entry => entry.input.value !== entry.start || entry.clear;
+  const dirty = () => [...entries.values()].some(changed);
 
-  function filter() {
-    const query = search.input.value.trim().toLocaleLowerCase();
-    for (const entry of entries.values()) entry.item.hidden = !entry.match.includes(query);
-    for (const group of groups.children) group.toggleAttribute('hidden', !group.querySelector('.set-item:not([hidden])'));
-    empty.hidden = !snapshot || ![...entries.values()].every(entry => entry.item.hidden);
+  function resetTargets() {
+    const keys = snapshot?.resetGroups[scope.value] ?? [];
+    return keys.filter(key => {
+      const entry = entries.get(key);
+      return snapshot.resetValues[key] != null || (entry && changed(entry));
+    });
+  }
+
+  function updateResetList(affected) {
+    resetStatus.textContent = t(affected.length ? 'settings.resetAffected' : 'settings.resetNone', {n:affected.length});
+    resetList.replaceChildren(...affected.map(key => {
+      const label = 'settings.' + key + '.label';
+      const value = t(label);
+      return ui.element('li', '', value === label ? key : value);
+    }));
+    resetList.hidden = !affected.length;
   }
 
   function sync() {
-    const busy = loading || saving || confirming;
-    save.disabled = busy || !dirty();
+    const busy = !!reading || saving || confirming;
+    const changes = [...entries.values()].filter(changed).length;
+    save.disabled = busy || !changes;
+    save.hidden = !changes;
+    save.textContent = saving && changes ? t('settings.saving') : changes ? t('settings.saveCount', {n:changes}) : t('common.save');
+    foot.hidden = !changes && !failure.textContent && reload.hidden;
+    failure.hidden = !failure.textContent;
     reload.disabled = busy;
     discard.disabled = busy;
-    reset.disabled = scope.disabled = busy || !snapshot;
+    const targets = resetTargets();
+    scope.disabled = busy || !snapshot;
+    reset.disabled = scope.disabled || !targets.length;
+    updateResetList(targets);
     for (const entry of entries.values()) {
       entry.input.disabled = busy;
-      if (entry.clearButton) entry.clearButton.disabled = busy || entry.clear;
+      if (entry.stepped) for (const control of entry.stepped.querySelectorAll('button,input')) control.toggleAttribute('disabled', busy);
+      entry.segment?.setDisabled(busy);
+      if (entry.toggle) entry.toggle.disabled = busy;
+      if (entry.clearButton) {
+        entry.clearButton.hidden = !entry.explicit && !entry.input.value;
+        entry.clearButton.disabled = busy || entry.clear;
+      }
     }
-    ui.syncSelects(section);
+    for (const {rows} of sections.values()) ui.syncSelects(rows);
   }
 
   function render(value) {
     snapshot = value;
     showPending(value.pending);
+    for (const {item} of entries.values()) item.remove();
     entries.clear();
-    groups.replaceChildren();
-    for (const group of scopes.slice(1, -1)) {
-      const block = c.section(groupLabel(group));
-      const rows = c.group();
-      for (const spec of value.fields.filter(field => field.group === group)) {
-        const key = spec.key, label = t('settings.' + key + '.label');
+    const fields = new Map(value.fields.map(spec => [spec.key, spec]));
+    for (const [group, keys] of Object.entries(advancedGroups)) {
+      const {rows} = sections.get(group);
+      for (const key of keys) {
+        const spec = fields.get(key);
+        if (!spec) continue;
+        const label = t('settings.' + key + '.label');
         const hintKey = 'settings.' + key + '.hint';
         const hint = t(hintKey);
         const choices = spec.type === 'select' ? spec.options : spec.type === 'switch' ? [true, false] : null;
+        const labelOption = option => {
+          const keyForOption = `settings.${key}.labels.${option}`;
+          const localized = t(keyForOption);
+          return localized === keyForOption ? optionLabel(option) : localized;
+        };
         const raw = value.values[key];
         const multiline = ['json', 'list'].includes(spec.type);
         const defaultLabel = spec.default === undefined ? t('resources.inherit') :
-          t('settings.advanced.inherited', {value:choices ? optionLabel(spec.default) : spec.default});
+          t('settings.advanced.inherited', {value:choices ? labelOption(spec.default) : spec.default});
         const input = choices ? c.select({label, options:[
           {value:'', text:defaultLabel},
-          ...choices.map(option => ({value:String(option), text:optionLabel(option)})),
+          ...choices.map(option => ({value:String(option), text:labelOption(option)})),
         ]}) : c.input({label, multiline,
           placeholder:spec.type === 'timeout' ? t('settings.advanced.timeoutInput') : defaultLabel});
+        input.setAttribute('form', form.id);
         if (input instanceof HTMLTextAreaElement) {
           input.rows = spec.type === 'json' ? 4 : 3;
           input.spellcheck = false;
@@ -121,56 +175,99 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset}) 
         if (input instanceof HTMLInputElement && spec.type === 'number') {
           input.inputMode = 'numeric';
         }
-        input.value = raw?.invalidParent ? '' : display(raw, spec.type);
+        input.value = raw?.invalidParent ? '' : display(raw, spec);
         const malformed = raw?.invalidParent || (raw !== null && (choices ? !choices.includes(raw) :
           spec.type === 'list' ? !Array.isArray(raw) || raw.some(entry => typeof entry !== 'string') :
           spec.type === 'number' ? typeof raw !== 'number' :
           spec.type === 'timeout' ? typeof raw !== 'number' && raw !== 'disabled' : false));
-        const description = hint === hintKey ? '' : hint;
-        const {item} = c.field(label, {control:input, inline:!!choices, description});
+        const descKey = 'settings.' + key + '.desc';
+        const oldDescription = t(descKey);
+        const description = oldDescription !== descKey ? oldDescription : hint === hintKey ? '' : hint;
         const exampleKey = 'settings.' + key + '.example';
-        const example = t(exampleKey);
-        if (example !== exampleKey) item.dataset.settingExample = example;
+        const example = t(exampleKey) === exampleKey ? '' : t(exampleKey);
+        const useSegment = spec.type === 'select' && choices.length <= 3 && choices.every(choice => labelOption(choice).length <= 12);
+        const segment = useSegment ? c.segmented({label,
+          options:choices.map(choice => ({value:String(choice), text:labelOption(choice)})),
+          value:input.value || String(spec.default), onChange:next => {
+            input.value = next;
+            input.dispatchEvent(new Event('input'));
+          },
+        }) : null;
+        const toggle = spec.type === 'switch' ? c.toggle({label, checked:(raw ?? spec.default) === true,
+          onChange:checked => {
+            input.value = String(checked);
+            input.dispatchEvent(new Event('input'));
+          },
+        }) : null;
+        const stepped = spec.type === 'number' ? c.stepper({label, value:raw ?? spec.default, min:0, max:spec.max,
+          step:key.endsWith('Tokens') ? 1024 : 1, fallback:spec.default,
+        }) : null;
+        const numberInput = stepped?.querySelector('input');
+        if (numberInput) {
+          numberInput.setAttribute('form', form.id);
+          numberInput.placeholder = t('ui.notSet');
+          stepped.addEventListener('input', () => {
+            input.value = numberInput.value;
+            input.dispatchEvent(new Event('input'));
+          });
+        }
+        const editable = input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement;
+        const multilineGuide = editable && !stepped && spec.type !== 'timeout' && (description || example);
+        if (multilineGuide) input.placeholder = '';
+        const control = segment || toggle || stepped || (multilineGuide
+          ? c.guidedField(input, {id:'setting-' + key + '-hint', hint:description, example, control:input}) : input);
+        const inline = !!choices || !!stepped || spec.type === 'timeout';
+        const {item, head, label:labelNode, control:controls} = c.field(label, {control, inline});
+        if (inline) item.classList.add('settings-inline-row');
+        const copy = ui.element('div', 'settings-row-copy');
+        copy.append(labelNode, ui.element('div', 'set-note', t(key === 'cacheWarming' ? 'settings.scope.piGlobal' : 'settings.scope.pi') + ' · ' + t('settings.apply.pi')));
+        if (!multilineGuide && description) copy.append(ui.element('div', 'set-desc', description));
+        head.prepend(copy);
+        item.dataset.settingDescription = description;
+        if (key === 'extensions') item.dataset.settingAliases = t('settings.extensions.pathAlias');
+        if (example) item.dataset.settingExample = example;
         item.dataset.settingKey = key;
         item.dataset.settingSearchable = '';
-        const entry = {spec, input, item, start:input.value, clear:false, clearButton:null,
-          match:`${label} ${key} ${description} ${item.dataset.settingExample || ''} ${groupLabel(group)}`.toLocaleLowerCase()};
+        const entry = {spec, input, item, start:input.value, explicit:raw !== null && raw !== undefined, clear:false, clearButton:null, segment, toggle, stepped, numberInput};
         entries.set(key, entry);
-        if (choices) ui.enhanceSelect(input);
+        if (choices && !segment && !toggle && input instanceof HTMLSelectElement) ui.enhanceSelect(input);
         if (malformed) item.append(ui.element('p', 'set-err', t('settings.advanced.malformed')));
         if (Object.hasOwn(value.projectValues ?? {}, key)) {
           const effective = value.projectValues[key];
-          const shown = choices?.includes(effective) ? optionLabel(effective)
+          const shown = choices?.includes(effective) ? labelOption(effective)
             : typeof effective === 'object' ? JSON.stringify(effective) : String(effective);
           item.append(ui.element('p', 'set-desc', t('settings.advanced.projectValue', {value:shown})));
         }
-        if (raw !== null && (!choices || malformed)) {
+        if ((raw !== null || segment || toggle) && (!choices || malformed || segment || toggle)) {
           entry.clearButton = c.button(t('resources.inherit'), {onClick:() => {
             input.value = '';
+            segment?.setValue(String(spec.default));
+            toggle?.setChecked(spec.default === true);
+            if (numberInput) numberInput.value = String(spec.default ?? '');
             entry.clear = true;
             sync();
           }});
-          item.append(c.toolbar(entry.clearButton));
+          entry.clearButton.classList.add('settings-inherit');
+          if (inline) controls.append(entry.clearButton);
+          else item.append(entry.clearButton);
         }
         input.oninput = input.onchange = () => {
           entry.clear = false;
           input.removeAttribute('aria-invalid');
+          numberInput?.removeAttribute('aria-invalid');
           sync();
         };
         rows.append(item);
       }
-      block.append(rows);
-      groups.append(block);
     }
-    resetSection.hidden = false;
-    filter();
+    onLayoutChange();
   }
 
   function showPending(state) {
     conflicts = state?.conflicts ?? [];
     discard.hidden = !conflicts.length;
-    pending.textContent = !state?.keys?.length ? '' : state.conflicts.length
-      ? t('settings.pendingConflict', {keys:state.conflicts.join(', ')})
+    pending.textContent = !state?.keys?.length ? '' : conflicts.length
+      ? t('settings.pendingConflict', {keys:conflicts.join(', ')})
       : t(state.failed ? 'settings.pendingFailed' : 'settings.pending');
   }
 
@@ -188,31 +285,30 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset}) 
   }
 
   async function load(force = false) {
-    if (loading || saving || confirming || (snapshot && !force)) return;
+    if (reading) return reading;
+    if (saving || confirming || (snapshot && !force)) return;
     if (force) {
       confirming = true;
       sync();
       try { if (!await confirmDiscard()) return; }
       finally { confirming = false; sync(); }
     }
-    loading = true;
     failure.textContent = '';
     reload.hidden = true;
-    feedback.textContent = t('common.loading');
-    sync();
-    try {
-      render(await expectApiJson(await request(route), {validate:validSnapshot}));
-      feedback.textContent = '';
-    } catch (error) {
+    reading = request(route).then(response => expectApiJson(response, {validate:validSnapshot})).then(render).catch(error => {
       failure.textContent = error.message;
       reload.hidden = false;
-      feedback.textContent = '';
-    } finally { loading = false; sync(); }
+    }).finally(() => {
+      reading = null;
+      sync();
+    });
+    sync();
+    return reading;
   }
 
   async function write(payload) {
     saving = true;
-    feedback.textContent = '';
+
     failure.textContent = '';
     reload.hidden = true;
     sync();
@@ -221,7 +317,8 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset}) 
         method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload),
       }), {validate:result => apiAcknowledged(result) && validSnapshot(result)}));
       render(value);
-      feedback.textContent = value.pending?.keys?.length ? '' : t(payload.reset ? 'settings.advanced.resetDone' : 'settings.advanced.saved');
+      const message = t(value.pending?.keys?.length ? 'settings.piPending' : payload.reset ? 'settings.advanced.resetDone' : 'settings.advanced.saved');
+      ui.showNotice(message, {level:'success'});
       if (payload.reset) void onReset();
     } catch (error) {
       failure.textContent = error.message;
@@ -234,13 +331,15 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset}) 
     event.preventDefault();
     if (save.disabled) return;
     const patch = {};
-    for (const [key, {spec, input, start, clear}] of entries) {
+    for (const [key, {spec, input, start, clear, numberInput}] of entries) {
       if (input.value === start && !clear) continue;
       try { patch[key] = clear ? null : parse(spec, input.value); }
       catch {
         failure.textContent = t('settings.error.invalidField', {key:t('settings.' + key + '.label')});
-        input.setAttribute('aria-invalid', 'true');
-        if (!input.closest('[hidden]')) input.focus();
+        const control = numberInput || input;
+        control.setAttribute('aria-invalid', 'true');
+        if (!control.closest('[hidden]')) control.focus();
+        sync();
         return;
       }
     }
@@ -249,7 +348,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset}) 
   };
 
   async function restore() {
-    if (reset.disabled) return;
+    if (reset.disabled || !snapshot) return;
     const target = scope.value;
     confirming = true;
     sync();
@@ -258,17 +357,14 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset}) 
         title:t('settings.advanced.reset'), okText:t('settings.advanced.reset'), danger:true,
       })) return;
       if (await confirmDiscard()) {
-        const base = Object.fromEntries(snapshot.resetGroups[target].map(key => [key, snapshot.resetValues[key]]));
+        const base = Object.fromEntries((snapshot.resetGroups[target] ?? []).map(key => [key, snapshot.resetValues[key]]));
         await write({reset:target, base});
       }
     } finally { confirming = false; sync(); }
   }
 
-  return {section, load, dirty, showPending, setSearch(term) {
-    search.input.value = term;
-    search.input.dispatchEvent(new Event('input', {bubbles:true}));
-  }, async canClose() {
-    if (loading || saving || confirming) return false;
+  return {load, dirty, showPending, async canClose() {
+    if (saving || confirming) return false;
     confirming = true;
     try { return await confirmDiscard(); }
     finally { confirming = false; }

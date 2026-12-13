@@ -6,6 +6,7 @@ import test from 'node:test';
 import { createPiAdapter } from '../core/pi-adapter.mjs';
 import { createPromptLoader } from '../core/prompt-loader.mjs';
 import { createPromptSettings, createSystemPromptSettings } from '../features/settings/prompt-settings.mjs';
+import { createGlobalRequestHandler } from '../routes/global-routes.mjs';
 
 async function fixture(t) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'piweb-prompt-settings-')));
@@ -28,10 +29,37 @@ test('the system prompt editor checks revisions and resets only the global syste
   await mkdir(projectDir);
   await writeFile(projectFile, 'Project prompt');
   const settings = createSystemPromptSettings(agentDir);
-  const initial = settings.read();
+  const workspaceUrl = new URL('http://piweb.test/api/settings/system-prompt?workspace=fixture');
+  const append = join(projectDir, 'APPEND_SYSTEM.md');
+  const handle = createGlobalRequestHandler({
+    json:(_res, value) => value,
+    readJson:async req => req.body,
+    panelOf:() => 'fixture-panel',
+    sessionApi:{},
+    systemPrompts:settings,
+    workspaces:{workspaceForRequest(url, panel) {
+      assert.equal(panel, 'fixture-panel');
+      assert.equal(url.searchParams.get('workspace'), 'fixture');
+      return cwd;
+    }},
+    projectPreferences(dir) {
+      assert.equal(dir, cwd);
+      return {readParentAgents:false};
+    },
+    piResources:{promptSources(dir) {
+      assert.equal(dir, cwd);
+      return {system:projectFile, append};
+    }},
+  });
+  const initial = await handle({method:'GET'}, {}, workspaceUrl);
   assert.equal(initial.exists, false);
   assert.equal(initial.editPath, file);
-  const created = settings.save({action:'save', content:'First global prompt', revision:initial.revision});
+  assert.equal(initial.workspaceDirectory, cwd);
+  assert.equal(initial.readParentAgents, false);
+  assert.deepEqual(initial.sources, {system:projectFile, append});
+  const created = await handle({method:'POST', body:{action:'save', content:'First global prompt', revision:initial.revision}}, {}, workspaceUrl);
+  assert.equal(created.workspaceDirectory, cwd);
+  assert.equal(created.readParentAgents, false);
   assert.equal(await readFile(file, 'utf8'), 'First global prompt');
   assert.throws(() => settings.save({action:'reset', revision:initial.revision}), {status:409});
   await writeFile(file, 'Changed externally');

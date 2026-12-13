@@ -4,18 +4,23 @@ import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
 export function createChatPreferences({ ui, request, status, appearance, onPreferences, currentWorkspaceId, queuePreference }) {
-  const { button, field, group, section, select } = ui.components;
+  const { button, field, select } = ui.components;
   const { element, enhanceSelect, syncSelects } = ui;
   const endpoint = '/api/settings/default-model';
-  const modelLabel = t('settings.defaultModel');
+  const modelLabel = t('settings.defaultModel.label');
   const picker = select({ label: modelLabel, options: [{ value: '', text: t('common.loading') }] });
   picker.disabled = true;
-  const model = field(t('site.model'), { inline: true, control: picker, description: t('settings.defaultHint') });
+  const model = field(modelLabel, { inline: true, control: picker });
   model.item.classList.add('settings-model-row');
   model.item.dataset.settingKey = 'defaultModel';
   model.label.tabIndex = -1;
-  const hint = model.item.querySelector('.set-desc');
+  model.item.classList.add('settings-inline-row');
+  model.item.dataset.settingAliases = t('settings.defaultModel');
+  const hint = element('div', 'set-note', t('settings.scope.pi') + ' · ' + t('settings.apply.pi'));
   hint.id = 'settings-default-model-hint';
+  const copy = element('div', 'settings-row-copy');
+  copy.append(model.label, hint);
+  model.head.prepend(copy);
   const modelButton = enhanceSelect(picker);
   modelButton.setAttribute('aria-describedby', hint.id);
   const feedback = element('div', 'settings-model-feedback');
@@ -27,9 +32,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   feedback.append(failure, retry);
   feedback.hidden = true;
   model.item.append(feedback, modelPending);
-  const defaultModel = section(t('settings.newChatDefaults'));
-  const modelRows = group(model.item);
-  defaultModel.append(modelRows);
+  const modelRows = [model.item];
 
   let siteRead;
   const siteControls = new Set();
@@ -39,7 +42,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
       siteRead ??= queuePreference(() => request('/api/settings', {cache:'no-store'})
         .then(response => expectApiJson(response, {validate:data => !!data.values}))
         .then(data => { showPending(data.pending); return data.values; }, error => {
-          if (defaultModel.isConnected) status('error', error.message);
+          if (model.item.isConnected) status('error', error.message);
           return null;
         }));
       return siteRead;
@@ -69,7 +72,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
         for (const refresh of siteControls) refresh(result.values);
         onPreferences(result, workspaceId);
       } catch (error) {
-        if (defaultModel.isConnected) status('error', error.message);
+        if (model.item.isConnected) status('error', error.message);
       }
     });
   }
@@ -161,27 +164,53 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     }
   };
 
-  function preference(label, key, options = null, store = appearance) {
+  function preference(label, key, options = null, store = appearance, useSegment = false) {
     const toggle = !options;
     const entry = toggle ? ui.components.switch(label) : null;
     const input = entry?.input ?? select({
       label, options: options.map(([value, text]) => ({ value, text })),
     });
-    const control = entry?.control ?? input;
+    const segment = useSegment ? ui.components.segmented({label,
+      options:options.map(([value,text]) => ({value,text})), disabled:true,
+      onChange:value => { input.value = value; input.dispatchEvent(new Event('change')); },
+    }) : null;
+    const switchButton = toggle && store === site ? ui.components.toggle({label, onChange:checked => {
+      entry.input.checked = checked;
+      entry.input.dispatchEvent(new Event('change'));
+    }}) : null;
+    const control = switchButton ?? entry?.control ?? segment ?? input;
     input.disabled = true;
-    const { item } = field(label, { inline: true, control });
+    if (switchButton) switchButton.disabled = true;
+    if (segment) segment.setValue(options[0][0]);
+    const { item, head, label:labelNode } = field(label, { inline: true, control });
     item.dataset.settingKey = key;
-    const focusControl = toggle ? input : enhanceSelect(input);
+    const focusControl = toggle ? switchButton ?? input : segment ?? enhanceSelect(input);
+    if (store === site) {
+      const pi = ['imageAutoResize', 'defaultThinkingLevel'].includes(key);
+      const owner = t(pi ? 'settings.scope.pi' : 'settings.scope.piweb');
+      const inherited = key === 'readParentAgents' ? t('settings.scope.workspaceOverride', {owner}) : owner;
+      const timing = t(pi ? 'settings.apply.pi' : key === 'readParentAgents' ? 'settings.apply.nextTurn' : 'settings.apply.immediate');
+      const copy = element('div', 'settings-row-copy');
+      copy.append(labelNode, element('div', 'set-note', inherited + ' · ' + timing));
+      head.prepend(copy);
+      item.classList.add('settings-inline-row');
+    }
 
     void store.ready().then(values => {
       if (!values || !item.isConnected) return;
       function show(value) {
-        if (toggle) input.checked = value;
+        if (toggle) {
+          entry.input.checked = value;
+          switchButton?.setChecked(value);
+        }
         else input.value = value ?? '';
+        segment?.setValue(input.value);
         syncSelects(item);
       }
       let saved = values[key];
       input.disabled = false;
+      if (switchButton) switchButton.disabled = false;
+      segment?.setDisabled(false);
       show(saved);
       (store === site ? siteControls : appearanceControls).add(next => {
         saved = next[key];
@@ -189,75 +218,23 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
       });
       input.onchange = async () => {
         if (input.disabled) return;
-        const returnFocus = toggle ? document.activeElement === input : focusControl.getAttribute('aria-expanded') === 'true';
+        const selectedRadio = segment?.contains(document.activeElement);
+        const returnFocus = toggle ? document.activeElement === focusControl : selectedRadio || focusControl.getAttribute('aria-expanded') === 'true';
         input.disabled = true;
+        if (switchButton) switchButton.disabled = true;
+        segment?.setDisabled(true);
         try {
-          const next = await store.save({ [key]: toggle ? input.checked : input.value || null });
+          const next = await store.save({ [key]: toggle ? entry.input.checked : input.value || null });
           saved = next[key];
         } catch (error) {
           status('error', error.message);
         } finally {
           input.disabled = false;
+          if (switchButton) switchButton.disabled = false;
+          segment?.setDisabled(false);
           show(saved);
-          if (returnFocus && document.activeElement === document.body) focusControl.focus({ preventScroll: true });
-        }
-      };
-    });
-    return item;
-  }
-
-  const thinking = preference(t('settings.defaultThinkingLevel.label'), 'defaultThinkingLevel', [
-    ['', t('resources.inherit')],
-    ...PiChatRules.thinkingLevels.map(level =>
-      [level, t('settings.defaultThinkingLevel.labels.' + level)]),
-  ], site);
-  modelRows.append(thinking);
-
-  function chatStylePreference() {
-    const label = t('appearance.chatStyle');
-    const control = element('div', 'appearance-style');
-    control.setAttribute('role', 'radiogroup');
-    control.setAttribute('aria-label', label);
-    const inputs = ['bare', 'bubble'].map(style => {
-      const option = element('label');
-      const input = element('input');
-      input.type = 'radio';
-      input.name = 'appearance-chat-style';
-      input.value = style;
-      input.disabled = true;
-      option.append(input, element('span', '', t('appearance.' + style)));
-      control.append(option);
-      return input;
-    });
-    const { item } = field(label, { inline: true, control });
-    const show = (style, disabled) => {
-      for (const input of inputs) {
-        input.checked = input.value === style;
-        input.disabled = disabled;
-      }
-    };
-    show('bubble', true);
-    void appearance.ready().then(values => {
-      if (!item.isConnected) return;
-      let saved = values.style === 'bare' ? 'bare' : 'bubble';
-      show(saved, false);
-      appearanceControls.add(next => {
-        saved = next.style;
-        if (!inputs[0].disabled) show(saved, false);
-      });
-      control.onchange = async () => {
-        const selected = inputs.find(input => input.checked);
-        if (!selected || selected.disabled || selected.value === saved) return;
-        const returnFocus = document.activeElement === selected;
-        show(selected.value, true);
-        try {
-          saved = (await appearance.save({ style: selected.value })).style;
-        } catch (error) {
-          status('error', error.message);
-        } finally {
-          show(saved, false);
           if (returnFocus && document.activeElement === document.body) {
-            inputs.find(input => input.checked)?.focus({ preventScroll: true });
+            (segment?.querySelector('button[tabindex="0"]') ?? focusControl)?.focus({preventScroll:true});
           }
         }
       };
@@ -265,33 +242,36 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     return item;
   }
 
-  const display = section(t('settings.display'));
-  display.append(group(
-    preference(t('settings.theme'), 'theme', [
-      ['system', t('settings.autoTheme')], ['light', t('settings.light')], ['dark', t('settings.dark')],
-    ]),
-    chatStylePreference(),
-    preference(t('settings.textSize'), 'textSize', [
-      ['standard', t('settings.standard')], ['large', t('settings.large')],
-    ]),
+  const thinking = preference(t('settings.defaultThinkingLevel.label'), 'defaultThinkingLevel', [
+    ['', t('ui.notSet')],
+    ...PiChatRules.thinkingLevels.map(level =>
+      [level, t('settings.defaultThinkingLevel.labels.' + level)]),
+  ], site);
+  modelRows.push(thinking);
+  const theme = preference(t('appearance.theme'), 'theme', [
+    ['light', t('appearance.light')], ['dark', t('appearance.dark')], ['system', t('appearance.system')],
+  ], appearance, true);
+  const style = preference(t('appearance.chatStyle'), 'style', [
+    ['bare', t('appearance.bare')], ['bubble', t('appearance.bubble')],
+  ], appearance, true);
+  style.querySelector('.ui-segmented').id = 'styleSeg';
+  const display = [theme, style,
     preference(t('settings.showThinking.label'), 'showThinking', null, site),
     preference(t('settings.toolPanelDefault.label'), 'toolPanelDefault', [
       ['collapsed', t('settings.toolPanelDefault.labels.collapsed')],
       ['expanded', t('settings.toolPanelDefault.labels.expanded')],
-    ], site),
-  ));
-  const input = section(t('settings.input'));
-  input.append(group(
-    preference(t('settings.showVoice'), 'showVoice'),
+    ], site, true),
+  ];
+  const textSize = preference(t('settings.textSize'), 'textSize', [
+    ['standard', t('settings.standard')], ['large', t('settings.large')],
+  ]);
+  const input = [
     preference(t('settings.detectInputDevice.label'), 'detectInputDevice', null, site),
-  ));
-  const images = section(t('settings.images'));
-  images.append(group(preference(t('settings.images.autoResize.label'), 'imageAutoResize', null, site)));
-  images.append(element('p', 'set-note settings-appearance-note', t('settings.images.autoResize.hint')), imagePending);
-  const projectContext = section(t('settings.projectContext'));
-  projectContext.append(group(preference(t('settings.readParentAgents.label'), 'readParentAgents', null, site)));
-  projectContext.append(element('p', 'set-note settings-appearance-note', t('settings.readParentAgents.hint')));
-  const scope = element('p', 'set-note settings-appearance-note', t('settings.allDevices'));
-  return { defaultModel, projectContext, appearanceSections: [display, input, images, scope], refreshModels, refreshSite,
+    preference(t('settings.showVoice'), 'showVoice'),
+  ];
+  const image = preference(t('settings.images.autoResize.label'), 'imageAutoResize', null, site);
+  image.append(imagePending);
+  const projectContext = preference(t('settings.readParentAgents.label'), 'readParentAgents', null, site);
+  return {modelRows, projectContext, display, input, textSize, image, refreshModels, refreshSite,
     showPending, applyAppearance:values => { for (const refresh of appearanceControls) refresh(values); } };
 }

@@ -5,31 +5,38 @@ const route = '/api/settings/memory-limit';
 const validState = value => value.available === false || (value.available === true &&
   [value.limitMiB, value.activeMiB, value.minMiB, value.maxMiB].every(Number.isInteger));
 
-export function createMemorySettings({ui, request}) {
+export function createMemorySettings({ui, request, onLayoutChange}) {
   const c = ui.components;
-  const section = c.section(t('memoryLimit.title'));
-  section.hidden = true;
   const form = ui.element('form', 'memory-settings-form');
-  const input = c.input({label:t('memoryLimit.configured')});
+  const input = c.input({label:t('memoryLimit.title')});
   input.inputMode = 'numeric';
-  const field = c.field(t('memoryLimit.configured'), {control:input, inline:true});
+  const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
+  const bar = c.toolbar(input, save);
+  bar.classList.add('memory-limit-bar');
+  const field = c.field(t('memoryLimit.title'), {control:bar, inline:true});
+  field.item.classList.add('settings-inline-row');
+  const row = field.item;
+  row.hidden = true;
   field.item.dataset.settingKey = 'memoryLimitMiB';
-  field.item.dataset.settingDescription = t('memoryLimit.title');
+  field.item.dataset.settingAliases = t('memoryLimit.configured');
   const active = ui.element('p', 'set-desc');
   active.setAttribute('role', 'status');
   const failure = ui.element('p', 'set-err');
   failure.setAttribute('role', 'alert');
   const reload = c.button(t('common.retry'), {onClick:() => void load(true)});
   reload.hidden = true;
-  const save = c.button(t('memoryLimit.save'), {kind:'primary', type:'submit'});
-  form.append(c.group(field.item), active, failure, c.toolbar(reload, save));
-  section.append(form);
+  form.id = 'settings-memory-limit';
+  save.setAttribute('form', form.id);
+  input.setAttribute('form', form.id);
+  form.append(active, failure, reload);
+  row.append(form);
   let state, busy = false;
 
   function show(value) {
     state = value;
-    section.hidden = !state.available;
-    if (section.hidden) return;
+    row.hidden = !state.available;
+    onLayoutChange();
+    if (row.hidden) return;
     input.value = String(state.limitMiB);
     const current = t(state.activeMiB === 0 ? 'memoryLimit.unlimited' : 'memoryLimit.active', {limitMiB:state.activeMiB});
     active.textContent = current + (state.activeMiB === state.limitMiB ? '' : ' ' + t('memoryLimit.pending'));
@@ -49,6 +56,8 @@ export function createMemorySettings({ui, request}) {
       failure.textContent = '';
       reload.hidden = true;
     } catch (error) {
+      row.hidden = false;
+      onLayoutChange();
       failure.textContent = error.message;
       reload.hidden = false;
     } finally { busy = false; sync(); }
@@ -78,5 +87,5 @@ export function createMemorySettings({ui, request}) {
     } finally { busy = false; sync(); }
   };
   input.oninput = sync;
-  return {section, load};
+  return {row, load};
 }

@@ -142,12 +142,12 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     modelQuery = query || "";
     $("#picker").classList.add("open");
     renderModelMenu();
-    placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
+    placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true });
     $("#model").setAttribute("aria-expanded", "true");
 
     if (!catalogCurrent()) await loadModels();
     if ($("#picker").classList.contains("open")) {
-      placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true, align: 'end' });
+      placePanel($("#modelMenu"), $("#model"), { above: true, matchWidth: true });
     }
   };
   const closeMenu = () => {
@@ -202,7 +202,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     unavailableModel = state.unavailableModel || null;
     $("#modelName").textContent = modelLabel();
     renderModelMenu();
-    if (!catalogCurrent() && $("#picker").classList.contains('open')) void loadModels();
+    if (canSelect && view.id && !catalogCurrent()) void loadModels();
   }
 
   return {open:openMenu, close:closeMenu, load:loadModels, selected:() => currentModel, snapshot, applySelectedModel};

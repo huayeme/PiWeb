@@ -3,8 +3,9 @@ import { restoreFocus } from '../core/overlay.js';
 
 export function openArchivedSessions({ui, data, workspaceId, trigger, sessionRow}) {
   const c = ui.components;
-  const view = c.modal({title:t('history.title'), className:'history-dialog', sheet:false});
+  const view = c.modal({title:t('history.title'), className:'history-dialog'});
   const {dialog, body} = view;
+  body.classList.add('ui-stack');
   const list = ui.element('div', 'history-list');
   const feedback = ui.element('div', 'history-feedback');
   body.append(list, feedback);

@@ -282,6 +282,110 @@ const components = Object.freeze({
   },
   group(...items) { const group = element('div', 'set-group'); group.append(...items); return group; },
   toolbar(...items) { const row = element('div', 'set-acts ui-toolbar'); row.append(...items); return row; },
+  /** @param {{label?:string, options?:{text:string, value:string, disabled?:boolean, reason?:string}[], value?:string, onChange?:(value:string)=>void, disabled?:boolean, readOnly?:boolean}} [config] */
+  segmented({ label, options = [], value, onChange, disabled = false, readOnly = false } = {}) {
+    const group = element('div', 'ui-segmented');
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', label || t('ui.options'));
+    let current = value;
+    const buttons = options.map(option => {
+      const button = element('button', '', option.text);
+      button.type = 'button';
+      button.setAttribute('role', 'radio');
+      button.disabled = disabled || !!option.disabled;
+      if (option.reason) button.title = option.reason;
+      button.onclick = () => {
+        if (button.disabled || readOnly || Object.is(current, option.value)) return;
+        current = option.value;
+        paint();
+        onChange?.(option.value);
+      };
+      group.append(button);
+      return button;
+    });
+    const paint = () => {
+      let entry = buttons.findIndex((button, index) => !button.disabled && Object.is(options[index].value, current));
+      if (entry < 0) entry = buttons.findIndex(button => !button.disabled);
+      buttons.forEach((button, index) => {
+        button.setAttribute('aria-checked', String(Object.is(options[index].value, current)));
+        button.tabIndex = index === entry ? 0 : -1;
+      });
+    };
+    Object.defineProperty(group, 'value', { get: () => current, set: next => { current = next; paint(); } });
+    function setDisabled(next) {
+      group.setAttribute('aria-disabled', String(next));
+      buttons.forEach((button, index) => { button.disabled = next || !!options[index].disabled; });
+      paint();
+    }
+    setDisabled(disabled);
+    group.setAttribute('aria-readonly', String(readOnly));
+    group.onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      const enabled = buttons.filter(button => !button.disabled);
+      if (!enabled.length) return;
+      event.preventDefault();
+      const index = enabled.indexOf(document.activeElement);
+      const next = event.key === 'Home' ? enabled[0]
+        : event.key === 'End' ? enabled.at(-1)
+        : enabled[(index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + enabled.length) % enabled.length];
+      next.focus();
+      next.click();
+    };
+    paint();
+    return Object.assign(group, { setDisabled, setValue(next) { current = next; paint(); } });
+  },
+  /** @param {{label?:string, value?:string|number, min?:number, max?:number, step?:number, fallback?:number, onChange?:(value:number)=>void}} [config] */
+  stepper({ label, value, min, max, step = 1, fallback = 0, onChange } = {}) {
+    const box = element('div', 'step');
+    const input = element('input');
+    input.type = 'number';
+    input.inputMode = 'numeric';
+    input.value = String(value ?? '');
+    input.placeholder = t('ui.notSet');
+    input.step = String(step);
+    input.setAttribute('aria-label', label || t('ui.number'));
+    if (min !== undefined) input.min = String(min);
+    if (max !== undefined) input.max = String(max);
+    const apply = next => {
+      if (next !== undefined) {
+        if (min !== undefined) next = Math.max(min, next);
+        if (max !== undefined) next = Math.min(max, next);
+      }
+      input.value = String(next ?? '');
+      onChange?.(next);
+      box.dispatchEvent(new Event('input', {bubbles:true}));
+    };
+    const make = (direction, icon, text) => {
+      const button = element('button');
+      button.type = 'button';
+      button.innerHTML = icon;
+      button.setAttribute('aria-label', text + (label || t('ui.number')));
+      button.onclick = () => apply(Number(input.value || fallback) + direction * step);
+      return button;
+    };
+    input.onchange = () => {
+      if (input.value === '' || input.validity.badInput) apply(undefined);
+      else if (Number.isFinite(input.valueAsNumber)) apply(input.valueAsNumber);
+    };
+    box.append(make(-1, ICON.minus, t('ui.decrease')), input, make(1, ICON.plus, t('ui.increase')));
+    return box;
+  },
+  /** @param {{label?:string, checked?:boolean, onChange?:(checked:boolean)=>void}} [config] */
+  toggle({label, checked = false, onChange} = {}) {
+    const button = element('button', 'sw');
+    button.type = 'button';
+    button.setAttribute('role', 'switch');
+    button.setAttribute('aria-label', label || t('ui.switch'));
+    button.append(element('i'));
+    function setChecked(value) { button.setAttribute('aria-checked', String(Boolean(value))); }
+    setChecked(checked);
+    button.onclick = () => {
+      const next = button.getAttribute('aria-checked') !== 'true';
+      setChecked(next);
+      onChange?.(next);
+    };
+    return Object.assign(button, {setChecked});
+  },
   switch(label) {
     const input = element('input');
     input.type = 'checkbox';

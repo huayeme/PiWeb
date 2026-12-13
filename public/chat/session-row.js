@@ -179,13 +179,18 @@ export function createSessionRowBuilder({
       return item;
     };
     const exports = [buttonFor('md', 'session.exportMarkdown', ui.icons.download), buttonFor('json', 'session.exportJson', ui.icons.download)];
-    const settings = buttonFor('settings', 'session.settings', ui.icons.settings);
+    const settings = buttonFor('settings', 'session.settings', ui.icons.workspaceSettings);
     const items = session.draft ? [settings] : session.archived ? [...exports, buttonFor('html', 'session.exportHtml', ui.icons.download),
-      buttonFor('jsonl', 'session.exportJsonl', ui.icons.download)] : [renameBtn, starBtn,
-      settings, buttonFor('compact', 'session.compact', ui.icons.history),
-      ...exports, archiveBtn];
+      buttonFor('jsonl', 'session.exportJsonl', ui.icons.download)] : [settings, renameBtn, starBtn, null,
+      buttonFor('compact', 'session.compact', ui.icons.compact), ...exports, null, archiveBtn];
     if (session.archived) row.append(archiveBtn);
     for (const item of items) {
+      if (!item) {
+        const separator = ui.element('div', 'session-menu-sep');
+        separator.setAttribute('role', 'separator');
+        menu.append(separator);
+        continue;
+      }
       const label = ui.element('span', '', item.title);
       item.classList.remove('ui-icon');
       item.append(label);

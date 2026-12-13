@@ -1,6 +1,7 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiPromptRules } from '../../shared/prompt-rules.js';
+import { focusSettingsTarget, settingsTargets } from './settings-search.js';
 
 const route = '/api/settings/system-prompt';
 const validSnapshot = value => typeof value.content === 'string' && typeof value.editPath === 'string' &&
@@ -8,49 +9,73 @@ const validSnapshot = value => typeof value.content === 'string' && typeof value
 
 export function createSystemPromptSettings({ui, request}) {
   const c = ui.components;
-  const section = c.section(t('prompt.systemTitle'));
-  const form = ui.element('form', 'workspace-prompt-form');
-  const input = c.input({label:t('prompt.systemTitle'), multiline:true});
+  const title = t('prompt.system');
+  const view = c.modal({title, className:'prompt-editor', onClose:() => void close()});
+  const form = ui.element('form', 'ui-preferences settings-content');
+  const section = ui.element('section', 'set-sec prompt-edit-pane');
+  const input = c.input({label:title, multiline:true});
   input.dataset.settingKey = 'SYSTEM.md';
-  input.dataset.settingLabel = t('prompt.systemTitle');
+  input.dataset.settingLabel = title;
+  input.dataset.settingAliases = t('prompt.systemTitle');
   input.dataset.settingSearchable = '';
   input.rows = PiPromptRules.rows;
   input.maxLength = PiPromptRules.maxLength;
   input.spellcheck = false;
-  const path = ui.element('code', 'workspace-prompt-path');
-  const pathRow = c.field(t('prompt.editPath'), {control:path}).item;
+  const sourceRow = (label, value) => c.field(label, {
+    control:ui.element('span', 'set-note', value), inline:true,
+  }).item;
+  const sourcesPane = ui.element('section', 'prompt-sources');
   const sources = c.group();
-  const feedback = ui.element('p', 'set-desc');
+  sourcesPane.append(ui.element('h3', 'prompt-sources-title', t('prompt.currentSource')), sources);
+  const loading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
+  loading.setAttribute('aria-hidden', 'true');
+  for (let row = 0; row < 4; row++) loading.append(ui.element('span', 'ui-skeleton-bar'));
+  const feedback = ui.element('span', 'foot-note');
   feedback.setAttribute('role', 'status');
   const failure = ui.element('p', 'set-err');
   failure.setAttribute('role', 'alert');
-  const reload = c.button(t('prompt.systemReload'), {onClick:() => void load(true)});
-  const save = c.button(t('prompt.systemSave'), {kind:'primary', type:'submit'});
+  const reload = ui.element('button', 'ui-icon');
+  reload.type = 'button';
+  reload.title = reload.ariaLabel = t('prompt.systemReload');
+  reload.innerHTML = ui.icons.retry;
+  reload.onclick = () => void load(true);
+  view.close.before(reload);
+  const save = c.button(t('prompt.saveSystem'), {kind:'primary', type:'submit'});
   const reset = c.button(t('prompt.systemReset'), {kind:'danger', onClick:() => void restore()});
-  form.append(ui.element('p', 'set-desc', t('prompt.systemScope')), c.group(pathRow), sources,
-    input, failure, feedback, c.toolbar(reload, reset, save));
-  section.append(form);
+  const head = ui.element('div', 'prompt-editor-head');
+  head.append(ui.element('h2', 'settings-heading', t('prompt.content')), c.toolbar(reset, save));
+  section.append(head, ui.element('p', 'set-note settings-scope-note', t('prompt.systemScope')), feedback,
+    failure, loading, input, sourcesPane);
+  form.append(section);
+  view.body.append(form);
+  const edit = c.button(t('prompt.editSystem'), {onClick:() => open()});
+  edit.setAttribute('aria-haspopup', 'dialog');
+  const row = c.field(title, {control:edit, inline:true}).item;
+  row.dataset.settingKey = 'SYSTEM.md';
+  row.dataset.settingAliases = t('prompt.systemTitle') + ' system prompt';
 
   let snapshot, baseline = '', busy = false, confirming = false;
   const dirty = () => !!snapshot && input.value !== baseline;
 
   function sync() {
-    pathRow.hidden = input.hidden = save.hidden = !snapshot;
+    sourcesPane.hidden = input.hidden = !snapshot;
+    loading.hidden = !!snapshot || !busy;
     reset.hidden = !snapshot?.exists;
-    input.disabled = reload.disabled = reset.disabled = busy || confirming;
+    input.disabled = reload.disabled = reset.disabled = view.close.disabled = busy || confirming;
     save.disabled = input.disabled || !dirty() || input.value.length > PiPromptRules.maxLength;
   }
 
   function show(value) {
     snapshot = value;
-    path.textContent = value.editPath;
     input.value = value.content;
     baseline = input.value;
     sources.replaceChildren();
-    if (value.sources) sources.append(
-      c.field(t('resources.systemSource'), {description:value.sources.system ?? t('resources.unset')}).item,
-      c.field(t('resources.appendSource'), {description:value.sources.append ?? t('resources.unset')}).item,
-    );
+    if (typeof value.workspaceDirectory === 'string') sources.append(sourceRow(t('prompt.workspace'), value.workspaceDirectory));
+    sources.append(sourceRow(t('prompt.editPath'), value.editPath));
+    if (typeof value.readParentAgents === 'boolean') sources.append(sourceRow(t('prompt.parentContext'),
+      t(value.readParentAgents ? 'common.on' : 'common.off')));
+    if (value.sources) sources.append(sourceRow(title, value.sources.system ?? t('resources.unset')));
+    if (value.sources?.append) sources.append(sourceRow(t('resources.appendSource'), value.sources.append));
   }
 
   async function confirmDiscard() {
@@ -59,8 +84,8 @@ export function createSystemPromptSettings({ui, request}) {
     confirming = true;
     sync();
     try {
-      return await ui.confirmText(t('prompt.discardClose'), {
-        title:t('prompt.discardTitle'), okText:t('prompt.discard'), danger:true,
+      return await ui.confirmText(t('prompt.systemDiscardClose'), {
+        title:t('prompt.discardTitle'), okText:t('prompt.discard'), cancelText:t('common.keepEditing'), danger:true,
       });
     } finally { confirming = false; sync(); }
   }
@@ -92,6 +117,10 @@ export function createSystemPromptSettings({ui, request}) {
       });
       show(await expectApiJson(response, {validate:value => apiAcknowledged(value) && validSnapshot(value)}));
       feedback.textContent = t(action === 'save' ? 'prompt.systemSaved' : 'prompt.systemResetDone');
+      if (action === 'save' && view.dialog.open) {
+        ui.showNotice(feedback.textContent, {level:'success'});
+        view.dialog.close();
+      }
     } catch (error) {
       failure.textContent = error.message;
     } finally { busy = false; sync(); }
@@ -112,7 +141,33 @@ export function createSystemPromptSettings({ui, request}) {
     event.preventDefault();
     if (!save.disabled) void write('save');
   };
+  function open(target = undefined) {
+    if (!view.dialog.open) {
+      view.open();
+      window.addEventListener('beforeunload', warnOnUnload);
+      void load(true);
+    }
+    if (target) focusSettingsTarget(form, target, view.heading);
+  }
+  async function close() {
+    if (!await confirmDiscard()) return;
+    input.value = baseline;
+    view.dialog.close();
+  }
+  function warnOnUnload(event) { if (dirty()) event.preventDefault(); }
+  view.dialog.addEventListener('close', () => {
+    snapshot = null;
+    baseline = input.value = '';
+    view.back.remove();
+    window.removeEventListener('beforeunload', warnOnUnload);
+    sync();
+  });
   input.oninput = sync;
   sync();
-  return {section, load, dirty, canClose:confirmDiscard};
+  return {row, open, dirty, canClose:confirmDiscard, searchEntries:() => [
+    {title, detail:t('settings.title'), key:'SYSTEM.md', aliases:row.dataset.settingAliases, open:() => open('SYSTEM.md')},
+    ...settingsTargets(form).filter(entry => entry.key !== 'SYSTEM.md').map(({id, title:label, aliases, key, section}) => ({
+      title:label, detail:title, aliases, key, section, open:() => open(id),
+    })),
+  ]};
 }

@@ -1,0 +1,90 @@
+:is(.workspace-settings-dialog,.conversation-settings,.prompt-editor,.resource-dialog) .settings-scope-note{margin:0 0 var(--space-6)}
+:is(.workspace-settings-dialog,.conversation-settings,.prompt-editor,.resource-dialog) .settings-content{width:min(100%,39rem);margin-inline:auto}
+:is(.workspace-settings-dialog,.conversation-settings,.prompt-editor,.resource-dialog) .set-head{gap:var(--space-5);flex-wrap:wrap}
+:is(.workspace-settings-dialog,.conversation-settings,.prompt-editor,.resource-dialog) .set-head:has(>.set-ctl){min-height:var(--control-height)}
+:is(.workspace-settings-dialog,.prompt-editor,.resource-dialog) .set-ctl>.set-acts{margin:0}
+
+.workspace-settings-dialog.settings-sheet>.sheet-head{padding-inline:var(--space-8);gap:var(--space-5)}
+.workspace-settings-dialog.settings-sheet .settings-layout{grid-template-columns:minmax(0,13.25rem) minmax(0,1fr)}
+.workspace-settings-dialog.settings-sheet .settings-sidebar{flex-direction:column;background:var(--card)}
+.workspace-settings-dialog.settings-sheet .settings-nav{display:grid;flex:0 1 auto;grid-auto-rows:max-content;align-content:start;gap:var(--space-3);padding:var(--space-8);scrollbar-width:none}
+.workspace-settings-dialog.settings-sheet .settings-nav-item{min-height:2.25rem;padding:var(--space-2) var(--space-4);border:0;border-radius:var(--radius-control)}
+.workspace-settings-dialog.settings-sheet .settings-nav-icon{color:inherit}
+.workspace-settings-dialog.settings-sheet .settings-layout>.sheet-body{padding:var(--space-10) var(--space-12)}
+.workspace-settings-dialog.settings-sheet .settings-content{width:100%}
+.workspace-settings-dialog .settings-content>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0;padding-block-start:0;border-top:0}
+.workspace-settings-dialog.settings-sheet .set-sec-head{align-items:baseline;justify-content:flex-start}
+.workspace-settings-dialog.settings-sheet .set-label{flex:0 1 auto}
+.workspace-settings-dialog.settings-sheet .set-head>.set-ctl{flex:0 1 auto}
+.workspace-settings-dialog.settings-sheet .set-group{border:1px solid var(--hair);border-radius:var(--radius-card);background:var(--card)}
+.workspace-settings-dialog.settings-sheet .set-group .set-item{padding:var(--space-6) var(--space-8);border:0}
+.workspace-settings-dialog.settings-sheet .settings-page[data-category="resources"] .set-group .set-item{padding:var(--space-4) 0}
+.workspace-settings-dialog .workspace-trust-status{font-weight:400;color:var(--fg)}
+.workspace-settings-dialog.settings-sheet .settings-content>.set-sec>.set-group{border:0;border-radius:0;background:transparent}
+.workspace-settings-dialog.settings-sheet .settings-content>.set-sec>.set-group>.set-item{padding:var(--space-4) 0}
+.workspace-settings-dialog .settings-detail-title:focus{outline:none}
+.workspace-settings-dialog .workspace-name-form{display:flex;flex-wrap:wrap;gap:var(--space-4);width:100%}
+.workspace-settings-dialog.settings-sheet .set-head:has(.workspace-name-form)>.set-ctl{flex:0 1 min(72%,32rem)}
+.workspace-name-form>.txt{flex:1 1 10rem;width:auto;min-width:0}
+.workspace-directory-row{display:flex;align-items:center;gap:var(--space-4);width:100%;min-width:0}
+.workspace-directory-row .workspace-directory{flex:1;min-width:0;font:var(--fs-control)/1.6 var(--mono);color:var(--fg);white-space:pre-wrap}
+.workspace-copy{flex:none}
+.workspace-picker .workspace-picker-more:not([hidden]){margin:var(--space-6) 0 0}
+.workspace-picker-row .workspace-picker-hide,.workspace-picker-row .workspace-picker-current{margin-inline-end:0}
+.workspace-picker-row .workspace-picker-current{color:var(--dim);pointer-events:none}
+
+:is(.workspace-settings-dialog,.prompt-editor) .prompt-edit-pane{display:grid;gap:var(--space-6)}
+.prompt-edit-pane>.settings-scope-note{margin:0}
+.prompt-edit-pane>:is(.foot-note,.set-err):empty{display:none}
+.prompt-editor-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-4)}
+.prompt-editor-head .settings-heading{margin:0;font-size:var(--fs-body);font-weight:600;line-height:var(--lh)}
+.prompt-edit-pane>.ui-button{justify-self:start}
+.prompt-edit-pane textarea,.prompt-editor-skeleton{width:100%;min-height:12rem;background:var(--card)}
+.prompt-edit-pane textarea:not(:focus){border-color:var(--line)}
+.prompt-editor-skeleton{display:grid;align-content:start;gap:var(--space-4);padding:var(--space-6);border:1px solid var(--line);border-radius:var(--radius-control)}
+.prompt-editor-skeleton[hidden]{display:none}
+.prompt-editor-skeleton .ui-skeleton-bar:nth-child(even){width:78%}
+.prompt-editor-skeleton .ui-skeleton-bar:last-child{width:54%}
+.prompt-sources{padding-top:var(--space-3)}
+.prompt-sources-title{margin:0 0 var(--space-4);font-size:var(--fs-body);font-weight:600;line-height:var(--lh)}
+.prompt-sources .set-desc:empty{display:none}
+.prompt-sources .set-note{user-select:text}
+.prompt-sources .workspace-prompt-sources{margin:0}
+
+.conversation-settings .settings-content{width:100%;max-width:none}
+.conversation-settings .settings-content>.set-sec{margin-block-start:var(--space-8);padding-block-start:var(--space-8);border-top:1px solid var(--hair)}
+.conversation-settings .settings-content>.set-sec:first-child{margin:0;padding:0;border:0}
+.conversation-settings .set-group{border:0;border-radius:0;background:transparent}
+.conversation-settings .set-group>.set-item{padding:var(--space-3) 0}
+.conversation-settings .set-head>.set-ctl{flex:0 1 min(62%,18rem)}
+.conversation-settings .chat-management-avatar>.set-ctl{flex:0 1 auto}
+.conversation-settings .chat-management-avatar .set-acts{margin:0}
+.conversation-settings .chat-management-avatar .ui-avatar{width:2rem;height:2rem;flex:none}
+.conversation-settings .set-head>.set-ctl>:is(.txt,.sel),.conversation-settings .set-ctl>.ta{width:100%;max-width:none}
+.session-tools-label{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4)}
+.session-tool-mode{min-width:0;max-width:100%}
+.conversation-settings .session-tool-list{display:flex;flex-direction:column;gap:var(--space-3);width:100%}
+.conversation-settings .session-tool-option{display:block;min-height:0;font-size:var(--fs-caption);line-height:var(--lh-note)}
+
+:is(.resource-content,.workspace-settings-dialog) .agent-setting-row .set-desc{margin-block-start:var(--space-3)}
+.resource-content .agent-resource-row{padding:var(--space-6) var(--space-8)}
+:is(.resource-content,.workspace-settings-dialog) .settings-scope-note+.set-acts{margin:0 0 var(--space-6)}
+:is(.resource-content,.workspace-settings-dialog) .set-note:empty{display:none}
+:is(.resource-content,.workspace-settings-dialog) .agent-settings-feedback{margin-block:var(--space-4)}
+.resource-content .set-item>.set-ctl,.workspace-settings-dialog .agent-resource-row>.set-ctl{justify-content:flex-start}
+.agent-tools-body,.agent-tools-body>.set-sec textarea{width:100%}
+.agent-tools-body .set-note:empty{display:none}
+.system-settings.settings-sheet .agent-tools-body .agent-setting-tool{padding-block:var(--space-2)}
+
+@media(min-width:761px){
+ .workspace-settings-dialog.settings-sheet{width:min(100%,56rem);height:min(100%,46rem)}
+ .conversation-settings{width:min(100%,38rem);height:auto;max-height:min(100%,46rem)}
+ .prompt-editor{width:min(100%,42rem);height:auto}
+ .prompt-editor .prompt-sources .set-group>.set-item{padding:var(--space-3) var(--space-8)}
+}
+@media(max-width:760px){
+ .workspace-settings-dialog.settings-sheet>.sheet-head:has(.settings-back:not([hidden])){padding-inline-start:var(--space-2);gap:var(--space-2)}
+ .workspace-settings-dialog.settings-sheet .set-head:has(:is(.workspace-name-form,.workspace-directory-row))>.set-ctl{flex:1 1 100%}
+ .conversation-settings .set-head:not(.chat-management-avatar)>.set-ctl{flex:1 1 100%}
+ .prompt-sources .set-head{align-items:flex-start}
+}

@@ -4,7 +4,9 @@ import { createAccountSettings } from './account-settings.js';
 import { PiCustomProviders } from './custom-providers.js';
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
-import { createSettingsShell } from './settings-shell.js';
+import { createSystemSettingsShell } from './system-settings-shell.js';
+import { createSettingsPageHost } from './settings-page-host.js';
+import { settingsCatalog } from './settings-presentation.js';
 import { openPasswordSettings } from './site-security-settings.js';
 import { createUpdateSettings } from './update-settings.js';
 import { createAdvancedSettings } from './advanced-settings.js';
@@ -13,17 +15,16 @@ import { createMemorySettings } from './memory-settings.js';
 
 export const PiSettingsUI = {
   create({ ui, request, accounts, status, appearance, onLogout, onPreferences = (_result, _workspaceId) => {}, currentWorkspaceId = () => null }) {
-    const { button, field, group, section } = ui.components;
-    const { icons } = ui;
+    const { button, field } = ui.components;
     const trigger = document.getElementById('settings');
     const agentSettings = createAgentSettings({ui, request, status, currentWorkspaceId,
       openPackageSources:() => {
-        open('advanced');
-        advancedSettings?.setSearch('packages');
+        open('agent', 'packages');
       },
     });
-    const profile = createAccountSettings({ ui, request });
-    let shell, preparedWorkspace, closePassword, preferences, canClose, advancedSettings, loadUpdates, loadIndex, indexRequest;
+    let shell, host, preparedWorkspace, closePassword, preferences, canClose, advancedSettings, loadUpdates, loadIndex, indexRequest;
+    let externalEntries = () => [];
+    let pendingState;
     let closing = false, signingOut = false;
     let preferenceQueue = Promise.resolve();
 
@@ -46,6 +47,8 @@ export const PiSettingsUI = {
     }
 
     function releaseShell() {
+      host?.removeAll();
+      host = null;
       shell?.close();
       shell = null;
       preferences = null;
@@ -68,63 +71,71 @@ export const PiSettingsUI = {
       if (shell && !shell.dialog.open && preparedWorkspace !== workspaceId) releaseShell();
       if (shell) return;
       preparedWorkspace = workspaceId;
-      const providers = section(t('settings.providerAccounts'));
-      const security = section(t('settings.siteAccess'));
+      const sections = settingsCatalog(ui);
+      const rows = id => sections.get(id).rows;
+      const refresh = () => shell?.refresh();
+      const systemPrompt = createSystemPromptSettings({ui, request});
       const password = button(t('site.changePassword'), {
-        onClick: () => { closePassword = openPasswordSettings({ ui, request, onClose: () => { closePassword = null; } }); },
+        onClick: () => { closePassword = openPasswordSettings({ ui, request, host, onClose: () => { closePassword = null; } }); },
       });
       const logout = button(t('site.logout'), { kind: 'danger' });
       logout.onclick = () => logoutFromSite(logout);
-      security.append(group(
-        field(t('site.password'), { inline: true, control: password }).item,
-        field(t('settings.browserSession'), { inline: true, control: logout }).item,
-      ));
-      const updateSettings = createUpdateSettings({ ui, request });
-      const memory = createMemorySettings({ui, request});
-      const updates = section(t('settings.release'));
-      updates.append(group(updateSettings.element));
-      preferences = createChatPreferences({ ui, request, status, appearance, onPreferences, currentWorkspaceId, queuePreference });
-      const systemPrompt = createSystemPromptSettings({ui, request});
-      const advanced = advancedSettings = createAdvancedSettings({ui, request, queuePreference, onReset:() => {
-        void preferences?.refreshModels();
-        void agentSettings.refresh();
-        return preferences?.refreshSite();
-      }});
+      rows('security').append(
+        field(t('site.password'), {inline:true, control:password}).item,
+        field(t('settings.browserSession'), {inline:true, control:logout}).item,
+      );
+      const updateSettings = createUpdateSettings({ui, request});
+      rows('updates').append(updateSettings.element);
+      const memory = createMemorySettings({ui, request, onLayoutChange:refresh});
+      rows('system').append(memory.row);
+      preferences = createChatPreferences({ui, request, status, appearance, onPreferences, currentWorkspaceId, queuePreference});
+      rows('display').append(...preferences.display);
+      rows('input').append(...preferences.input);
+      rows('reading').append(preferences.textSize);
+      rows('images').append(preferences.image);
+      rows('model').append(...preferences.modelRows);
+      rows('prompts').append(systemPrompt.row, preferences.projectContext);
+      const profile = createAccountSettings({ui, request, rows:rows('account')});
       const customProviders = PiCustomProviders.create({
-        ui, request,
+        ui, request, onListChange:refresh,
         reloadModels: () => Promise.all([accounts.refreshChat(), preferences?.refreshModels()]),
       });
-
-      const categories = [
-        { id: 'accounts', name: t('settings.accounts'), icon: icons.user, sections: [profile.section, providers, customProviders.section, preferences.defaultModel] },
-        { id: 'agent', name: t('agentSettings.title'), icon: icons.ai, sections: [...agentSettings.sections, preferences.projectContext] },
-        { id: 'appearance', name: t('settings.appearance'), icon: icons.systemTheme, sections: preferences.appearanceSections },
-        { id: 'prompt', name:t('prompt.systemTitle'), icon:icons.file, sections:[systemPrompt.section] },
-        { id: 'advanced', name:t('settings.advanced.title'), icon:icons.settings, sections:[advanced.section] },
-        { id: 'security', name: t('site.security'), icon: icons.shieldCheck, sections: [security] },
-        { id: 'updates', name: t('update.title'), icon: icons.download, sections: [updates, memory.section] },
-      ];
-      shell = createSettingsShell({
-        ui, title: t('settings.title'), className: 'system-settings', onClose: () => void close(), categories,
-        fallback: () => trigger,
+      rows('customProviders').append(customProviders.row);
+      const openResources = button(t('resources.category'), {onClick:() => agentSettings.open()});
+      rows('extensions').append(field(t('resources.category'), {inline:true, control:openResources}).item);
+      rows('tools').append(agentSettings.toolsRow);
+      shell = createSystemSettingsShell({
+        ui, sections, onClose:() => void close(), fallback:() => trigger,
         onCategoryChange: id => {
           agentSettings.setVisible(id === 'agent');
-          if (id === 'accounts') void profile.load();
-          if (id === 'prompt') void systemPrompt.load();
-          if (id === 'advanced') void advanced.load();
-          if (id === 'updates') void memory.load();
+          if (id === 'account') void profile.load();
         },
       });
+      host = createSettingsPageHost(shell.dialog, ui);
+      accounts.attachHost(host);
+      const advanced = advancedSettings = createAdvancedSettings({ui, request, queuePreference, sections, foot:shell.foot,
+        onLayoutChange:refresh, onReset:() => {
+          void preferences?.refreshModels();
+          void agentSettings.refresh();
+          return preferences?.refreshSite();
+        },
+      });
+      if (pendingState) {
+        advanced.showPending(pendingState);
+        shell.showPending(pendingState);
+      }
       shell.prepare();
       canClose = async () => await systemPrompt.canClose() && await advanced.canClose() && await agentSettings.canClose();
       const warnOnUnload = event => { if (systemPrompt.dirty() || advanced.dirty() || agentSettings.dirty()) event.preventDefault(); };
       window.addEventListener('beforeunload', warnOnUnload);
       shell.dialog.addEventListener('close', () => window.removeEventListener('beforeunload', warnOnUnload), {once:true});
-      accounts.append(providers);
+      accounts.append(rows('accounts'), {onListChange:refresh});
+      refresh();
       void customProviders.load();
       void preferences.refreshModels();
-      loadUpdates = updateSettings.load;
+      loadUpdates = () => Promise.all([updateSettings.load(), advanced.load(), memory.load()]);
       loadIndex = () => Promise.all([advanced.load(), memory.load(), agentSettings.index()]);
+      externalEntries = () => [...(systemPrompt.searchEntries?.() ?? []), ...(agentSettings.searchEntries?.() ?? [])];
     }
 
     async function logoutFromSite(button) {
@@ -152,6 +163,8 @@ export const PiSettingsUI = {
       refreshPreferences: () => preferences?.refreshSite(),
       syncAppearance: values => preferences?.applyAppearance(values),
       showPending(pending) {
+        pendingState = pending;
+        shell?.showPending(pending);
         advancedSettings?.showPending(pending);
         preferences?.showPending(pending);
         agentSettings.showPending(pending);
@@ -162,7 +175,10 @@ export const PiSettingsUI = {
         const workspaceId = currentWorkspaceId();
         if (!indexRequest || indexRequest.workspaceId !== workspaceId) indexRequest = {workspaceId, read:loadIndex()};
         await indexRequest.read;
-        return shell === current && currentWorkspaceId() === workspaceId ? shell.searchEntries(open) : [];
+        if (shell !== current || currentWorkspaceId() !== workspaceId) return [];
+        const direct = externalEntries();
+        const directKeys = new Set(direct.map(({key}) => key).filter(Boolean));
+        return [...shell.searchEntries(open).filter(({key}) => !directKeys.has(key)), ...direct];
       }, get opened() { return !!shell?.dialog.open; } };
   },
 };

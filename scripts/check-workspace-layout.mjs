@@ -172,7 +172,7 @@ async function assertFits(locator, width) {
   assert.ok(await locator.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'content stays within its scroll container');
 }
 
-test('setup shows the installation code hint above the form and leaves the field empty', {timeout:15000}, async t => {
+test('setup keeps installation guidance in the shared guided input and leaves the field empty', {timeout:15000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:320,height:640}});
@@ -192,15 +192,20 @@ test('setup shows the installation code hint above the form and leaves the field
   const code = page.getByRole('textbox', {name:'安装码', exact:true});
   await code.waitFor();
   const hint = page.locator('#site-hint');
-  assert.equal(await hint.textContent(), '请在服务端终端查看安装码（15 分钟内有效）。');
+  assert.equal(await hint.textContent(), '请在服务端终端查看安装码。');
+  const guide = page.locator('#install-code-hint');
+  assert.equal(await guide.textContent(), '安装码 15 分钟内有效。');
   assert.equal(await code.inputValue(), '');
   assert.equal(await code.getAttribute('placeholder'), null);
-  assert.equal(await code.getAttribute('aria-describedby'), 'site-hint');
+  assert.equal(await code.getAttribute('aria-describedby'), 'install-code-hint');
   const label = page.locator('label[for="install-code"]');
-  const [hintBox, labelBox, inputBox] = await Promise.all([hint, label, code].map(element => element.boundingBox()));
-  assert.ok(hintBox && labelBox && inputBox);
+  const [hintBox, labelBox, guideBox, inputBox] = await Promise.all([hint, label, guide, code].map(element => element.boundingBox()));
+  assert.ok(hintBox && labelBox && guideBox && inputBox);
   assert.ok(hintBox.y + hintBox.height <= labelBox.y);
-  assert.ok(labelBox.y + labelBox.height <= inputBox.y);
+  assert.ok(labelBox.y + labelBox.height <= guideBox.y);
+  assert.equal(guideBox.x, inputBox.x);
+  assert.equal(guideBox.width, inputBox.width);
+  assert.equal(await code.evaluate(input => input.parentElement.classList.contains('ui-guided-field')), true);
 });
 
 test('regional feedback and notices stay readable in both themes on a narrow screen', {timeout:15000}, async t => {
@@ -385,11 +390,11 @@ test('deployed fonts render chat, input and settings while chat style survives a
   assert.deepEqual(await typography(input), {size:'15px',weight:'400'});
 
   const trigger = page.locator('#settings');
-  const settings = page.getByRole('dialog',{name:'系统设置',exact:true});
+  const settings = page.getByRole('dialog',{name:'设置',exact:true});
   const openAppearance = async () => {
     if (page.viewportSize().width < 761 && await page.locator('#nav').getAttribute('aria-expanded') !== 'true') await page.locator('#nav').click();
     await trigger.click();
-    const category = settings.getByRole('button',{name:'外观与输入',exact:true});
+    const category = settings.getByRole('button',{name:'常规与外观',exact:true});
     assert.deepEqual(await typography(category), {size:'13px',weight:'400'});
     if (page.viewportSize().width < 761) {
       await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
@@ -434,7 +439,7 @@ test('deployed fonts render chat, input and settings while chat style survives a
   assert.deepEqual(await typography(input), {size:'16px',weight:'400'});
   await openAppearance();
   assert.equal(await bubble.isChecked(), true);
-  await basic.check();
+  await basic.click();
   await page.waitForFunction(() => document.documentElement.dataset.style === 'bare');
   assert.equal(appearance.read().style, 'bare');
   await page.reload();
@@ -570,7 +575,12 @@ for (const [mode, viewport, isMobile, theme] of [
     };
     const sessionTrigger = sidebar.locator('.session-more');
     await activate(sessionTrigger);
-    await assertMenuAnchor(sessionTrigger, sidebar.locator('.session-row .session-menu:popover-open'));
+    const sessionMenu = sidebar.locator('.session-row .session-menu:popover-open');
+    await assertMenuAnchor(sessionTrigger, sessionMenu);
+    assert.deepEqual(await sessionMenu.locator(':scope > *').allTextContents(), [
+      '会话设置', '重命名会话', isMobile && theme === 'dark' ? '取消星标' : '添加星标', '', '压缩上下文',
+      '导出当前分支文本（Markdown）', '导出完整会话（JSON，含所有分支）', '', '归档',
+    ]);
     await page.keyboard.press('Escape');
     await activate(switcher);
     const picker = page.getByRole('dialog', {name:'切换工作区'});
@@ -582,52 +592,57 @@ for (const [mode, viewport, isMobile, theme] of [
     const workspaceNav = workspaceDialog.getByRole('navigation', {name:'设置类别', exact:true});
     const workspaceBody = workspaceDialog.locator('.sheet-body');
     const generalCategory = workspaceNav.getByRole('button', {name:'常规', exact:true});
-    const trustCategory = workspaceNav.getByRole('button', {name:'项目信任', exact:true});
-    const resourcesCategory = workspaceNav.getByRole('button', {name:'项目工具、扩展与技能', exact:true});
-    assert.deepEqual(await workspaceNav.getByRole('button').allTextContents(), ['常规','项目提示词','项目信任','项目工具、扩展与技能']);
+    const resourcesCategory = workspaceNav.getByRole('button', {name:'扩展与技能', exact:true});
+    assert.deepEqual(await workspaceNav.getByRole('button').allTextContents(), ['常规','项目提示词','扩展与技能']);
     assert.equal(await workspaceBody.isVisible(), !isMobile);
     if (isMobile) {
       await activate(generalCategory);
-      await workspaceDialog.getByRole('heading', {name:'常规', exact:true}).waitFor();
+      await workspaceDialog.locator('.sheet-title').getByText('常规', {exact:true}).waitFor();
     } else {
       const [navBounds, contentBounds, frame] = await Promise.all(
         [workspaceNav, workspaceBody, workspaceDialog].map(locator => locator.boundingBox()));
       assert.ok(navBounds.x + navBounds.width <= contentBounds.x);
-      assert.deepEqual([frame.width, frame.height], [832,544]);
+      assert.deepEqual([frame.width, frame.height, navBounds.width], [896,736,211]);
       assert.equal(await generalCategory.getAttribute('aria-current'), 'page');
     }
-    await workspaceDialog.getByRole('heading', {name:'基本信息', exact:true}).waitFor();
+    assert.deepEqual(await workspaceDialog.locator('.sheet-head').evaluate(head => {
+      const styles = getComputedStyle(head), heading = getComputedStyle(head.querySelector('.sheet-title'));
+      return [styles.padding, styles.gap, heading.fontSize, Number.parseFloat(heading.lineHeight).toFixed(2)];
+    }), [isMobile ? '6px 16px 6px 4px' : '6px 16px',isMobile ? '4px' : '10px','17px','24.00']);
+    assert.equal(await workspaceBody.evaluate(body => getComputedStyle(body).padding), '20px 24px');
     const general = workspaceDialog.locator('.workspace-general');
+    assert.deepEqual(await general.locator('.set-label').allTextContents(), ['名称','目录','会话数量']);
     assert.ok((await general.textContent()).includes(cwd));
     await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
     await activate(general.locator('.workspace-copy'));
     assert.equal(await page.evaluate(() => window.copiedWorkspacePath), cwd);
 
-    const rename = general.locator('.workspace-rename');
-    await activate(rename);
-    const renameDialog = page.getByRole('dialog', {name:'工作区名称', exact:true});
-    const name = renameDialog.getByRole('textbox');
+    const rename = general.getByRole('button', {name:'保存名称', exact:true});
+    const name = general.getByRole('textbox', {name:'工作区名称', exact:true});
     assert.equal(await name.inputValue(), 'PiWeb');
+    assert.equal(await rename.isDisabled(), true);
     await name.fill('不保存的工作区名称');
-    await name.press('Escape');
-    assert.equal(await rename.evaluate(el => el === document.activeElement), true);
+    const closeWorkspace = workspaceDialog.getByRole('button', {name:'关闭', exact:true});
+    await activate(closeWorkspace);
+    const discard = page.getByRole('dialog', {name:'放弃名称修改？', exact:true});
+    await activate(discard.getByRole('button', {name:'继续编辑', exact:true}));
+    assert.equal(await name.inputValue(), '不保存的工作区名称');
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites), []);
-    await activate(rename);
-    assert.equal(await name.inputValue(), 'PiWeb');
     const newName = 'VeryLongWorkspaceNameWithoutSpaces'.repeat(2);
     await name.fill(newName);
     await name.press('Enter');
-    await workspaceDialog.getByText(newName, {exact:true}).waitFor();
+    await rename.waitFor();
+    assert.equal(await name.inputValue(), newName);
     await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
 
     if (isMobile) {
       await page.keyboard.press('Escape');
       assert.equal(await generalCategory.evaluate(el => el === document.activeElement), true);
     }
-    await activate(trustCategory);
+    await activate(resourcesCategory);
     assert.equal(await general.isVisible(), false);
     const trust = workspaceDialog.locator('.workspace-trust');
-    await trust.getByText('当前项目存在资源覆盖，可在工作区设置中的「项目工具、扩展与技能」查看和恢复继承。', {exact:true}).waitFor();
+    await trust.getByText('当前项目存在资源覆盖，可在工作区设置中的「扩展与技能」查看和恢复继承。', {exact:true}).waitFor();
     const trustButton = trust.locator('[data-trust="true"]');
     await activate(trustButton);
     const confirm = page.getByRole('dialog', {name:'工作区信任', exact:true});
@@ -638,18 +653,14 @@ for (const [mode, viewport, isMobile, theme] of [
     await activate(trustButton);
     await activate(confirm.getByRole('button', {name:'信任此工作区', exact:true}));
     await trust.getByText('工作区已受信任', {exact:true}).waitFor();
-    assert.equal(await trustButton.getAttribute('aria-pressed'), 'true');
+    assert.equal(await trustButton.isHidden(), true);
+    await trust.getByRole('button', {name:'跟随 Pi', exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
       pathname:'/api/workspace/pi-resources', queryWorkspace:workspaceId, payload:{action:'trust',value:true},
     });
-    if (isMobile) {
-      await activate(workspaceDialog.getByRole('button', {name:'返回设置类别', exact:true}));
-      assert.equal(await trustCategory.evaluate(el => el === document.activeElement), true);
-    }
-    await activate(resourcesCategory);
     const resources = workspaceDialog.locator('.settings-page[data-category="resources"]');
-    await resources.getByRole('switch', {name:/项目示例技能/}).waitFor();
-    assert.deepEqual(await resources.getByRole('heading').allTextContents(), ['Pi 资源','扩展','技能','资源包']);
+    await resources.getByRole('button', {name:'停用 项目示例技能', exact:true}).waitFor();
+    assert.deepEqual(await resources.locator('.agent-resource-row .set-label').allTextContents(), [cwd + '/.pi/skills/fixture/SKILL.md']);
     await assertFits(workspaceBody, viewport.width);
     await activate(workspaceDialog.getByRole('button', {name:'关闭', exact:true}));
     assert.equal(await workspaceSettings.evaluate(el => el === document.activeElement), true);
@@ -673,6 +684,8 @@ for (const [mode, viewport, isMobile, theme] of [
     const archived = page.getByRole('dialog', {name:'已归档会话', exact:true});
     const rows = archived.locator('.session-row');
     await rows.first().waitFor();
+    const archiveBox = await archived.boundingBox();
+    assert.deepEqual([archiveBox.width, archiveBox.height], isMobile ? [viewport.width, viewport.height] : [896,736]);
     assert.deepEqual(await rows.locator('.session-title').allTextContents(), archivedTitles.slice(0, 1));
     await activate(archived.getByRole('button', {name:'查看更多归档', exact:true}));
     await rows.nth(1).waitFor();
@@ -740,7 +753,10 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await activate(category);
     await editor.waitFor();
     assert.equal(await editor.inputValue(), '已有项目说明');
-    assert.equal(await settings.locator('.workspace-prompt-form .workspace-prompt-path').textContent(), cwd + '/CLAUDE.md');
+    assert.equal(await settings.locator('.prompt-sources .set-item').filter({hasText:'编辑的文件'}).locator('.set-note').textContent(), cwd + '/CLAUDE.md');
+    assert.deepEqual(await settings.locator('.prompt-editor-head button').allTextContents(), ['重置项目提示词','保存项目文件']);
+    const [editorBox, actionsBox] = await Promise.all([editor.boundingBox(), settings.locator('.prompt-editor-head').boundingBox()]);
+    assert.ok(actionsBox.y + actionsBox.height < editorBox.y);
     await assertFits(settings.locator('.sheet-body'), width);
     await editor.fill('我的冲突编辑');
     const inheritance = settings.locator('.workspace-prompt-inheritance');
@@ -780,7 +796,7 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
   });
 }
 
-test('system settings categories, writes and focus work across viewports and themes', {timeout:30000}, async t => {
+test('system settings categories, writes and focus work across viewports and themes', {timeout:60000}, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const provider = 'LongUnbrokenProviderIdentifier'.repeat(4);
@@ -789,10 +805,10 @@ test('system settings categories, writes and focus work across viewports and the
     {provider:'fixture', id:'first', name:'Fixture One'},
     {provider:'fixture', id:'second', name:modelName},
   ];
-  for (const [width, theme] of [[1280, 'light'], [320, 'light'], [320, 'dark']]) {
-    const mobile = width === 320;
+  for (const [width, height, theme] of [[1440, 900, 'light'], [1280, 800, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [320, 680, 'light']]) {
+    const mobile = width < 761;
     const page = await browser.newPage({
-      viewport:{width,height:680}, isMobile:mobile, hasTouch:mobile, reducedMotion:'reduce',
+      viewport:{width,height}, isMobile:mobile, hasTouch:mobile, reducedMotion:'reduce',
     });
     page.setDefaultTimeout(5000);
     const errors = [];
@@ -811,14 +827,16 @@ test('system settings categories, writes and focus work across viewports and the
       let advancedValues = Object.fromEntries(advancedFields.map(field => [field.key, null]));
       advancedValues.extensions = 42;
       const resetGroups = {all:Object.keys(advancedValues)};
-      let prompt = {editPath:'/fixture/agent/SYSTEM.md', revision:'1', content:'Old prompt', exists:true};
+      let prompt = {editPath:'/fixture/agent/SYSTEM.md', revision:'1', content:'Old prompt', exists:true,
+        workspaceDirectory:'/fixture/project', readParentAgents:false,
+        sources:{system:'/fixture/project/.pi/SYSTEM.md', append:'/fixture/project/.pi/APPEND_SYSTEM.md'}};
       let limitMiB = 512;
       window.settingsWrites = [];
       window.appliedPreferences = [];
       const request = async (path, options) => {
         if (path === '/api/auth') return Response.json({providers:[
           {id:'fixture',name:provider,apiKey:true,status:{configured:true,stored:true,type:'api_key',source:'stored'}},
-          {id:'secondary',name:'Secondary Provider',oauth:true,status:{configured:false,stored:false}},
+          {id:'secondary',name:'Secondary Provider',oauth:true,apiKey:true,status:{configured:false,stored:false}},
         ]});
         if (path === '/api/settings/default-model') {
           if (options?.method === 'POST') {
@@ -883,16 +901,26 @@ test('system settings categories, writes and focus work across viewports and the
     }, {theme, provider, defaults, advancedFields, mobile});
     if (mobile) await page.locator('#nav').tap();
 
-    const trigger = page.getByRole('button', {name:'系统设置',exact:true});
+    const trigger = page.getByRole('button', {name:'设置',exact:true});
     await trigger.click();
-    const settings = page.getByRole('dialog', {name:'系统设置',exact:true});
+    const settings = page.getByRole('dialog', {name:'设置',exact:true});
     const nav = settings.getByRole('navigation', {name:'设置类别',exact:true});
-    const back = settings.getByRole('button', {name:'返回设置类别',exact:true});
-    const sheetBody = settings.locator('.sheet-body');
+    const back = settings.getByRole('button', {name:'返回',exact:true});
+    const sheetBody = settings.locator(':scope > .settings-layout > .sheet-body');
     await nav.waitFor();
     await assertFits(settings, width);
     assert.deepEqual(await nav.getByRole('button').allTextContents(),
-      ['账号与模型','工具、扩展与技能','外观与输入','全局系统提示词','高级设置','站点安全','软件更新']);
+      ['常规与外观','账户','模型与服务商','Agent 能力','站点与安全','高级']);
+    assert.deepEqual(await settings.evaluate(el => {
+      const {width,height} = el.getBoundingClientRect();
+      return {width,height};
+    }), mobile ? {width,height} : {width:896,height:736});
+    assert.deepEqual(await settings.locator(':scope > .sheet-head').evaluate(el => ({
+      height:el.getBoundingClientRect().height,
+      font:getComputedStyle(el.querySelector('.sheet-title')).fontSize,
+    })), {height:45,font:'17px'});
+    assert.equal(await nav.getByRole('button').first().evaluate(el => el.getBoundingClientRect().height), 36);
+    assert.equal(await nav.locator('svg').count(), 12);
     assert.equal(await sheetBody.isVisible(), !mobile, 'phones initially show the settings categories');
     if (!mobile) {
       const [listBox, detailBox] = await Promise.all([nav.boundingBox(), sheetBody.boundingBox()]);
@@ -908,12 +936,13 @@ test('system settings categories, writes and focus work across viewports and the
         assert.equal(await item.getAttribute('aria-current'), 'page');
       }
       await assertFits(sheetBody, width);
+      assert.equal(await sheetBody.evaluate(el => getComputedStyle(el).padding), '20px 24px');
       return item;
     };
 
-    const accounts = await openCategory('账号与模型');
+    const accounts = await openCategory('模型与服务商');
     await settings.getByText(provider, {exact:true}).waitFor();
-    const model = settings.getByRole('button', {name:'新对话默认模型',exact:true});
+    const model = settings.getByRole('button', {name:'默认模型',exact:true});
     await model.click();
     const modelMenu = settings.getByRole('listbox');
     await assertFits(modelMenu, width);
@@ -925,15 +954,25 @@ test('system settings categories, writes and focus work across viewports and the
     await settings.getByRole('option', {name:'低',exact:true}).click();
     await thinking.getByText('低', {exact:true}).waitFor();
     await thinking.click();
-    await settings.getByRole('option', {name:'跟随 Pi',exact:true}).click();
+    await settings.getByRole('option', {name:'未设置',exact:true}).click();
 
-    const add = settings.getByRole('button', {name:'添加',exact:true});
+    const add = settings.getByRole('button', {name:'添加账户',exact:true});
     await add.click();
     const providers = page.getByRole('dialog', {name:'添加账户',exact:true});
     const search = providers.locator('.sheet-search').getByRole('searchbox', {name:'搜索服务商',exact:true});
     await search.fill('secondary');
     await providers.getByText('Secondary Provider', {exact:true}).waitFor();
     assert.equal(await providers.getByText(provider, {exact:true}).count(), 0);
+    await providers.getByRole('heading', {name:'可连接',exact:true}).waitFor();
+    await search.fill('');
+    await providers.getByRole('heading', {name:'已连接',exact:true}).waitFor();
+    const secondary = providers.getByRole('button', {name:/Secondary Provider/});
+    await secondary.click();
+    const authMethods = page.getByRole('dialog', {name:'登录 Secondary Provider',exact:true});
+    await authMethods.getByRole('button', {name:'订阅',exact:true}).waitFor();
+    await authMethods.getByRole('button', {name:'API 密钥',exact:true}).waitFor();
+    await authMethods.getByRole('button', {name:'返回',exact:true}).click();
+    assert.equal(await secondary.evaluate(el => el === document.activeElement), true);
     await providers.getByRole('button', {name:'关闭',exact:true}).click();
     assert.equal(await add.evaluate(el => el === document.activeElement), true);
     if (mobile) {
@@ -942,15 +981,15 @@ test('system settings categories, writes and focus work across viewports and the
       assert.equal(await accounts.evaluate(el => el === document.activeElement), true);
     }
 
-    const appearance = await openCategory('外观与输入');
-    const themePicker = settings.getByRole('button', {name:'主题',exact:true});
-    await themePicker.click();
+    const appearance = await openCategory('常规与外观');
+    const themePicker = settings.getByRole('radiogroup', {name:'主题',exact:true});
+    assert.equal(await themePicker.evaluate(el => el.getBoundingClientRect().height), 36);
     const nextTheme = theme === 'light' ? 'dark' : 'light';
-    await settings.getByRole('option', {name:nextTheme === 'dark' ? '深色' : '浅色',exact:true}).click();
+    await themePicker.getByRole('radio', {name:nextTheme === 'dark' ? '深色' : '浅色',exact:true}).click();
     await page.waitForFunction(value => document.documentElement.dataset.theme === value, nextTheme);
     const chatStyle = settings.getByRole('radiogroup', {name:'聊天样式',exact:true});
     assert.equal(await chatStyle.getByRole('radio', {name:'气泡',exact:true}).isChecked(), true);
-    await chatStyle.getByRole('radio', {name:'简约',exact:true}).check();
+    await chatStyle.getByRole('radio', {name:'简约',exact:true}).click();
     await page.waitForFunction(() => document.documentElement.dataset.style === 'bare');
     const voice = settings.getByRole('switch', {name:'显示语音输入按钮',exact:true});
     assert.equal(await voice.isChecked(), true);
@@ -958,10 +997,14 @@ test('system settings categories, writes and focus work across viewports and the
     assert.equal(await voice.isChecked(), false);
     await settings.getByRole('switch', {name:'显示思考过程',exact:true}).click();
     await settings.getByRole('switch', {name:'手机和平板上按回车换行',exact:true}).click();
+    await settings.getByRole('radiogroup', {name:'工具面板',exact:true}).getByRole('radio', {name:'默认展开',exact:true}).click();
+    if (mobile) {
+      await back.click();
+      assert.equal(await appearance.evaluate(el => el === document.activeElement), true);
+    }
+    await openCategory('Agent 能力');
     await settings.getByRole('switch', {name:'自动缩放图片',exact:true}).click();
-    await settings.getByRole('button', {name:'工具面板',exact:true}).click();
-    await settings.getByRole('option', {name:'默认展开',exact:true}).click();
-    await page.waitForFunction(() => window.appliedPreferences.at(-1)?.toolPanelDefault === 'expanded');
+    await page.waitForFunction(() => window.appliedPreferences.at(-1)?.imageAutoResize === false);
     const applied = await page.evaluate(() => window.appliedPreferences.at(-1));
     assert.deepEqual(applied, {
       showThinking:false, toolPanelDefault:'expanded', detectInputDevice:false,
@@ -976,59 +1019,83 @@ test('system settings categories, writes and focus work across viewports and the
       {showVoice:false},
       {showThinking:false},
       {detectInputDevice:false},
-      {imageAutoResize:false},
       {toolPanelDefault:'expanded'},
+      {imageAutoResize:false},
     ]);
-    if (mobile) {
-      await back.click();
-      assert.equal(await appearance.evaluate(el => el === document.activeElement), true);
+    if (mobile) await back.click();
+
+    const settingsSearch = settings.locator('.settings-sidebar').getByRole('searchbox');
+    await settingsSearch.fill('extensions');
+    await settings.getByText('磁盘中的值格式无效，可改成有效值或恢复默认值。').waitFor();
+    assert.equal(await settings.getByRole('textbox', {name:'额外技能路径', exact:true}).count(), 0);
+    const extensions = settings.getByRole('textbox', {name:'扩展',exact:true});
+    await extensions.fill('extra/example.js');
+    await settings.getByRole('button', {name:'保存 1 项',exact:true}).click();
+    await page.getByText('已保存高级设置。', {exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.advancedWrite), {patch:{extensions:['extra/example.js']},base:{extensions:42}});
+    await settingsSearch.press('Escape');
+    await openCategory('高级');
+    await settings.getByRole('button', {name:'恢复默认设置', exact:true}).click();
+    await page.getByRole('dialog', {name:'恢复默认设置', exact:true}).getByRole('button', {name:'恢复默认设置'}).click();
+    await page.getByText('已恢复所选设置的默认值。', {exact:true}).waitFor();
+    if (mobile) await back.click();
+    await settingsSearch.fill('extensions');
+    assert.equal(await extensions.inputValue(), '');
+    await settingsSearch.press('Escape');
+    if (width === 1440) {
+      await settingsSearch.fill('modelThinkingLevels');
+      const levels = settings.getByRole('textbox', {name:'按模型设置思考级别',exact:true});
+      const save = settings.getByRole('button', {name:'保存 1 项',exact:true});
+      await levels.fill('fixture/model');
+      await save.click();
+      assert.equal(await levels.getAttribute('aria-invalid'), 'true');
+      await levels.fill('fixture/model=high');
+      await save.click();
+      await page.waitForFunction(() => window.advancedWrite?.patch?.modelThinkingLevels?.['fixture/model'] === 'high');
+      await settingsSearch.press('Escape');
     }
 
-    await openCategory('高级设置');
-    const advanced = settings.locator('.advanced-settings');
-    const advancedSearch = advanced.getByRole('searchbox', {name:'搜索高级设置'});
-    await advancedSearch.fill('extensions');
-    await advanced.getByText('磁盘中的值格式无效，可改成有效值或恢复默认值。').waitFor();
-    assert.equal(await advanced.getByRole('textbox', {name:'额外技能路径', exact:true}).count(), 0);
-    await advanced.getByRole('textbox', {name:'额外扩展路径'}).fill('extra/example.js');
-    await advanced.getByRole('button', {name:'保存高级设置'}).click();
-    await advanced.getByText('已保存高级设置。').waitFor();
-    assert.deepEqual(await page.evaluate(() => window.advancedWrite), {patch:{extensions:['extra/example.js']},base:{extensions:42}});
-    await advanced.getByRole('button', {name:'恢复默认设置', exact:true}).click();
-    await page.getByRole('dialog', {name:'恢复默认设置', exact:true}).getByRole('button', {name:'恢复默认设置'}).click();
-    await advanced.getByText('已恢复所选设置的默认值。').waitFor();
-    assert.equal(await advanced.getByRole('textbox', {name:'额外扩展路径'}).inputValue(), '');
-    if (mobile) await back.click();
-
-    await openCategory('全局系统提示词');
-    const prompt = settings.getByRole('textbox', {name:'全局系统提示词', exact:true});
+    await openCategory('Agent 能力');
+    await settings.locator('[data-settings-group="prompts"] .ui-button').first().click();
+    const promptEditor = page.getByRole('dialog', {name:'系统提示词', exact:true});
+    const prompt = promptEditor.getByRole('textbox', {name:'系统提示词', exact:true});
+    await promptEditor.locator('.prompt-sources').waitFor();
+    assert.deepEqual(await promptEditor.locator('.prompt-sources .set-note').allTextContents(), [
+      '/fixture/project', '/fixture/agent/SYSTEM.md', '已关闭',
+      '/fixture/project/.pi/SYSTEM.md', '/fixture/project/.pi/APPEND_SYSTEM.md',
+    ]);
     await prompt.fill('Latest prompt');
-    await settings.getByRole('button', {name:'保存 SYSTEM.md'}).click();
-    await settings.getByText('已保存 SYSTEM.md，从下一条消息起生效。').waitFor();
-    await settings.getByRole('button', {name:'恢复 Pi 默认提示词'}).click();
+    await promptEditor.getByRole('button', {name:'保存提示词', exact:true}).click();
+    await page.getByText('已保存 SYSTEM.md，从下一条消息起生效。').waitFor();
+    await promptEditor.waitFor({state:'hidden'});
+    await settings.locator('[data-settings-group="prompts"] .ui-button').first().click();
+    await promptEditor.getByRole('button', {name:'恢复 Pi 默认提示词'}).click();
     await page.getByRole('dialog', {name:'恢复 Pi 默认提示词', exact:true})
       .getByRole('button', {name:'恢复 Pi 默认提示词'}).click();
-    await settings.getByText('已恢复 Pi 默认提示词，从下一条消息起生效。').waitFor();
+    await page.getByText('已恢复 Pi 默认提示词，从下一条消息起生效。').waitFor();
     assert.equal(await prompt.inputValue(), '');
+    await promptEditor.getByRole('button', {name:'关闭',exact:true}).click();
     if (mobile) await back.click();
 
-    await openCategory('站点安全');
+    await openCategory('站点与安全');
     const password = settings.getByRole('button', {name:'更改站点密码',exact:true});
     await password.click();
     const passwordDialog = page.getByRole('dialog', {name:'更改站点密码',exact:true});
     await passwordDialog.locator('input[autocomplete="current-password"]').waitFor();
     await assertFits(passwordDialog.locator('.sheet-body'), width);
+    assert.equal(await passwordDialog.locator('.settings-password-form').evaluate(el => el.getBoundingClientRect().width),
+      mobile ? width - 32 : 544);
+    assert.equal(await passwordDialog.evaluate(el => el.getBoundingClientRect().height), mobile ? height : 734);
     await passwordDialog.getByRole('button', {name:'关闭',exact:true}).click();
     assert.equal(await password.evaluate(el => el === document.activeElement), true);
-    if (mobile) await back.click();
-
-    await openCategory('软件更新');
     await settings.getByRole('button', {name:'检查更新',exact:true}).click();
     await settings.getByText('已是最新版本。', {exact:true}).waitFor();
-    const memory = settings.getByRole('textbox', {name:'配置上限（MiB）'});
+    if (mobile) await back.click();
+    await openCategory('高级');
+    const memory = settings.getByRole('textbox', {name:'服务内存上限'});
     if (!mobile) {
       await memory.fill('768');
-      await settings.getByRole('button', {name:'保存内存上限'}).click();
+      await settings.locator('[data-settings-group="system"]').getByRole('button', {name:'保存',exact:true}).click();
       await settings.getByText(/已保存，下次重启后生效/).waitFor();
     } else assert.equal(await memory.count(), 0);
     await settings.getByRole('button', {name:'关闭',exact:true}).click();
@@ -1040,7 +1107,7 @@ test('system settings categories, writes and focus work across viewports and the
     await settings.getByRole('button', {name:'更改站点密码',exact:true}).waitFor();
     if (mobile) {
       await back.click();
-      assert.equal(await nav.getByRole('button', {name:'站点安全',exact:true}).evaluate(el => el === document.activeElement), true);
+      assert.equal(await nav.getByRole('button', {name:'站点与安全',exact:true}).evaluate(el => el === document.activeElement), true);
     }
     await settings.getByRole('button', {name:'关闭',exact:true}).click();
     assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
@@ -1141,10 +1208,10 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     await page.goto(origin);
     await page.locator('body:not(.app-booting)').waitFor();
     if (mobile) await page.locator('#nav').tap();
-    const trigger = page.getByRole('button', {name:'系统设置',exact:true});
+    const trigger = page.locator('#settings');
     await trigger.click();
-    const settings = page.getByRole('dialog', {name:'系统设置',exact:true});
-    const agent = settings.getByRole('button', {name:'工具、扩展与技能',exact:true});
+    const settings = page.getByRole('dialog', {name:'设置',exact:true});
+    const agent = settings.getByRole('button', {name:'Agent 能力',exact:true});
     await settings.waitFor();
     assert.deepEqual(reads, [], 'the agent endpoint is read when its category opens');
     await agent.click();
@@ -1154,19 +1221,12 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     const read = detail.getByRole('switch', {name:'read',exact:true});
     await read.waitFor();
     assert.deepEqual(reads, [workspaceId,workspaceId]);
-    assert.deepEqual(await detail.getByRole('heading').allTextContents(), ['内置工具','Pi 资源','扩展','技能','原生默认工具列表','资源包','项目说明']);
     assert.equal(await detail.getByRole('switch', {name:'读取上级目录说明',exact:true}).isChecked(), true);
-    assert.deepEqual(await detail.locator('code').allTextContents(), agentData.tools.map(item => item.name));
+    assert.deepEqual(await detail.locator('.agent-setting-tool code').allTextContents(), agentData.tools.map(item => item.name));
     await detail.getByText('读取文件内容', {exact:true}).waitFor();
-    const extensionRow = detail.locator('.agent-setting-row').filter({hasText:extensionName});
-    const skillRow = detail.locator('.agent-setting-row').filter({hasText:skill.name});
-    const name = extensionRow.locator('.agent-setting-name');
-    assert.equal(await name.getAttribute('title'), extension.path);
-    assert.equal(await name.evaluate(el => el.scrollWidth > el.clientWidth), true);
-    await extensionRow.getByText('实例资源 · 已加载', {exact:true}).waitFor();
-    await skillRow.getByText('实例资源 · 加载状态未确认', {exact:true}).waitFor();
     await assertFits(settings.locator('.sheet-body'), width);
     if (!mobile) {
+      await detail.locator('.agent-tools-row').evaluate(row => row.scrollIntoView({block:'start'}));
       const toolRows = await detail.locator('.agent-setting-tool').evaluateAll(rows => rows.slice(0,8).map(row => {
         const name = row.querySelector('.agent-setting-name').getBoundingClientRect();
         const description = row.querySelector('.set-desc').getBoundingClientRect();
@@ -1174,13 +1234,14 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
         const box = row.getBoundingClientRect();
         return {nameX:name.left,descX:description.left,nameY:name.top,descY:description.top,
           centered:Math.abs(toggle.top + toggle.height / 2 - box.top - box.height / 2) < 1,
-          height:box.height,bottom:box.bottom};
+          height:box.height,top:box.top,bottom:box.bottom};
       }));
       const detailBox = await settings.locator('.sheet-body').boundingBox();
       assert.ok(toolRows.every(row => row.height >= 42 && row.height <= 46 && row.centered &&
         row.descX > row.nameX && Math.abs(row.nameY - row.descY) < 4));
       assert.ok(toolRows.every(row => row.descX === toolRows[0].descX), 'tool descriptions align');
-      assert.ok(toolRows.at(-1).bottom <= detailBox.y + detailBox.height, 'all eight tools fit the initial desktop view');
+      assert.ok(toolRows[0].top >= detailBox.y && toolRows.at(-1).bottom <= detailBox.y + detailBox.height,
+        'the eight tools fit together after scrolling to their original Agent section');
     } else {
       await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
       await assertFits(settings.locator('.sheet-body'), width);
@@ -1200,29 +1261,43 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     await Promise.all([agentResponse('POST'), read.click()]);
     await detail.getByRole('switch', {name:'read',exact:true,checked:false,disabled:false}).waitFor();
     assert.equal(await read.evaluate(input => input === document.activeElement), true);
-    await Promise.all([agentResponse('POST'), extensionRow.getByRole('switch').click()]);
-    await extensionRow.getByText('实例资源 · 加载状态未确认', {exact:true}).waitFor();
+    const openResources = detail.getByRole('button', {name:'扩展与技能', exact:true});
+    const resources = page.getByRole('dialog', {name:'扩展与技能', exact:true});
+    await openResources.click();
+    await resources.waitFor();
+    const resourceBox = await resources.boundingBox();
+    assert.deepEqual([resourceBox.width, resourceBox.height], mobile ? [width,680] : [896,736]);
+    const extensionRow = resources.locator('.agent-resource-row').filter({hasText:extension.path});
+    const skillRow = resources.locator('.agent-resource-row').filter({hasText:skill.path});
+    assert.deepEqual(await resources.locator('.agent-resource-row .set-label').allTextContents(), [extension.path,skill.path]);
+    await extensionRow.getByText('扩展 · 实例资源 · 已加载', {exact:true}).waitFor();
+    await skillRow.getByText('技能 · 实例资源 · 加载状态未确认', {exact:true}).waitFor();
+    await assertFits(resources.locator('.sheet-body'), width);
+    await Promise.all([agentResponse('POST'), extensionRow.getByRole('button', {name:'停用 ' + extensionName, exact:true}).click()]);
+    await extensionRow.getByText('扩展 · 实例资源 · 加载状态未确认', {exact:true}).waitFor();
     extension.loaded = false;
     await Promise.all([agentResponse('GET'), emit('model')]);
-    await extensionRow.getByText('实例资源 · 未加载', {exact:true}).waitFor();
-    await Promise.all([agentResponse('POST'), skillRow.getByRole('switch').click()]);
-    await skillRow.getByRole('switch', {checked:true,disabled:false}).waitFor();
+    await extensionRow.getByText('扩展 · 实例资源 · 未加载', {exact:true}).waitFor();
+    await Promise.all([agentResponse('POST'), skillRow.getByRole('button', {name:'启用 ' + skill.name, exact:true}).click()]);
+    await skillRow.getByRole('button', {name:'停用 ' + skill.name, exact:true, disabled:false}).waitFor();
     assert.deepEqual(writes, [
       {workspace:workspaceId,body:{kind:'tools',name:'read',enabled:false}},
       {workspace:workspaceId,body:{kind:'tools',name:'read',enabled:false}},
       {workspace:workspaceId,body:{kind:'extensions',path:extension.path,scope:'user',enabled:false}},
       {workspace:workspaceId,body:{kind:'skills',path:skill.path,scope:'user',enabled:true}},
     ]);
-    await detail.getByRole('button', {name:'卸载', exact:true}).click();
+    await resources.getByRole('button', {name:'卸载', exact:true}).click();
     await page.getByRole('dialog', {name:'卸载', exact:true}).getByRole('button', {name:'卸载', exact:true}).click();
-    await detail.getByText('git:example/fixture', {exact:true}).waitFor({state:'hidden'});
+    await resources.getByText('git:example/fixture', {exact:true}).waitFor({state:'hidden'});
     await extensionRow.getByRole('button', {name:/移至备份/}).click();
     await page.getByRole('dialog', {name:'移至备份', exact:true}).getByRole('button', {name:'移至备份', exact:true}).click();
-    await detail.getByText('/fixture/resource-backups/notes.mjs', {exact:true}).waitFor();
+    await resources.getByText('/fixture/resource-backups/notes.mjs', {exact:true}).waitFor();
     assert.deepEqual(writes.slice(-2), [
       {workspace:workspaceId,body:{action:'remove-package',scope:'user',source:'git:example/fixture',uninstall:true}},
       {workspace:workspaceId,body:{action:'backup-resource',id:'extension-fixture'}},
     ]);
+    await resources.getByRole('button', {name:'关闭', exact:true}).click();
+    assert.equal(await openResources.evaluate(button => button === document.activeElement), true);
 
     if (mobile) {
       await page.keyboard.press('Escape');
@@ -1230,7 +1305,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
       await nav.waitFor();
       assert.equal(await agent.evaluate(el => el === document.activeElement), true);
     } else {
-      await settings.getByRole('button', {name:'账号与模型',exact:true}).click();
+      await settings.getByRole('button', {name:'模型与服务商',exact:true}).click();
     }
     const readsBeforeBack = reads.length;
     holdRead = true;
@@ -1240,9 +1315,11 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     activeWorkspace = siblingId;
     await Promise.all([agentResponse('GET', siblingId), emit('reset')]);
     releaseRead.resolve();
-    await detail.getByText('没有可用的扩展。', {exact:true}).waitFor();
-    await detail.getByText('没有可用的技能。', {exact:true}).waitFor();
-    assert.deepEqual(await detail.locator('code').allTextContents(), ['ls']);
+    await detail.getByRole('switch', {name:'ls', exact:true}).waitFor();
+    assert.deepEqual(await detail.locator('.agent-setting-tool code').allTextContents(), ['ls']);
+    await openResources.click();
+    await resources.getByText('没有发现扩展或技能。', {exact:true}).waitFor();
+    await resources.getByRole('button', {name:'关闭', exact:true}).click();
     const doneReading = reads.length;
     await settings.getByRole('button', {name:'关闭',exact:true}).click();
     assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
@@ -1310,18 +1387,18 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     const sidebarName = page.locator('#sidebarAccountName');
     const sidebarAvatar = page.locator('.sidebar-account-avatar .ui-avatar-image');
     const sender = page.locator('.msg.user .who');
-    const settings = page.getByRole('dialog',{name:'系统设置',exact:true});
+    const settings = page.getByRole('dialog',{name:'设置',exact:true});
     const openAccount = async () => {
       if (mobile && await page.locator('#nav').getAttribute('aria-expanded') === 'false') await page.locator('#nav').tap();
       await page.locator('#settings').click();
-      if (mobile) await settings.getByRole('button',{name:'账号与模型',exact:true}).click();
+      await settings.getByRole('button',{name:'账户',exact:true}).click();
       return settings.locator('.set-sec').filter({has:page.getByRole('heading',{name:'个人资料',exact:true})});
     };
     await page.goto(origin);
     await page.locator('body:not(.app-booting)').waitFor();
     assert.equal(await sidebarName.textContent(), '旧名称');
     const profile = await openAccount();
-    const name = profile.getByRole('textbox',{name:'显示名称',exact:true});
+    const name = profile.getByRole('textbox',{name:'名称',exact:true});
     const showAvatar = profile.getByRole('switch',{name:'在对话中显示头像',exact:true});
     const picker = profile.locator('input[type="file"]');
     const preview = profile.locator('.account-avatar-preview .ui-avatar-image');
@@ -1381,7 +1458,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     await page.locator('#globalSearch').click();
     const search = page.getByRole('dialog',{name:'全局搜索',exact:true});
     await search.getByRole('combobox').fill('显示名称');
-    await search.getByRole('option',{name:/显示名称.*账号与模型/}).click();
+    await search.getByRole('option',{name:/名称.*账户/}).click();
     await profile.waitFor();
     assert.equal(await showAvatar.isChecked(), false);
     assert.equal(await preview.getAttribute('src'), savedAvatar);
@@ -1479,14 +1556,14 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     const openAccounts = async () => {
       if (mobile && await page.locator('#nav').getAttribute('aria-expanded') === 'false') await page.locator('#nav').tap();
       await page.locator('#settings').click();
-      const settings = page.getByRole('dialog', {name:'系统设置',exact:true});
-      if (mobile) await settings.getByRole('button', {name:'账号与模型',exact:true}).click();
+      const settings = page.getByRole('dialog', {name:'设置',exact:true});
+      await settings.getByRole('button', {name:'模型与服务商',exact:true}).click();
       return settings;
     };
     const settings = await openAccounts();
     const block = settings.locator('.custom-provider-block');
     const add = block.getByRole('button', {name:'添加服务商',exact:true});
-    const defaultModel = settings.getByRole('button', {name:'新对话默认模型',exact:true});
+    const defaultModel = settings.getByRole('button', {name:'默认模型',exact:true});
     await settings.getByText('Fixture Built-in', {exact:true}).waitFor();
     await defaultModel.getByText('Fixture Built-in / Fixture base', {exact:true}).waitFor();
     await block.getByText('尚未配置自定义服务商。', {exact:true}).waitFor();
@@ -1583,9 +1660,9 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     await defaultModel.click();
     const savedAuto = page.waitForResponse(response => new URL(response.url()).pathname === '/api/settings/default-model' &&
       response.request().method() === 'POST' && response.ok());
-    await settings.getByRole('option', {name:'由 Pi 选择',exact:true}).click();
+    await settings.getByRole('option', {name:'自动选择可用模型',exact:true}).click();
     await savedAuto;
-    await defaultModel.getByText('由 Pi 选择', {exact:true}).waitFor();
+    await defaultModel.getByText('自动选择可用模型', {exact:true}).waitFor();
     assert.deepEqual(modelWrites, [{provider:customId,id:primaryModel.id},{provider:null,id:null}]);
     assert.deepEqual(errors, []);
   });
@@ -2037,6 +2114,102 @@ async function installChatEvents(page) {
   });
 }
 
+test('sidebar, conversation tools and branch nodes keep their original positions and controls', {timeout:15000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const sessionId = 'layout-session';
+  const sessions = [{id:sessionId, title:'位置检查', workspaceId, modified:Date.now(), current:true, starred:true, messageCount:2}];
+  const nodes = [
+    {id:'question', role:'user', parent:null, active:true, text:'测试提问'},
+    {id:'answer', role:'assistant', parent:'question', active:true, text:'测试回复'},
+  ];
+  const snapshot = {sessionId, workspaceId, treeLeafId:'answer', serverEpoch:'fixture', sequence:1, streaming:false,
+    messages:nodes.map(({id, role, text}) => ({entryId:id, role, timestamp:Date.now(), content:[{type:'text',text}]})), history:{hasMore:false}};
+  for (const [width, mobile] of [[1440,false], [390,true]]) {
+    const page = await browser.newPage({viewport:{width,height:900}, isMobile:mobile, hasTouch:mobile,
+      colorScheme:mobile ? 'dark' : 'light', reducedMotion:'reduce'});
+    await installChatEvents(page);
+    await page.route(`${origin}/**`, route => {
+      const {pathname} = new URL(route.request().url());
+      if (pathname === '/') return route.fulfill({contentType:'text/html', path:fileURLToPath(new URL('index.html', publicDir))});
+      if (pathname.startsWith('/vendor/fonts/')) {
+        return route.fulfill({contentType:'font/woff2', path:fileURLToPath(new URL(pathname.slice(1), publicDir))});
+      }
+      const responses = {
+        '/api/state':snapshot,
+        '/api/dirs':{current:workspaceId, dirs:[{id:workspaceId, dir:cwd, label:'PiWeb', current:true, sessions}]},
+        '/api/appearance':{theme:'system',style:'bubble'},
+        '/api/tree':{sessionId, leafId:'answer', currentId:'answer', serverEpoch:'fixture', nodes},
+      };
+      return pathname.startsWith('/api/') ? route.fulfill({json:responses[pathname] ?? {}}) : fulfillAsset(route, pathname);
+    });
+    await page.goto(origin);
+    await page.locator('body:not(.app-booting)').waitFor();
+    const search = page.locator('header #globalSearch');
+    const searchBox = await search.boundingBox();
+    assert.equal(searchBox.width, 32);
+    assert.equal(width - searchBox.x - searchBox.width, mobile ? 10 : 16);
+    assert.equal(await page.locator('header #treePreviewToggle').count(), 0);
+    if (mobile) await page.locator('#nav').tap();
+    const sidebar = page.locator('#side');
+    const newChat = sidebar.locator('#newChat');
+    const newBox = await newChat.boundingBox();
+    const heading = sidebar.locator('.sidebar-section-title').first();
+    const headingBox = await heading.boundingBox();
+    const recentBox = await sidebar.locator('.sidebar-section-header').boundingBox();
+    assert.equal(newBox.x, 14);
+    assert.equal(newBox.height, mobile ? 44 : 36);
+    assert.equal(headingBox.y - newBox.y - newBox.height, mobile ? 14 : 8);
+    assert.equal(headingBox.height, 32);
+    assert.equal(recentBox.height, mobile ? 44 : 32);
+    assert.equal(await heading.evaluate(el => getComputedStyle(el).color), mobile ? 'rgb(245, 245, 247)' : 'rgb(29, 29, 31)');
+    if (mobile) await page.locator('#sideToggle').tap();
+
+    const button = page.locator('#statusbar #treePreviewToggle');
+    const buttonBox = await button.boundingBox();
+    const usageBox = await page.locator('#total').boundingBox();
+    assert.equal(buttonBox.width, 26);
+    assert.equal(buttonBox.height, 26);
+    assert.equal(usageBox.x - buttonBox.x - buttonBox.width, 8);
+    assert.equal(await button.locator('svg').evaluate(el => getComputedStyle(el).width), '16px');
+    await button.click();
+    const panel = page.getByRole('complementary',{name:'会话分支'});
+    const tree = panel.locator('.tree-nodes');
+    await tree.locator('.tree-message').first().waitFor();
+    const panelBox = await panel.boundingBox();
+    assert.equal(Math.round(panelBox.width * 10) / 10, mobile ? 312 : 316.8);
+    assert.equal(panelBox.y, 50);
+    assert.equal((await panel.locator('.tree-head').boundingBox()).height, 54);
+    assert.equal(await panel.getByRole('heading').evaluate(el => getComputedStyle(el).fontSize), '17px');
+    assert.equal(await tree.locator('.tree-role-user svg').count(), 1);
+    assert.equal(await tree.locator('.tree-role-ai svg').count(), 1);
+    if (!mobile) {
+      const separator = panel.getByRole('separator');
+      await separator.press('Home');
+      assert.equal((await panel.boundingBox()).width, 288);
+      await separator.press('End');
+      assert.equal(Math.round((await panel.boundingBox()).width * 10) / 10, 449.3);
+      await separator.dblclick();
+      assert.equal(Math.round((await panel.boundingBox()).width * 10) / 10, 316.8);
+    }
+    const fold = tree.locator('.tree-initial-disclosure');
+    await fold.click();
+    assert.equal(await tree.locator('.tree-message').count(), 1);
+    assert.match(await tree.locator('.tree-fold-hint').textContent(), /已收起 1 条 · 含当前位置/);
+    await fold.click();
+    assert.equal(await tree.locator('.tree-message').count(), 2);
+    await fold.click();
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.isVisible(), false);
+    assert.equal(await button.evaluate(el => el === document.activeElement), true);
+    await button.click();
+    await tree.locator('.tree-fold-hint').waitFor();
+    assert.equal(await tree.locator('.tree-message').count(), 1);
+    await panel.getByRole('button',{name:'关闭会话分支'}).click();
+    await page.close();
+  }
+});
+
 for (const [width, mobile] of [[320, true], [1280, false]]) {
   test(`global search handles shortcuts, IME, paged results and settings at ${width}px`, {timeout:20000}, async t => {
     const browser = await chromium.launch();
@@ -2117,6 +2290,10 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await input.evaluate(el => el.dispatchEvent(new CompositionEvent('compositionend')));
     const snippet = dialog.getByRole('option', {name:/命中的较早预算正文/});
     await snippet.waitFor();
+    assert.deepEqual(await snippet.evaluate(row => {
+      const styles = getComputedStyle(row);
+      return [styles.padding, styles.gap, styles.fontSize, Number.parseFloat(styles.lineHeight).toFixed(2)];
+    }), ['6px 8px','10px','13px','20.80']);
     assert.deepEqual(searchQueries, [{q:'预算', workspace:workspaceId}]);
     await assertFits(dialog, width);
     await input.press('ArrowDown');
@@ -2131,7 +2308,7 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     assert.equal(await match.evaluate(el => el.closest('.msg').dataset.entryId), 'other-answer');
     assert.equal(await draft.inputValue(), '');
     assert.equal(await page.evaluate(() => Object.values(sessionStorage).some(value => value.includes('保留在原会话中的草稿'))), true);
-    await activate(page.getByRole('button', {name:'回到当前'}));
+    await activate(page.getByRole('button', {name:'返回当前',exact:true}));
     await match.waitFor({state:'detached'});
     await page.locator('[data-entry-id=later-0]').waitFor();
 
@@ -2188,17 +2365,25 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   const send = toolbar.locator('#send');
   await thinking.waitFor();
   await modelLabel.filter({hasText:model.id}).waitFor();
-  assert.match(await thinking.innerText(), isMobile ? /^medium$/ : /^思考\s*·\s*medium$/);
+  assert.match((await thinking.innerText()).trim(), isMobile ? /^medium$/ : /^思考\s*·\s*medium$/);
   assert.equal(await thinking.getAttribute('aria-label'), '设置思考级别');
   const centerY = box => box.y + box.height / 2;
   async function assertComposerRow() {
     const [tools, level, model, submit] = await Promise.all(
       [toolbar.locator('.tools'), thinking, modelButton, send].map(element => element.boundingBox()),
     );
-    assert.ok(tools.x + tools.width <= level.x);
-    assert.ok(level.x + level.width <= model.x);
+    if (isMobile) {
+      const inputBox = await page.locator('#input').boundingBox();
+      assert.equal(level.width, 30);
+      assert.ok(level.y >= inputBox.y - 1 && level.y < tools.y && level.x + level.width <= inputBox.x + inputBox.width + 1);
+      assert.ok(tools.x + tools.width <= model.x);
+    } else {
+      assert.ok(tools.x + tools.width <= level.x);
+      assert.ok(level.x + level.width <= model.x);
+      assert.ok(Math.abs(centerY(level) - centerY(submit)) < 1);
+    }
     assert.ok(model.x + model.width <= submit.x, JSON.stringify({tools, level, model, submit}));
-    assert.ok([tools, level, model].every(box => Math.abs(centerY(box) - centerY(submit)) < 1));
+    assert.ok([tools, model].every(box => Math.abs(centerY(box) - centerY(submit)) < 1));
     assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));
     await assertFits(toolbar, width);
   }
@@ -2216,6 +2401,8 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   const modelBox = await modelButton.boundingBox();
   const modelMenuBox = await modelMenu.boundingBox();
   assert.ok(Math.abs(modelBox.y - modelMenuBox.y - modelMenuBox.height - 6) < 1);
+  assert.equal(modelMenuBox.width, Math.min(width - 16, Math.max(280, modelBox.width)));
+  assert.ok(Math.abs(modelMenuBox.x - Math.max(8, Math.min(modelBox.x, width - modelMenuBox.width - 8))) < 1);
   await assertFits(modelMenu, width);
   await page.keyboard.press('Escape');
 
@@ -2522,10 +2709,11 @@ for (const wide of [false, true]) test(`session tree previews in the main chat o
   const input = page.locator('#input');
   await page.locator('#stream .msg[data-entry-id=original-id]').waitFor();
   await input.fill('现有草稿');
-  const trigger = page.getByRole('button', {name:'会话分支树'});
-  const dialog = page.getByRole('complementary', {name:'会话分支树'});
+  const trigger = page.getByRole('button', {name:'会话分支',exact:true});
+  const dialog = page.getByRole('complementary', {name:'会话分支',exact:true});
+  const close = dialog.getByRole('button', {name:'关闭会话分支',exact:true});
   await trigger.click();
-  await dialog.getByText('当前位置', {exact:true}).waitFor();
+  await dialog.getByText('当前', {exact:true}).waitFor();
   await assertFits(dialog, viewport.width);
   if (wide) {
     const separator = dialog.getByRole('separator');
@@ -2540,11 +2728,12 @@ for (const wide of [false, true]) test(`session tree previews in the main chat o
   assert.equal(await page.locator('#stream .tool-call code').filter({hasText:'The tool result'}).count(), 1);
   assert.equal(writes.length, 0);
   assert.equal(await input.inputValue(), '现有草稿');
-  if (wide) await dialog.getByRole('button', {name:'关闭'}).click();
-  await page.getByRole('button', {name:'回到当前'}).click();
+  assert.equal(await dialog.isVisible(), true);
+  await close.click();
+  await page.getByRole('button', {name:'返回当前',exact:true}).click();
   await page.locator('#stream .msg[data-entry-id=original-id]').waitFor();
   assert.equal(await input.inputValue(), '现有草稿');
-  await page.locator('#stream').getByRole('button', {name:'重新生成'}).click();
+  await page.locator('#stream').getByRole('button', {name:'重新生成回复',exact:true}).click();
   await page.locator('#stream .msg[data-entry-id=new-answer]').waitFor();
   assert.equal(await input.inputValue(), '现有草稿');
   assert.deepEqual(writes.map(({pathname,payload}) => [pathname,payload.entryId]), [['/api/retry',original.id]]);
@@ -2563,10 +2752,10 @@ for (const wide of [false, true]) test(`session tree previews in the main chat o
   await page.locator('#stream .msg[data-entry-id=continued]').waitFor();
   assert.equal(writes.at(-1).payload.branchLeafId, next.id);
   assert.equal(writes.at(-1).payload.message, '现有草稿');
-  if (wide) await dialog.getByRole('button', {name:'关闭'}).click();
+  if (wide) await close.click();
   await input.fill('/tree');
   await page.locator('#send').click();
-  await dialog.getByText('当前位置', {exact:true}).waitFor();
+  await dialog.getByText('当前', {exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'hidden'});
   archived = true;
@@ -2575,7 +2764,10 @@ for (const wide of [false, true]) test(`session tree previews in the main chat o
   await input.waitFor({state:'hidden'});
   await trigger.click();
   await dialog.getByText('已归档 · 只读').waitFor();
-  assert.equal(await dialog.getByRole('button', {name:'从这里继续'}).isDisabled(), true);
-  assert.equal(await dialog.getByRole('button', {name:'重新生成', exact:true}).count(), 0);
-  assert.equal(await page.locator('#stream').getByRole('button', {name:'重新生成', exact:true}).count(), 0);
+  const continueButton = dialog.locator('.tree-continue');
+  assert.equal(await continueButton.textContent(), '从此继续');
+  assert.equal(await continueButton.isDisabled(), true);
+  assert.equal(await continueButton.isVisible(), false);
+  assert.equal(await dialog.getByRole('button', {name:'重新生成回复',exact:true}).count(), 0);
+  assert.equal(await page.locator('#stream').getByRole('button', {name:'重新生成回复',exact:true}).count(), 0);
 });

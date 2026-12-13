@@ -1,13 +1,9 @@
 import { t } from '../../shared/i18n.js';
 
-export function openPasswordSettings({ ui, request, onClose }) {
-  const { button, field, group, input, section, sheet } = ui.components;
-  const view = sheet({
-    title: t('site.changePassword'),
-    className: 'site-settings-dialog site-settings-compact',
-    onClose: close,
-  });
-  const form = ui.element('form', 'settings-password-form');
+export function openPasswordSettings({ui, request, host, onClose}) {
+  const { button, field, group, input, section } = ui.components;
+  const view = host.push({title:t('site.changePassword'), canClose:() => !save.disabled, onClose});
+  const form = ui.element('form', 'ui-preferences settings-content settings-form-content settings-password-form');
   form.id = 'site-password-form';
   form.method = 'post';
   const currentGroup = group();
@@ -35,15 +31,16 @@ export function openPasswordSettings({ ui, request, onClose }) {
   confirmRow.append(mismatch);
   const save = button(t('common.save'), { kind: 'primary', type: 'submit' });
   save.setAttribute('form', form.id);
-  view.foot.append(save);
+  const foot = ui.element('div', 'sheet-foot');
+  foot.append(ui.element('span', 'foot-note'), save);
+  view.el.append(foot);
   form.append(currentGroup, replacement);
   view.body.append(form);
-  const dismiss = view.open({ focus: current });
+  current.focus({preventScroll:true});
 
   function close() {
     if (save.disabled) return false;
-    dismiss(true);
-    onClose();
+    return view.close();
   }
 
   function clearMismatch() {
@@ -74,7 +71,6 @@ export function openPasswordSettings({ ui, request, onClose }) {
       if (result.ok) {
         form.reset();
         save.disabled = false;
-        close();
         ui.showNotice(t('site.changed'), { level: 'success' });
         return;
       }

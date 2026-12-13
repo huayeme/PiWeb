@@ -4,7 +4,7 @@ import { formatUserError } from '../../shared/error-format.js';
 
 export const PiAccountsUI = {
   create({ ui, request, status, reload, reloadModels }) {
-    const { button, group, searchField, sheet } = ui.components;
+    const { button, group, searchField } = ui.components;
     const { element } = ui;
     const methods = { oauth: t('acc.kind.oauth'), api_key: t('site.apiKey') };
     const sources = {
@@ -15,7 +15,7 @@ export const PiAccountsUI = {
       models_json_command: t('acc.source.config'),
       fallback: t('acc.source.extension'),
     };
-    let list, add, picker, flow, refreshVersion = 0;
+    let list, add, picker, flow, host, onListChange, accountBlock, refreshVersion = 0;
 
     const getProviders = async () => {
       const data = await expectApiJson(await request('/api/auth'), { validate: data => Array.isArray(data.providers) });
@@ -31,11 +31,18 @@ export const PiAccountsUI = {
       root.replaceChildren(loading);
     }
 
-    function append(section) {
-      add = button(t('settings.addProvider'), { onClick: openPicker });
-      section.querySelector('.set-sec-head').append(add);
+    function attachHost(value) { host = value; }
+
+    function append(rows, options = {}) {
+      onListChange = options.onListChange;
+      add = button(t('acc.add'), {onClick:openPicker});
+      const refresh = button(t('acc.refresh'), {onClick:refreshAccounts});
+      const {item} = ui.components.field(t('settings.providerAccounts'), {inline:true, control:ui.components.toolbar(add, refresh)});
+      item.classList.add('settings-block-head');
       list = element('div', 'acc-list');
-      section.append(list);
+      item.append(list);
+      rows.append(item);
+      accountBlock = item;
       showProgress(list);
       void refreshAccounts();
     }
@@ -60,6 +67,8 @@ export const PiAccountsUI = {
       const focusProvider = root.contains(active) ? active?.getAttribute('data-provider') : null;
       root.replaceChildren(...accounts.map(accountRow));
       if (!accounts.length) root.append(element('div', 'acc-empty ui-empty', t('acc.none')));
+      accountBlock.dataset.settingAliases = accounts.map(provider => `${provider.id} ${provider.name}`).join(' ');
+      onListChange?.();
       if (focusProvider) {
         const focus = [...root.querySelectorAll('button')].find(control => control.dataset.provider === focusProvider) || add;
         focus.focus({ preventScroll: true });
@@ -68,11 +77,10 @@ export const PiAccountsUI = {
 
     function accountRow(provider) {
       const row = element('div', 'acc-row');
-      const name = element('div', 'acc-provider');
-      const metadata = [methods[provider.status.type], sources[provider.status.source] || t('acc.configured')];
-      if (!provider.status.configured) metadata.push(t('acc.credentialUnavailable'));
-      name.append(element('span', 'acc-name', provider.name), element('span', 'acc-meta', metadata.filter(Boolean).join(' · ')));
-      row.append(name);
+      row.append(element('span', 'an', provider.name));
+      if (provider.status.type) row.append(element('span', 'tag', methods[provider.status.type] || provider.status.type));
+      if (!provider.status.configured) row.append(element('span', 'tag', t('acc.credentialUnavailable')));
+      row.append(element('span', 'src', sources[provider.status.source] || t('acc.configured')));
       if (provider.status.stored) {
         const logout = button(t('acc.logout'), { kind: 'danger' });
         logout.dataset.provider = provider.id;
@@ -107,21 +115,20 @@ export const PiAccountsUI = {
     }
 
     function closePicker() {
-      picker?.(true);
+      picker?.();
       picker = null;
     }
 
     async function openPicker() {
       if (picker) return;
-      const view = sheet({ title: t('acc.add'), className: 'site-settings-dialog provider-picker', onClose: closePicker });
-      view.foot.remove();
       const bar = element('div', 'sheet-search');
-      const { root, input } = searchField({ label: t('acc.searchProviders'), placeholder: t('acc.searchProviders') });
+      const {root, input} = searchField({label:t('acc.searchProviders')});
       input.spellcheck = false;
       bar.append(root);
-      view.body.before(bar);
+      const view = host.push({title:t('acc.add'), search:bar, instant:true, onClose:() => { picker = null; }});
+      view.el.classList.add('provider-picker');
       showProgress(view.body);
-      picker = view.open({ focus: input, fallback: () => add });
+      picker = view.close;
       let providers;
       try {
         providers = (await getProviders()).filter(provider => provider.oauth || provider.apiKey);
@@ -131,29 +138,46 @@ export const PiAccountsUI = {
         view.body.replaceChildren(message);
         return;
       }
-      if (!view.back.isConnected) return;
+      if (!view.el.isConnected || !picker) return;
 
+      const content = element('div', 'settings-content settings-form-content');
+      view.body.replaceChildren(content);
       function draw() {
-        const query = input.value.trim().toLowerCase();
-        const matches = providers.filter(provider => provider.name.toLowerCase().includes(query) || provider.id.toLowerCase().includes(query));
+        content.replaceChildren();
+        const query = input.value.trim().toLocaleLowerCase();
+        const matches = providers.filter(provider => provider.name.toLocaleLowerCase().includes(query) || provider.id.toLocaleLowerCase().includes(query));
         if (!matches.length) {
-          view.body.replaceChildren(element('div', 'ui-empty', t(providers.length ? 'acc.noProviders' : 'acc.emptyProviders')));
+          const message = element('div', 'set-item set-note', t(providers.length ? 'acc.noProviders' : 'acc.emptyProviders'));
+          content.append(group(message));
           return;
         }
-        const rows = matches.map(provider => {
-          const row = element('div', 'acc-row');
-          const name = element('span', 'acc-provider acc-name', provider.name);
-          const actions = element('div', 'acc-methods');
-          for (const [method, supported] of [['oauth', provider.oauth], ['api_key', provider.apiKey]]) {
-            if (!supported) continue;
-            const action = button(methods[method], { onClick: () => void startLogin(provider, method) });
-            action.setAttribute('aria-label', `${t('acc.loginProvider', { provider: provider.name })} · ${methods[method]}`);
-            actions.append(action);
+        for (const configured of [true, false]) {
+          const matchingProviders = matches.filter(provider => !!provider.status.configured === configured);
+          if (!matchingProviders.length) continue;
+          const section = ui.components.section(t(configured ? 'acc.connected' : 'acc.available'));
+          const rows = element('div', 'dlg-provider-list');
+          for (const provider of matchingProviders) {
+            const available = [provider.oauth && 'oauth', provider.apiKey && 'api_key'].filter(Boolean);
+            const item = element('button', 'dlg-provider');
+            item.type = 'button';
+            const copy = element('span', 'dlg-provider-copy');
+            const labels = available.map(kind => methods[kind]).join(' / ');
+            copy.append(element('span', 'dlg-provider-name', provider.name), element('span', 'dlg-provider-meta', labels));
+            const arrow = element('span', 'dlg-provider-arrow');
+            arrow.innerHTML = ui.icons.chevronRight;
+            arrow.setAttribute('aria-hidden', 'true');
+            item.append(copy, arrow);
+            item.onclick = () => {
+              if (available.length === 1) return void startLogin(provider, available[0]);
+              const methodPage = host.push({title:t('acc.loginProvider', {provider:provider.name}), instant:true});
+              methodPage.body.append(group(...available.map(kind =>
+                button(methods[kind], {onClick:() => void startLogin(provider, kind)}))));
+            };
+            rows.append(item);
           }
-          row.append(name, actions);
-          return row;
-        });
-        view.body.replaceChildren(...rows);
+          section.append(rows);
+          content.append(section);
+        }
       }
       input.oninput = draw;
       draw();
@@ -163,28 +187,27 @@ export const PiAccountsUI = {
       if (!flow) return;
       const step = flow;
       flow = null;
-      step.dismiss(true);
+      step.dismiss();
       if (step.id && !step.finished) void postAuth('abort', { id: step.id }).catch(() => {});
     }
 
     function close() {
       closeLogin();
       closePicker();
-      list = add = null;
+      list = add = accountBlock = null;
     }
 
     async function startLogin(provider, method) {
       if (flow) return;
       const title = t('acc.loginProvider', { provider: provider.name });
-      const view = sheet({ title, className: 'site-settings-dialog', onClose: closeLogin });
-      view.foot.remove();
+      const view = host.push({title, instant:true, onClose:closeLogin});
+      const content = element('div', 'settings-content settings-form-content');
       const steps = group();
       const waiting = element('p', 'acc-wait', t('acc.reading'));
       waiting.setAttribute('role', 'status');
-      view.body.append(steps, waiting);
-      const heading = view.sheet.querySelector('.sheet-title');
-      heading.tabIndex = -1;
-      const step = { dismiss: view.open({ focus: heading }), early: [] };
+      content.append(steps, waiting);
+      view.body.append(content);
+      const step = { dismiss:view.close, early:[] };
       flow = step;
 
       function addStep(label, value, options = {}) {
@@ -319,6 +342,6 @@ export const PiAccountsUI = {
       else if (event.type === 'done') void refreshAccounts();
     }
 
-    return { append, close, handleEvent, refreshChat };
+    return { attachHost, append, close, handleEvent, refreshChat };
   },
 };

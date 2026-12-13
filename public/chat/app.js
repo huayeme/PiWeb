@@ -120,7 +120,7 @@ const historyView = createChatHistory({chat, stream, sendBtn, session:sessionVie
 });
 const {load:loadState, failed:stateLoadFailed} = historyView;
 const {loadCommands, updateInputDeviceSetting} = composer;
-const tree = createSessionTree({trigger:$('#sessionTree'), host:$('#chat-pane'), session:sessionView, scope:dataScope,
+const tree = createSessionTree({trigger:$('#treePreviewToggle'), host:$('#chat-pane'), session:sessionView, scope:dataScope,
   request:chatFetch, randomId, seedDraft:composer.seedCurrentDraft, status:setStatus, unavailable:() => forkBusy,
   preview:() => historyView.preview, reveal:historyView.revealEntry, returnCurrent:historyView.returnCurrent});
 
@@ -360,7 +360,7 @@ mountGlobalSearch({
   historyView.startSnapshot();
 
   try { await loadState(); } catch (error) { stateLoadFailed(error); }
-  try { await Promise.allSettled([modelsReady, accountReady, refreshSessions()]); }
+  try { await Promise.allSettled([modelsReady, view.id && loadModels(), accountReady, refreshSessions()]); }
   finally { document.body.classList.remove('app-booting'); }
 })();
 

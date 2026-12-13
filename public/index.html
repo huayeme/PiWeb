@@ -12,8 +12,9 @@
 <body class="chat-loading app-booting">
 <header>
   <button class="ghost" id="nav" aria-controls="side" data-i18n-title="nav.sessions" data-ui-icon="sidebar"></button>
-  <button type="button" class="ghost" id="globalSearch" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" data-i18n-title="search.label" data-ui-icon="search" disabled></button>
-  <button type="button" class="ghost" id="sessionTree" aria-controls="chatTree" aria-expanded="false" data-i18n-title="tree.title" data-ui-icon="tree" disabled></button>
+  <div class="header-actions">
+    <button type="button" class="ghost" id="globalSearch" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" data-i18n-title="search.label" data-i18n-label="search.label" data-ui-icon="search" disabled></button>
+  </div>
 </header>
 
 <main>
@@ -53,7 +54,7 @@
         <span id="sidebarAccountName" data-i18n="chat.userName">用户</span>
         <div class="sidebar-account-actions">
           <button type="button" class="ghost" id="settings" data-i18n-title="nav.settings" data-i18n-label="nav.settings" data-ui-icon="settings"></button>
-          <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-ui-icon="logout"></button>
+          <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-i18n-label="site.logout" data-ui-icon="logout"></button>
         </div>
       </div>
     </div>
@@ -78,9 +79,13 @@
         <div id="statusbar">
           <div class="ui-skeleton composer-status-skeleton" aria-hidden="true">
             <span class="ui-skeleton-bar composer-status-label"></span>
+            <span class="ui-skeleton-bar composer-status-action"></span>
             <span class="ui-skeleton-bar composer-status-total"></span>
           </div>
           <span id="status" role="status" data-i18n="chat.idle"></span>
+          <div class="conversation-actions">
+            <button type="button" class="ghost" id="treePreviewToggle" aria-controls="treePreview" aria-expanded="false" data-i18n-title="tree.title" data-i18n-label="tree.title" data-ui-icon="tree" disabled></button>
+          </div>
           <button type="button" id="total" aria-expanded="false" aria-controls="usageDetails" hidden></button>
         </div>
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
@@ -120,6 +125,7 @@
               <div class="composer-model">
                 <button id="thinkingLevel" type="button" hidden aria-haspopup="listbox" aria-expanded="false" aria-controls="thinkingMenu" data-i18n-title="cmd.desc.thinking">
                   <span class="thinking-level-prefix" aria-hidden="true"><span data-i18n="chat.thinking"></span> ·</span>
+                  <span class="thinking-level-icon" aria-hidden="true" data-ui-icon="ai"></span>
                   <span id="thinkingLevelName"></span>
                 </button>
                 <div class="menu thinking-menu" id="thinkingMenu" hidden role="listbox" data-i18n-label="cmd.desc.thinking" tabindex="-1"></div>

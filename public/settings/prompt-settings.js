@@ -6,7 +6,7 @@ const sourceLabels = {agent:'prompt.sourceAgent', parent:'prompt.sourceParent', 
 const inheritanceValue = data => data.readParentAgentsOverride === null ? 'inherit' : data.readParentAgentsOverride ? 'on' : 'off';
 const onOff = value => t(value ? 'workspace.promptOn' : 'workspace.promptOff');
 
-export function createProjectPromptSettings({ui, request, workspaceId, isActive, signal}) {
+export function createProjectPromptSettings({ui, request, workspaceId, workspaceDirectory, isActive, signal}) {
   const c = ui.components;
   const query = '?' + new URLSearchParams({workspace:workspaceId});
   const promptRoute = '/api/workspace/project-prompt' + query;
@@ -16,9 +16,8 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   let sourceVersion = 0, sourcesNeedRefresh = false;
   const dirty = () => !!snapshot && editor.value !== baseline;
 
-  const prompt = c.section(t('workspace.projectPrompt'));
-  prompt.classList.add('workspace-prompt');
-  const form = ui.element('form', 'workspace-prompt-form');
+  const form = ui.element('form', 'workspace-prompt');
+  const pane = ui.element('section', 'set-sec prompt-edit-pane');
   const editor = c.input({label:t('workspace.projectPrompt'), multiline:true});
   editor.maxLength = PiPromptRules.maxLength;
   editor.rows = PiPromptRules.rows;
@@ -28,11 +27,9 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   editor.dataset.settingDescription = t('prompt.projectScope');
   editor.dataset.settingSearchable = '';
   editor.hidden = editor.disabled = true;
-  const editPath = ui.element('code', 'workspace-prompt-path');
-  const pathField = c.field(t('prompt.editPath'), {control:editPath}).item;
-  pathField.hidden = true;
-  const help = ui.element('p', 'set-desc', t('prompt.projectScope'));
-  const feedback = ui.element('p', 'set-desc workspace-prompt-status');
+  const sourceRow = (label, control) => c.field(label, {control, inline:true}).item;
+  const editPath = ui.element('span', 'set-note');
+  const feedback = ui.element('span', 'foot-note workspace-prompt-status');
   feedback.setAttribute('role', 'status');
   const loadError = ui.element('p', 'set-err');
   loadError.setAttribute('role', 'alert');
@@ -45,11 +42,14 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   reset.dataset.settingSearchable = '';
   save.hidden = true;
   reset.hidden = true;
-  form.append(help, c.group(pathField), feedback, loadError, retry, editor, c.toolbar(reset, save));
-  prompt.append(form);
+  const editorHead = ui.element('div', 'prompt-editor-head');
+  editorHead.append(ui.element('h2', 'settings-heading', t('workspace.projectPrompt')), c.toolbar(reset, save));
+  const loading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
+  loading.setAttribute('aria-hidden', 'true');
+  for (let row = 0; row < 4; row++) loading.append(ui.element('span', 'ui-skeleton-bar'));
 
-  const inheritance = c.section(t('workspace.promptInheritance'));
-  inheritance.classList.add('workspace-prompt-inheritance');
+  const sourcesPane = ui.element('section', 'prompt-sources workspace-prompt-inheritance');
+  sourcesPane.hidden = true;
   const sourceStatus = ui.element('p', 'set-desc');
   sourceStatus.setAttribute('role', 'status');
   const preferenceError = ui.element('p', 'set-err');
@@ -73,15 +73,19 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   preferenceField.item.append(sourceStatus);
   const sources = ui.element('div', 'workspace-prompt-sources');
   sources.hidden = true;
-  inheritance.append(c.group(preferenceField.item), preferenceError, preferenceRetry, sources);
+  const sourceGroup = c.group(
+    sourceRow(t('prompt.workspace'), ui.element('span', 'set-note', workspaceDirectory)),
+    sourceRow(t('prompt.editPath'), editPath), preferenceField.item, preferenceError, preferenceRetry, sources,
+  );
+  sourcesPane.append(ui.element('h3', 'prompt-sources-title', t('prompt.currentSource')), sourceGroup);
+  pane.append(editorHead, ui.element('p', 'set-note settings-scope-note', t('prompt.projectScope')),
+    feedback, loadError, retry, loading, editor, sourcesPane);
+  form.append(pane);
 
   function renderSources(entries) {
-    const heading = ui.element('h4', 'settings-heading', t('prompt.currentSource'));
-    const rows = entries.map(entry => c.field(t(sourceLabels[entry.scope]), {
-      control:ui.element('code', 'workspace-prompt-path', entry.path),
-    }).item);
+    const rows = entries.map(entry => sourceRow(t(sourceLabels[entry.scope]), ui.element('span', 'set-note', entry.path)));
     if (!rows.length) rows.push(ui.element('p', 'set-desc', t('prompt.noSources')));
-    sources.replaceChildren(heading, c.group(...rows));
+    sources.replaceChildren(...rows);
     sources.hidden = false;
   }
 
@@ -90,7 +94,8 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
     editor.value = value.content;
     baseline = editor.value;
     editPath.textContent = value.editPath;
-    pathField.hidden = editor.hidden = save.hidden = reset.hidden = false;
+    sourcesPane.hidden = editor.hidden = save.hidden = reset.hidden = false;
+    loading.hidden = true;
     feedback.textContent = value.exists ? '' : t('prompt.willCreate');
     if (updateSources) {
       renderSources(value.sources);
@@ -125,7 +130,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
     retry.disabled = reading || saving;
     override.disabled = loadingPreferences || savingPreferences || saving || !preferences;
     preferenceRetry.disabled = loadingPreferences || savingPreferences;
-    ui.syncSelects(inheritance);
+    ui.syncSelects(sourceGroup);
   }
 
   async function confirmDiscard() {
@@ -152,6 +157,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
     const controller = reads;
     const version = ++sourceVersion;
     reading = true;
+    loading.hidden = !!snapshot;
     retry.hidden = loadError.hidden = true;
     feedback.textContent = t('prompt.reading');
     syncControls();
@@ -166,6 +172,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
     } finally {
       if (reads === controller) {
         reading = false;
+        loading.hidden = true;
         if (isActive()) syncControls();
       }
     }
@@ -298,7 +305,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   }
 
   return {
-    sections:[prompt, inheritance], dirty, canLeave,
+    sections:[form], dirty, canLeave,
     show() {
       reads ??= new AbortController();
       if (!snapshot) void loadPrompt();

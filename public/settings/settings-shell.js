@@ -13,7 +13,11 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
   const head = dialog.querySelector('.sheet-head');
   const heading = head.querySelector('.sheet-title');
   heading.tabIndex = -1;
-  const back = button('', { title: t('settings.back') });
+  const windowTitle = element('span', 'settings-window-title', title);
+  const detailTitle = element('span', 'settings-detail-title');
+  detailTitle.tabIndex = -1;
+  heading.replaceChildren(windowTitle, detailTitle);
+  const back = button('', { title: t('common.back') });
   back.className = 'ui-icon settings-back';
   back.innerHTML = icons.chevronLeft;
   head.prepend(back);
@@ -27,7 +31,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
 
   let dismiss, detailOpen = false, leaving = false;
   const entries = categories.map(({ id, name, icon, sections }) => {
-    const page = element('div', 'settings-page');
+    const page = element('div', 'settings-page ui-preferences settings-content');
     page.id = className + '-page-' + id;
     page.dataset.category = id;
     page.append(...sections);
@@ -53,10 +57,12 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     sidebar.hidden = showDetail;
     body.hidden = compact.matches && !showDetail;
     back.hidden = !showDetail;
-    heading.textContent = showDetail ? selected.name : title;
+    detailTitle.textContent = selected.name;
+    windowTitle.hidden = showDetail;
+    detailTitle.hidden = !showDetail;
     for (const entry of entries) {
       entry.page.hidden = entry !== selected;
-      if (entry === selected && !compact.matches) entry.item.setAttribute('aria-current', 'page');
+      if (entry === selected && (!compact.matches || showDetail)) entry.item.setAttribute('aria-current', 'page');
       else entry.item.removeAttribute('aria-current');
     }
     if (dismiss) onCategoryChange(body.hidden ? null : selected.id);
@@ -79,7 +85,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
       detailOpen = true;
       syncLayout();
       body.scrollTop = 0;
-      if (focus) heading.focus({ preventScroll: true });
+      if (focus) (compact.matches ? detailTitle : heading).focus({ preventScroll: true });
       if (target) focusSettingsTarget(next.page, target, heading);
     };
     if (next === selected) move();
@@ -116,7 +122,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     }
     if (category) select(category, false);
     syncLayout();
-    dismiss = view.open({ focus: heading, fallback });
+    dismiss = view.open({ focus: compact.matches && detailOpen ? detailTitle : heading, fallback });
     compact.addEventListener('change', syncViewport);
     onCategoryChange(body.hidden ? null : selected.id);
     if (target) focusSettingsTarget(selected.page, target, heading);

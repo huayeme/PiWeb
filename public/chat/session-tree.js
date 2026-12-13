@@ -2,9 +2,7 @@ import { t } from '../../shared/i18n.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiUI } from '../core/ui-common.js';
 
-const roleLabel = role => t(({user:'tree.user', assistant:'tree.assistant', compaction:'tree.compaction',
-  branch_summary:'tree.branchSummary', custom_message:'tree.extension', toolResult:'tree.tool',
-  bashExecution:'tree.tool'})[role] ?? 'tree.record');
+const branchTones = ['sage', 'amber', 'violet', 'slate', 'rose'];
 
 export function createSessionTree({trigger, host, session, scope, request, randomId, seedDraft, status, unavailable,
   preview, reveal, returnCurrent}) {
@@ -12,13 +10,15 @@ export function createSessionTree({trigger, host, session, scope, request, rando
   body.append(...host.childNodes);
   host.append(body);
   host.classList.add('chat-with-tree');
-  const mobile = matchMedia('(max-width:760px)');
   let width = null;
+  const collapsed = new Set();
+  let searchValue = '';
   let panel, active, changing = false;
   const current = target => target?.sessionId === session.id() && target.workspaceId === session.workspaceId() && target.scope === scope();
   const blocked = () => changing || session.loading() || session.switching() || unavailable();
 
   function snapshot(data) {
+    if (active?.sessionId !== data.sessionId) collapsed.clear();
     active = {sessionId:data.sessionId, workspaceId:session.workspaceId(), scope:scope(),
       leafId:data.treeLeafId, serverEpoch:data.serverEpoch};
     trigger.disabled = !active.sessionId;
@@ -51,7 +51,6 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       if (!result.draft) status('notice', t('tree.switched'));
       else if (!seedDraft(target, result.draft)) status('notice', t('tree.draftPreserved'));
       else status('notice', t('tree.prefilled'));
-      if (mobile.matches) panel?.close();
     } catch (error) {
       if (!current(target)) return;
       const definite = error.name === 'AbortError' || (error.status >= 400 && error.status < 500 && error.status !== 408);
@@ -68,49 +67,57 @@ export function createSessionTree({trigger, host, session, scope, request, rando
     const target = {...active};
     const {escape:esc, icons} = PiUI;
     const backdrop = PiUI.element('button', 'tree-backdrop');
+    backdrop.type = 'button';
     backdrop.tabIndex = -1;
-    backdrop.ariaLabel = t('ui.close');
+    backdrop.ariaLabel = t('tree.close');
     const back = PiUI.element('aside', 'chat-tree');
-    back.id = 'chatTree';
+    back.id = 'treePreview';
     back.setAttribute('aria-labelledby', 'chatTreeTitle');
     back.innerHTML = `<div class="tree-width-handle" role="separator" aria-orientation="vertical" tabindex="0" aria-label="${PiUI.attribute(t('tree.resize'))}"></div>
       <div class="tree-head">
         <h2 class="ui-panel-title" id="chatTreeTitle">${esc(t('tree.title'))}</h2>
-        <button type="button" class="ghost tree-close" aria-label="${PiUI.attribute(t('ui.close'))}">${icons.close}</button>
+        <button type="button" class="ghost tree-close" aria-label="${PiUI.attribute(t('tree.close'))}">${icons.close}</button>
       </div>
       <div class="tree-search"></div>
-      <div class="tree-nav">
+      <div class="tree-scroll">
+          <div class="tree-origin">${esc(t('tree.origin'))} <span>${esc(t('tree.originNote'))}</span></div>
           <p class="tree-root-status" hidden>${esc(t('tree.atRoot'))}</p>
-          <div class="tree-list" role="group" aria-label="${esc(t('tree.title'))}"></div>
-          <p class="tree-list-status" role="status"></p>
+          <div class="tree-nodes" role="group" aria-label="${PiUI.attribute(t('tree.nodes'))}"></div>
+          <p class="tree-no-results" role="status"></p>
       </div>
       <p class="tree-note foot-note" role="status"></p>
       <div class="tree-actions">
         <button type="button" class="ui-button tree-return" disabled>${esc(t('tree.returnCurrent'))}</button>
         <button type="button" class="ui-button ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button>
       </div>`;
-    const list = back.querySelector('.tree-list');
-    const listStatus = back.querySelector('.tree-list-status');
+    const list = back.querySelector('.tree-nodes');
+    const listStatus = back.querySelector('.tree-no-results');
     const rootStatus = /** @type {HTMLElement} */ (back.querySelector('.tree-root-status'));
     const note = back.querySelector('.foot-note');
     const proceed = /** @type {HTMLButtonElement} */ (back.querySelector('.tree-continue'));
     const restore = /** @type {HTMLButtonElement} */ (back.querySelector('.tree-return'));
-    const search = PiUI.components.searchField({label:t('tree.search')});
+    const search = PiUI.components.searchField({label:t('tree.search'), value:searchValue});
     back.querySelector('.tree-search').append(search.root);
     const closeButton = back.querySelector('.tree-close');
     host.append(backdrop, back);
     closeButton.focus({preventScroll:true});
     trigger.setAttribute('aria-expanded', 'true');
     let data, selected = preview()?.entryId, listRequest, searchTimer, loadedSearch;
-    const collapsed = new Set();
+    let collapsible = new Set();
     const heightObserver = new ResizeObserver(applyWidth);
     heightObserver.observe(host);
     const handle = /** @type {HTMLElement} */ (back.querySelector('.tree-width-handle'));
 
+    function bounds() {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const cap = host.getBoundingClientRect().width * 0.4;
+      return {min:Math.min(18 * rem, cap), max:Math.min(32 * rem, cap)};
+    }
+
     function applyWidth() {
-      const cap = host.clientWidth * 0.45;
-      const min = Math.min(280, cap), max = Math.max(min, Math.min(512, cap));
+      const {min, max} = bounds();
       if (width !== null) back.style.setProperty('--tree-width', `${Math.max(min, Math.min(width, max))}px`);
+      else back.style.removeProperty('--tree-width');
       handle.setAttribute('aria-valuemin', String(Math.round(min)));
       handle.setAttribute('aria-valuemax', String(Math.round(max)));
       handle.setAttribute('aria-valuenow', String(Math.round(back.getBoundingClientRect().width)));
@@ -120,6 +127,7 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       clearTimeout(searchTimer);
       listRequest?.abort();
       heightObserver.disconnect();
+      document.body.classList.remove('tree-resizing');
       panel = null;
       trigger.setAttribute('aria-expanded', 'false');
       back.remove();
@@ -148,9 +156,8 @@ export function createSessionTree({trigger, host, session, scope, request, rando
 
     async function select(id) {
       selected = id;
-      for (const button of list.querySelectorAll('.tree-node')) button.setAttribute('aria-pressed', String(button.getAttribute('data-id') === id));
+      for (const button of list.querySelectorAll('.tree-message')) button.setAttribute('aria-pressed', String(button.getAttribute('data-id') === id));
       syncActions();
-      if (mobile.matches) close();
       try { await reveal({id:target.sessionId, workspaceId:target.workspaceId, entryId:id}); }
       catch (error) { if (current(target) && error.name !== 'AbortError') status('error', error.message); }
       if (panel?.target === target) syncActions();
@@ -170,62 +177,105 @@ export function createSessionTree({trigger, host, session, scope, request, rando
         if (!groups.has(node.parent)) groups.set(node.parent, []);
         groups.get(node.parent).push(node);
       }
-      const stack = (groups.get(null) ?? []).map(node => ({node, depth:0})).reverse();
+      const roots = groups.get(null) ?? [];
+      const first = roots[0];
+      const commonHistory = [];
+      let boundary = first;
+      while (boundary && groups.get(boundary.id)?.length === 1) {
+        boundary = groups.get(boundary.id)[0];
+        if (groups.get(boundary.id)?.length > 1) break;
+        commonHistory.push(boundary);
+      }
+      const sharedBoundary = groups.get(boundary?.id)?.length > 1 ? boundary : null;
+
+      function hiddenNodes(node, children) {
+        if (node === first) return commonHistory;
+        const hidden = [];
+        const remaining = [...children];
+        while (remaining.length) {
+          const child = remaining.pop();
+          hidden.push(child);
+          for (const item of groups.get(child.id) ?? []) remaining.push(item);
+        }
+        return hidden;
+      }
+
+      collapsible = new Set();
+      const stack = roots.map(node => ({node, depth:0})).reverse();
       const fragment = document.createDocumentFragment();
       while (stack.length) {
         const {node, depth} = stack.pop();
         if (query && !matches.has(node.id)) continue;
-        const row = document.createElement('div');
-        row.className = 'tree-row';
-        row.style.setProperty('--tree-depth', String(Math.min(depth, 6)));
-        row.toggleAttribute('data-active', node.active);
         const children = groups.get(node.id) ?? [];
-        if (children.length && !query) {
+        const siblings = groups.get(node.parent) ?? [];
+        const canFold = node === first ? commonHistory.length > 0 : children.length > 1 || siblings.length > 1 && children.length > 0;
+        if (canFold) collapsible.add(node.id);
+        const row = document.createElement('div');
+        row.className = 'tree-node' + (depth ? ' tree-tone-' + branchTones[(depth - 1) % branchTones.length] : '');
+        row.style.setProperty('--depth', String(Math.min(depth, 5)));
+        row.toggleAttribute('data-active', node.active);
+        const folded = !query && canFold && collapsed.has(node.id);
+        if (node === first || canFold) {
           const fold = document.createElement('button');
           fold.type = 'button';
-          fold.className = 'ghost tree-fold';
-          fold.setAttribute('aria-expanded', String(!collapsed.has(node.id)));
-          fold.setAttribute('aria-label', t(collapsed.has(node.id) ? 'tree.expand' : 'tree.collapse', {text:node.text}));
-          fold.innerHTML = collapsed.has(node.id) ? icons.chevronRight : icons.chevronDown;
+          fold.className = 'tree-disclosure' + (node === first ? ' tree-initial-disclosure' : '');
+          fold.disabled = !canFold || !!query;
+          fold.title = t(node === first ? 'tree.collapseShared' : 'tree.collapseBranch');
+          fold.setAttribute('aria-expanded', String(!folded));
+          fold.setAttribute('aria-label', t(folded ? 'tree.expand' : 'tree.collapse', {text:node.text}));
+          fold.innerHTML = icons.disclosure;
           fold.onclick = () => {
-            if (collapsed.has(node.id)) collapsed.delete(node.id);
-            else collapsed.add(node.id);
+            if (folded) collapsed.delete(node.id);
+            else {
+              collapsed.add(node.id);
+              if (hiddenNodes(node, children).some(item => item.id === selected)) selected = node.id;
+            }
             render();
-            list.querySelector(`.tree-node[data-id="${CSS.escape(node.id)}"]`)?.closest('.tree-row')?.querySelector('button')?.focus();
+            const disclosure = messageFor(node.id)?.previousElementSibling;
+            if (disclosure instanceof HTMLElement) disclosure.focus({preventScroll:true});
+            syncActions();
           };
           row.append(fold);
-        }
+        } else row.append(PiUI.element('span', 'tree-leaf-dot tree-marker-empty'));
+
         const button = document.createElement('button');
-        button.className = 'tree-node';
+        button.className = 'tree-message';
         button.type = 'button';
         button.dataset.id = node.id;
         button.setAttribute('aria-pressed', String(node.id === selected));
-        button.title = node.text;
-        const label = document.createElement('span');
-        label.className = 'tree-role';
-        label.textContent = roleLabel(node.role);
-        const text = document.createElement('span');
-        text.className = 'tree-node-text';
-        text.textContent = node.text;
+        const role = node.role === 'user' ? 'user' : node.role === 'assistant' ? 'ai' : 'tool';
+        const label = PiUI.element('span', `tree-role tree-role-${role}`);
+        label.innerHTML = icons[role === 'user' ? 'treeUser' : role];
+        label.title = label.ariaLabel = role === 'ai' ? 'AI' : t(role === 'user' ? 'tree.you' : 'tree.tool');
+        const text = PiUI.element('span', 'tree-summary', node.text);
+        text.title = node.text;
         button.append(label, text);
         if (data.currentId === node.id) {
-          const current = document.createElement('span');
-          current.className = 'tree-current';
-          current.textContent = t('tree.current');
-          button.append(current);
+          const badge = PiUI.element('span', 'tree-current', t('tree.current'));
+          badge.title = t('tree.currentTitle');
+          button.append(badge);
         }
         button.onclick = () => { void select(node.id); };
         row.append(button);
         fragment.append(row);
-        if (query || !collapsed.has(node.id)) {
-          for (let i = children.length - 1; i >= 0; i--) stack.push({node:children[i], depth:depth + (children.length > 1 ? 1 : 0)});
+        if (folded) {
+          const hidden = hiddenNodes(node, children);
+          const currentText = hidden.some(item => item.id === data.currentId) ? t('tree.includesCurrent') : '';
+          button.append(PiUI.element('span', 'tree-fold-hint', t(node === first ? 'tree.collapsed' : 'tree.collapsedShort', {
+            n:hidden.length, current:currentText,
+          })));
         }
+        const next = folded ? node === first && sharedBoundary ? [sharedBoundary] : [] : children;
+        for (let i = next.length - 1; i >= 0; i--) stack.push({node:next[i], depth:depth + (children.length > 1 ? 1 : 0)});
       }
       list.replaceChildren(fragment);
       listStatus.textContent = list.children.length ? '' : t(query !== loadedSearch ? 'tree.loading' : query ? 'tree.noResults' : 'tree.empty');
       rootStatus.hidden = !!data.currentId || !data.nodes.length;
-      const focusTarget = focused && list.querySelector(`.tree-node[data-id="${CSS.escape(focused)}"]`);
-      if (focusTarget instanceof HTMLElement) focusTarget.focus({preventScroll:true});
+      if (focused) messageFor(focused)?.focus({preventScroll:true});
+    }
+
+    function messageFor(id) {
+      return /** @type {HTMLButtonElement|null} */ (list.querySelector(`.tree-message[data-id="${CSS.escape(id)}"]`));
     }
 
     async function refresh() {
@@ -246,8 +296,10 @@ export function createSessionTree({trigger, host, session, scope, request, rando
         selected = data.nodes.some(node => node.id === previewed) ? previewed : data.currentId ?? data.nodes.at(-1)?.id;
         render();
         syncActions();
-        if ((changed || previous !== selected) && selected) {
-          list.querySelector(`.tree-node[data-id="${CSS.escape(selected)}"]`)?.scrollIntoView({block:'nearest'});
+        if (selected) {
+          const activeMessage = messageFor(selected);
+          if (changed || previous !== selected) activeMessage?.scrollIntoView({block:'nearest'});
+          if (document.activeElement === closeButton) activeMessage?.focus({preventScroll:true});
         }
       } catch (error) {
         if (!controller.signal.aborted && current(target)) listStatus.textContent = error.message;
@@ -259,15 +311,19 @@ export function createSessionTree({trigger, host, session, scope, request, rando
     backdrop.addEventListener('click', () => close());
     search.input.maxLength = 160;
     search.input.addEventListener('input', () => {
+      searchValue = search.input.value;
       render();
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { void refresh(); }, 120);
     });
-    list.addEventListener('keydown', event => {
+    back.addEventListener('keydown', event => {
       if (!(event instanceof KeyboardEvent)) return;
-      if (!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(event.key)) return;
+      if (event.key === 'Escape') { event.stopPropagation(); close(); return; }
+      if (!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(event.key) ||
+          event.target instanceof Element && event.target.closest('input,[role="separator"]')) return;
       const nodes = [...list.querySelectorAll('[data-id]')];
-      const index = nodes.indexOf(document.activeElement);
+      const focused = nodes.indexOf(document.activeElement);
+      const index = focused < 0 ? nodes.findIndex(node => node.getAttribute('data-id') === selected) : focused;
       if (index < 0) return;
       event.preventDefault();
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -278,21 +334,27 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       if (search.input.value.trim()) return;
       const id = nodes[index].getAttribute('data-id');
       const node = data?.nodes.find(node => node.id === id);
-      const hasChildren = data?.nodes.some(node => node.parent === id);
-      if (hasChildren && (event.key === 'ArrowRight' || !collapsed.has(id))) {
+      if (collapsible.has(id) && (event.key === 'ArrowRight' || !collapsed.has(id))) {
         if (event.key === 'ArrowRight') collapsed.delete(id);
         else collapsed.add(id);
         render();
       } else if (event.key === 'ArrowLeft' && node?.parent) {
-        const parent = list.querySelector(`[data-id="${CSS.escape(node.parent)}"]`);
+        const parent = messageFor(node.parent);
         if (parent instanceof HTMLElement) { parent.focus(); void select(node.parent); }
       }
     });
-    back.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
     handle.addEventListener('keydown', event => {
-      if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+      if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
       event.preventDefault();
-      width = back.getBoundingClientRect().width + (event.key === 'ArrowLeft' ? 16 : -16);
+      const {min, max} = bounds();
+      if (event.key === 'Home') width = min;
+      else if (event.key === 'End') width = max;
+      else width = back.getBoundingClientRect().width + (event.key === 'ArrowLeft' ? 16 : -16);
+      applyWidth();
+      window.dispatchEvent(new Event('workbenchresize'));
+    });
+    handle.addEventListener('dblclick', () => {
+      width = null;
       applyWidth();
       window.dispatchEvent(new Event('workbenchresize'));
     });
@@ -301,20 +363,34 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       event.preventDefault();
       const start = event.clientX, initial = back.getBoundingClientRect().width;
       handle.setPointerCapture(event.pointerId);
+      document.body.classList.add('tree-resizing');
       const move = event => { width = initial + start - event.clientX; applyWidth(); };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('lostpointercapture', () => {
         handle.removeEventListener('pointermove', move);
+        document.body.classList.remove('tree-resizing');
         window.dispatchEvent(new Event('workbenchresize'));
       }, {once:true});
     });
     proceed.onclick = () => { if (selected && !proceed.disabled) void change(target, selected, false); };
-    restore.onclick = () => { void returnCurrent().catch(error => status('error', error.message)); };
+    restore.onclick = async () => {
+      try {
+        await returnCurrent();
+        if (panel?.target !== target) return;
+        collapsed.clear();
+        render();
+        syncActions();
+        if (selected) messageFor(selected)?.scrollIntoView({block:'nearest'});
+      } catch (error) { if (current(target)) status('error', error.message); }
+    };
     applyWidth();
     window.dispatchEvent(new Event('workbenchresize'));
     void refresh();
   }
 
   trigger.addEventListener('click', open);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open],.session-menu:popover-open')) panel?.close();
+  });
   return {open, snapshot, update, retry:entryId => change(active, entryId, true)};
 }

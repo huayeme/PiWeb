@@ -949,8 +949,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     const observer = await context.newPage();
     const openAppearance = async page => {
       await page.locator('#settings').click();
-      const pane = page.getByRole('dialog', {name:'系统设置', exact:true});
-      await pane.getByRole('button', {name:'外观与输入', exact:true}).click();
+      const pane = page.getByRole('dialog', {name:'设置', exact:true});
+      await pane.getByRole('button', {name:'常规与外观', exact:true}).click();
       return pane;
     };
     try {
@@ -976,16 +976,19 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
   });
   await t.test('project resources create and clear an override with the instance value retained', async () => {
     const dialog = await openWorkspaceSettings(left);
-    await dialog.getByRole('button', {name:'项目工具、扩展与技能', exact:true}).click();
+    await dialog.getByRole('button', {name:'扩展与技能', exact:true}).click();
     const row = dialog.locator('.agent-setting-row').filter({hasText:agentFixtureSkill});
-    const toggle = row.getByRole('switch');
-    assert.equal(await toggle.isChecked(), false);
+    const enable = row.getByRole('button', {name:'启用 ' + agentFixtureSkill, exact:true});
+    const disable = row.getByRole('button', {name:'停用 ' + agentFixtureSkill, exact:true});
+    await enable.waitFor();
+    assert.equal(await disable.count(), 0);
     const [changed] = await Promise.all([
       left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/resources' && res.request().method() === 'POST'),
-      toggle.check(),
+      enable.click(),
     ]);
     assert.equal(changed.status(), 200, await changed.text());
     assert.equal((await changed.json()).skills.find(item => item.name === agentFixtureSkill).preference, true);
+    await disable.waitFor();
     const [restored] = await Promise.all([
       left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/resources' && res.request().method() === 'POST'),
       row.getByRole('button', {name:'恢复继承设置', exact:true}).click(),
@@ -993,6 +996,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     assert.equal(restored.status(), 200, await restored.text());
     assert.deepEqual((await restored.json()).skills.filter(item => item.name === agentFixtureSkill)
       .map(({enabled, preference}) => ({enabled, preference})), [{enabled:false, preference:null}]);
+    await enable.waitFor();
     await dialog.getByRole('button', {name:'关闭', exact:true}).click();
   });
   await t.test('global settings search indexes live controls and focuses desktop and mobile fields', async () => {
@@ -1030,8 +1034,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
       await left.setViewportSize({width:390, height:760});
       await left.locator('#globalSearch').click();
       await box.fill(i18n('memoryLimit.configured'));
-      await option(i18n('memoryLimit.configured')).click();
-      await assertFocused('.memory-settings-form input:focus');
+      await option(i18n('memoryLimit.title')).click();
+      await assertFocused('[data-setting-key="memoryLimitMiB"] input:focus');
       assert.equal(await system.locator('.settings-layout').evaluate(layout => layout.classList.contains('settings-detail')), true);
       await system.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
 
@@ -1134,13 +1138,16 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
       await openActions();
       await row.getByRole('button', {name:'会话设置', exact:true}).click();
       const settings = phone.getByRole('dialog', {name:'会话设置'});
+      const [profile, configuration] = await settings.locator('form .set-sec > .set-sec-head').allTextContents();
+      assert.deepEqual([profile, configuration], ['AI 设定','模型与工具']);
+      assert.deepEqual(await settings.locator('.sheet-foot button').allTextContents(), ['取消','保存设置']);
       await settings.getByRole('textbox', {name:'助手名称'}).fill('Phone assistant');
       const warnsOnUnload = () => phone.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true})));
       assert.equal(await warnsOnUnload(), true);
       await settings.getByRole('checkbox', {name:'write', exact:true}).uncheck();
       assert.equal(await settings.locator('select[aria-label="工具"]').evaluate(select => select.value), 'custom');
       await settings.locator('input[type=file]').setInputFiles({name:'avatar.png', mimeType:'image/png', buffer:Buffer.from(testImage(8), 'base64')});
-      await settings.getByRole('button', {name:'保存', exact:true}).click();
+      await settings.getByRole('button', {name:'保存设置', exact:true}).click();
       await settings.waitFor({state:'hidden'});
       assert.equal(await warnsOnUnload(), false);
       if (await phone.locator('#sideToggle').isVisible()) await phone.locator('#sideToggle').click();
@@ -1148,9 +1155,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
       await send(phone, 'Phone export fixture', aId, id);
       await phone.locator('.assistant .speaker-name').getByText('Phone assistant').waitFor();
       assert.ok(await phone.locator('.assistant .who.avatar-ready > img').isVisible());
-      const metadata = phone.locator('.msg.assistant').last().getByRole('button', {name:i18n('chat.messageTime'), exact:true});
+      const metadata = phone.locator('.msg.assistant').last().getByRole('button', {name:i18n('ui.more'), exact:true});
       await metadata.click();
-      await phone.getByRole('region', {name:i18n('chat.messageTime'), exact:true}).waitFor();
+      await phone.getByRole('dialog', {name:i18n('chat.messageTime'), exact:true}).waitFor();
       assert.equal(await metadata.getAttribute('aria-expanded'), 'true');
       await phone.locator('#total').click();
       await phone.getByRole('region', {name:i18n('usage.title'), exact:true}).waitFor();
@@ -1160,7 +1167,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
       await openActions();
       const [download] = await Promise.all([
         phone.waitForEvent('download'),
-        row.getByRole('button', {name:/下载 Markdown/}).click(),
+        row.getByRole('button', {name:i18n('session.exportMarkdown'), exact:true}).click(),
       ]);
       assert.equal(download.suggestedFilename(), 'Phone export fixture.md');
     } finally { await phone.close(); }
@@ -1250,7 +1257,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     const picker = await openWorkspacePicker(left);
     const current = picker.locator('.workspace-picker-open[aria-current="true"]');
     await current.waitFor();
-    assert.equal(await picker.locator('.workspace-trust, .workspace-rename').count(), 0);
+    assert.equal(await picker.locator('.workspace-trust, .workspace-name-form').count(), 0);
     const styles = await current.evaluate(button => {
       const row = button.closest('.workspace-picker-row');
       const list = row.parentElement;
@@ -1283,15 +1290,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     await left.setViewportSize(viewport);
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
 
-    const [policy, settings] = await Promise.all([
+    const settings = await openWorkspaceSettings(left);
+    assert.equal(await settings.locator('.workspace-directory').textContent(), a);
+    await settings.getByRole('button', {name:'保存名称', exact:true}).waitFor();
+    const [policy] = await Promise.all([
       left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/pi-resources' && res.ok()),
-      openWorkspaceSettings(left),
+      settings.getByRole('button', {name:'扩展与技能', exact:true}).click(),
     ]);
     assert.equal(new URL(policy.url()).searchParams.get('workspace'), aId);
-    assert.equal(await settings.locator('.workspace-directory').textContent(), a);
-    await settings.locator('.workspace-rename').waitFor();
-    await settings.getByRole('button', {name:'项目信任',exact:true}).click();
-    await settings.locator('.workspace-trust [data-trust][aria-disabled="false"]').first().waitFor();
+    await settings.locator('.workspace-trust [data-trust]:not([hidden]):not(:disabled)').first().waitFor();
     await settings.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
@@ -1380,7 +1387,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     await left.locator('#nav').click();
 
     const settings = await openWorkspaceSettings(left);
-    await settings.locator('.workspace-rename').waitFor();
+    await settings.getByRole('button', {name:'保存名称', exact:true}).waitFor();
     await settings.getByRole('button', {name:'关闭', exact:true}).click();
 
     await right.bringToFront();
@@ -1434,11 +1441,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     page.setDefaultTimeout(5000);
     await page.goto(origin + workspaceRequest('/?session=' + leftId, aId));
     await ready(page, a, aId);
-    const settings = page.getByRole('dialog', {name:'系统设置', exact:true});
+    const settings = page.getByRole('dialog', {name:'设置', exact:true});
     const openAccounts = async () => {
       await page.locator('#nav').tap();
-      await page.getByRole('button', {name:'系统设置', exact:true}).tap();
-      await settings.getByRole('button', {name:'账号与模型', exact:true}).tap();
+      await page.getByRole('button', {name:'设置', exact:true}).tap();
+      await settings.getByRole('button', {name:'模型与服务商', exact:true}).tap();
     };
     await openAccounts();
     await settings.getByRole('button', {name:'添加服务商', exact:true}).tap();
@@ -1451,7 +1458,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     await add.getByRole('button', {name:'保存', exact:true}).tap();
     await add.waitFor({state:'detached'});
 
-    await settings.getByRole('button', {name:'新对话默认模型', exact:true}).tap();
+    await settings.getByRole('button', {name:'默认模型', exact:true}).tap();
     await settings.getByRole('option', {name:new RegExp(name + '.*' + model)}).waitFor();
     await page.keyboard.press('Escape');
     await settings.getByRole('button', {name:'关闭', exact:true}).tap();
@@ -1494,9 +1501,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     await left.locator('.sidebar-account').getByRole('button', {name:'退出站点', exact:true}).click();
     await confirm.getByRole('button', {name:'取消', exact:true}).click();
     assert.equal((await context.request.get(origin + '/api/site/access')).status(), 204);
-    await left.locator('.sidebar-account').getByRole('button', {name:'系统设置', exact:true}).click();
-    const settings = left.getByRole('dialog', {name:'系统设置', exact:true});
-    await settings.getByRole('button', {name:'站点安全', exact:true}).click();
+    await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
+    const settings = left.getByRole('dialog', {name:'设置', exact:true});
+    await settings.getByRole('button', {name:'站点与安全', exact:true}).click();
     await settings.getByRole('button', {name:'更改站点密码', exact:true}).waitFor();
     const logout = settings.getByRole('button', {name:'退出站点', exact:true});
 

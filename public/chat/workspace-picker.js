@@ -21,7 +21,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     onChange:() => { if (entries) render(); },
   });
   search.root.classList.add('workspace-picker-search');
-  const more = c.button('', {onClick:() => { expanded = !expanded; render(); }});
+  const more = c.button('', {onClick:() => { expanded = !expanded; render(); more.focus(); }});
   more.classList.add('workspace-picker-more');
   more.hidden = true;
   history.append(search.root, list, more);
@@ -212,7 +212,6 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     for (const entry of visible) {
       const row = ui.element('div', 'workspace-picker-row');
       const select = c.button('', { disabled: busy, onClick: event => {
-        if (entry.id === currentWorkspaceId) { dialog.close(); return; }
         const action = event.currentTarget;
         void openWorkspace(entry.dir, action);
       }});
@@ -230,12 +229,12 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
         current.setAttribute('aria-hidden', 'true');
         row.append(current);
       } else {
-        const hide = c.button('', {
-          title:t('workspace.hide'), disabled:busy,
-          onClick:event => void hideWorkspace(entry, event.currentTarget),
-        });
-        hide.classList.add('ui-icon', 'workspace-picker-hide');
+        const hide = ui.element('button', 'ui-icon workspace-picker-hide');
+        hide.type = 'button';
+        hide.title = hide.ariaLabel = t('workspace.hide');
+        hide.disabled = busy;
         hide.innerHTML = ui.icons.close;
+        hide.onclick = () => void hideWorkspace(entry, hide);
         row.append(hide);
       }
       list.append(row);

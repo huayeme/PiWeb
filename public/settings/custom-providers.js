@@ -10,13 +10,12 @@ export const PiCustomProviders = (() => {
   ];
   const apiLabel = value => apiTypes.find(([id]) => id === value)?.[1] ?? value;
 
-  function create({ui, request, reloadModels}) {
+  function create({ui, request, reloadModels, onListChange}) {
     const c = ui.components;
     const el = ui.element;
     const newProvider = c.button(t('custom.addProvider'), {onClick:() => editor(null)});
-    const block = c.section(t('custom.title'));
-    block.classList.add('custom-provider-block');
-    block.querySelector('.set-sec-head').append(newProvider);
+    const {item:block} = c.field(t('custom.title'), {inline:true, control:newProvider});
+    block.classList.add('settings-block-head', 'custom-provider-block');
     const listWrap = el('div', 'custom-provider-list');
     listWrap.hidden = true;
     const summary = el('p', 'set-note custom-provider-empty', t('common.loading'));
@@ -44,6 +43,7 @@ export const PiCustomProviders = (() => {
       listWrap.hidden = !providers.length;
       summary.textContent = providers.length ? '' : t('custom.empty');
       summary.classList.remove('ui-error');
+      const labels = [];
       for (const provider of providers) {
         const row = el('button', 'dlg-provider');
         row.type = 'button';
@@ -57,7 +57,10 @@ export const PiCustomProviders = (() => {
         row.append(copy, arrow);
         row.onclick = () => editor(provider);
         listWrap.append(row);
+        labels.push(provider.name, detail, ...provider.models.flatMap(model => [model.id, model.name]).filter(Boolean));
       }
+      block.dataset.settingAliases = labels.join(' ');
+      onListChange?.();
     }
     async function load() {
       const reading = ++version;
@@ -74,8 +77,8 @@ export const PiCustomProviders = (() => {
     function editor(provider) {
       let current = provider, busy = false, closing = false, baseline, fields = new Map(), modelInputs = [];
       const title = t(provider ? 'custom.editProvider' : 'custom.addProvider');
-      const view = c.modal({title, className:'custom-provider-dialog', footer:true, onClose:close, dismissOnBackdrop:true});
-      const form = el('form', 'custom-provider-form');
+      const view = c.modal({title, className:'settings-detail-sheet custom-provider-dialog', footer:true, onClose:close, dismissOnBackdrop:true});
+      const form = el('form', 'ui-preferences ui-preferences-flat settings-content custom-provider-form');
       form.id = 'custom-provider-form';
       form.noValidate = true;
       const note = el('span', 'foot-note');
@@ -370,7 +373,7 @@ export const PiCustomProviders = (() => {
       }, {once:true});
       render(); view.open();
     }
-    return {section:block, load};
+    return {row:block, load};
   }
   return Object.freeze({create});
 })();

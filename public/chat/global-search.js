@@ -76,7 +76,7 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
     title.setAttribute('aria-hidden', 'true');
     section.append(title);
     for (const entry of entries) {
-      const button = ui.element('button', 'global-search-option ui-nav-row');
+      const button = ui.element('button', 'global-search-option');
       const symbol = ui.element('span', 'global-search-symbol');
       symbol.innerHTML = ui.icons[icon];
       symbol.setAttribute('aria-hidden', 'true');

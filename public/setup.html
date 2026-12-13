@@ -23,7 +23,10 @@
       <form id="site-install" class="panel" method="post" autocomplete="on" hidden>
         <div class="field">
           <label for="install-code" data-i18n="site.code"></label>
-          <input class="txt" id="install-code" autocomplete="off" spellcheck="false" required aria-describedby="site-hint">
+          <div class="ui-guided-field">
+            <div id="install-code-hint" class="ui-field-guide" data-i18n="site.codeHint"></div>
+            <input class="txt" id="install-code" autocomplete="off" spellcheck="false" required aria-describedby="install-code-hint">
+          </div>
         </div>
         <div class="field" data-password-field>
           <label for="install-password" data-i18n="site.newPassword"></label>

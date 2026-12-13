@@ -85,7 +85,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'copy fork';
-    button.title = button.ariaLabel = t('chat.forkTitle');
+    button.title = button.ariaLabel = t(el.classList.contains('user') ? 'chat.forkFromUser' : 'chat.forkFromAssistant');
     button.innerHTML = ICON.fork;
     button.hidden = session.archived();
     button.disabled = session.archived() || !entryId;
@@ -146,7 +146,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     who.setAttribute('title', assistant.name || PiChatRules.aiName);
     if (assistant.avatar && PiChatRules.userAvatarPattern.test(assistant.avatar)) {
       const image = PiUI.element('img', 'avatar-picture');
-      image.dataset.memberAvatar = 'true';
+      image.dataset.managedAvatar = 'true';
       image.alt = assistant.name || PiChatRules.aiName;
       image.onload = () => who.classList.add('avatar-ready');
       image.src = assistant.avatar;
@@ -163,12 +163,12 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     const regenerate = document.createElement('button');
     regenerate.type = 'button';
     regenerate.className = 'copy regenerate';
-    regenerate.title = regenerate.ariaLabel = t('tree.regenerate');
+    regenerate.title = regenerate.ariaLabel = t('chat.retryMessage');
     regenerate.innerHTML = ICON.retry;
     regenerate.hidden = session.archived();
     regenerate.disabled = true;
     regenerate.onclick = () => actions.regenerate(el);
-    meta.insertBefore(regenerate, stats);
+    meta.insertBefore(regenerate, meta.querySelector('.fork'));
     b.stats = stats;
     if (streaming) b.replyStartedAt = Date.now();
     usage.renderStats(b);

@@ -10,7 +10,7 @@ export function createViewportLayout({ chatPane, chat, footer, input, isHidden }
     const a = anchor.getBoundingClientRect();
     Object.assign(panel.style, {
       position: 'fixed', right: 'auto', bottom: 'auto', minWidth: '0px',
-      maxWidth: `${width}px`, maxHeight: `${Math.min(height, 340)}px`,
+      maxWidth: `${width}px`, maxHeight: `min(${height}px, var(--floating-panel-max-height, 340px))`,
     });
     if (matchWidth) panel.style.width = `${Math.min(width, Math.max(280, a.width))}px`;
     else if (exactWidth) {

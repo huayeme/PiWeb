@@ -105,7 +105,11 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
   }
 
   const sessionRow = createSessionRowBuilder({
-    ui, request, openSession, onArchive, onSessionAction,
+    ui, request, openSession, onArchive,
+    onSessionAction(action, row, trigger) {
+      if (row.current && (action === 'settings' || action === 'compact')) closeNav();
+      return onSessionAction(action, row, trigger);
+    },
     refreshAll: () => Promise.all([refreshSessions(), refreshHistory()]),
     setStatus: status,
   });

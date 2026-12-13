@@ -29,7 +29,7 @@ export function createComposerEmoji({input, trigger, menu, panels, available, di
     dismissMenus();
     menu.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
-    panels.place(menu, trigger, {above:true});
+    panels.place(menu, trigger.closest('.composer'), {above:true});
     if (event.detail === 0) buttons[0].focus({preventScroll:true});
   };
   document.addEventListener('pointerdown', event => {
