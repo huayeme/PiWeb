@@ -125,6 +125,32 @@ test('a failed startup snapshot leaves no disposed runtime in the live registry'
   await f.registry.shutdown();
 });
 
+test('a prompt received under the old tool policy cannot run after another panel changes it', async () => {
+  const f = fixture();
+  const manager = f.seed('A');
+  const entries = [];
+  manager.getEntries = () => entries;
+  manager.appendCustomEntry = (customType, data) => entries.push({type:'custom', customType, data});
+  const original = await f.openSession('A');
+  await f.request('slow', 'A');
+  const admitted = Promise.withResolvers(), body = Promise.withResolvers();
+  const waiting = assert.rejects(f.request('slow', 'A', () => f.sessions.promptRequest(() => {
+    admitted.resolve();
+    return body.promise;
+  }, () => assert.fail('unexpected acknowledgement')), 'POST'), {status:409});
+  await admitted.promise;
+  await f.request('settings', 'A', async () => {
+    const {revision} = f.sessions.readSessionSettings('A');
+    const result = await f.sessions.saveSessionSettings('A', {revision, changes:{toolMode:'disabled'}});
+    assert.equal(result.values.toolMode, 'disabled');
+  }, 'POST');
+  body.resolve({sessionId:'A', message:'Queued under the old policy'});
+  await waiting;
+  assert.notEqual(await f.openSession('A'), original);
+  assert.deepEqual(original.sessionManager.messages, []);
+  await f.registry.shutdown();
+});
+
 test('idle cleanup drops disconnected bindings and releases only unviewed chats', async () => {
   const f = fixture();
   const a = await f.add('A');

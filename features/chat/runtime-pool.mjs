@@ -16,6 +16,7 @@ export function createRuntimePool({
   const workspaceSettingsVersions = new Map();
   const settingsVersionFor = cwd => `${settingsVersion}/${workspaceSettingsVersions.get(cwd) || 0}`;
   const sessionSettingsVersions = new WeakMap();
+  const staleSessions = new WeakSet();
   const isCurrent = record => !!record && record.phase === 'active' && liveSessions.get(record.session.sessionId) === record;
   const transitionFor = id => transitions.get(id)?.promise;
   const matches = (scope, cwd) => scope === undefined || scope === cwd;
@@ -88,7 +89,7 @@ export function createRuntimePool({
     try { onDetach(record, preserve); } catch (error) { onRecoveryError(error); }
   }
 
-  function close(record, {reason = 'quit', rebuild = false} = {}) {
+  function close(record, {reason = 'quit', rebuild = false, preserve = rebuild} = {}) {
     const {session} = record;
     const id = session.sessionId, manager = session.sessionManager;
     if (transitionFor(id)) return transitionFor(id);
@@ -100,7 +101,7 @@ export function createRuntimePool({
       if (rebuild && !stopping) await buildAndPublish(id, manager, manager.getCwd());
     });
     // Detach synchronously, including before any asynchronous extension shutdown.
-    detach(record, rebuild);
+    detach(record, preserve);
     return closing;
   }
 
@@ -209,7 +210,7 @@ export function createRuntimePool({
   function canUse(record, method) {
     if (stopping || !isCurrent(record) || transitionFor(record.session.sessionId)) return false;
     const cwd = record.session.sessionManager.getCwd();
-    return allowsWorkspace(cwd) && (sessionSettingsVersions.get(record.session) === settingsVersionFor(cwd) ||
+    return allowsWorkspace(cwd) && ((!staleSessions.has(record) && sessionSettingsVersions.get(record.session) === settingsVersionFor(cwd)) ||
       tasks.busy(record) || (method === 'GET' && record.requests > 0));
   }
 
@@ -262,6 +263,12 @@ export function createRuntimePool({
     });
   }
 
+  function quiesceResources(cwd) {
+    return Promise.all([...liveSessions.values()]
+      .filter(record => matches(cwd, record.session.sessionManager.getCwd()))
+      .map(record => close(record, {reason:'reload', preserve:true})));
+  }
+
   async function shutdown() {
     stopping = true;
     await Promise.allSettled([...transitions.values()].map(item => item.promise));
@@ -276,9 +283,10 @@ export function createRuntimePool({
     get size() { return liveSessions.size; },
     get busyCount() { return [...liveSessions.values()].filter(tasks.busy).length; },
     find:id => liveSessions.get(id), isCurrent, assertCurrent,
-    status, runningSessions, outputDrafts, hasActiveRequests, hasBusySessions, hasBusyProvider, canUse, ready, beginRequest, finishRequest,
+    status, runningSessions, outputDrafts, hasActiveRequests, hasBusySessions, hasBusyProvider, quiesceResources, canUse, ready, beginRequest, finishRequest,
     reserve, isPreparing:id => preparations.has(id), preparingSessionIds:() => [...preparations.keys()],
-    open, withSession, invalidate, stopIdleResources,
+    open, withSession, invalidate, reloadSession:record => staleSessions.add(record),
+    hasPendingSettings:record => staleSessions.has(record), stopIdleResources,
     ...lifecycle, shutdown,
   };
 }

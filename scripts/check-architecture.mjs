@@ -31,15 +31,15 @@ const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"
 // Leaf modules have no feature dependencies unless a collaboration is listed here.
 const chatImports = new Map([
   ['session-registry', [
-    'transcript', 'session-fork', 'session-routes', 'state-query', 'session-models',
+    'transcript', 'session-fork', 'session-tree', 'session-routes', 'state-query', 'session-models',
     'session-actions', 'reply-timing', 'chat-tasks', 'session-events', 'session-command-operations',
-    'session-attachments', 'session-files', 'runtime-pool', 'session-directory', 'panel-bindings', 'panel-requests',
+    'session-attachments', 'session-files', 'runtime-pool', 'session-directory', 'panel-bindings', 'panel-requests', 'session-export',
   ]],
   ['session-service', ['slash-commands', '../workspace/workspace-files']],
   ['session-drafts', ['prompt-receipts', 'session-files']],
   ['session-command-operations', ['session-commands', 'session-models']],
   ['session-routes', ['session-models', 'prompt-receipts']],
-  ['state-query', ['transcript', 'reply-timing', 'history-page', 'session-models']],
+  ['state-query', ['transcript', 'reply-timing', 'history-page', 'session-models', 'session-files', 'session-tree']],
   ['runtime-pool', ['session-files', 'session-lifecycle']],
   ['session-directory', ['session-files', 'transcript']],
   ['panel-requests', ['session-files', 'panel-bindings']],

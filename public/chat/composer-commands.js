@@ -225,7 +225,11 @@ export function createComposerCommands({
     else if (result.open === 'settings') actions.openSettings();
     else if (result.open === 'new') actions.newSession();
     else if (result.open === 'resume') document.body.classList.add('nav');
+    else if (result.open === 'tree') actions.openTree();
     else if (result.open === 'reload') { await loadCommands(); await actions.loadModels(); setStatus('notice', t('cmd.reloaded')); }
+    if (result.download && result.download.sessionId === session.id()) {
+      await actions.downloadSession(result.download, session.workspaceId());
+    }
     return result;
   }
 
@@ -236,7 +240,6 @@ export function createComposerCommands({
     if (PiChatRules.webCommands.includes(name)) return 'builtin';
     const command = commandScope === dataScope() && commands.find(c => c.name === name);
     if (command?.source === 'extension') return 'server';
-    if (!command && PiChatRules.retiredCommands.includes(name)) return 'retired';
     return 'send';
   }
 

@@ -2,31 +2,13 @@ import { expectApiJson } from '../core/api-json.js';
 import { PiUserMember } from '../core/member-identity.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 import { t } from '../../shared/i18n.js';
+import { avatarFileTypes, cropAvatar } from '../core/avatar-image.js';
 
 const endpoint = '/api/account';
 const rules = PiChatRules.avatar;
-const types = rules.formats.map(({mime}) => mime);
 const formatLabel = rules.formats.map(({label}) => label).join(t('common.listSep'));
 const invalidAvatar = () => t('account.invalidAvatar', {maxMiB:rules.maxMiB, formats:formatLabel});
 const profileResponse = data => typeof data.name === 'string';
-
-async function cropAvatar(file) {
-  if (!types.includes(file.type) || file.size > rules.maxMiB * 1024 * 1024) throw new Error(invalidAvatar());
-  let bitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-    const canvas = document.createElement('canvas');
-    const side = Math.min(bitmap.width, bitmap.height);
-    canvas.width = canvas.height = rules.outputSide;
-    canvas.getContext('2d').drawImage(bitmap, (bitmap.width-side)/2, (bitmap.height-side)/2, side, side,
-      0, 0, rules.outputSide, rules.outputSide);
-    return canvas.toDataURL(rules.outputMime);
-  } catch {
-    throw new Error(invalidAvatar());
-  } finally {
-    bitmap?.close();
-  }
-}
 
 export function createAccountSettings({ui, request}) {
   const c = ui.components;
@@ -38,7 +20,7 @@ export function createAccountSettings({ui, request}) {
   preview.root.classList.add('account-avatar-preview');
   const fileInput = ui.element('input');
   fileInput.type = 'file';
-  fileInput.accept = types.join(',');
+  fileInput.accept = avatarFileTypes.join(',');
   fileInput.hidden = true;
   const pick = c.button(t('account.pickAvatar'), {onClick:() => fileInput.click()});
   const clear = c.button(t('account.clearAvatar'), {onClick:() => void save(() => '')});
@@ -127,7 +109,7 @@ export function createAccountSettings({ui, request}) {
   fileInput.onchange = () => {
     const file = fileInput.files[0];
     fileInput.value = '';
-    if (file) void save(() => cropAvatar(file));
+    if (file) void save(() => cropAvatar(file, invalidAvatar));
   };
   showSaved();
 

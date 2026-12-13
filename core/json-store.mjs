@@ -56,11 +56,12 @@ export function readJsonFile(file, fallback) {
   }
 }
 
-export function writeTextFileAtomic(file, text, { mode = 0o600 } = {}) {
+export function writeTextFileAtomic(file, text, { mode = 0o600, beforeReplace = () => {} } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${crypto.randomUUID()}.tmp`;
   try {
     fs.writeFileSync(temporary, text, { flag: 'wx', mode });
+    beforeReplace();
     renameSyncWithRetry(temporary, file);
   } finally {
     fs.rmSync(temporary, { force: true });

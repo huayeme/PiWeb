@@ -23,7 +23,7 @@ const searchLimit = 6;
  * @param {ReturnType<typeof createSessionArchive>} ports.sessionStars
  * @param {(row: {id:string, cwd:string, path?:string}, query:string, signal?:AbortSignal) => Promise<{name?:string, firstText:string, match:{snippet:string,entryId:string|null}|null}|null>} ports.searchSession
  * @param {(text:string) => string} ports.searchText
- * @param {Pick<ReturnType<typeof createWorkspaceService>, 'workspaceFor'|'workspaceIdFor'|'directoryForId'|'dirs'|'suggest'|'labels'|'allows'|'unavailableWorkspace'>} ports.workspaces
+ * @param {Pick<ReturnType<typeof createWorkspaceService>, 'workspaceFor'|'workspaceIdFor'|'directoryForId'|'dirs'|'suggest'|'labels'|'allows'|'unavailableWorkspace'> & Partial<Pick<ReturnType<typeof createWorkspaceService>, 'defaultCwd'>>} ports.workspaces
  * @param {() => Promise<void>} ports.syncModels
  * @param {() => object[]} [ports.moduleStatus]
  * @param {string} [ports.serverEpoch]
@@ -89,7 +89,8 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
         localDraftIds,
       };
     });
-    return {dirs, current:workspaceIdFor(cwd), suggestions:workspaces.suggest()};
+    const defaultCwd = workspaces.defaultCwd?.();
+    return {dirs, current:workspaceIdFor(cwd), defaultWorkspaceId:defaultCwd ? workspaceIdFor(defaultCwd) : null, suggestions:workspaces.suggest()};
   }
 
   async function savedWorkspace(id, scope) {
@@ -216,6 +217,18 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     return {...await runtime.readState(input), serverEpoch, log:[...log]};
   }
 
+  async function readTree(sessionId, query) {
+    return {...await runtime.readTree(sessionId, query), serverEpoch};
+  }
+
+  function readTreeMutation(load) {
+    return async () => {
+      const input = await load();
+      if (input?.serverEpoch !== serverEpoch) throw failure('tree.changed', 409);
+      return input;
+    };
+  }
+
   async function readPanelSelection(panel) {
     const selection = await runtime.readPanelSelection(panel);
     if (!selection.sessionId || !allows(selection.cwd)) return {sessionId:null, workspaceId:null};
@@ -240,6 +253,14 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     return runtime.openDeliveredFile({sessionId, target, cwd});
   }
 
+  async function openSessionExport(scope, id, format) {
+    if (!id) throw missingSession();
+    if (!chatRules.exportFormats.includes(format)) throw failure('session.exportFormat', 400);
+    const file = await runtime.openSessionExport(id, workspaceFor(scope), format);
+    if (!file) throw missingSession();
+    return file;
+  }
+
   function connectEvents(panel, stream) {
     const disconnect = runtime.subscribe(stream, panel);
     const {sessionId, streaming, sequence} = runtime.readPanelContext(panel);
@@ -252,11 +273,18 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
 
   return Object.freeze({
     workspaceFor, listDirectories, searchSessions, starSession, archiveSession, archiveBatch, renameSession,
-    pickWorkspace, selectSession, startSession, readState, readPanelSelection,
+    pickWorkspace, selectSession, startSession, readState, readPanelSelection, readTree,
+    navigateTree:load => runtime.navigateTree(readTreeMutation(load)),
+    retry:(load, ack) => runtime.retryRequest(readTreeMutation(load), ack),
     pickModel, pickThinking:level => runtime.configureRequest({kind:'thinking', value:level}), runCommand, connectEvents,
     readWorkspaceFiles:query => workspaceFiles(runtime.readRequestContext().cwd, query),
-    fork:runtime.forkRequest, prompt:runtime.promptRequest, abort:runtime.abortRequest, upload:runtime.uploadInput,
-    openDeliveredFile, readModels:runtime.readModels, readCommands:runtime.readCommands,
+    fork:runtime.forkRequest, prompt:(load, ack) => runtime.promptRequest(async () => {
+      const input = await load();
+      if (input?.branchLeafId != null && input.serverEpoch !== serverEpoch) throw failure('tree.changed', 409);
+      return input;
+    }, ack), abort:runtime.abortRequest, upload:runtime.uploadInput,
+    openDeliveredFile, openSessionExport, readModels:runtime.readModels, readCommands:runtime.readCommands,
+    readSessionSettings:runtime.readSessionSettings, saveSessionSettings:runtime.saveSessionSettings, compactSession:runtime.compactSession,
     runRequest:runtime.runRequest, requestArchived:runtime.requestArchived, bindRequestPanel:runtime.bindRequestPanel,
   });
 }

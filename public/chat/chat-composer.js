@@ -11,6 +11,7 @@ import { PiVoiceInput } from './voice-input.js';
 import { attachmentStrip } from './message-attachments.js';
 import { createComposerAttachments } from './composer-attachments.js';
 import { createComposerCommands } from './composer-commands.js';
+import { createComposerEmoji } from './composer-emoji.js';
 
 export function createChatComposer({stream, input, sendBtn, session, request, outboxKey, data, dataScope, capabilities,
   mentions, panels, messages, actions, randomId}) {
@@ -103,6 +104,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     if (matchesDraft(target)) return false;
     cancelVoice();
     closeMentions();
+    emoji.close();
     drafts.flush();
     activeDraft = target;
     renderDraft();
@@ -160,6 +162,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const delivery = createComposerDelivery({
     request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus,
     steerChanged, retainsSteer:item => drafts.read(item).steerId === item.id, onChanged:updateSteerButton,
+    onBranchSent:actions.branchSent,
   });
   const recovery = createComposerRecovery({drafts, delivery});
 
@@ -181,6 +184,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   const available = () => !!activeDraft?.sessionId && !!activeDraft.workspaceId &&
     !session.archived() && session.started() && !session.loading() && !session.switching();
+  const emoji = createComposerEmoji({input, trigger:$('#emoji'), menu:$('#emojiMenu'), panels, available,
+    dismissMenus() { commands.close(); closeMentions(); }});
   function canSubmit() {
     if (!available() || delivery.busy()) return false;
     if (currentDraft().steerId) {
@@ -191,7 +196,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   function updateSteerButton() {
-    const live = session.canSteer() && !!session.runId();
+    const live = !session.preview() && session.canSteer() && !!session.runId();
     const busy = delivery.busy();
     const draft = currentDraft();
     steerBtn.hidden = !live;
@@ -214,7 +219,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   async function steer() {
     const runId = session.runId();
-    if (!session.canSteer() || !runId || !canSubmit()) return;
+    if (session.preview() || !session.canSteer() || !runId || !canSubmit()) return;
     const text = steeringText(currentDraft());
     if (text === null) return setStatus('notice', t('chat.steerTextOnly'));
     if (!text) return;
@@ -243,7 +248,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     let extension = false;
     if (text.startsWith("/")) {
       const route = commands.route(text);
-      if (route === 'retired') return setStatus('notice', t('cmd.retired'));
       if (route !== 'send' && (messageQuote || items.length || pendingMentions.length)) {
         return setStatus('notice', t('cmd.noAttachments'));
       }
@@ -269,7 +273,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const images = [...quoteImages, ...items.filter(item => item.kind === 'image')]
       .map(({data, mimeType}) => ({data, mimeType}));
     const target = activeDraft;
+    const preview = session.preview();
     const item = {id:randomId(), text, images, extension,
+      ...(preview ? {branchLeafId:preview.leafId, serverEpoch:preview.serverEpoch} : {}),
       ...target, timestamp:Date.now(), state:'sending'};
     delivery.track(item, () => drafts.discard(target));
     renderDraft();
@@ -427,10 +433,11 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   window.visualViewport?.addEventListener('scroll', placeMentions);
 
   function seedDraft(target, {text, images}) {
-    if (drafts.read(target).modified) return;
-    if (!drafts.update(target, {text, attachments:readyImages(images)})) return;
+    if (drafts.read(target).modified) return false;
+    if (!drafts.update(target, {text, attachments:readyImages(images)})) return false;
     pendingDraftFocus = target;
     drafts.flush();
+    return true;
   }
 
   function recoverDraft(source, target, choice) {
@@ -450,8 +457,15 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   return Object.freeze({
-    closeCmds: commands.close, cancelVoice, loadCommands: commands.load, updateSteerButton,
+    closeCmds: commands.close, closeEmoji:emoji.close, cancelVoice, loadCommands: commands.load, updateSteerButton,
     seedDraft, recoverableDrafts:recovery.choices, recoverDraft,
+    seedCurrentDraft(target, draft) {
+      if (!matchesDraft(target) || !seedDraft(target, draft)) return false;
+      pendingDraftFocus = null;
+      renderDraft();
+      input.focus();
+      return true;
+    },
     setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
     updateImageAutoResize: attachments.updateImageAutoResize,

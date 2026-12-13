@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { createPromptLoader } from './prompt-loader.mjs';
+import { readSessionPreferences } from './session-preferences.mjs';
 
 export function createAgentSessionService({pi, health, workspaces, paths, settings, getRegistry, getModelRuntime, createPiResources}) {
   const {resourceLoader, contextFiles} = health.create('promptLoader', () => createPromptLoader(pi));
@@ -16,11 +17,13 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
   const resources = createPiResources({
     file:path.join(paths.configDir, 'pi-resources.json'),
     agentDir:paths.agentDir,
+    backupDir:path.join(paths.configDir, 'resource-backups'),
     workspaceId:workspaces.workspaceIdFor,
     pi,
     settings,
     changed:reloadResources,
     busy:cwd => getRegistry().hasBusySessions(cwd) || getRegistry().hasActiveRequests(cwd),
+    quiesce:cwd => getRegistry().quiesceResources(cwd),
   });
 
   function projectPreferences(cwd) {
@@ -34,9 +37,10 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
   const projectContext = cwd => contextFiles(cwd, projectPreferences(cwd));
 
   async function build(manager, cwd) {
+    resources.assertAvailable(cwd);
     const loader = resourceLoader(cwd, {
       resourcePolicy:resources.policy(cwd),
-      beforeAgentStart:() => ({contextFiles:projectContext(cwd)}),
+      beforeAgentStart:() => ({contextFiles:projectContext(cwd), sessionPrompt:readSessionPreferences(manager).prompt}),
     });
     await loader.reload();
     const {session} = await pi.createAgentSession({

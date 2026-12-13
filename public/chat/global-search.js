@@ -2,21 +2,9 @@ import { t } from '../../shared/i18n.js';
 import { expectApiJson } from '../core/api-json.js';
 import { restoreFocus } from '../core/overlay.js';
 
-/** @type {[string, string, string[]][]} */
-const settingPages = [
-  ['accounts', 'settings.accounts', ['account.profile', 'account.avatar', 'account.name', 'account.showAvatar',
-    'settings.providerAccounts', 'custom.title', 'settings.defaultModel', 'settings.defaultThinkingLevel.label']],
-  ['agent', 'agentSettings.title', ['agentSettings.tools', 'agentSettings.extensions', 'agentSettings.skills', 'settings.readParentAgents.label']],
-  ['appearance', 'settings.appearance', [
-    'settings.theme', 'appearance.chatStyle', 'settings.textSize', 'settings.showThinking.label',
-    'settings.toolPanelDefault.label', 'settings.showVoice', 'settings.detectInputDevice.label', 'settings.images.autoResize.label',
-  ]],
-  ['security', 'site.security', ['site.password', 'site.logout']],
-  ['updates', 'update.title', ['settings.release']],
-];
 const normalize = value => value.replace(/\s+/gu, ' ').trim().toLocaleLowerCase();
 
-export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession, openSetting}) {
+export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession, settingsCatalog}) {
   const trigger = /** @type {HTMLButtonElement} */ (document.getElementById('globalSearch'));
   const label = t('search.label');
   const c = ui.components;
@@ -43,7 +31,7 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
   body.append(list, status);
   body.hidden = true;
 
-  let timer, controller, version = 0, selected = -1;
+  let timer, controller, catalog, version = 0, selected = -1;
   let options = [];
 
   function show() {
@@ -112,34 +100,31 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
     list.append(section);
   }
 
-  function settings(query) {
-    const entries = settingPages.flatMap(([category, name, links]) => {
-      const title = t(name);
-      const open = () => openSetting(category);
-      return [
-        {title, detail:t('settings.title'), aliases:'', open},
-        ...links.map(key => ({
-          title:t(key), detail:title, open,
-          aliases:key === 'appearance.chatStyle' ? t('appearance.bubble') + ' ' + t('appearance.bare') : '',
-        })),
-      ];
-    });
-    return entries.filter(entry => normalize([entry.title, entry.detail, entry.aliases].join(' ')).includes(query))
-      .sort((a, b) => Number(normalize(b.title).includes(query)) - Number(normalize(a.title).includes(query)))
+  function rankSettings(entries, query) {
+    const words = query.split(' ');
+    return entries.map(entry => {
+      const label = normalize(entry.title), key = normalize(entry.key || '');
+      const all = normalize([entry.title, entry.key, entry.detail, entry.aliases].join(' '));
+      const score = label === query || key === query ? 4 : label.includes(query) || key.includes(query) ? 3 :
+        all.includes(query) ? 2 : words.every(word => all.includes(word)) ? 1 : 0;
+      return {entry, score};
+    }).filter(result => result.score)
+      .sort((a, b) => b.score - a.score || Number(a.entry.section) - Number(b.entry.section))
+      .map(result => result.entry)
       .slice(0, 6);
   }
 
   async function lookup(query, workspace, generation) {
     controller = new AbortController();
-    let result, failed = false;
-    if (workspace) {
-      try {
-        const params = new URLSearchParams({workspace, q:query});
-        result = await expectApiJson(await request('/api/sessions?' + params, {signal:controller.signal}), {
+    const params = new URLSearchParams({workspace, q:query});
+    const signal = controller.signal;
+    if (!catalog || catalog.workspace !== workspace) catalog = {workspace, pending:settingsCatalog(workspace)};
+    const [sessions, settings] = await Promise.allSettled([
+      workspace ? request('/api/sessions?' + params, {signal}).then(response => expectApiJson(response, {
           validate:value => Array.isArray(value.titles) && Array.isArray(value.messages),
-        });
-      } catch { failed = true; }
-    }
+        })) : undefined,
+      catalog.pending,
+    ]);
     if (generation !== version || !dialog.open) return;
     list.removeAttribute('aria-busy');
     const link = session => ({
@@ -148,11 +133,12 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
         if (currentWorkspaceId() === workspace) return openSession(session);
       },
     });
-    if (result && workspace === currentWorkspaceId()) {
-      appendGroup('search.titles', 'bubble', result.titles.map(link));
-      appendGroup('search.messages', 'file', result.messages.map(link));
+    if (sessions.status === 'fulfilled' && sessions.value && workspace === currentWorkspaceId()) {
+      appendGroup('search.titles', 'bubble', sessions.value.titles.map(link));
+      appendGroup('search.messages', 'file', sessions.value.messages.map(link));
     }
-    appendGroup('settings.title', 'settings', settings(query));
+    if (settings.status === 'fulfilled') appendGroup('settings.title', 'settings', rankSettings(settings.value, query));
+    const failed = sessions.status === 'rejected' || settings.status === 'rejected';
     status.hidden = !!options.length && !failed;
     status.textContent = t(failed ? 'search.unavailable' : 'search.empty');
   }
@@ -173,6 +159,7 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
 
   dialog.addEventListener('close', () => {
     cancel();
+    catalog = null;
     clearValue();
     clearResults();
     view.back.remove();

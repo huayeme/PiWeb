@@ -114,6 +114,12 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
     });
   }
 
+  function compact(record, permit, instructions) {
+    claim(record, permit, 'compaction');
+    if (cancelled(record, permit)) throw new Error(t('session.compactionCancelled'));
+    return record.session.compact(instructions);
+  }
+
   const steerRun = record => record.canSteer ? record.runId : null;
 
   function steer(record, runId, text, {validate, recheck, queued, dropped}) {
@@ -150,6 +156,10 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
 
   function agentEvent(record, event) {
     const value = state(record);
+    if (event.type === 'compaction_start' && event.reason === 'manual' && value.lease?.kind === 'compaction') {
+      if (value.lease.cancelled) record.session.abortCompaction?.();
+      return;
+    }
     if (event.type === 'agent_start') {
       if (!value.agentRun) {
         const pending = value.lease?.pendingRunId;
@@ -176,6 +186,10 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
       publishRun(record);
     }
     if (lease) lease.cancelled = true;
+    if (lease?.kind === 'compaction' && !value.agentRun) {
+      record.session.abortCompaction?.();
+      return;
+    }
     if (lease?.kind === 'fork') value.lease = null;
     try { clearSteering(record); }
     finally {
@@ -185,7 +199,7 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
   }
 
   return Object.freeze({
-    attach, resume, busy, begin, beginPrompt, cancelled, assertPermit, claim, prompt,
+    attach, resume, busy, begin, beginPrompt, cancelled, assertPermit, claim, prompt, compact,
     steerRun, steer, userPersisted, live, agentEvent, stop,
   });
 }

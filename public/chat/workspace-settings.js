@@ -3,6 +3,7 @@ import { PiChatRules } from '../../shared/chat-rules.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { createSettingsShell } from '../settings/settings-shell.js';
 import { createProjectPromptSettings } from '../settings/prompt-settings.js';
+import { createAgentSettings } from '../settings/agent-settings.js';
 
 const trustSources = {
   web: 'resources.trustSource.web',
@@ -10,12 +11,12 @@ const trustSources = {
   pi: 'resources.trustSource.pi',
 };
 
-export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent, trigger, refreshSessions, onTrustChange }) {
+export function createWorkspaceSettings({ ui, request, data, workspace, isCurrent, trigger, refreshSessions, onTrustChange }) {
   const c = ui.components;
   const controller = new AbortController();
   const active = () => view.dialog.open && isCurrent();
   const trustRoute = '/api/workspace/pi-resources?' + new URLSearchParams({workspace:workspace.id});
-  let busy = false, trustLoading = false, policy = null;
+  let busy = false, trustLoading = false, policy = null, resourcesIndex;
 
   const general = c.section(t('workspace.general'));
   general.classList.add('workspace-general');
@@ -23,6 +24,7 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   const rename = c.button(t('workspace.rename'), {onClick:renameWorkspace});
   rename.classList.add('workspace-rename');
   const nameField = c.field(t('workspace.name'), {control:name});
+  nameField.item.dataset.settingKey = 'workspaceName';
   nameField.head.append(rename);
 
   const path = ui.element('code', 'workspace-directory', workspace.dir);
@@ -30,6 +32,7 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   copy.classList.add('workspace-copy');
   copy.insertAdjacentHTML('afterbegin', ui.icons.copy);
   const pathField = c.field(t('workspace.pathLabel'), {control:path});
+  pathField.item.dataset.settingKey = 'workspacePath';
   pathField.head.append(copy);
   general.append(c.group(nameField.item, pathField.item));
 
@@ -48,6 +51,8 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   ].map(([value, label]) => {
     const button = c.button(label, {onClick:() => saveTrust(value)});
     button.dataset.trust = value === null ? 'inherit' : String(value);
+    button.dataset.settingLabel = label;
+    button.dataset.settingDescription = t('workspace.trustTitle');
     return {value, button};
   });
   const trustActions = c.toolbar(...trustButtons.map(({button}) => button));
@@ -65,17 +70,26 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   const project = createProjectPromptSettings({
     ui, request, workspaceId:workspace.id, isActive:active, signal:controller.signal,
   });
+  const resources = createAgentSettings({
+    ui, request, owner:'project', currentWorkspaceId:() => isCurrent() ? workspace.id : null,
+    status:(level, message) => ui.showNotice(message, {level}),
+  });
   const view = createSettingsShell({
     ui, title: t('workspace.settings'), className: 'workspace-settings-dialog',
     onClose: () => { void closeSettings(); },
     canLeaveCategory: id => id === 'prompt' ? project.canLeave() : true,
-    onCategoryChange: id => { if (id === 'prompt') project.show(); else project.hide(); },
+    onCategoryChange: id => {
+      if (id === 'prompt') project.show();
+      else project.hide();
+      resources.setVisible(id === 'resources');
+    },
     fallback: () => trigger?.isConnected ? trigger : document.querySelector('.workspace-settings-trigger')
       ?? document.querySelector('#nav'),
     categories: [
       { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.folder, sections:[general] },
       { id:'prompt', name:t('workspace.projectPrompt'), icon:ui.icons.file, sections:project.sections },
       { id:'trust', name:t('workspace.projectTrust'), icon:ui.icons.shieldCheck, sections:[trust] },
+      { id:'resources', name:t('resources.title'), icon:ui.icons.ai, sections:resources.sections },
     ],
   });
 
@@ -164,6 +178,7 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
       }), {validate:apiAcknowledged});
       if (!active()) return;
       void onTrustChange();
+      void resources.refresh();
       if (!trust.closest('[hidden]')) trustDetails.focus({preventScroll:true});
       policy = null;
       trustSource.textContent = '';
@@ -202,13 +217,23 @@ export function openWorkspaceSettings({ ui, request, data, workspace, isCurrent,
   }
 
   function warnOnUnload(event) { if (project.dirty()) event.preventDefault(); }
-  window.addEventListener('beforeunload', warnOnUnload);
   view.dialog.addEventListener('close', () => {
     controller.abort();
     window.removeEventListener('beforeunload', warnOnUnload);
   }, {once:true});
   view.dialog.close = () => { void closeSettings(); };
-  view.open();
-  void loadTrust();
-  return view.dialog;
+  function open(category, target) {
+    if (!isCurrent()) return;
+    const alreadyOpen = view.dialog.open;
+    view.open(category, target);
+    if (!alreadyOpen) {
+      window.addEventListener('beforeunload', warnOnUnload);
+      void loadTrust();
+    }
+  }
+  return Object.assign(view.dialog, {openSettings:open, async searchEntries() {
+    resourcesIndex ??= resources.index();
+    await resourcesIndex;
+    return isCurrent() ? view.searchEntries(open) : [];
+  }});
 }

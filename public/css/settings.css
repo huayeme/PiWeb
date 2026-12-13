@@ -70,6 +70,8 @@
 .settings-sheet .account-avatar-row{gap:var(--space-4)}
 .settings-sheet .account-name-row .set-ctl{flex:0 1 min(66%,16rem)}
 .account-name-input{width:100%}
+.session-tool-list{display:grid;gap:var(--space-2);margin:0;padding:0;min-width:0;width:100%;max-height:12rem;overflow:auto;border:0}
+.session-tool-option{display:flex;align-items:center;gap:var(--space-3);min-height:1.75rem;font-size:var(--fs-control);overflow-wrap:anywhere}
 .settings-model-feedback{display:flex;align-items:baseline;gap:var(--space-5);flex-wrap:wrap;margin-block-start:var(--space-3)}
 .settings-model-feedback>.set-err{margin:0;flex:1 1 12rem}
 .settings-appearance-note{margin-block:var(--space-6) 0}
@@ -83,6 +85,16 @@
 .appearance-style input:disabled+span{opacity:.6}
 @media(forced-colors:active){.appearance-style input:checked+span{outline:1px solid Highlight;outline-offset:-1px}}
 .settings-update-status{margin-block-start:var(--space-5);padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);background:var(--fill);color:var(--dim);font-size:var(--fs-control);line-height:var(--lh-note)}
+.advanced-settings-form{display:grid;gap:var(--space-5);min-width:0;margin-block:var(--space-5)}
+.advanced-settings .set-ctl>:is(.txt,.ta){width:100%}
+.advanced-settings .set-ctl>.ta{resize:vertical;font-family:var(--mono)}
+.advanced-settings :is(.set-err,.set-desc):empty,.memory-settings-form :is(.set-err,.set-desc):empty{display:none}
+.advanced-settings-groups>.set-sec{margin-block:var(--space-5)}
+.advanced-settings-form>.set-acts{margin-block:0}
+.memory-settings-form .set-ctl>.txt{width:7rem}
+.workspace-picker-row:has(>.workspace-picker-hide,>.workspace-picker-current){grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.workspace-picker-hide,.workspace-picker-current{margin-inline-end:var(--space-3);flex:none}
+.workspace-picker-more:not([hidden]){display:flex;margin:var(--space-5) auto 0}
 :is(.workspace-directory,.workspace-prompt-path){font:var(--fs-caption)/var(--lh-note) var(--mono);color:var(--dim);overflow-wrap:anywhere;user-select:text}
 .workspace-trust-summary:focus{outline:none}
 .workspace-trust-status{font-size:var(--fs-label);font-weight:600}
@@ -225,4 +237,9 @@
  .system-settings .settings-model-row .custom-sel{width:100%}
  .settings-sheet .set-ctl .ui-toolbar{justify-content:flex-end}
  .settings-password-form .set-head>.set-ctl{flex-basis:100%;max-width:none}
+}
+.resource-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }

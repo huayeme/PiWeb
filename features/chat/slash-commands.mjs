@@ -7,12 +7,22 @@ export function createSlashCommandRunner({ commandOperations, syncModels }) {
     const m = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text);
     if (!m) throw Object.assign(new Error(t('cmd.notACommand')), {status:400});
     const name = m[1], rest = (m[2] || '').trim();
-    if ((await commands.archived()) && !['session', 'copy'].includes(name)) {
+    if ((await commands.archived()) && !['session', 'copy', 'tree', 'export'].includes(name)) {
       throw Object.assign(new Error(t('error.archivedReadOnlyUnarchive')), {status:403});
     }
     const reply = out => ({command:name, ...out});
     try {
+      if (name === 'tree') return reply({open:'tree'});
+      if (name === 'export') {
+        const format = rest.toLowerCase() || 'html';
+        if (!['html','jsonl'].includes(format)) return reply({error:t('session.nativeExportFormat')});
+        return reply({download:commands.exportSession(format)});
+      }
       if (commands.streaming()) return reply({ error: t('error.runningStopFirst') });
+      if (name === 'compact') {
+        await commands.compactSession(rest || undefined);
+        return reply({text:t('session.compacted')});
+      }
 
       if (name === 'model') {
         if (!rest) return reply({ open: 'model' });

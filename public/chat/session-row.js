@@ -49,6 +49,7 @@ export function createSessionRowBuilder({
   request,
   openSession,
   onArchive,
+  onSessionAction,
   refreshAll,
   setStatus,
 }) {
@@ -79,8 +80,6 @@ export function createSessionRowBuilder({
       return row;
     }
 
-    if (session.draft) return row;
-
     const archiveBtn = document.createElement('button');
     archiveBtn.type = 'button';
     archiveBtn.className = 'session-archive-action ui-icon';
@@ -103,11 +102,6 @@ export function createSessionRowBuilder({
         setStatus('error', error.message);
       }
     };
-    if (session.archived) {
-      row.append(archiveBtn);
-      return row;
-    }
-
     const starBtn = document.createElement('button');
     starBtn.type = 'button';
     starBtn.className = 'session-star-action ui-icon';
@@ -176,7 +170,22 @@ export function createSessionRowBuilder({
     trigger.title = trigger.ariaLabel = t('sidebar.sessionActions', { title: session.title || t('session.untitled') });
     trigger.innerHTML = ui.icons.more;
 
-    for (const item of [renameBtn, starBtn, archiveBtn]) {
+    const buttonFor = (action, label, icon) => {
+      const item = ui.element('button', `session-${action}-action`);
+      item.type = 'button';
+      item.title = item.ariaLabel = t(label);
+      item.innerHTML = icon;
+      item.onclick = () => void onSessionAction(action, session, trigger);
+      return item;
+    };
+    const exports = [buttonFor('md', 'session.exportMarkdown', ui.icons.download), buttonFor('json', 'session.exportJson', ui.icons.download)];
+    const settings = buttonFor('settings', 'session.settings', ui.icons.settings);
+    const items = session.draft ? [settings] : session.archived ? [...exports, buttonFor('html', 'session.exportHtml', ui.icons.download),
+      buttonFor('jsonl', 'session.exportJsonl', ui.icons.download)] : [renameBtn, starBtn,
+      settings, buttonFor('compact', 'session.compact', ui.icons.history),
+      ...exports, archiveBtn];
+    if (session.archived) row.append(archiveBtn);
+    for (const item of items) {
       const label = ui.element('span', '', item.title);
       item.classList.remove('ui-icon');
       item.append(label);

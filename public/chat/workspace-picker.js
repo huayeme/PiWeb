@@ -1,11 +1,12 @@
 import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 
-export function openWorkspacePicker({ ui, request: chatFetch, data: appData, workspace, closeNav, trigger }) {
+export function openWorkspacePicker({ ui, request: chatFetch, data: appData, workspace, closeNav, trigger, hiddenDirectories }) {
   const currentWorkspaceId = workspace.id;
   const { shortPath } = ui;
   const c = ui.components;
-  let busy = false, entries = null, prepared = null;
+  let busy = false, entries = null, prepared = null, expanded = false;
   const view = c.modal({
     title: t('workspace.switch'), className: 'workspace-picker', sheet: false,
     onClose: () => { if (!busy) view.dialog.close(); },
@@ -20,7 +21,10 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     onChange:() => { if (entries) render(); },
   });
   search.root.classList.add('workspace-picker-search');
-  history.append(search.root, list);
+  const more = c.button('', {onClick:() => { expanded = !expanded; render(); }});
+  more.classList.add('workspace-picker-more');
+  more.hidden = true;
+  history.append(search.root, list, more);
 
   const input = c.input({ label: t('workspace.pathLabel'), placeholder: t('workspace.pathPlaceholder') });
   input.spellcheck = false;
@@ -172,16 +176,40 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     }
     if (error) { showError(error); (action === open ? input : action).focus(); return; }
     appData.invalidate(['dirs']);
+    hiddenDirectories.delete(result.dir);
     openTab({ dir, id: result.workspaceId, action });
+  }
+
+  async function hideWorkspace(entry, button) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const accepted = await ui.confirmText(t('workspace.hideConfirm', {label:entry.label}), {
+        title:t('workspace.hide'), okText:t('workspace.hide'),
+      });
+      if (!accepted || !dialog.open) return;
+      hiddenDirectories.add(entry.dir);
+      setBusy(false);
+      render();
+      ui.showNotice(t('workspace.hiddenInTab'), {level:'success'});
+      search.input.focus({preventScroll:true});
+    } finally {
+      if (dialog.open) {
+        setBusy(false);
+        if (button.isConnected) button.focus({preventScroll:true});
+      }
+    }
   }
 
   function render() {
     if (prepared && prepared.action !== open) clearPrepared();
     const query = search.input.value.trim().toLocaleLowerCase();
-    const matches = entries.filter(entry => !query ||
-      `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query));
+    const matches = entries.filter(entry => (entry.id === currentWorkspaceId || !hiddenDirectories.has(entry.dir)) &&
+      (!query || `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query)));
+    const limit = PiChatRules.workspaceHistoryPreview;
+    const visible = query || expanded ? matches : matches.slice(0, limit);
     list.replaceChildren();
-    for (const entry of matches) {
+    for (const entry of visible) {
       const row = ui.element('div', 'workspace-picker-row');
       const select = c.button('', { disabled: busy, onClick: event => {
         if (entry.id === currentWorkspaceId) { dialog.close(); return; }
@@ -195,10 +223,27 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
       text.append(ui.element('span', 'workspace-picker-name', entry.label), ui.element('span', 'workspace-picker-path', shortPath(entry.dir)));
       select.append(icon, text);
       row.append(select);
-      if (entry.id && entry.id === currentWorkspaceId) select.setAttribute('aria-current', 'true');
+      if (entry.id === currentWorkspaceId) {
+        select.setAttribute('aria-current', 'true');
+        const current = ui.element('span', 'ui-icon workspace-picker-current');
+        current.innerHTML = ui.icons.check;
+        current.setAttribute('aria-hidden', 'true');
+        row.append(current);
+      } else {
+        const hide = c.button('', {
+          title:t('workspace.hide'), disabled:busy,
+          onClick:event => void hideWorkspace(entry, event.currentTarget),
+        });
+        hide.classList.add('ui-icon', 'workspace-picker-hide');
+        hide.innerHTML = ui.icons.close;
+        row.append(hide);
+      }
       list.append(row);
     }
-    if (!matches.length) list.append(ui.element('div', 'ui-empty', query ? t('workspace.noMatch') : t('workspace.noHistory')));
+    if (!visible.length) list.append(ui.element('div', 'ui-empty', query ? t('workspace.noMatch') : t('workspace.noHistory')));
+    more.hidden = !!query || matches.length <= limit;
+    more.textContent = expanded ? t('workspace.collapseHistory') : t('workspace.expandAllCount', {n:matches.length});
+    more.setAttribute('aria-expanded', String(expanded));
   }
 
   input.addEventListener('input', () => { clearPrepared(); scheduleBrowse(); });

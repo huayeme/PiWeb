@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n.js';
 import { formatUserError } from '../../shared/error-format.js';
 import { PiMessageContent } from '../../shared/message-content.js';
+import { PiChatRules } from '../../shared/chat-rules.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiUserMember } from '../core/member-identity.js';
 import { PiChatQuote } from './chat-quote.js';
@@ -38,6 +39,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   const { icons: ICON, escape: esc } = PiUI;
   const USER_ICON = ICON.user;
   let turn = null, streaming = false;
+  let assistant = {name:'', avatar:''};
   const tools = new Map();
   const { scroll, schedule, hidden: chatPaintHidden, restoring: restoringScroll } = viewport;
   const md = createMarkdownRenderer({ katex, session });
@@ -128,6 +130,11 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     for (const action of el.querySelectorAll('.fork')) {
       action.disabled = session.archived() || !entryId || standalone;
     }
+    const regenerate = /** @type {HTMLButtonElement|null} */ (el.querySelector('.regenerate'));
+    if (regenerate) {
+      regenerate.hidden = !!(session.archived() || standalone);
+      regenerate.disabled = streaming || !entryId || regenerate.hidden;
+    }
   }
 
   function addAssistant() {
@@ -135,13 +142,33 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     el.className = 'msg assistant' + (streaming ? ' streaming' : '');
     el.hidden = true;
     el.innerHTML = `<div class="col"><div class="line"><div class="who">${ICON.pi}</div><div class="body"></div></div></div>`;
+    const who = el.querySelector('.who');
+    who.setAttribute('title', assistant.name || PiChatRules.aiName);
+    if (assistant.avatar && PiChatRules.userAvatarPattern.test(assistant.avatar)) {
+      const image = PiUI.element('img', 'avatar-picture');
+      image.dataset.memberAvatar = 'true';
+      image.alt = assistant.name || PiChatRules.aiName;
+      image.onload = () => who.classList.add('avatar-ready');
+      image.src = assistant.avatar;
+      who.prepend(image);
+    }
     stream.appendChild(el);
     const b = { el, body: el.querySelector('.body'), text: null, messageTextParts: [], think: null, stepGroup: null, time: Date.now() };
+    if (assistant.name) who.parentElement.before(PiUI.element('div', 'speaker-name', assistant.name));
     const { meta, stats } = usage.addMeta(el, () => {
       const parts = [...b.body.querySelectorAll('.part')].map(p => p.textContent.trim()).filter(Boolean);
       return parts.length ? parts.join('\n\n') : b.body.textContent.trim();
     });
     addForkButton(el, meta, stats);
+    const regenerate = document.createElement('button');
+    regenerate.type = 'button';
+    regenerate.className = 'copy regenerate';
+    regenerate.title = regenerate.ariaLabel = t('tree.regenerate');
+    regenerate.innerHTML = ICON.retry;
+    regenerate.hidden = session.archived();
+    regenerate.disabled = true;
+    regenerate.onclick = () => actions.regenerate(el);
+    meta.insertBefore(regenerate, stats);
     b.stats = stats;
     if (streaming) b.replyStartedAt = Date.now();
     usage.renderStats(b);
@@ -354,6 +381,10 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     }
     const wasStreaming = streaming;
     streaming = v;
+    for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (stream.querySelectorAll('.regenerate'))) {
+      const row = /** @type {HTMLElement|null} */ (button.closest('.msg'));
+      button.disabled = !!(v || button.hidden || !row?.dataset.entryId);
+    }
     if (wasStreaming && !v && turn?.replyStartedAt) {
       if (!Number.isFinite(turn.replyEndedAt)) turn.replyEndedAt = Date.now();
       usage.renderReplyTimer(turn);
@@ -391,11 +422,18 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       }
     }
     for (const result of s.toolResults || []) {
-      steps.appendToCall(result.toolCallId, steps.resultText(result), result.isError, '', steps.resultImages(result));
+      const step = steps.appendToCall(result.toolCallId, steps.resultText(result), result.isError, '', steps.resultImages(result));
+      if (step && result.entryId) step.dataset.searchEntryId = result.entryId;
     }
   }
 
   function updateArchived() {
+    stream.querySelectorAll('.regenerate').forEach(button => {
+      const row = button.closest('.msg');
+      const hidden = session.archived() || row?.hasAttribute('data-standalone');
+      button.toggleAttribute('hidden', hidden);
+      button.toggleAttribute('disabled', streaming || hidden || !row?.getAttribute('data-entry-id'));
+    });
     stream.querySelectorAll('.fork').forEach(button => {
       const row = button.closest('.msg');
       button.hidden = session.archived();
@@ -408,6 +446,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     stream.innerHTML = '';
     streaming = false;
     turn = null;
+    assistant = {name:snapshot.assistant?.name || '', avatar:snapshot.assistant?.avatar || ''};
     tools.clear();
     paintHistory(snapshot);
     if (snapshot.historyUsage) {
@@ -431,6 +470,14 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       usage.restoreTotal(savedTotal);
       updateStreamingCursor();
     }
+  }
+
+  function appendHistory(page) {
+    const savedTotal = usage.snapshotTotal();
+    turn = null;
+    paintHistory(page);
+    usage.restoreTotal(savedTotal);
+    updateStreamingCursor();
   }
 
   function showEmpty() {
@@ -465,7 +512,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   }
 
   return Object.freeze({
-    addUser, captureReplyStop, handleEvent, replaceHistory, prependHistory,
+    addUser, captureReplyStop, handleEvent, replaceHistory, prependHistory, appendHistory,
     setStreaming, showEmpty, showLoadError, systemError, updateArchived,
     get streaming() { return streaming; },
   });

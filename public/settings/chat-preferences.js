@@ -12,28 +12,33 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   picker.disabled = true;
   const model = field(t('site.model'), { inline: true, control: picker, description: t('settings.defaultHint') });
   model.item.classList.add('settings-model-row');
+  model.item.dataset.settingKey = 'defaultModel';
   model.label.tabIndex = -1;
   const hint = model.item.querySelector('.set-desc');
   hint.id = 'settings-default-model-hint';
   const modelButton = enhanceSelect(picker);
   modelButton.setAttribute('aria-describedby', hint.id);
   const feedback = element('div', 'settings-model-feedback');
+  const modelPending = element('p', 'set-note');
+  modelPending.setAttribute('role', 'status');
   const failure = element('p', 'set-err');
   failure.setAttribute('role', 'alert');
   const retry = button(t('common.retry'), { onClick: () => void refreshModels() });
   feedback.append(failure, retry);
   feedback.hidden = true;
-  model.item.append(feedback);
+  model.item.append(feedback, modelPending);
   const defaultModel = section(t('settings.newChatDefaults'));
   const modelRows = group(model.item);
   defaultModel.append(modelRows);
 
   let siteRead;
+  const siteControls = new Set();
+  const appearanceControls = new Set();
   const site = {
     ready() {
       siteRead ??= queuePreference(() => request('/api/settings', {cache:'no-store'})
         .then(response => expectApiJson(response, {validate:data => !!data.values}))
-        .then(data => data.values, error => {
+        .then(data => { showPending(data.pending); return data.values; }, error => {
           if (defaultModel.isConnected) status('error', error.message);
           return null;
         }));
@@ -46,12 +51,42 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
           method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(patch),
         });
         const result = await expectApiJson(response, {validate:data => !!data.values});
+        showPending(result.pending);
         siteRead = Promise.resolve(result.values);
         onPreferences(result, workspaceId);
         return result.values;
       });
     },
   };
+
+  function refreshSite() {
+    return queuePreference(async () => {
+      const workspaceId = currentWorkspaceId();
+      try {
+        const result = await expectApiJson(await request('/api/settings', {cache:'no-store'}), {validate:data => !!data.values});
+        showPending(result.pending);
+        siteRead = Promise.resolve(result.values);
+        for (const refresh of siteControls) refresh(result.values);
+        onPreferences(result, workspaceId);
+      } catch (error) {
+        if (defaultModel.isConnected) status('error', error.message);
+      }
+    });
+  }
+
+  const imagePending = element('p', 'set-note');
+  imagePending.setAttribute('role', 'status');
+  function showPending(state) {
+    const label = names => {
+      const keys = names.filter(name => state?.keys?.includes(name));
+      if (!keys.length) return '';
+      const conflicts = keys.filter(name => state.conflicts.includes(name));
+      return conflicts.length ? t('settings.pendingConflict', {keys:conflicts.join(', ')})
+        : t(state.failed ? 'settings.pendingFailed' : 'settings.pending');
+    };
+    modelPending.textContent = label(['defaultProvider', 'defaultModel', 'defaultThinkingLevel']);
+    imagePending.textContent = label(['images.autoResize']);
+  }
 
   let version = 0, savingModel = false, availableModels = [];
   async function refreshModels() {
@@ -61,29 +96,29 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     retry.disabled = true;
     try {
       const response = await request(endpoint, { cache: 'no-store' });
-      const { current, models } = await expectApiJson(response, { validate: data => Array.isArray(data.models) });
+      const { current, models, pending:queued } = await expectApiJson(response, { validate: data => Array.isArray(data.models) });
       if (pending !== version || !model.item.isConnected) return;
       const menuOpen = modelButton.getAttribute('aria-expanded') === 'true';
       if (menuOpen) closeSelect();
       availableModels = models;
       const currentIndex = models.findIndex(m => m.provider === current?.provider && m.id === current?.id);
-      const options = models.map(({ provider, providerName, id, name }, index) =>
-        new Option((providerName || provider) + ' / ' + (name || id), String(index)));
-      if (currentIndex < 0) {
-        const text = current ? t('settings.defaultUnavailable', { model: [current.providerName, current.id].filter(Boolean).join(' / ') })
-          : models.length ? t('settings.autoModel') : t('settings.connectFirst');
-        const placeholder = new Option(text, '-1');
+      const options = [new Option(t('settings.autoModel'), 'auto'), ...models.map(({ provider, providerName, id, name }, index) =>
+        new Option((providerName || provider) + ' / ' + (name || id), String(index)))];
+      if (current && currentIndex < 0) {
+        const text = t('settings.defaultUnavailable', {model:[current.providerName, current.id].filter(Boolean).join(' / ')});
+        const placeholder = new Option(text, 'unavailable');
         placeholder.disabled = true;
         options.unshift(placeholder);
       }
       picker.replaceChildren(...options);
-      picker.value = String(currentIndex);
+      picker.value = currentIndex >= 0 ? String(currentIndex) : current ? 'unavailable' : 'auto';
       picker.hidden = false;
-      picker.disabled = !models.length;
+      picker.disabled = !models.length && !current;
+      showPending(queued);
       feedback.hidden = true;
       syncSelects(model.item);
       if (menuOpen || (retrying && [retry, document.body].includes(document.activeElement))) {
-        (models.length ? modelButton : model.label).focus({ preventScroll: true });
+        (picker.disabled ? model.label : modelButton).focus({ preventScroll: true });
       }
     } catch (error) {
       if (pending !== version || !model.item.isConnected) return;
@@ -102,7 +137,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   }
 
   picker.onchange = async () => {
-    const choice = availableModels[Number(picker.value)];
+    const choice = picker.value === 'auto' ? {provider:null, id:null} : availableModels[Number(picker.value)];
     if (!choice || picker.disabled) return;
     const returnFocus = modelButton.getAttribute('aria-expanded') === 'true';
     ++version;
@@ -112,8 +147,9 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ provider: choice.provider, id: choice.id }),
       });
-      await expectApiJson(result, { validate: apiAcknowledged });
-      status('notice', t('settings.modelSaved'));
+      const saved = await expectApiJson(result, { validate: apiAcknowledged });
+      showPending(saved.pending);
+      status('notice', t(saved.pending?.keys?.includes('defaultModel') ? 'settings.pending' : 'settings.modelSaved'));
     } catch (error) {
       status('error', error.message);
     } finally {
@@ -134,6 +170,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     const control = entry?.control ?? input;
     input.disabled = true;
     const { item } = field(label, { inline: true, control });
+    item.dataset.settingKey = key;
     const focusControl = toggle ? input : enhanceSelect(input);
 
     void store.ready().then(values => {
@@ -146,6 +183,10 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
       let saved = values[key];
       input.disabled = false;
       show(saved);
+      (store === site ? siteControls : appearanceControls).add(next => {
+        saved = next[key];
+        if (!input.disabled) show(saved);
+      });
       input.onchange = async () => {
         if (input.disabled) return;
         const returnFocus = toggle ? document.activeElement === input : focusControl.getAttribute('aria-expanded') === 'true';
@@ -200,6 +241,10 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
       if (!item.isConnected) return;
       let saved = values.style === 'bare' ? 'bare' : 'bubble';
       show(saved, false);
+      appearanceControls.add(next => {
+        saved = next.style;
+        if (!inputs[0].disabled) show(saved, false);
+      });
       control.onchange = async () => {
         const selected = inputs.find(input => input.checked);
         if (!selected || selected.disabled || selected.value === saved) return;
@@ -242,10 +287,11 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   ));
   const images = section(t('settings.images'));
   images.append(group(preference(t('settings.images.autoResize.label'), 'imageAutoResize', null, site)));
-  images.append(element('p', 'set-note settings-appearance-note', t('settings.images.autoResize.hint')));
+  images.append(element('p', 'set-note settings-appearance-note', t('settings.images.autoResize.hint')), imagePending);
   const projectContext = section(t('settings.projectContext'));
   projectContext.append(group(preference(t('settings.readParentAgents.label'), 'readParentAgents', null, site)));
   projectContext.append(element('p', 'set-note settings-appearance-note', t('settings.readParentAgents.hint')));
   const scope = element('p', 'set-note settings-appearance-note', t('settings.allDevices'));
-  return { defaultModel, projectContext, appearanceSections: [display, input, images, scope], refreshModels };
+  return { defaultModel, projectContext, appearanceSections: [display, input, images, scope], refreshModels, refreshSite,
+    showPending, applyAppearance:values => { for (const refresh of appearanceControls) refresh(values); } };
 }

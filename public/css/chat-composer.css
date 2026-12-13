@@ -4,6 +4,7 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .steer-recovery[hidden],.chat-loading .steer-recovery{display:none}
 .composer{
   --composer-padding:var(--space-5) var(--space-5) var(--space-4) var(--space-7);
+  --composer-send-height:31px;
   position:relative;container-type:inline-size;container-name:composerlayout;
   display:flex;flex-direction:column;gap:var(--space-3);padding:var(--composer-padding);
   border:1px solid var(--line);border-radius:var(--radius-composer);background:var(--card);
@@ -33,13 +34,17 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .voice-dialog .sheet-foot[hidden]{display:none}
 .composer .bar{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-4);-webkit-user-select:none;user-select:none}
 .composer .tools{display:flex;align-items:center;gap:var(--space-1)}
+.emoji-menu{width:min(17rem,calc(100dvw - 16px));min-width:0;overscroll-behavior:contain}
+.emoji-menu:not([hidden]){display:grid;grid-template-columns:repeat(6,minmax(0,1fr));opacity:1;pointer-events:auto;gap:var(--space-1)}
+.emoji-menu>button{min-width:0;min-height:var(--control-height);border-radius:var(--radius-control);font-size:var(--fs-glyph);line-height:1}
+.emoji-menu>button:is(:hover,:focus-visible){background:var(--fill)}
 .composer .tool.on{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
 .composer .tool.on:not(:disabled,[aria-disabled="true"]):is(:hover,:active){background:color-mix(in srgb,var(--red) 22%,transparent);color:var(--red)}
 .composer .bar .right,.composer-model,.composer-actions{display:flex;align-items:center;gap:var(--space-4)}
 .composer .bar .right{justify-content:flex-end;min-width:0}
 .composer-model{gap:var(--space-2);min-width:0}
 .composer-actions{flex:none}
-#send,#steer{flex:0 0 auto;height:31px;padding:0 var(--space-8);border-radius:var(--radius-control);background:var(--blue);color:var(--on-accent);font-size:var(--control-fs);font-weight:600;transition:background .18s var(--ease)}
+#send,#steer{flex:0 0 auto;height:var(--composer-send-height);padding:0 var(--space-8);border-radius:var(--radius-control);background:var(--blue);color:var(--on-accent);font-size:var(--control-fs);font-weight:600;transition:background .18s var(--ease)}
 :is(#send:not(.stop),#steer):not(:disabled):hover{background:var(--blue-hi)}
 :is(#send:not(.stop),#steer):not(:disabled):active{background:var(--blue-press)}
 #steer:disabled{opacity:.5;cursor:default}
@@ -135,8 +140,10 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .menu.cmd-menu .none{padding:var(--space-5);font-size:var(--fs-control);color:var(--dim)}
 
 @media(max-width:560px){
- #send,#steer{height:30px;padding:0 var(--space-7);font-size:var(--control-fs)}
+ .composer{--composer-send-height:30px}
+ #send,#steer{padding:0 var(--space-7);font-size:var(--control-fs)}
  #input{font-size:max(var(--fs),var(--input-fs))}
+ .emoji-menu>button{min-height:44px}
 }
 @container composerlayout (max-width:360px){
  .composer .bar,.composer .bar .right,.composer-actions{gap:var(--space-2)}
@@ -159,6 +166,9 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
  #model .name{max-width:96px}
 }
 @container composerlayout (max-width:285px){
+ .composer .tools{--action-size:26px}
+ .composer-loading-submit{height:var(--composer-send-height)}
+ .composer .bar,.composer .bar .right,.composer-model{gap:var(--space-1)}
  .composer-model #picker{min-width:2.65rem}
  #thinkingLevel,#model{padding-inline:var(--space-1)}
  #send,#steer{padding-inline:var(--space-3)}

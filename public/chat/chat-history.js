@@ -12,7 +12,7 @@ export function isChatHidden(chat) {
 export function createChatHistory({chat, stream, sendBtn, session, appData, chatPanelId, messages, viewActions}) {
   const chatPaintHidden = () => isChatHidden(chat);
   const historySync = PiChatHistorySync.create();
-  let loadingState = true, initialSnapshotStarted = false;
+  let loadingState = true, initialSnapshotStarted = false, preview = null;
 
   const atBottom = () => chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
   let stick = true, raf = null;
@@ -27,7 +27,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   });
   const scrollKey = id => "pi-chat-position:" + id;
   function savePosition() {
-    if (!session.id() || leavingPage || pendingPositionRestore || restoringScroll || loadingState || !chat.clientHeight || chatPaintHidden()) return;
+    if (!session.id() || preview || leavingPage || pendingPositionRestore || restoringScroll || loadingState || !chat.clientHeight || chatPaintHidden()) return;
     const messages = [...stream.querySelectorAll('.msg')];
     const index = messages.findIndex(element => element.offsetTop + element.offsetHeight > chat.scrollTop);
     const anchor = messages[index];
@@ -49,7 +49,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   const scroll = () => { if (!restoringScroll && stick && !chatPaintHidden()) chat.scrollTop = chat.scrollHeight; };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = null; scroll(); }); };
 
-  async function loadState({reason = undefined, reveal = null} = {}) {
+  async function loadState({reason = undefined, reveal = null, clearPreview = false} = {}) {
     if (historySync.version) savePosition();
     const selection = viewActions.pendingSelection();
     if (selection) {
@@ -58,6 +58,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       document.body.classList.add('chat-loading');
     }
     const version = historySync.begin();
+    const requestedPreview = selection || clearPreview ? null : reveal ?? preview;
     olderLoadToken++;
     olderLoading = false;
     updateHistoryMore();
@@ -66,23 +67,28 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     loadingState = true;
     let s, savedPosition, expected;
     try {
-      expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection ?? reveal;
+      expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection ?? requestedPreview;
       if (!historySync.current(version)) return;
-      const anchor = reason === 'view-mutation' ? null : reveal?.entryId ?? historyStart;
+      const branchChanged = reason === 'tree-navigation';
+      const anchor = reason === 'view-mutation' || branchChanged || preview || requestedPreview ? null : historyStart;
       const params = new URLSearchParams({rounds:String(PiChatRules.history.rounds)});
       if (anchor) params.set('from', anchor);
       if (expected?.sessionId) {
         params.set('sessionId', expected.sessionId);
         if (expected.workspaceId) params.set('workspace', expected.workspaceId);
       }
+      if (requestedPreview) {
+        params.set('entryId', requestedPreview.entryId);
+        if (!reveal && preview?.leafId) params.set('viewLeafId', preview.leafId);
+      }
       s = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
       if (!historySync.current(version)) return;
       if (expected?.sessionId && s.sessionId !== expected.sessionId) throw new Error(t('chat.sessionChanged'));
       try { savedPosition = JSON.parse(sessionStorage.getItem(scrollKey(s.sessionId)) || 'null'); } catch {}
 
-      if (savedPosition?.version !== 2) savedPosition = null;
+      if (savedPosition?.version !== 2 || branchChanged || requestedPreview || clearPreview) savedPosition = null;
 
-      if (!reveal && savedPosition && !savedPosition.bottom && savedPosition.entryId && !s.messages.some(m => m.entryId === savedPosition.entryId)) {
+      if (savedPosition && !savedPosition.bottom && savedPosition.entryId && !s.messages.some(m => m.entryId === savedPosition.entryId)) {
         params.set('from', savedPosition.entryId);
         params.set('sessionId', s.sessionId);
         const restored = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
@@ -104,7 +110,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
         if (selection) retryStateSoon();
         return;
       }
-      if (expected?.sessionId && e.status === 409) {
+      if (expected?.sessionId && e.status === 409 && !requestedPreview) {
         viewActions.awaitServerSelection();
         retryStateSoon();
         return;
@@ -128,6 +134,9 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       if (selection) retryStateSoon();
       return s;
     }
+    preview = s.preview && requestedPreview ? {...requestedPreview, leafId:s.viewLeafId, serverEpoch:s.serverEpoch} : null;
+    returnButton.hidden = !preview;
+    document.body.classList.toggle('tree-browsing', !!preview);
     viewActions.observeSnapshot(s);
     historyStart = s.messages[0]?.entryId || null;
     historyPaging = s.history || null;
@@ -150,7 +159,14 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     sendBtn.disabled = false;
     const events = historySync.drain(version);
     for (const event of events) viewActions.receiveEvent(event);
-    const revealed = reveal && findEntry(reveal.entryId);
+    const revealed = requestedPreview && (findEntry(requestedPreview.entryId) || (s.previewAnchorId && findEntry(s.previewAnchorId)));
+    if (revealed) {
+      for (let group = revealed.closest('details'); group; group = group.parentElement?.closest('details')) group.open = true;
+      if (reveal) {
+        revealed.classList.add('tree-location-highlight');
+        setTimeout(() => revealed.classList.remove('tree-location-highlight'), 1400);
+      }
+    }
     const restore = () => {
       if (version !== historySync.version) return;
       if (!chat.clientHeight) { pendingPositionRestore = restore; return; }
@@ -165,7 +181,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       }
     };
     restore();
-    if (revealed) restoreFocus(revealed, true);
+    if (revealed && reveal?.focus) restoreFocus(revealed, true);
     requestAnimationFrame(() => {
       if (!historySync.current(version)) return;
       restore(); restoringScroll = false; scheduleHistoryFill();
@@ -180,20 +196,30 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     return stream.querySelector(`[data-search-entry-id="${id}"],.msg[data-entry-id="${id}"]`);
   }
 
-  async function revealEntry({id:sessionId, workspaceId, entryId}) {
+  async function revealEntry({id:sessionId, workspaceId, entryId}, focus = false) {
     if (session.id() !== sessionId || session.workspaceId() !== workspaceId || viewActions.pendingSelection()) return false;
-    await loadState({reason:'search-result', reveal:{sessionId, workspaceId, entryId}});
-    return session.id() === sessionId && !!findEntry(entryId);
+    const state = await loadState({reason:'tree-preview', reveal:{sessionId, workspaceId, entryId, focus}});
+    return session.id() === sessionId && !!state?.preview;
   }
 
   let historyStart = null, historyPaging = null, olderLoading = false, olderLoadToken = 0, serverEpoch = null;
   const historyMore = PiUI.components.button(t('history.loadOlder'), {onClick:() => loadOlderHistory()});
+  const historyNewer = PiUI.components.button(t('history.loadNewer'), {onClick:() => loadOlderHistory(undefined, true)});
+  const returnCurrent = () => loadState({reason:'tree-return', clearPreview:true});
+  const returnButton = PiUI.components.button(t('tree.returnCurrent'), {onClick:() => returnCurrent().catch(stateLoadFailed)});
+  returnButton.classList.add('tree-preview-return'); returnButton.hidden = true;
+  chat.before(returnButton);
   historyMore.classList.add('history-more'); historyMore.hidden = true;
+  historyNewer.classList.add('history-more'); historyNewer.hidden = true;
   stream.before(historyMore);
+  stream.after(historyNewer);
   function updateHistoryMore() {
     historyMore.hidden = !historyPaging?.hasMore;
     historyMore.disabled = olderLoading;
     historyMore.textContent = olderLoading ? t('history.loadingOlder') : t('history.loadOlder');
+    historyNewer.hidden = !preview || !historyPaging?.after;
+    historyNewer.disabled = olderLoading;
+    historyNewer.textContent = t('history.loadNewer');
   }
   chat.addEventListener('scroll', () => {
     if (performance.now() <= scrollIntentUntil && chat.scrollTop < 160 && !restoringScroll && !loadingState && !chatPaintHidden()) void loadOlderHistory();
@@ -211,13 +237,18 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   new ResizeObserver(scheduleHistoryFill).observe(chat);
   window.addEventListener('workbenchresize', scheduleHistoryFill);
   /** @param {number} [rounds] */
-  async function loadOlderHistory(rounds = PiChatRules.history.rounds) {
-    if (olderLoading || loadingState || viewActions.pendingSelection() || !historyPaging?.hasMore) return;
+  async function loadOlderHistory(rounds = PiChatRules.history.rounds, newer = false) {
+    const cursor = newer ? historyPaging?.after : historyPaging?.hasMore && historyPaging.before;
+    if (olderLoading || loadingState || viewActions.pendingSelection() || !cursor) return;
     olderLoading = true; updateHistoryMore();
     const token = ++olderLoadToken, version = historySync.version, sessionId = session.id();
     let loaded = false;
     try {
-      const params = new URLSearchParams({rounds:String(rounds), before:historyPaging.before, sessionId});
+      const params = new URLSearchParams({rounds:String(rounds), [newer ? 'after' : 'before']:cursor, sessionId});
+      if (preview) {
+        params.set('entryId', preview.entryId);
+        params.set('viewLeafId', preview.leafId);
+      }
       const page = await appData.read('state', {scope:chatPanelId + ':older', url:'/api/state?' + params});
       if (token !== olderLoadToken || version !== historySync.version || page.sessionId !== sessionId || sessionId !== session.id() || page.serverEpoch !== serverEpoch) return;
       const existing = [...stream.children];
@@ -226,10 +257,14 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       const wasRestoring = restoringScroll;
       restoringScroll = true;
       try {
-        messages.prependHistory(page);
-
-        historyStart = page.messages[0]?.entryId || historyStart;
-        historyPaging = page.history || null;
+        if (newer) {
+          messages.appendHistory(page);
+          historyPaging = {...historyPaging, after:page.history?.after};
+        } else {
+          messages.prependHistory(page);
+          historyStart = page.messages[0]?.entryId || historyStart;
+          historyPaging = page.history && {...page.history, after:historyPaging?.after};
+        }
         updateHistoryMore();
         if (stick) chat.scrollTop = chat.scrollHeight;
         else if (anchor) chat.scrollTop = anchor.offsetTop - offset;
@@ -242,11 +277,14 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
         restoringScroll = wasRestoring;
       }
     } catch (error) {
-      if (token === olderLoadToken && error.name !== 'AbortError') { historyMore.textContent = t('history.loadFailedRetry'); }
+      if (token === olderLoadToken && error.name !== 'AbortError') {
+        (newer ? historyNewer : historyMore).textContent = t('history.loadFailedRetry');
+      }
     } finally {
       if (token === olderLoadToken) {
         olderLoading = false; historyMore.disabled = false;
-        if (historyMore.textContent !== t('history.loadFailedRetry')) updateHistoryMore();
+        historyNewer.disabled = false;
+        if ((newer ? historyNewer : historyMore).textContent !== t('history.loadFailedRetry')) updateHistoryMore();
         if (loaded) scheduleHistoryFill();
       }
     }
@@ -291,7 +329,8 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   }
 
   return Object.freeze({
-    load: loadState, failed: stateLoadFailed, waitForChatVisible, revealEntry,
+    load: loadState, failed: stateLoadFailed, waitForChatVisible, revealEntry, returnCurrent,
+    get preview() { return preview; },
     get loading() { return loadingState; },
     get started() { return initialSnapshotStarted; },
     get version() { return historySync.version; },

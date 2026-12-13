@@ -9,13 +9,13 @@ const validId = id => typeof id === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(id)
 function planPrompt(body) {
   const text = String(body.message || '');
   const images = (Array.isArray(body.images) ? body.images : [])
-    .filter(image => image && typeof image.data === 'string' && /^image\//.test(String(image.mimeType || '')))
+    .filter(image => image && typeof image.data === 'string' && typeof image.mimeType === 'string' && /^image\//.test(image.mimeType))
     .map(({data, mimeType}) => ({type:'image', data, mimeType}));
   if (!text.trim() && !images.length) fail(t('error.emptyMessage'), 400);
   return {text, images, extension:false};
 }
 
-export function createSessionRoutes({tasks, host, archived, emit, onError = _error => {}, onChanged = _record => {}, rememberFailure}) {
+export function createSessionRoutes({tasks, host, archived, emit, onError = _error => {}, onChanged = _record => {}, rememberFailure, tree = null}) {
   const receipts = createPromptReceipts({emit, onError, onChanged, rememberFailure});
   const admissions = new Map();
 
@@ -107,14 +107,18 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     }
   }
 
-  async function send(record, load, _panel, ack) {
+  async function send(record, load, _panel, ack, {retry = false} = {}) {
     host.assertLive(record);
     const arrivalRunId = tasks.steerRun(record);
     const body = await load();
     const sessionId = record.session.sessionId;
     if (!body || typeof body !== 'object') fail(t('error.emptyMessage'), 400);
-    if (body.branchLeafId != null || body.retryEntryId != null) fail(t('error.legacyPromptRoute'), 400);
+    if (body.retryEntryId != null || (body.branchLeafId != null &&
+        (retry || body.steer === true || body.sessionId !== sessionId || typeof body.serverEpoch !== 'string'))) {
+      fail(t('error.legacyPromptRoute'), 400);
+    }
     if (body.sessionId != null && body.sessionId !== sessionId) fail(t('error.sessionChangedNotSent'));
+    if (retry && (body.sessionId !== sessionId || !validId(body.requestId) || body.steer != null)) fail(t('error.sendFailed'), 400);
     if (body.steer === true) return sendSteer(record, body, arrivalRunId, ack);
     if (body.runId != null || (body.steer != null && body.steer !== false)) fail(t('error.steerInvalid'), 400);
     if (body.requestId != null && !validId(body.requestId)) fail(t('error.sendFailed'), 400);
@@ -142,21 +146,21 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       host.assertLive(record);
       if (tasks.cancelled(record, preflight)) fail(t('chat.stopped'));
       if (!host.isSelected(record)) fail(t('error.sessionChangedNotSent'));
-      const prompt = planPrompt(body);
-      const command = /^\/([^\s/]+)(?:\s|$)/.exec(prompt.text)?.[1];
+      const prompt = retry ? tree.prepareRetry(record, body) : planPrompt(body);
+      const command = !retry && /^\/([^\s/]+)(?:\s|$)/.exec(prompt.text)?.[1];
       if (command && PiChatRules.webCommands.includes(command)) fail(t('cmd.useMenu'), 400);
-      if (command && PiChatRules.retiredCommands.includes(command) && !record.session.hasExtensionCommand?.(prompt.text) &&
-          !record.session.getPrompts?.().some(item => item.name === command)) fail(t('cmd.retired'), 400);
       if (command && record.session.hasExtensionCommand?.(prompt.text) && (prompt.images.length || !body.extension)) {
         fail(t('cmd.noAttachments'), 400);
       }
-      if (body.extension === true) {
+      if (!retry && body.extension === true) {
         if (!record.session.hasExtensionCommand?.(prompt.text)) fail(t('error.unknownCommand'), 400);
         prompt.extension = true;
       }
       const unavailable = prompt.extension ? null : record.session.unavailableModel;
       if (unavailable) fail(t('model.explicitUnavailable', {model:`${unavailable.provider}/${unavailable.id}`}));
       if (!prompt.extension && !configuredModel(record.session)) fail(t('error.noModel'));
+      if (retry || body.branchLeafId != null) tree.selectPromptBranch(record,
+        retry ? prompt.parentId : body.branchLeafId, !retry);
       preflight();
       const release = tasks.beginPrompt(record, prompt);
       const delivery = receipts.begin(record, requestId);

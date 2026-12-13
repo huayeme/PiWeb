@@ -83,14 +83,15 @@ export function loadWorkspaceDirectories(file, defaultWorkspace) {
   if (!isRecord(saved)) throw new Error('Invalid workspace registry');
   const {dirs, ids, labels, settings} = saved;
   if (!Array.isArray(dirs) || !isRecord(ids) || !isRecord(labels) || !isRecord(settings) ||
-      dirs.some(dir => typeof dir !== 'string' || !path.isAbsolute(dir) || !PiWorkspaceLink.isId(ids[dir])) ||
-      new Set(dirs).size !== dirs.length || new Set(dirs.map(dir => ids[dir])).size !== dirs.length) {
+      dirs.some(dir => typeof dir !== 'string' || !Object.hasOwn(ids, dir)) ||
+      Object.entries(ids).some(([dir, id]) => !path.isAbsolute(dir) || !PiWorkspaceLink.isId(id)) ||
+      new Set(dirs).size !== dirs.length || new Set(Object.values(ids)).size !== Object.keys(ids).length) {
     throw new Error('Invalid workspace registry');
   }
   const state = {dirs, ids, labels, settings};
   if (!dirs.includes(defaultWorkspace)) {
     dirs.push(defaultWorkspace);
-    ids[defaultWorkspace] = randomUUID();
+    ids[defaultWorkspace] ??= randomUUID();
     saveWorkspaceDirectories(file, state);
   }
   return state;

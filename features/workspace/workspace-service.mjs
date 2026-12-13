@@ -13,7 +13,8 @@ import {
   saveWorkspaceDirectories,
 } from './workspace-directories.mjs';
 
-export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json, onDirectoriesChanged = () => {} }) {
+export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json, onDirectoriesChanged = () => {},
+  beforeRemove = (_cwd) => {}, onRemoved = (_cwd) => {} }) {
   defaultWorkspace = canonicalizePath(defaultWorkspace);
   let state = loadWorkspaceDirectories(dirsFile, defaultWorkspace);
 
@@ -27,8 +28,8 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   const dirs = () => state.dirs;
   const labels = () => state.labels;
   const resolveDirectory = cwd => canonicalizePath(cwd);
-  const workspaceIdFor = cwd => state.ids[cwd];
-  const directoryForId = id => typeof id === 'string' ? state.dirs.find(dir => workspaceIdFor(dir) === id) : undefined;
+  const workspaceIdFor = cwd => state.dirs.includes(cwd) ? state.ids[cwd] : undefined;
+  const directoryForId = id => typeof id === 'string' ? state.dirs.find(dir => state.ids[dir] === id) : undefined;
   const defaultCwd = () => defaultWorkspace;
   const unavailableWorkspace = () => Object.assign(new Error(t('workspace.unavailable')), { status: 404 });
   const readParentAgentsOverride = cwd => state.settings[cwd]?.readParentAgents ?? null;
@@ -69,7 +70,7 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     if (!workspaceIdFor(cwd)) {
       update(next => {
         next.dirs.push(cwd);
-        next.ids[cwd] = crypto.randomUUID();
+        next.ids[cwd] ??= crypto.randomUUID();
       });
       onDirectoriesChanged();
     }
@@ -81,7 +82,7 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     for (const candidate of ['projects', 'code'].map(name => path.join(os.homedir(), name))) {
       if (!isWorkspaceDirectory(candidate)) continue;
       const dir = canonicalizePath(candidate);
-      if (!out.includes(dir)) out.push(dir);
+      if (!Object.hasOwn(state.ids, dir)) out.push(dir);
     }
     return out;
   }
@@ -120,6 +121,21 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     json(res, { ok: true });
   }
 
+  async function removeDir(req, res, activeWorkspace = () => getPanelCwd(undefined)) {
+    const {workspaceId} = await readJson(req) ?? {};
+    const cwd = directoryForId(workspaceId);
+    if (!cwd) throw unavailableWorkspace();
+    if (cwd === defaultWorkspace || cwd === activeWorkspace()) {
+      throw Object.assign(new Error(t('workspace.removeCurrent')), {status:409});
+    }
+    beforeRemove(cwd);
+    // Keep the workspace identity and preferences so reopening the directory restores them.
+    update(next => { next.dirs = next.dirs.filter(dir => dir !== cwd); });
+    onDirectoriesChanged();
+    onRemoved(cwd);
+    return json(res, {ok:true});
+  }
+
   return {
     dirs,
     labels,
@@ -139,5 +155,6 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     browseDirs,
     addDir,
     renameDir,
+    removeDir,
   };
 }

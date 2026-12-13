@@ -23,6 +23,10 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   editor.maxLength = PiPromptRules.maxLength;
   editor.rows = PiPromptRules.rows;
   editor.spellcheck = false;
+  editor.dataset.settingKey = 'AGENTS.md';
+  editor.dataset.settingLabel = t('workspace.projectPrompt');
+  editor.dataset.settingDescription = t('prompt.projectScope');
+  editor.dataset.settingSearchable = '';
   editor.hidden = editor.disabled = true;
   const editPath = ui.element('code', 'workspace-prompt-path');
   const pathField = c.field(t('prompt.editPath'), {control:editPath}).item;
@@ -36,8 +40,12 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   const retry = c.button(t('common.retry'), {onClick:() => loadPrompt()});
   retry.hidden = true;
   const save = c.button(t('prompt.save'), {kind:'primary', type:'submit', disabled:true});
+  const reset = c.button(t('workspace.resetPrompt'), {kind:'danger', disabled:true, onClick:() => void resetPrompt()});
+  reset.dataset.settingLabel = t('workspace.resetPrompt');
+  reset.dataset.settingSearchable = '';
   save.hidden = true;
-  form.append(help, c.group(pathField), feedback, loadError, retry, editor, c.toolbar(save));
+  reset.hidden = true;
+  form.append(help, c.group(pathField), feedback, loadError, retry, editor, c.toolbar(reset, save));
   prompt.append(form);
 
   const inheritance = c.section(t('workspace.promptInheritance'));
@@ -60,6 +68,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   });
   override.disabled = true;
   const preferenceField = c.field(t('settings.readParentAgents.label'), {inline:true, control:override});
+  preferenceField.item.dataset.settingKey = 'readParentAgents';
   ui.enhanceSelect(override);
   preferenceField.item.append(sourceStatus);
   const sources = ui.element('div', 'workspace-prompt-sources');
@@ -81,7 +90,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
     editor.value = value.content;
     baseline = editor.value;
     editPath.textContent = value.editPath;
-    pathField.hidden = editor.hidden = save.hidden = false;
+    pathField.hidden = editor.hidden = save.hidden = reset.hidden = false;
     feedback.textContent = value.exists ? '' : t('prompt.willCreate');
     if (updateSources) {
       renderSources(value.sources);
@@ -112,6 +121,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   function syncControls() {
     editor.disabled = reading || saving || !snapshot;
     save.disabled = editor.disabled || savingPreferences || !dirty() || editor.value.length > PiPromptRules.maxLength;
+    reset.disabled = editor.disabled || savingPreferences || confirming || !snapshot?.exists;
     retry.disabled = reading || saving;
     override.disabled = loadingPreferences || savingPreferences || saving || !preferences;
     preferenceRetry.disabled = loadingPreferences || savingPreferences;
@@ -237,16 +247,39 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
   form.onsubmit = async event => {
     event.preventDefault();
     if (!isActive() || save.disabled) return;
+    await savePrompt(editor.value, t('prompt.saved'));
+  };
+
+  async function resetPrompt() {
+    if (!isActive() || reset.disabled) return;
+    const previous = snapshot;
+    confirming = true;
+    syncControls();
+    let accepted;
+    try {
+      accepted = await ui.confirmText(t('workspace.resetPromptConfirm'), {
+        title:t('workspace.resetPrompt'), okText:t('workspace.resetPrompt'), danger:true,
+      });
+    } finally {
+      confirming = false;
+      if (isActive()) syncControls();
+    }
+    if (accepted && isActive() && snapshot === previous && !reset.disabled) {
+      await savePrompt('', t('workspace.resetPromptDone'));
+    }
+  }
+
+  async function savePrompt(content, notice) {
     saving = true;
     loadError.hidden = retry.hidden = true;
     feedback.textContent = t('prompt.saving');
     syncControls();
     try {
-      const result = await write(promptRoute, {action:'save', revision:snapshot.revision, content:editor.value}, validPrompt);
+      const result = await write(promptRoute, {action:'save', revision:snapshot.revision, content}, validPrompt);
       if (isActive()) {
         sourceVersion++;
         setSnapshot(result);
-        feedback.textContent = t('prompt.saved');
+        feedback.textContent = notice;
       }
     } catch (error) {
       if (isActive()) {
@@ -262,7 +295,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, isActive,
       saving = false;
       if (isActive()) syncControls();
     }
-  };
+  }
 
   return {
     sections:[prompt, inheritance], dirty, canLeave,

@@ -4,14 +4,15 @@ import { bindRequestContext, isTraceEnabled, runWithRequestContext } from '../co
 import { inspectUploads } from '../core/uploads-cleanup.mjs';
 import { dispatchRouteGroups } from './dispatch-route-groups.mjs';
 
-const switchRoutes = new Set(['/api/new', '/api/dir', '/api/session', '/api/fork']);
+const switchRoutes = new Set(['/api/new', '/api/dir', '/api/session', '/api/fork', '/api/tree', '/api/retry']);
 export const panelOf = req => req.headers['x-chat-panel'];
 const secureCookies = value => (Array.isArray(value) ? value : [value])
   .map(cookie => (/;\s*secure\s*(?:;|$)/i.test(cookie) ? cookie : cookie + '; Secure'));
 
 export function createRequestDispatcher({
   independentRequest, globalRequest, updateRequest, beginWork, site, serveStatic, cookies, serverLog, health, json,
-  paths, runtimeRegistry, startedAt, sessionApi, sessionService, providerAuth,
+  paths, runtimeRegistry, startedAt, sessionApi, sessionService, providerAuth, assertResourcesAvailable = (_cwd) => {},
+  applyPendingSettings = () => {},
 }) {
   const routeGroups = [
     ['independentRoutes', (req, res, url) => independentRequest(req, res, url, site)],
@@ -112,11 +113,14 @@ export function createRequestDispatcher({
         }
 
         // Reading an existing result must not start a Pi session or bind a browser tab.
-        if (route === '/api/file') return await chatHandler(req, res, url);
-        if (['/api/models', '/api/prompt', '/api/model'].includes(route)) await providerAuth.syncModels();
+        if (route === '/api/file' || route === '/api/session-export') return await chatHandler(req, res, url);
+        applyPendingSettings();
+        if (['/api/models', '/api/prompt', '/api/model', '/api/retry'].includes(route) ||
+            (req.method === 'POST' && route === '/api/session-settings')) await providerAuth.syncModels();
         const panel = panelOf(req);
         const requested = req.headers['x-session-id'];
         const cwd = sessionService.workspaceFor({panel, workspaceId:url.searchParams.get('workspace')});
+        assertResourcesAvailable(cwd);
         const sessionStarted = performance.now();
         const handled = await sessionService.runRequest({
           method:req.method, panel, requested, cwd, switchView:req.method === 'POST' && switchRoutes.has(route),

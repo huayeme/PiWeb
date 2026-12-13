@@ -184,6 +184,7 @@ export function createMessageSteps({
     }
     syncStepGroup(el.closest('details.step-group'));
     schedule();
+    return el;
   }
 
   const resultText = result => resultParts(result).filter(c => c.type === 'text').map(c => c.text).join('\n');

@@ -79,8 +79,17 @@ export function createSessionApi({service, readJson, json}) {
 
   async function state(_req, res, url) {
     const {searchParams} = url;
-    const input = Object.fromEntries(['rounds', 'before', 'from'].map(key => [key, searchParams.get(key)]));
+    const input = Object.fromEntries(['rounds', 'before', 'after', 'from', 'entryId', 'viewLeafId'].map(key => [key, searchParams.get(key)]));
     return json(res, await service.readState(searchParams.get('sessionId'), input));
+  }
+
+  async function readTree(_req, res, {searchParams}) {
+    const {sessionId, q} = Object.fromEntries(searchParams);
+    return json(res, await service.readTree(sessionId, q));
+  }
+
+  async function navigateTree(req, res) {
+    return json(res, await service.navigateTree(() => readJson(req)));
   }
 
   async function selection(req, res, _url) {
@@ -106,10 +115,10 @@ export function createSessionApi({service, readJson, json}) {
     return json(res, {ok:true, thinkingLevel:result.thinking});
   }
 
-  async function prompt(req, res) {
+  async function prompt(req, res, _url, send = service.prompt) {
     let admitted = false;
     try {
-      await service.prompt(() => readJson(req), body => {
+      await send(() => readJson(req), body => {
         admitted = true;
         json(res, body);
       });
@@ -121,6 +130,39 @@ export function createSessionApi({service, readJson, json}) {
   async function runCommand(req, res) {
     const {text} = await readJson(req);
     return json(res, await service.runCommand(text));
+  }
+
+  async function sessionSettings(req, res, url) {
+    const id = url.searchParams.get('sessionId');
+    const result = req.method === 'POST' ? await service.saveSessionSettings(id, await readJson(req)) : service.readSessionSettings(id);
+    return json(res, result);
+  }
+
+  async function compactSession(req, res, url) {
+    const input = await readJson(req);
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => key !== 'instructions')) {
+      return json(res, {error:t('session.settingsInvalid')}, 400);
+    }
+    return json(res, await service.compactSession(url.searchParams.get('sessionId'), input.instructions));
+  }
+
+  async function sessionExport(req, res, url) {
+    const {searchParams} = url;
+    const file = await service.openSessionExport(scopeOf(req, url), searchParams.get('sessionId'), searchParams.get('format'));
+    try {
+      if (res.destroyed) return;
+      res.writeHead(200, {
+        'content-type':file.mime,
+        'content-length':file.size,
+        'cache-control':'no-store',
+        'x-content-type-options':'nosniff',
+        'content-disposition':`attachment; filename="${file.fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.name)
+          .replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase())}`,
+      });
+      if (file.data) return res.end(file.data);
+      try { await pipeline(outputFileChunks(file), res); }
+      catch (error) { if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error; }
+    } finally { await file.cleanup(); }
   }
 
   async function upload(req, res, url) {
@@ -201,6 +243,9 @@ export function createSessionApi({service, readJson, json}) {
     ['GET /api/file', deliveredFile],
     ['GET /api/workspace-files', listWorkspaceFiles],
     ['GET /api/state', state],
+    ['GET /api/tree', readTree],
+    ['POST /api/tree', navigateTree],
+    ['POST /api/retry', (req, res, url) => prompt(req, res, url, service.retry)],
     ['GET /api/models', async (_req, res) => json(res, await service.readModels())],
     ['GET /api/commands', (_req, res) => json(res, service.readCommands())],
     ['POST /api/dir', pickDir],
@@ -210,6 +255,10 @@ export function createSessionApi({service, readJson, json}) {
     ['POST /api/thinking', pickThinking],
     ['POST /api/prompt', prompt],
     ['POST /api/command', runCommand],
+    ['GET /api/session-settings', sessionSettings],
+    ['POST /api/session-settings', sessionSettings],
+    ['POST /api/session-compact', compactSession],
+    ['GET /api/session-export', sessionExport],
     ['POST /api/upload', upload],
     ['POST /api/abort', abortReply],
     ['POST /api/new', startSession],
@@ -223,7 +272,7 @@ export function createSessionApi({service, readJson, json}) {
   }
   const chatPaths = new Set(chatMethods.keys());
   const allowedChatMethods = pathname => [...(chatMethods.get(pathname) || [])].join(', ');
-  const archivedWritePaths = new Set(['/api/fork', '/api/model', '/api/thinking', '/api/upload']);
+  const archivedWritePaths = new Set(['/api/fork', '/api/model', '/api/thinking', '/api/upload', '/api/session-settings', '/api/session-compact']);
 
   return {dirs, searchSessions, selection, starSession, renameSession, archiveSession, archiveBatch,
     eventStream, chatRoutes, chatPaths, allowedChatMethods, archivedWritePaths};

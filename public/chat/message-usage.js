@@ -93,15 +93,52 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     };
     const stats = document.createElement('span');
     stats.className = 'stats';
-    meta.append(btn, stats);
+    stats.hidden = true;
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'copy meta-more';
+    more.title = more.ariaLabel = t('chat.messageTime');
+    more.setAttribute('aria-expanded', 'false');
+    more.setAttribute('aria-controls', 'messageTimeDetails');
+    more.innerHTML = ICON.more;
+    more.onclick = () => toggleMessageDetails(more, stats);
+    meta.append(btn, stats, more);
     (el.querySelector('.col') || el).appendChild(meta);
     return { meta, stats };
   }
 
   const emptyTotal = () => ({ input:0, output:0, cacheRead:0, cacheWrite:0, total:0, cost:0, calls:0, priced:0 });
   let total = emptyTotal();
-  let details = null;
+  let details = null, messageDetails = null;
   const hasCost = () => total.calls > 0 && total.calls === total.priced;
+
+  function closeMessageDetails() {
+    if (!messageDetails) return;
+    const {popover, trigger, stats} = messageDetails;
+    panels.forget(popover);
+    stats.hidden = true;
+    if (trigger.parentElement) trigger.before(stats);
+    popover.remove();
+    trigger.setAttribute('aria-expanded', 'false');
+    messageDetails = null;
+  }
+
+  function toggleMessageDetails(trigger, stats) {
+    const same = messageDetails?.trigger === trigger;
+    closeMessageDetails();
+    if (same || !stats.textContent) return;
+    closeDetails();
+    const popover = PiUI.element('div', 'pop meta-time');
+    popover.id = 'messageTimeDetails';
+    popover.setAttribute('role', 'region');
+    popover.setAttribute('aria-label', t('chat.messageTime'));
+    stats.hidden = false;
+    popover.append(stats);
+    document.body.append(popover);
+    trigger.setAttribute('aria-expanded', 'true');
+    messageDetails = {popover, trigger, stats};
+    panels.place(popover, trigger, {above:true});
+  }
 
   function showDetails() {
     const title = t('usage.title');
@@ -130,6 +167,7 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
 
   totalEl.onclick = () => {
     if (details) return closeDetails();
+    closeMessageDetails();
     details = PiUI.element('div', 'pop usage-popover');
     details.id = 'usageDetails';
     details.setAttribute('role', 'region');
@@ -140,9 +178,15 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
   };
   document.addEventListener('pointerdown', event => {
     if (details && !details.contains(event.target) && !totalEl.contains(event.target)) closeDetails();
+    if (messageDetails && !messageDetails.popover.contains(event.target) && !messageDetails.trigger.contains(event.target)) {
+      closeMessageDetails();
+    }
   }, true);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') closeDetails();
+    if (event.key === 'Escape') {
+      closeDetails();
+      closeMessageDetails();
+    }
   });
 
   function renderTotal() {
@@ -171,6 +215,7 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
 
   function resetTotal() {
     closeDetails();
+    closeMessageDetails();
     total = emptyTotal();
     renderTotal();
   }

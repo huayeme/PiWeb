@@ -12,6 +12,8 @@ export function createChatEvents({
   reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
   applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel, handleAuth, switching, recoverSelection,
   refreshAgentSettings = () => {}, refreshViewPreferences = () => {},
+  refreshSharedPreferences = () => {}, refreshAppearance = () => {}, showPending = _pending => {},
+  updateTree = _event => {},
 }) {
   const reload = reason => historyView.load({reason}).catch(historyView.failed);
   let summaryTimer = null;
@@ -29,6 +31,10 @@ export function createChatEvents({
     const {kind, sessionId, panelId} = event;
     if (kind === 'connection-state') {
       const restarted = historyView.observeConnection(event.serverEpoch);
+      if (historyView.started) {
+        void refreshSharedPreferences();
+        void refreshAppearance();
+      }
       if (historyView.started && sessionId && view.id && sessionId !== view.id && !switching()) {
         void recoverSelection();
       } else if (restarted && historyView.started) {
@@ -42,12 +48,22 @@ export function createChatEvents({
     }
     if (kind === 'module-error') { reportModuleFault(event); return; }
     if (kind === 'auth') { handleAuth(event.event); return; }
+    if (kind === 'view-settings') { void refreshSharedPreferences(); return; }
+    if (kind === 'appearance') { void refreshAppearance(); return; }
+    if (kind === 'pending-settings') { showPending(event.pending); return; }
     if (kind === 'star') {
       appData.invalidate(['dirs']);
       void refreshSessions(); void refreshHistory(); return;
     }
     if (kind === 'reset') {
       if (panelId && panelId !== chatPanelId) return;
+      if (event.reason === 'tree-navigation' && sessionId === view.id && historyView.started) {
+        if (switching()) return;
+        if (historyView.preview) { updateTree(event); return; }
+        appData.invalidate(['state']);
+        void reload('tree-navigation');
+        return;
+      }
       if (historyView.started && !switching()) {
         if (event.reason === 'panel-switch' && panelId === chatPanelId && sessionId && sessionId !== view.id) {
           void recoverSelection();
@@ -76,6 +92,8 @@ export function createChatEvents({
     if (disposition === 'foreign' && summaryKinds.has(kind)) scheduleSummaryRefresh();
     if (disposition !== 'accepted') return;
 
+    if (Object.hasOwn(event, 'treeLeafId') || kind === 'archive' || kind === 'streaming') updateTree(event);
+
     if (Object.hasOwn(event, 'thinkingLevel')) applyThinkingLevel?.(event);
     const modelChanged = Object.hasOwn(event, 'selectedModel') &&
       applySelectedModel?.(event.selectedModel, sessionId, event.unavailableModel);
@@ -96,13 +114,13 @@ export function createChatEvents({
       scheduleSummaryRefresh();
     } else if (kind === 'event') {
       if (transcriptKinds.has(event.event?.type)) historyView.invalidateSnapshot();
-      messages.handleEvent(event.event);
+      if (!historyView.preview) messages.handleEvent(event.event);
     } else if (kind === 'prompt-delivery') {
       historyView.invalidateSnapshot();
       composer.receiveDelivery(event.delivery, sessionId);
     } else if (kind === 'user') {
       historyView.invalidateSnapshot();
-      composer.receiveUser(event.message);
+      if (!historyView.preview) composer.receiveUser(event.message);
       scheduleSummaryRefresh();
     } else if (kind === 'streaming') {
       setStreaming(event.value, event.runId, event.canSteer);
@@ -110,7 +128,7 @@ export function createChatEvents({
     } else if (kind === 'steering') {
       setSteering?.(event.canSteer, event.runId);
     } else if (kind === 'error') {
-      messages.systemError(event.message);
+      if (!historyView.preview) messages.systemError(event.message);
     } else if (kind === 'done') {
       scheduleSummaryRefresh();
       void refreshAgentSettings();

@@ -2,6 +2,9 @@ import {visibleEntries, visibleMessages} from './transcript.mjs';
 import {projectReplyTiming} from './reply-timing.mjs';
 import {historyPage} from './history-page.mjs';
 import {configuredModel, sessionUsage} from './session-models.mjs';
+import {readSessionPreferences} from '../../core/session-preferences.mjs';
+import {isSessionDraft} from './session-files.mjs';
+import {previewBranch} from './session-tree.mjs';
 
 const serialize = m => ({role:m.role, content:m.content, timestamp:m.timestamp, standalone:m.standalone===true,
   stopReason:m.stopReason, errorMessage:m.errorMessage, usage:m.usage || null,
@@ -9,18 +12,22 @@ const serialize = m => ({role:m.role, content:m.content, timestamp:m.timestamp, 
 
 export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessionEntryToContextMessages, promptSnapshot = _record => ({entryRequests:new Map(), deliveries:[]})}) {
   return async function read(record, input = {}) {
-    const {rounds, before, from} = input;
+    const {rounds, before, after, from, entryId, viewLeafId} = input;
     const agent = record.session;
     const manager = agent.sessionManager;
 
     const isArchived = await archived(agent.sessionId);
 
-    const entries = manager.getBranch();
+    const preview = Boolean(entryId);
+    const entries = preview ? previewBranch(manager, entryId, viewLeafId || null) : manager.getBranch();
     const visible = visibleEntries(entries);
     const {entryRequests, deliveries} = promptSnapshot(record);
-    const live = record.liveMessage;
+    const live = !preview && record.liveMessage;
     if (live) visible.push({message:live});
-    const page = historyPage(visible, {rounds, before, from});
+    const target = preview ? entries.findIndex(entry => entry.id === entryId) : -1;
+    const visibleIds = preview && new Set(visible.map(entry => entry.id));
+    const anchorId = visibleIds && (entries.slice(0, target + 1).findLast(entry => visibleIds.has(entry.id))?.id ?? visible[0]?.id);
+    const page = historyPage(visible, {rounds, before, after, from, around:anchorId || undefined});
     const messages = page.entries.flatMap(entry => entry.type ? visibleMessages(entry, sessionEntryToContextMessages)
       .map(message => ({...serialize(message), ...projectReplyTiming(manager, entry), entryId:entry.id, requestId:entryRequests.get(entry.id)})) : [serialize(entry.message)]);
     const calls = page.history && new Set(messages.flatMap(message => (Array.isArray(message.content) ? message.content : [])
@@ -28,22 +35,26 @@ export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessi
     const toolResults = calls && !calls.size ? [] : entries.flatMap(entry => entry.type === 'message' && entry.message.role === 'toolResult' &&
       (!calls || calls.has(entry.message.toolCallId)) ? sessionEntryToContextMessages(entry)
         .map(({toolCallId, content, isError}) => ({entryId:entry.id, toolCallId, content, isError})) : []);
-    if (!before && record.liveToolResults?.size) {
+    if (!preview && !before && record.liveToolResults?.size) {
       const savedCalls = new Set(toolResults.map(result => result.toolCallId));
       for (const result of record.liveToolResults.values()) {
         if ((!calls || calls.has(result.toolCallId)) && !savedCalls.has(result.toolCallId)) toolResults.push(result);
       }
     }
     const model = configuredModel(agent);
+    const {name, avatar} = readSessionPreferences(manager);
     return {
       sessionId:agent.sessionId, archived:isArchived,
+      assistant:{name, avatar}, draft:isSessionDraft(manager),
       model:model?.id ?? null, modelProvider:model?.provider ?? null, ...sessionUsage(agent),
       unavailableModel:agent.unavailableModel ?? null,
       workspaceId:workspaceIdFor(manager.getCwd()),
       streaming:record.streaming, runId:record.runId ?? null, canSteer:!!record.canSteer, sequence:record.sequence,
+      treeLeafId:manager.getLeafId?.() ?? null,
+      ...(preview ? {preview:true, viewLeafId:entries.at(-1)?.id, previewAnchorId:anchorId} : {}),
       toolResults, messages,
-      ...(!before && deliveries.length ? {promptDeliveries:deliveries} : {}),
-      ...(page.history ? {history:page.history, historyUsage:before ? undefined : entries.flatMap(entry => {
+      ...(!before && !after && deliveries.length ? {promptDeliveries:deliveries} : {}),
+      ...(page.history ? {history:page.history, historyUsage:before || after ? undefined : entries.flatMap(entry => {
         const usage = entry.type === 'message' && ['assistant', 'toolResult'].includes(entry.message.role)
           ? entry.message.usage
           : ['usage','compaction','branch_summary'].includes(entry.type) ? entry.usage : null;

@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { createMemoryLimit } from '../features/settings/memory-limit.mjs';
 
 function temporary(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-memory-limit-'));
@@ -11,6 +12,23 @@ function temporary(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('the memory limit editor distinguishes the running limit from the next configured value', t => {
+  const dir = temporary(t);
+  const file = join(dir, 'piweb.config.json');
+  writeFileSync(file, JSON.stringify({host:'127.0.0.1', memoryLimitMiB:512}));
+  const unsupported = createMemoryLimit(dir, undefined);
+  assert.deepEqual(unsupported.state(), {available:false});
+  assert.throws(() => unsupported.save({limitMiB:768, base:512}), {status:409});
+  const available = createMemoryLimit(dir, 512);
+  assert.throws(() => available.save({limitMiB:128, base:512}), {status:400});
+  assert.deepEqual(available.save({limitMiB:768, base:512}), {
+    ok:true, available:true, limitMiB:768, activeMiB:512, minMiB:256, maxMiB:999999,
+  });
+  assert.throws(() => available.save({limitMiB:0, base:512}), {status:409});
+  assert.equal(available.save({limitMiB:0, base:768}).activeMiB, 512);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {host:'127.0.0.1', memoryLimitMiB:0});
+});
 
 test('managed start resolves piweb.config.json and enforces memory limit for user systemd piweb-<hash>.service', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
   const dir = temporary(t);

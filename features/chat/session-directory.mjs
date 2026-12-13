@@ -64,7 +64,7 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
     const record = pool.find(id);
     const manager = record?.session.sessionManager ?? cachedDraft(id)?.manager;
     if (!manager || !permitted(manager.getCwd(), cwd) || pool.isPreparing(id)) return null;
-    return {name:manager.getSessionName?.(), entries:manager.getBranch()};
+    return {name:manager.getSessionName?.(), entries:manager.getEntries(), active:manager.getBranch()};
   }
 
   async function create(cwd, select = null) {

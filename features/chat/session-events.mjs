@@ -68,7 +68,11 @@ export function createSessionEvents({
     if (['model', 'thinking', 'done'].includes(payload.kind)) {
       const model = configuredModel(record.session);
       payload = {...payload, ...sessionUsage(record.session),
-        selectedModel:model ? projectModel(model) : null, unavailableModel:record.session.unavailableModel ?? null};
+        selectedModel:model ? projectModel(model) : null, unavailableModel:record.session.unavailableModel ?? null,
+        treeLeafId:record.session.sessionManager.getLeafId?.() ?? null};
+    }
+    if (payload.kind === 'reset' && payload.reason === 'tree-navigation') {
+      payload = {...payload, treeLeafId:record.session.sessionManager.getLeafId?.() ?? null};
     }
     record.sequence = ++sequence;
     const line = `data: ${JSON.stringify({...payload, sessionId:record.session.sessionId, sequence:record.sequence, serverEpoch})}\n\n`;

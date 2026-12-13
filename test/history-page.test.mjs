@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createStateQuery} from '../features/chat/state-query.mjs';
 import {PiChatRules} from '../shared/chat-rules.js';
+import {SessionManager} from '@earendil-works/pi-coding-agent';
 
 const message = (id, role, extra = {}) => ({type:'message', id,
   message:{role, content:[{type:'text', text:id}], ...extra}});
@@ -59,4 +60,31 @@ test('non-integer, boolean, or non-positive rounds fall back to the default page
     assert.equal(page.history.hasMore, true);
     assert.equal(page.history.before, 'u10');
   }
+});
+
+test('a long alternate transcript can be paged in both directions without moving the active branch', async () => {
+  const manager = SessionManager.inMemory();
+  const add = (role, content) => manager.appendMessage({role, content, timestamp:Date.now()});
+  const root = add('user', 'Shared question');
+  const index = Array.from({length:90}, (_, i) => [add('user', `Old question ${i}`), add('assistant', `Old answer ${i}`)]);
+  manager.branch(root);
+  const active = add('assistant', 'Current answer');
+  const read = createStateQuery({archived:async () => true, sessionEntryToContextMessages:entry => [entry.message]});
+  const record = {session:{sessionId:manager.getSessionId(), sessionManager:manager}, liveMessage:{role:'assistant',content:'Current stream'}};
+  const entryId = index[30][1];
+  const first = await read(record, {entryId, rounds:4});
+  assert.equal(first.archived, true);
+  assert.equal(first.treeLeafId, active);
+  assert.equal(first.viewLeafId, index.at(-1)[1]);
+  assert.equal(first.messages.length, 8);
+  assert.ok(first.messages.some(message => message.entryId === entryId));
+  assert.ok(first.history.before && first.history.after);
+  const earlier = await read(record, {entryId, viewLeafId:first.viewLeafId, before:first.history.before, rounds:4});
+  const later = await read(record, {entryId, viewLeafId:first.viewLeafId, after:first.history.after, rounds:4});
+  assert.equal(earlier.messages.length, 8);
+  assert.equal(later.messages.length, 8);
+  const ids = [...earlier.messages, ...first.messages, ...later.messages].map(message => message.entryId);
+  assert.equal(new Set(ids).size, 24);
+  assert.ok(!ids.includes(active));
+  assert.equal(manager.getLeafId(), active);
 });

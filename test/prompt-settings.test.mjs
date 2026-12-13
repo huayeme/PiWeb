@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createPiAdapter } from '../core/pi-adapter.mjs';
 import { createPromptLoader } from '../core/prompt-loader.mjs';
-import { createPromptSettings } from '../features/settings/prompt-settings.mjs';
+import { createPromptSettings, createSystemPromptSettings } from '../features/settings/prompt-settings.mjs';
 
 async function fixture(t) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'piweb-prompt-settings-')));
@@ -19,6 +19,26 @@ async function fixture(t) {
     settings:createPromptSettings({agentDir, context:cwd => loader.contextFiles(cwd)}),
   };
 }
+
+test('the system prompt editor checks revisions and resets only the global system prompt', async t => {
+  const {cwd, agentDir} = await fixture(t);
+  const file = join(agentDir, 'SYSTEM.md');
+  const projectDir = join(cwd, '.pi');
+  const projectFile = join(projectDir, 'SYSTEM.md');
+  await mkdir(projectDir);
+  await writeFile(projectFile, 'Project prompt');
+  const settings = createSystemPromptSettings(agentDir);
+  const initial = settings.read();
+  assert.equal(initial.exists, false);
+  assert.equal(initial.editPath, file);
+  const created = settings.save({action:'save', content:'First global prompt', revision:initial.revision});
+  assert.equal(await readFile(file, 'utf8'), 'First global prompt');
+  assert.throws(() => settings.save({action:'reset', revision:initial.revision}), {status:409});
+  await writeFile(file, 'Changed externally');
+  assert.throws(() => settings.save({action:'save', content:'Stale', revision:created.revision}), {status:409});
+  assert.equal(settings.save({action:'reset', revision:settings.read().revision}).exists, false);
+  assert.equal(await readFile(projectFile, 'utf8'), 'Project prompt');
+});
 
 test('project editor follows Pi file priority, preserves file modes, and checks revisions', async t => {
   const {cwd, agentDir, dir, settings} = await fixture(t);

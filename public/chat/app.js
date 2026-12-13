@@ -17,7 +17,9 @@ import { PiSettingsUI } from '../settings/settings-ui.js';
 import { createChatMessages } from './chat-messages.js';
 import { createChatComposer } from './chat-composer.js';
 import { createChatHistory, isChatHidden } from './chat-history.js';
+import { createSessionTree } from './session-tree.js';
 import { mountGlobalSearch } from './global-search.js';
+import { createSessionManagement } from './session-management.js';
 
 const katex = await import('/vendor/katex/katex.mjs').then(module => module.default, () => null);
 
@@ -74,27 +76,40 @@ const appData = PiData.create({
 });
 const dataScope = () => view.scope;
 
-let activeRunId = null, canSteer = false;
+let activeRunId = null, running = false, canSteer = false, currentDraft = false;
 const sessionView = {
   runId:() => activeRunId,
   canSteer:() => canSteer,
   id: () => view.id, workspaceId: () => view.workspaceId,
   archived: () => view.archived, model: () => modelPicker.selected(),
-  streaming: () => messages.streaming,
+  streaming: () => running,
+  preview: () => historyView.preview,
   loading: () => historyView.loading || !!view.pending, started: () => historyView.started,
   switching: () => operations.switching,
 };
+const sessionManagement = createSessionManagement({ui:PiUI, request:chatFetch, session:sessionView, dataScope,
+  selectSession:row => workspaceUI.openSession(row), status:setStatus,
+  refresh:() => loadState({reason:'server-reset'}).catch(stateLoadFailed),
+});
 const panels = {place:placePanel, forget:forgetPanel};
 const messages = createChatMessages({stream, totalEl, katex, session:sessionView, panels,
   viewport:{scroll:() => historyView.scroll(), schedule:() => historyView.schedule(),
     hidden:chatPaintHidden, restoring:() => historyView.restoringScroll},
   actions:{status:setStatus, activity:setAIStatus, settled:() => scheduleSummaryRefresh(),
-    quote:value => composer.quote(value), fork:forkMessage},
+    quote:value => composer.quote(value), fork:forkMessage, regenerate:row => { if (row.isConnected) void tree.retry(row.dataset.entryId); }},
 });
 const composer = createChatComposer({stream, input, sendBtn, session:sessionView, request:chatFetch,
   outboxKey:'pi-chat-outbox:v2',
   data:appData, dataScope, capabilities:chatTransport.capabilities, mentions:chatTransport.mentions, panels, messages, randomId,
   actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query),
+    openTree:() => tree.open(),
+    branchSent:item => {
+      const preview = historyView.preview;
+      if (preview?.leafId === item.branchLeafId && preview.sessionId === item.sessionId && preview.workspaceId === item.workspaceId) {
+        return historyView.returnCurrent().catch(stateLoadFailed);
+      }
+    },
+    downloadSession:sessionManagement.download,
     openSettings:() => $("#settings").click(), newSession:() => newSession(),
     loadModels:() => Promise.all([loadModels(), refreshViewPreferences()])},
 });
@@ -105,6 +120,9 @@ const historyView = createChatHistory({chat, stream, sendBtn, session:sessionVie
 });
 const {load:loadState, failed:stateLoadFailed} = historyView;
 const {loadCommands, updateInputDeviceSetting} = composer;
+const tree = createSessionTree({trigger:$('#sessionTree'), host:$('#chat-pane'), session:sessionView, scope:dataScope,
+  request:chatFetch, randomId, seedDraft:composer.seedCurrentDraft, status:setStatus, unavailable:() => forkBusy,
+  preview:() => historyView.preview, reveal:historyView.revealEntry, returnCurrent:historyView.returnCurrent});
 
 const modelPicker = createModelPicker({
   view, request:chatFetch, appData, dataScope, panels, canSelect:chatTransport.capabilities.modelSelection,
@@ -142,7 +160,7 @@ function setArchivedView(archived) {
   messages.updateArchived();
   $("#model").disabled = view.archived;
   $('#thinkingLevel').disabled = view.archived || messages.streaming;
-  if (view.archived) { composer.cancelVoice(); composer.closeCmds(); closeMenu(); }
+  if (view.archived) { composer.cancelVoice(); composer.closeCmds(); composer.closeEmoji(); closeMenu(); }
 }
 
 function reportModuleFault(fault) {
@@ -177,10 +195,11 @@ $('#thinkingLevel').onclick = () => {
 };
 
 function setStreaming(value, runId = null, steer = false) {
+  running = value;
   activeRunId = value ? runId : null;
   canSteer = value && steer;
   $('#thinkingLevel').disabled = view.archived || value;
-  messages.setStreaming(value);
+  messages.setStreaming(value && !historyView.preview);
   composer.setStreaming(value);
   if (value || statusEl.dataset.state !== 'error') setAIStatus(value ? 'running' : 'idle');
 }
@@ -194,8 +213,9 @@ function setSteering(steer, runId) {
 const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appData,
   panelId:chatPanelId, capabilities:chatTransport.capabilities, status:setStatus,
   onArchive:(id,value)=>{if(id===view.id)setArchivedView(value);},
+  onSessionAction:sessionManagement.action,
   onTrustChange:() => Promise.all([loadCommands(), refreshViewPreferences()]),
-  listDrafts:composer.listDrafts, currentSession:() => view.id,
+  listDrafts:composer.listDrafts, currentSession:() => view.id, currentDraft:() => currentDraft && !view.archived,
   currentWorkspaceId:() => view.workspaceId, recoverableDrafts:composer.recoverableDrafts, recoverDraft:composer.recoverDraft, createSession,
 });
 const closeNav = workspaceUI.closeNav;
@@ -207,7 +227,7 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#picker")) closeMenu();
   if (!e.target.closest(".composer")) composer.closeCmds();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeNav(); composer.closeCmds(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeNav(); composer.closeCmds(); composer.closeEmoji(); } });
 
 function observeSnapshot(snapshot) {
   view.observe(snapshot);
@@ -217,6 +237,8 @@ function selectSnapshot(snapshot) {
   const workspaceChanged = view.workspaceId !== snapshot.workspaceId;
   if (composer.switchSession(snapshot.sessionId, snapshot.workspaceId)) input.focus();
   view.select(snapshot);
+  currentDraft = snapshot.draft === true;
+  sessionManagement.selectionChanged();
   setArchivedView(snapshot.archived);
   modelPicker.snapshot(snapshot);
   applyThinkingLevel(snapshot);
@@ -231,12 +253,13 @@ function afterMessages(s) {
   composer.reconcileOutgoing(s.messages, s.promptDeliveries, s.streaming);
   setAIStatus(s.streaming ? 'running' : 'idle');
   setStreaming(s.streaming, s.runId, s.canSteer);
+  tree.snapshot(s);
 }
 
 let forkBusy = false;
 
 async function forkMessage(el, fork) {
-  if (forkBusy || view.archived || operations.switching) return;
+  if (forkBusy || view.archived || operations.switching || historyView.preview) return;
   const entryId = el.dataset.entryId;
   if (!el.isConnected || !entryId) return;
   if (messages.streaming) { setStatus('notice', t('chat.stopBeforeFork')); return; }
@@ -265,6 +288,10 @@ const chatEvents = createChatEvents({
   applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel,
   refreshAgentSettings: () => settingsUI.refreshAgent(),
   refreshViewPreferences,
+  refreshSharedPreferences: () => settingsUI.refreshPreferences() ?? refreshViewPreferences(),
+  refreshAppearance: () => appearance.refresh().then(values => settingsUI.syncAppearance(values)).catch(() => {}),
+  showPending: pending => settingsUI.showPending(pending),
+  updateTree:tree.update,
   handleAuth:event => {
     accountsUI.handleEvent(event);
     if (event.type === 'done') settingsUI.refreshModels();
@@ -300,13 +327,16 @@ const settingsUI = PiSettingsUI.create({ui:PiUI, appearance, request:chatFetch, 
 
 mountGlobalSearch({
   ui:PiUI, request:chatFetch, currentWorkspaceId:() => view.workspaceId,
-  openSetting:category => settingsUI.open(category),
+  settingsCatalog:async workspace => {
+    const [system, project] = await Promise.all([settingsUI.searchEntries(), workspaceUI.searchSettings(workspace)]);
+    return workspace === view.workspaceId ? [...system, ...project] : system;
+  },
   async openSession(session) {
     if (session.workspaceId !== view.workspaceId || operations.switching) return;
     if (session.id !== view.id && !await workspaceUI.openSession(session)) return;
     if (!session.entryId || session.id !== view.id || session.workspaceId !== view.workspaceId) return;
     try {
-      const found = await historyView.revealEntry(session);
+      const found = await historyView.revealEntry(session, true);
       if (!found && session.id === view.id) setStatus('notice', t('search.messageUnavailable'));
     } catch (error) {
       if (session.id === view.id && error.name !== 'AbortError') setStatus('error', error.message);

@@ -1,6 +1,7 @@
 import {visibleCustom} from './transcript.mjs';
 import { t } from '../../core/i18n.mjs';
 import {createSessionFork} from './session-fork.mjs';
+import {createSessionTree} from './session-tree.mjs';
 import {createSessionRoutes} from './session-routes.mjs';
 import {createStateQuery} from './state-query.mjs';
 import {createSessionModels} from './session-models.mjs';
@@ -15,6 +16,7 @@ import { createRuntimePool } from './runtime-pool.mjs';
 import { createSessionDirectory } from './session-directory.mjs';
 import { createPanelBindings } from './panel-bindings.mjs';
 import { createPanelRequests } from './panel-requests.mjs';
+import { exportSession } from './session-export.mjs';
 
 export function createSessionRegistry({
   buildSession, files, getCurrentCwd, allowsWorkspace = _cwd => true,
@@ -88,8 +90,15 @@ export function createSessionRegistry({
     return queryModels.project(record?.session, available);
   }
 
-  function assertSelected(record) {
+  function assertConfigured(record) {
     assertCurrent(record);
+    if (pool.hasPendingSettings(record)) {
+      throw Object.assign(new Error(t('session.settingsReload')), {status:409});
+    }
+  }
+
+  function assertSelected(record) {
+    assertConfigured(record);
     if (!requests.isSelected(record)) {
       throw Object.assign(new Error(t('error.sessionChangedRefresh')), {status:409});
     }
@@ -97,6 +106,7 @@ export function createSessionRegistry({
 
   const actions = createSessionActions({
     tasks, assertCurrent, assertSelected, sendFor, archived:isArchived, matchModel:commandModelMatch,
+    reloadSession:pool.reloadSession,
     discover: session => {
       if (!modelsQuery?.available) throw new Error(t('error.modelUnavailable'));
       return modelsQuery.available(session);
@@ -187,15 +197,16 @@ export function createSessionRegistry({
   }
 
   const host = Object.freeze({
-    assertLive:assertCurrent, isSelected:requests.isSelected,
+    assertLive:assertConfigured, isSelected:requests.isSelected,
     reserve:pool.reserve, isPublished:id => !!pool.find(id),
     async publishBranch(manager, cwd, reservation, prepare) {
       const record = await pool.open(manager.getSessionId(), cwd, () => ({manager, cwd}), {reservation, prepare});
       return requests.select(record);
     },
   });
+  const tree = createSessionTree({tasks, host, archived:isArchived, emit:sendFor});
   const sessionRoutes = createSessionRoutes({
-    tasks, host, archived:isArchived, emit:sendFor, onError:onRecoveryError, onChanged:sessions.save,
+    tasks, host, tree, archived:isArchived, emit:sendFor, onError:onRecoveryError, onChanged:sessions.save,
     rememberFailure:record => isSessionDraft(record.session.sessionManager),
   });
   const sessionFork = createSessionFork({tasks, host, managers, directory,
@@ -209,7 +220,15 @@ export function createSessionRegistry({
     return sessionFork.fork(slot(), load);
   }
 
+  const readTree = (id, query) => tree.read(slot(), id, query);
+  const navigateTree = load => tree.navigate(slot(), load);
+  const retryRequest = (load, ack) => sessionRoutes.send(slot(), load, requests.panel(), ack, {retry:true});
+
   const configureRequest = input => actions.configure(slot(), input);
+  const readSessionSettings = id => actions.readSettings(slot(), id);
+  const saveSessionSettings = (id, input) => actions.saveSettings(slot(), id, input);
+  const compactSession = (id, instructions) => actions.compact(slot(), id, instructions);
+  const openSessionExport = (id, cwd, format) => sessions.inspect(id, cwd, manager => exportSession(manager, format));
   const startSession = cwd => sessions.create(cwd, requests.select);
 
   function deliver(payload) {
@@ -247,12 +266,14 @@ export function createSessionRegistry({
     readSearchHistory:sessions.readSearchHistory,
     subscribe:events.subscribe, write:events.write, broadcastWorkspace:events.broadcastWorkspace,
     renameSession, selectSession:requests.selectSession, selectLatest:requests.selectLatest, startSession,
+    readSessionSettings, saveSessionSettings, compactSession, openSessionExport,
     abortRequest, promptRequest, forkRequest, configureRequest, openDeliveredFile, uploadInput,
+    readTree, navigateTree, retryRequest,
     runRequest:requests.runRequest, requestArchived, bindRequestPanel:requests.bindRequestPanel,
   });
   return Object.freeze({
     application, metrics, deliver, broadcast:events.broadcast, broadcastWorkspace:events.broadcastWorkspace,
-    sendToPanel:events.sendToPanel, invalidate, stopIdleResources:pool.stopIdleResources,
+    sendToPanel:events.sendToPanel, invalidate, stopIdleResources:pool.stopIdleResources, quiesceResources:pool.quiesceResources,
     sweepIdle() { sessions.prune(); return pool.sweepIdle(); },
     shutdown, hasActiveRequests:pool.hasActiveRequests, hasBusySessions:pool.hasBusySessions, hasBusyProvider:pool.hasBusyProvider,
   });

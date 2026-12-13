@@ -4,20 +4,21 @@ import { PiChatRules } from '../../shared/chat-rules.js';
 import { anchorMenu, createSessionRowBuilder } from './session-row.js';
 import { createSidebarShell } from './sidebar-shell.js';
 import { openWorkspacePicker } from './workspace-picker.js';
-import { openWorkspaceSettings } from './workspace-settings.js';
+import { createWorkspaceSettings } from './workspace-settings.js';
 import { openArchivedSessions } from './archived-sessions.js';
 import { restoreFocus } from '../core/overlay.js';
 
 export const PiWorkspaceUI = { create };
 
-function create({ui, request, data, panelId, capabilities, onArchive, onTrustChange, status,
-  listDrafts, currentSession, currentWorkspaceId, recoverableDrafts, recoverDraft, createSession}) {
+function create({ui, request, data, panelId, capabilities, onArchive, onSessionAction, onTrustChange, status,
+  listDrafts, currentSession, currentDraft = () => false, currentWorkspaceId, recoverableDrafts, recoverDraft, createSession}) {
   const $ = selector => document.querySelector(selector);
   const sessionList = $('#sessions');
   const workspaceInfo = $('#workspace-info');
   let workspace = null, workspaceSettings = null, archivedSessions = null;
   let summaryVersion = 0;
   let recoveringDraft = false;
+  const hiddenDirectories = new Set();
 
   function closeSessionMenus() {
     sessionList.querySelectorAll('.session-menu:popover-open').forEach(menu => menu.hidePopover());
@@ -104,7 +105,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   }
 
   const sessionRow = createSessionRowBuilder({
-    ui, request, openSession, onArchive,
+    ui, request, openSession, onArchive, onSessionAction,
     refreshAll: () => Promise.all([refreshSessions(), refreshHistory()]),
     setStatus: status,
   });
@@ -145,22 +146,29 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
   switcher.onclick = () => {
     if (!workspace) return;
     closeSessionMenus();
-    openWorkspacePicker({ui, request, data, workspace, closeNav, trigger:switcher});
+    openWorkspacePicker({ui, request, data, workspace, closeNav, trigger:switcher, hiddenDirectories});
   };
   const settings = ui.element('button', 'ghost workspace-settings-trigger');
   settings.type = 'button';
   settings.innerHTML = ui.icons.workspaceSettings;
   settings.title = settings.ariaLabel = t('workspace.settings');
   settings.setAttribute('aria-haspopup', 'dialog');
-  settings.onclick = () => {
+  function prepareWorkspaceSettings() {
+    if (workspaceSettings) return workspaceSettings;
     const selected = workspace;
     const isCurrent = () => workspace?.id === selected?.id && currentWorkspaceId() === selected?.id;
-    if (!selected || !isCurrent() || workspaceSettings?.open) return;
-    closeSessionMenus();
-    workspaceSettings = openWorkspaceSettings({
+    if (!selected || !isCurrent()) return null;
+    const prepared = workspaceSettings = createWorkspaceSettings({
       ui, request, data, workspace:selected, isCurrent, trigger:settings, refreshSessions, onTrustChange,
     });
-    workspaceSettings.addEventListener('close', () => { workspaceSettings = null; }, {once:true});
+    prepared.addEventListener('close', () => {
+      if (workspaceSettings === prepared) workspaceSettings = null;
+    }, {once:true});
+    return prepared;
+  }
+  settings.onclick = () => {
+    closeSessionMenus();
+    prepareWorkspaceSettings()?.openSettings();
   };
   head.append(name, switcher, settings, path);
 
@@ -182,12 +190,17 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     const groups = document.createDocumentFragment();
     let sessions = workspace.sessions || [];
     const drafts = new Map(listDrafts(workspace.id).map(item => [item.id, item]));
+    const selected = currentSession();
+    if (selected && workspace.id === currentWorkspaceId() && currentDraft() && !sessions.some(row => row.id === selected)) {
+      sessions = [{id:selected, workspaceId:workspace.id, title:t('session.untitled'), draft:true, current:true,
+        modified:Date.now(), messageCount:0}, ...sessions];
+    }
     sessions = sessions.map(row => {
       const local = drafts.get(row.id);
       return local ? {...row, hasDraft:true, title:row.draft && local.title || row.title} : row;
     });
     const localOnly = (workspace.localDraftIds ?? []).map(id => drafts.get(id))
-      .filter(Boolean)
+      .filter(item => item && !sessions.some(row => row.id === item.id))
       .map(item => ({...item, current:item.id === currentSession(), title:item.title || t('session.untitled')}));
     const starred = sessions.filter(session => session.starred);
     const focused = document.activeElement === recentTrigger;
@@ -325,7 +338,8 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     if (version !== summaryVersion) return;
     const current = result.dirs.find(dir => dir.current) || null;
     if (current?.id !== workspace?.id) {
-      workspaceSettings?.close();
+      if (workspaceSettings?.open) workspaceSettings.close();
+      workspaceSettings = null;
       archivedSessions?.dialog.close();
     }
     workspace = current;
@@ -342,5 +356,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onTrustCha
     if (!head.isConnected) workspaceInfo.replaceChildren(head);
   }
 
-  return {refresh:refreshSessions, refreshHistory, closeNav, openSession};
+  return {refresh:refreshSessions, refreshHistory, closeNav, openSession,
+    searchSettings:workspaceId => workspaceId && workspace?.id === workspaceId ?
+      (prepareWorkspaceSettings()?.searchEntries() ?? []) : []};
 }

@@ -45,6 +45,11 @@ export function createSessionCommandOperations({
         throw new Error(t('error.unknownCommand'));
       },
       renameSession: name => renameSession(record, name),
+      compactSession: instructions => actions.compact(record, record.session.sessionId, instructions),
+      exportSession(format) {
+        agent();
+        return {sessionId:record.session.sessionId, format};
+      },
       applySetting: (kind, value) => actions.configure(record, {kind,value}),
       executeExtensionCommand: (name, args) => actions.executeExtensionCommand(record, name, args),
     });

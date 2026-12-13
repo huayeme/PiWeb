@@ -13,6 +13,7 @@
 <header>
   <button class="ghost" id="nav" aria-controls="side" data-i18n-title="nav.sessions" data-ui-icon="sidebar"></button>
   <button type="button" class="ghost" id="globalSearch" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" data-i18n-title="search.label" data-ui-icon="search" disabled></button>
+  <button type="button" class="ghost" id="sessionTree" aria-controls="chatTree" aria-expanded="false" data-i18n-title="tree.title" data-ui-icon="tree" disabled></button>
 </header>
 
 <main>
@@ -46,12 +47,13 @@
     <div class="sidebar-footer">
       <div class="sidebar-account">
         <div class="ui-skeleton account-skeleton" aria-hidden="true">
-          <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
+          <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
         </div>
         <span class="sidebar-account-avatar" aria-hidden="true"></span>
         <span id="sidebarAccountName" data-i18n="chat.userName">用户</span>
         <div class="sidebar-account-actions">
           <button type="button" class="ghost" id="settings" data-i18n-title="nav.settings" data-i18n-label="nav.settings" data-ui-icon="settings"></button>
+          <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-ui-icon="logout"></button>
         </div>
       </div>
     </div>
@@ -92,7 +94,7 @@
             <span class="ui-skeleton-bar"></span>
             <div class="composer-loading-row">
               <div class="tools">
-                <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
+                <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
               </div>
               <span class="ui-skeleton-bar composer-loading-model"></span>
               <span class="ui-skeleton-bar composer-loading-submit"></span>
@@ -109,6 +111,8 @@
               </button>
               <button class="tool" id="pickFile" data-i18n-title="chat.attachFile" data-ui-icon="paperclip">
               </button>
+              <button type="button" class="tool" id="emoji" aria-expanded="false" aria-controls="emojiMenu" data-i18n-title="chat.emoji" data-ui-icon="emoji"></button>
+              <div class="menu emoji-menu" id="emojiMenu" role="group" data-i18n-label="chat.emoji" hidden></div>
               <button class="tool" id="voice" data-i18n-title="chat.voice" data-ui-icon="mic">
               </button>
             </div>

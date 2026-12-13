@@ -20,7 +20,7 @@ function projectMessage(entry, query, entryId) {
   return {firstText, match:{snippet, entryId}};
 }
 
-function searchBranch(entries, query, signal) {
+function searchEntries(entries, query, signal) {
   let firstText = '', match = null;
   for (const entry of entries) {
     signal?.throwIfAborted();
@@ -36,7 +36,11 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
   return async function searchSession(row, query, signal) {
     signal?.throwIfAborted();
     const history = readHistory(row.id, row.cwd);
-    if (history) return {...searchBranch(history.entries, query, signal), name:history.name};
+    if (history) {
+      const result = searchEntries(history.entries, query, signal);
+      const firstText = history.active ? searchEntries(history.active, '', signal).firstText : result.firstText;
+      return {...result, firstText, name:history.name};
+    }
     if (!row.path) return null;
 
     const input = createReadStream(row.path, {encoding:'utf8', signal});
@@ -65,13 +69,10 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
           firstText ||= item.firstText ?? '';
           match ||= item.match ?? null;
         } else if (typeof entry.id === 'string') {
+          const item = projectMessage(entry, match ? '' : query, entry.id);
           const parent = branches.get(entry.parentId);
-          const item = parent?.firstText && parent.match ? {} : projectMessage(entry, query, entry.id);
-          // The parent already precedes its children in Pi's append-only files. Share its summary
-          // when this entry does not contribute either the first title or the first matching message.
-          const title = parent?.firstText || item.firstText || '';
-          const hit = parent?.match ?? item.match ?? null;
-          leaf = parent && parent.firstText === title && parent.match === hit ? parent : {firstText:title, match:hit};
+          leaf = parent || item.firstText || '';
+          match ||= item.match ?? null;
           branches.set(entry.id, leaf);
         } else {
           // The last parsed entry determines Pi's leaf, even when it has no usable ID.
@@ -80,7 +81,7 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
       }
       signal?.throwIfAborted();
       if (!header) return null;
-      return {name, firstText:leaf?.firstText ?? firstText, match:leaf?.match ?? match};
+      return {name, firstText:leaf ?? firstText, match};
     } catch (error) {
       if (unavailable.has(error.code)) return null;
       throw error;

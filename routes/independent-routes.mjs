@@ -4,7 +4,8 @@ import { moduleFailure } from '../core/module-health.mjs';
 import { t } from '../core/i18n.mjs';
 
 
-export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, json, readJson, health }) {
+/** @param {{configDirectory: string, voiceCacheDir: string, memoryLimit?: ReturnType<typeof import('../features/settings/memory-limit.mjs').createMemoryLimit>, onAppearanceChanged?: () => void, json: Function, readJson: Function, health: any}} options */
+export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, memoryLimit, onAppearanceChanged = () => {}, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {
     const namespace = await health.load(module, here(specifier));
@@ -39,10 +40,19 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   };
 
   async function handle(req, res, url, site) {
+    if (memoryLimit && url.pathname === '/api/settings/memory-limit') {
+      if (req.method === 'GET') return json(res, memoryLimit.state());
+      if (req.method === 'POST') return json(res, memoryLimit.save(await readJson(req, {limit:512})));
+      return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET, POST'});
+    }
     if (url.pathname === '/api/appearance') {
       return use('appearance', res, async () => {
         if (req.method === 'GET') return json(res, appearance.read());
-        if (req.method === 'POST') return json(res, appearance.update(await readJson(req)));
+        if (req.method === 'POST') {
+          const result = appearance.update(await readJson(req));
+          onAppearanceChanged();
+          return json(res, result);
+        }
         return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET, POST'});
       });
     }

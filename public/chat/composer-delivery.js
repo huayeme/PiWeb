@@ -4,7 +4,7 @@ import { PiChatOutbox } from '../core/chat-outbox.js';
 import { PiUI } from '../core/ui-common.js';
 
 export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus,
-  steerChanged, retainsSteer, onChanged}) {
+  steerChanged, retainsSteer, onChanged, onBranchSent}) {
   const {addUser} = messages;
   const current = item => item.sessionId === session.id() && item.workspaceId === session.workspaceId();
   const forget = item => outbox.forget(item.id, item.sessionId, item.workspaceId);
@@ -39,6 +39,8 @@ export function createComposerDelivery({stream, messages, session, request, stor
   }
   function paintOutgoing(item) {
     if (!current(item) || item.steer) return;
+    const preview = session.preview();
+    if (preview && preview.leafId !== item.branchLeafId) return;
     if (item.state === 'handled') { item.el?.remove(); return; }
     if (!item.el?.isConnected) {
       stream.querySelector('.empty')?.remove();
@@ -70,9 +72,11 @@ export function createComposerDelivery({stream, messages, session, request, stor
       }}));
     }
   }
-  function deliverOutgoing(item) {
+  async function deliverOutgoing(item) {
     if (session.archived() || session.loading() || session.switching() || !current(item)) return;
-    return outbox.deliver(item);
+    const sent = await outbox.deliver(item);
+    if (sent && item.branchLeafId) await onBranchSent(item);
+    return sent;
   }
   function receiveDelivery(delivery, sessionId) {
     return outbox.receive(delivery, sessionId, session.workspaceId());

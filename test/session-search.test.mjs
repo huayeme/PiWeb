@@ -20,7 +20,7 @@ async function fixture(t, entries) {
   return {row, search, write, setLive:value => { live = value; }};
 }
 
-test('search reads the active transcript branch with original visible message IDs', async t => {
+test('search reads every transcript branch with original visible message IDs', async t => {
   const root = message('root', null, 'user', '多行\n 内容');
   const old = message('old', 'root', 'assistant', [{type:'text',text:'abandoned branch'}]);
   const current = message('reply', 'root', 'assistant', [
@@ -36,12 +36,13 @@ test('search reads the active transcript branch with original visible message ID
   const hit = await search(row, searchText('WORK bench'));
   assert.equal(hit.match.entryId, 'reply');
   assert.match(hit.match.snippet, /^….*Work Bench.*…$/u);
-  for (const text of ['abandoned branch','hidden thought','hidden output','internal tool result','internal tool call']) {
+  assert.deepEqual((await search(row, 'abandoned')).match, {snippet:'abandoned branch', entryId:'old'});
+  for (const text of ['hidden thought','hidden output','internal tool result','internal tool call']) {
     assert.equal((await search(row, text)).match, null);
   }
   assert.equal(await search({...row,id:'different'}, 'work'), null);
   assert.equal(await search({...row,cwd:join(row.cwd,'other')}, 'work'), null);
-  setLive({name:'Live branch',entries:[root,old]});
+  setLive({name:'Live branch',entries:[root,old,current,privateOutput], active:[root,current]});
   assert.deepEqual(await search(row, 'abandoned'), {
     name:'Live branch', firstText:'多行 内容', match:{snippet:'abandoned branch',entryId:'old'},
   });

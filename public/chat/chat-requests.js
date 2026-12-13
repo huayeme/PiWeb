@@ -2,11 +2,15 @@ import { t } from '../../shared/i18n.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 
 const viewMutations = new Set(['/api/new', '/api/session', '/api/dir', '/api/fork']);
-const chatMutations = new Set(['/api/model', '/api/thinking', '/api/command', '/api/prompt', '/api/upload', '/api/abort']);
+const branchMutations = new Set(['/api/tree', '/api/retry']);
+const chatMutations = new Set(['/api/model', '/api/thinking', '/api/command', '/api/prompt', '/api/upload', '/api/abort',
+  '/api/session-settings', '/api/session-compact']);
 const invalidations = new Map([
   ['/api/model', ['models', 'commands']],
   ['/api/thinking', ['commands']],
   ['/api/command', ['state', 'dirs', 'commands']],
+  ['/api/session-settings', ['state', 'dirs', 'models', 'commands']],
+  ['/api/session-compact', ['state', 'dirs']],
   ['/api/workspace/pi-resources', ['models', 'commands']],
 ]);
 
@@ -65,6 +69,28 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
   function send(url, options = {}) {
     const route = new URL(String(url), location.origin).pathname;
     if (options.method !== 'POST') return request(url, options);
+    if (branchMutations.has(route)) {
+      if (switching || view.pending) return Promise.reject(new DOMException(t('chat.sessionChanged'), 'AbortError'));
+      const scope = view.scope;
+      const operation = switchQueue.then(async () => {
+        if (scope !== view.scope || view.pending) throw new DOMException(t('chat.sessionChanged'), 'AbortError');
+        switching = true;
+        let clearPreview = true;
+        try {
+          const response = await request(url, {...options, signal:options.signal ?? AbortSignal.timeout(30000)});
+          if (response.status >= 400 && response.status < 500 && response.status !== 408) clearPreview = false;
+          return response;
+        } finally {
+          try {
+            getData().invalidate(['state']);
+            await loadState({reason:'tree-navigation', clearPreview});
+          } catch (error) { stateLoadFailed(error); }
+          finally { switching = false; }
+        }
+      });
+      switchQueue = operation.catch(() => {});
+      return operation;
+    }
     if (!viewMutations.has(route)) {
       if ((switching || view.pending) && chatMutations.has(route)) {
         // Outbox retries can keep the message as a confirmed unsent item.

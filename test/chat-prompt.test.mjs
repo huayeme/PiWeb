@@ -536,7 +536,7 @@ for (const scenario of ['created', 'pre-existing', 'replaced']) {
   });
 }
 
-test('removed Web commands and extension commands with images never become prompts', async () => {
+test('Web commands and extension commands with images never become prompts', async () => {
   const f = fixture();
   f.selected.session.hasExtensionCommand = value => value.startsWith('/demo');
   for (const name of ['compact', 'tree', 'export']) {

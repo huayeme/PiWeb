@@ -72,6 +72,117 @@ async function checkLocalReply(turn, send, readState, check) {
   assert.fail('The local model did not finish the reply.');
 }
 
+async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForModel}) {
+  const panel = {'x-chat-panel':'session-management'};
+  const headers = {...panel};
+  const route = (path, workspace = aId) => workspaceRequest(path, workspace);
+  const json = async (path, data, expected = 200, scope = headers) => {
+    const res = await request(route(path), {headers:scope, data});
+    const body = await res.text();
+    assert.equal(res.status, expected, body);
+    return JSON.parse(body);
+  };
+  await json('/api/state');
+  const {sessionId} = await json('/api/new', {workspaceId:aId});
+  headers['x-session-id'] = sessionId;
+  const settings = `/api/session-settings?sessionId=${sessionId}`;
+  const compact = `/api/session-compact?sessionId=${sessionId}`;
+  const original = await json(settings);
+  assert.equal(original.values.toolMode, 'inherit');
+  assert.equal(original.values.name, '');
+  const changes = {name:'Session account', prompt:'Unique additional fixture instructions', toolMode:'readonly'};
+  const identity = await json(settings, {revision:original.revision, changes});
+  assert.deepEqual(identity.values, {...original.values, ...changes});
+  const pinned = await json(settings, {revision:identity.revision, changes:{model:'fixture/fixture-model'}});
+  assert.equal(pinned.values.model, 'fixture/fixture-model');
+  const level = pinned.thinkingLevels.find(candidate => candidate !== pinned.values.thinking) ?? pinned.values.thinking;
+  const thinking = await json(settings, {revision:pinned.revision, changes:{thinking:level}});
+  assert.equal(thinking.values.thinking, level);
+  await json(settings, {revision:thinking.revision, changes:{toolMode:'custom', tools:['a_tool_that_is_not_available']}}, 400);
+  assert.ok(!thinking.availableTools.some(tool => tool.name === 'read'));
+  const saved = await json(settings, {revision:thinking.revision, changes:{toolMode:'custom', tools:['write']}});
+  assert.deepEqual(saved.values.tools, ['write']);
+  await json(settings, {revision:original.revision, changes:{name:'Old edit'}}, 409);
+  await json('/api/session-settings?sessionId=another', {revision:saved.revision, changes:{name:'Wrong target'}}, 409);
+  await json(compact, null, 400);
+  await json(compact, {}, 400);
+
+  const projectFile = join(dir, 'workspace', 'AGENTS.md');
+  const originalProject = await readFile(projectFile, 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  const project = 'Workspace fixture instruction for a session run';
+  await writeFile(projectFile, project);
+  t.after(() => originalProject === null ? rm(projectFile, {force:true}) : writeFile(projectFile, originalProject));
+
+  const readState = () => json('/api/state');
+  const send = () => request(route('/api/prompt'), {headers,
+    data:{sessionId, message:'Download fixture', requestId:randomUUID()}});
+  await checkLocalReply(waitForModel('/v1/chat/completions'), send, readState, async body => {
+    const prompt = body.messages.filter(message => message.role === 'system' || message.role === 'developer')
+      .map(message => message.content).join('\n');
+    assert.ok(prompt.includes(project));
+    assert.equal(prompt.split(changes.prompt).length, 2);
+    assert.deepEqual((body.tools ?? []).map(tool => tool.function?.name), ['write']);
+    assert.equal((await readState()).streaming, true);
+    await json(compact, {}, 409);
+    assert.ok((await json('/api/command', {text:'/compact'})).error);
+    assert.equal((await readState()).streaming, true);
+  });
+  await checkLocalReply(waitForModel('/v1/chat/completions'), () => request(route('/api/prompt'), {headers,
+    data:{sessionId, images:[{data:testImage(8), mimeType:'image/png'}], requestId:randomUUID()}}), readState, async body => {
+    assert.ok(body.messages.at(-1).content.some(part => part.type === 'image_url'));
+  });
+  const after = await readState();
+  assert.equal(after.assistant.name, changes.name);
+  await json('/api/command', {text:'/export any/server/file'}).then(result => assert.ok(result.error));
+  const command = await json('/api/command', {text:'/export jsonl'});
+  assert.deepEqual(command.download, {sessionId, format:'jsonl'});
+  assert.equal((await json('/api/command', {text:'/export'})).download.format, 'html');
+  await json('/api/session/rename', {id:sessionId, name:'交付 / 报告'});
+
+  const fork = await json('/api/fork', {sessionId, entryId:after.messages.find(message => message.role === 'user').entryId});
+  headers['x-session-id'] = fork.sessionId;
+  const forkPrefs = await json(`/api/session-settings?sessionId=${fork.sessionId}`);
+  assert.deepEqual(forkPrefs.values, saved.values);
+  assert.equal((await readState()).messages.length, 0);
+  await json('/api/session/archive', {id:sessionId, archived:true});
+  const archivedHeaders = {'x-chat-panel':'session-management-archived','x-session-id':sessionId};
+  assert.equal((await json('/api/state', undefined, 200, archivedHeaders)).archived, true);
+  await json(settings, {revision:saved.revision, changes:{name:'Locked'}}, 403, archivedHeaders);
+  await json(compact, {}, 403, archivedHeaders);
+  assert.deepEqual((await json('/api/command', {text:'/export jsonl'}, 200, archivedHeaders)).download, command.download);
+  for (const format of ['md','json','html','jsonl']) {
+    const endpoint = `/api/session-export?sessionId=${sessionId}&format=${format}`;
+    const res = await request(route(endpoint), {headers});
+    const body = await res.text();
+    assert.equal(res.status, 200, body.slice(0, 400));
+    const encoded = encodeURIComponent(`交付 _ 报告.${format}`);
+    assert.equal(res.headers.get('content-disposition'), `attachment; filename="session-${sessionId}.${format}"; filename*=UTF-8''${encoded}`);
+    if (format === 'html') {
+      const payload = body.match(/<script id="session-data" type="application\/json">([\w+/=]+)<\/script>/)?.[1];
+      assert.ok(payload, 'native HTML embeds its session data');
+      const exported = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
+      assert.ok(exported.entries.some(entry => JSON.stringify(entry.message)?.includes('Download fixture')));
+    } else assert.match(body, /Download fixture/);
+    if (format === 'md') {
+      assert.match(body, /## Session account/);
+      assert.equal(body.split(`## ${i18n('chat.userName')}`).length - 1, 2);
+    }
+    if (format === 'jsonl') assert.equal(JSON.parse(body.split('\n')[0]).type, 'session');
+  }
+  const wrongScope = await request(route(`/api/session-export?sessionId=${sessionId}&format=md`, bId), {headers});
+  assert.ok([404,409].includes(wrongScope.status));
+  const forkAgain = await json('/api/new', {workspaceId:aId});
+  headers['x-session-id'] = forkAgain.sessionId;
+  const fresh = await json(`/api/session-settings?sessionId=${forkAgain.sessionId}`);
+  assert.equal(fresh.values.name, '');
+  assert.equal(fresh.values.prompt, '');
+  assert.equal(fresh.values.toolMode, 'inherit');
+  return {sessionId:fork.sessionId, values:forkPrefs.values};
+}
+
 async function checkCustomProviderRoutes(request, { modelsPath, agent, provider, waitForModel }) {
   const endpoint = '/api/custom-providers';
   const defaults = '/api/settings/default-model';
@@ -160,6 +271,15 @@ async function checkCustomProviderRoutes(request, { modelsPath, agent, provider,
     await requestJson(defaults, {data:original});
   });
   assert.equal((await requestJson('/api/models', {headers})).models.some(item => item.provider === entry.id), false);
+  await requestJson('/api/settings', {data:{defaultThinkingLevel:'high'}});
+  await requestJson(defaults, {data:{provider:null,id:null}});
+  assert.equal((await requestJson(defaults)).current, null);
+  const automatic = JSON.parse(await readFile(join(agent, 'settings.json'), 'utf8'));
+  assert.equal(Object.hasOwn(automatic, 'defaultProvider'), false);
+  assert.equal(Object.hasOwn(automatic, 'defaultModel'), false);
+  assert.equal(automatic.defaultThinkingLevel, 'high');
+  await requestJson('/api/settings', {data:{defaultThinkingLevel:null}});
+  await requestJson(defaults, {data:original});
   assert.deepEqual(JSON.parse(await readFile(modelsPath, 'utf8')), JSON.parse(previousModels));
   assert.equal(await readFile(authPath, 'utf8'), previousAuth);
 }
@@ -175,9 +295,15 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   const extension = 'agent-settings-project-fixture';
   const projectExtensions = join(workspace, '.pi', 'extensions');
   const projectExtension = join(projectExtensions, extension + '.ts');
+  const brokenExtension = join(projectExtensions, 'broken-resource-fixture.js');
+  const projectSystem = join(workspace, '.pi', 'SYSTEM.md');
+  const projectAppend = join(workspace, '.pi', 'APPEND_SYSTEM.md');
   await mkdir(projectExtensions, {recursive:true});
   await writeFile(projectExtension,
     `export default pi => pi.registerCommand("${extension}", {description:"Local test", handler:async () => {}});\n`);
+  await writeFile(brokenExtension, 'export default () => { throw new Error("resource diagnostic fixture"); };\n');
+  await writeFile(projectSystem, 'Project system source.\n');
+  await writeFile(projectAppend, 'Project append source.\n');
   const settingsPath = join(agent, 'settings.json');
   const native = JSON.parse(await readFile(settingsPath, 'utf8'));
   const environment = '/api/settings/agent';
@@ -191,8 +317,11 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   }
   const readA = () => json(environment, aId, source);
   const readB = () => json(environment, bId, target);
+  const readProject = () => json('/api/workspace/resources', bId, target);
   const postA = (data, status) => json(environment, aId, source, {data}, status);
   const postB = (data, status) => json(environment, bId, target, {data}, status);
+  const postProject = (data, status) => json('/api/workspace/resources', bId, target, {data}, status);
+  const globalAgent = (data = undefined) => json(environment + '?owner=global', aId, source, {data});
   const commands = async (id, headers) => (await json('/api/commands', id, headers)).commands.map(item => item.name);
   const trust = value => json('/api/workspace/pi-resources', bId, target, {data:{action:'trust',value}});
   const tool = {kind:'tools',name:'read',enabled:false};
@@ -206,6 +335,12 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   assert.equal((await readB()).extensions.some(row => row.scope === 'project'), false);
   const projectToggle = {kind:'extensions',path:projectExtension,scope:'project',enabled:false};
   await postB(projectToggle, 404);
+  const blocked = (await readProject()).extensions.find(row => row.path === projectExtension);
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.removeId, undefined);
+  assert.deepEqual((await readProject()).prompts, {system:null,append:null});
+  assert.ok(!(await readProject()).issues.some(issue => issue.path === brokenExtension));
+  await postProject(projectToggle, 409);
 
   await trust(true);
   const aCommands = await commands(aId, source);
@@ -213,11 +348,27 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   assert.ok(aCommands.includes('skill:' + skill));
   assert.equal(aCommands.includes(extension), false);
   assert.ok(bCommands.includes(extension));
+  const loaded = await readProject();
+  assert.deepEqual(loaded.prompts, {system:projectSystem,append:projectAppend});
+  assert.ok(loaded.issues.some(issue => issue.path === brokenExtension && issue.type === 'error' &&
+    issue.message.includes('resource diagnostic fixture')));
+  const globalPrompt = await json('/api/settings/system-prompt', bId, target);
+  assert.deepEqual(globalPrompt.sources, loaded.prompts);
+  await Promise.all([rm(brokenExtension), rm(projectSystem), rm(projectAppend)]);
   const user = (await readA()).skills.find(row => row.name === skill);
   const project = (await readB()).extensions.find(row => row.scope === 'project' && row.path === projectExtension);
   assert.ok(user?.enabled && user.loaded);
   assert.ok(project?.enabled && project.loaded);
   const skillToggle = {kind:'skills',path:user.path,scope:'user',enabled:false};
+  assert.equal((await readProject()).skills.find(row => row.path === user.path).preference, null);
+  assert.equal((await postProject(skillToggle)).skills.find(row => row.path === user.path).preference, false);
+  assert.ok((await commands(aId, source)).includes('skill:' + skill));
+  assert.equal((await commands(bId, target)).includes('skill:' + skill), false);
+  assert.equal((await globalAgent()).skills.find(row => row.path === user.path).enabled, true);
+  assert.equal((await postProject({...skillToggle, enabled:null})).skills.find(row => row.path === user.path).preference, null);
+  assert.ok((await commands(bId, target)).includes('skill:' + skill));
+  assert.ok((await readProject()).lastLoadedAt > 0);
+  assert.equal((await postProject({action:'reload'})).lastLoadedAt > 0, true);
   await postB({...projectToggle,path:join(dir,'outside.ts')}, 404);
 
   const usingModel = check => checkLocalReply(
@@ -227,7 +378,18 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   );
   await usingModel(async body => {
     assert.ok(body.tools.some(item => item.function.name === 'read'));
-    await postA(tool, 409);
+    const queued = await globalAgent(tool);
+    assert.ok(queued.pending.keys.includes('defaultTools'));
+    assert.equal(queued.tools.find(row => row.name === 'read').enabled, false);
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), native);
+    const advancedRoute = '/api/settings/advanced';
+    const key = 'retry.provider.maxRetries';
+    const initial = await json(advancedRoute, aId, source);
+    const first = await json(advancedRoute, aId, source, {data:{patch:{[key]:1}, base:{[key]:initial.values[key]}}});
+    const next = await json(advancedRoute, aId, source, {data:{patch:{[key]:2}, base:{[key]:first.values[key]}}});
+    assert.ok(next.pending.keys.includes(key));
+    assert.equal((await json(advancedRoute, aId, source)).values[key], 2);
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), native);
     await postA(skillToggle, 409);
     const updated = await postB(projectToggle);
     assert.equal(updated.extensions.find(row => row.path === project.path).enabled, false);
@@ -245,11 +407,40 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   assert.equal((await commands(aId, source)).includes('skill:' + skill), false);
   assert.equal((await commands(bId, target)).includes('skill:' + skill), false);
   assert.equal((await json('/api/state', aId, source)).sessionId, session.sessionId);
-  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), {...native, defaultTools:['-read']});
+  const saved = JSON.parse(await readFile(settingsPath, 'utf8'));
+  assert.deepEqual(saved, {...native, defaultTools:['-read'], retry:{provider:{maxRetries:2}}});
+  const raw = await globalAgent({action:'tool-entries',base:['-read'],value:['-read','+fixture-tool']});
+  assert.deepEqual(raw.toolEntries, ['-read','+fixture-tool']);
+  await globalAgent({action:'tool-entries',base:raw.toolEntries,value:['-read']});
   const prefs = JSON.parse(await readFile(join(dir, 'config', 'pi-resources.json'), 'utf8'));
   assert.equal(prefs.global.skills[user.path], false);
-  assert.deepEqual(prefs.workspaces[bId], {trust:true, extensions:{[project.path]:false}});
+  assert.deepEqual(prefs.workspaces[bId], {trust:true, extensions:{[project.path]:false}, skills:{}});
   assert.equal(prefs.workspaces[aId], undefined);
+
+  const projectConfig = join(workspace, '.pi', 'settings.json');
+  const packageSource = 'git:https://example.invalid/fixtures/managed.git';
+  const installed = join(workspace, '.pi', 'git', 'example.invalid', 'fixtures', 'managed');
+  await mkdir(installed, {recursive:true});
+  await writeFile(projectConfig, JSON.stringify({packages:[packageSource], compaction:{enabled:false}}));
+  const advanced = await json('/api/settings/advanced', bId, target);
+  assert.equal(advanced.projectValues['compaction.enabled'], false);
+  const metadata = await readProject();
+  assert.deepEqual(metadata.effective.find(item => item.key === 'compaction.enabled'),
+    {key:'compaction.enabled', value:false, source:'project'});
+  assert.equal(metadata.effective.find(item => item.key === 'retry.provider.maxRetries').source, 'user');
+  assert.equal((await readB()).packages.find(item => item.source === packageSource).uninstall, true);
+  const removal = {action:'remove-package',scope:'project',source:packageSource,uninstall:true};
+  await json(environment, bId, source, {data:removal}, 409);
+  await postB({...removal,uninstall:false}, 409);
+  assert.equal((await postB(removal)).ok, true);
+  assert.equal(existsSync(installed), false);
+  assert.deepEqual(JSON.parse(await readFile(projectConfig, 'utf8')), {packages:[], compaction:{enabled:false}});
+  await rm(projectConfig);
+  assert.ok(project.removeId);
+  const moved = await postB({action:'backup-resource',id:project.removeId});
+  assert.equal(existsSync(projectExtension), false);
+  assert.match(await readFile(moved.backup, 'utf8'), new RegExp(extension));
+  assert.equal((await readB()).extensions.some(row => row.path === projectExtension), false);
 }
 
 function testImage(width) {
@@ -341,6 +532,7 @@ async function checkProjectPromptRoutes(t, request, {dir, aId, waitForModel}) {
   const projectFile = join(workspace, 'CLAUDE.md');
   const parentText = 'ParentPromptFixtureRule';
   const projectText = 'UpdatedProjectPromptFixtureRule';
+  const systemText = 'GlobalSystemPromptFixtureRule';
   await mkdir(workspace, {recursive:true});
   await writeFile(parentFile, parentText);
   await writeFile(projectFile, 'Initial project fixture rule');
@@ -359,8 +551,11 @@ async function checkProjectPromptRoutes(t, request, {dir, aId, waitForModel}) {
     return JSON.parse(body);
   };
   const {values} = await expectJson('/api/settings');
+  const systemRoute = '/api/settings/system-prompt';
   t.after(async () => {
     await request('/api/settings', {data:{readParentAgents:values.readParentAgents}});
+    const prompt = await (await request(systemRoute)).json();
+    if (prompt.exists) await request(systemRoute, {data:{action:'reset', revision:prompt.revision}});
   });
   await expectJson(editor, {}, 404);
   const state = await expectJson(statePath);
@@ -393,7 +588,7 @@ async function checkProjectPromptRoutes(t, request, {dir, aId, waitForModel}) {
   await expectJson(preferences, {data:{readParentAgents:true}});
   assert.equal((await expectJson(editor)).sources.some(item => item.path === parentFile && item.scope === 'parent'), true);
 
-  async function checkReply(parentIncluded) {
+  async function checkReply(parentIncluded, systemIncluded) {
     await checkLocalReply(waitForModel('/v1/chat/completions'),
       () => request(workspaceRequest('/api/prompt', workspaceId), {
         headers, data:{sessionId:state.sessionId, requestId:randomUUID(), message:'Check saved project instructions'},
@@ -403,18 +598,125 @@ async function checkProjectPromptRoutes(t, request, {dir, aId, waitForModel}) {
         const messages = JSON.stringify(body.messages);
         assert.ok(messages.includes(projectText));
         assert.equal(messages.includes(parentText), parentIncluded);
+        assert.equal(messages.includes(systemText), systemIncluded);
       });
   }
-  await checkReply(true);
+  const system = await expectJson(systemRoute);
+  const installedSystem = await expectJson(systemRoute, {data:{action:'save', revision:system.revision, content:systemText}});
+  await checkReply(true, true);
+  await expectJson(systemRoute, {data:{action:'reset', revision:installedSystem.revision}});
   await expectJson(preferences, {data:{readParentAgents:null}});
   assert.deepEqual(await expectJson(preferences), {
     readParentAgents:false, readParentAgentsDefault:false, readParentAgentsOverride:null,
   });
-  await checkReply(false);
+  await checkReply(false, false);
+  const reset = {action:'save', content:'', revision:(await expectJson(editor)).revision};
+  await writeFile(projectFile, 'External replacement before reset');
+  await expectJson(editor, {data:reset}, 409);
+  assert.equal(await readFile(projectFile, 'utf8'), 'External replacement before reset');
+  const cleared = await expectJson(editor, {data:{...reset, revision:(await expectJson(editor)).revision}});
+  assert.equal(cleared.editPath, projectFile);
+  assert.equal(cleared.exists, true);
+  assert.equal(await readFile(projectFile, 'utf8'), '');
+  assert.equal(await readFile(parentFile, 'utf8'), parentText);
   assert.equal((await expectJson(statePath)).sessionId, state.sessionId);
 }
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+async function checkTreeRoutes(request, {aId, bId, waitForModel}) {
+  const panel = 'tree-regeneration';
+  const headers = {'x-chat-panel':panel};
+  const url = (path, id = bId) => workspaceRequest(path, id);
+  async function json(path, data, status = 200, scope = headers) {
+    const response = await request(url(path), {headers:scope, data});
+    const value = await response.json();
+    assert.equal(response.status, status, JSON.stringify(value));
+    return value;
+  }
+  const state = () => json('/api/state');
+  await state();
+  const {sessionId} = await json('/api/new', {workspaceId:bId});
+  headers['x-session-id'] = sessionId;
+  const prompt = 'Regeneration fixture';
+  const modelInput = body => body.messages.findLast(message => message.role === 'user').content;
+  const materials = [{type:'text', text:prompt}];
+  await checkLocalReply(waitForModel('/v1/chat/completions'),
+    () => request(url('/api/prompt'), {headers, data:{sessionId, message:prompt}}), state,
+    body => assert.deepEqual(modelInput(body), materials));
+
+  const written = await state();
+  const answer = written.messages.at(-1).entryId;
+  const treeUrl = `/api/tree?sessionId=${sessionId}`;
+  const watched = {'x-chat-panel':'tree-regeneration-other-tab','x-session-id':sessionId};
+  await json('/api/state', undefined, 200, watched);
+  const original = await json(treeUrl);
+  assert.equal(original.currentId, answer);
+  const retry = {sessionId, serverEpoch:original.serverEpoch, leafId:original.leafId, entryId:answer, requestId:randomUUID()};
+  await json('/api/retry', {...retry, serverEpoch:'expired-process'}, 409);
+  assert.equal((await request(url('/api/retry', aId), {headers, data:retry})).status, 409);
+
+  const stream = await request(url(`/api/events?panel=${watched['x-chat-panel']}`));
+  assert.equal(stream.status, 200);
+  const reader = stream.body.getReader();
+  try {
+    await checkLocalReply(waitForModel('/v1/chat/completions'),
+      () => request(url('/api/retry'), {headers, data:retry}), state, async body => {
+        assert.equal(body.messages.filter(message => message.role === 'user').length, 1);
+        assert.deepEqual(modelInput(body), materials);
+        const now = await state();
+        assert.ok(now.streaming && now.runId);
+        const same = await json('/api/retry', retry);
+        assert.equal(same.ok, true);
+        await json('/api/tree', {...retry, leafId:now.treeLeafId}, 409, watched);
+      });
+    const decoder = new TextDecoder();
+    const events = [];
+    let buffer = '';
+    while (!events.some(event => event.kind === 'done')) {
+      const chunk = await reader.read();
+      assert.equal(chunk.done, false);
+      buffer += decoder.decode(chunk.value, {stream:true});
+      let frame;
+      while ((frame = buffer.indexOf('\n\n')) >= 0) {
+        const line = buffer.slice(0, frame);
+        buffer = buffer.slice(frame + 2);
+        if (line.startsWith('data: ')) events.push(JSON.parse(line.slice(6)));
+      }
+    }
+    assert.ok(events.some(event => event.kind === 'reset' && event.reason === 'tree-navigation'));
+    assert.ok(events.some(event => event.kind === 'streaming' && event.runId));
+    assert.equal(events.filter(event => event.kind === 'user').length, 1);
+  } finally { await reader.cancel(); }
+
+  const fresh = await json(treeUrl);
+  assert.notEqual(fresh.currentId, answer);
+  assert.ok(fresh.nodes.some(node => node.id === answer && !node.active));
+  const preview = await json(`/api/state?sessionId=${sessionId}&entryId=${answer}&rounds=4`);
+  assert.equal(preview.preview, true);
+  assert.equal(preview.messages.at(-1).entryId, answer);
+  assert.equal((await state()).messages.at(-1).entryId, fresh.currentId);
+  assert.equal((await json('/api/state', undefined, 200, watched)).messages.at(-1).entryId, fresh.currentId);
+  await json('/api/tree', {...retry, leafId:fresh.leafId}, 200, watched);
+  const returned = await state();
+  assert.equal(returned.sessionId, sessionId);
+  assert.equal(returned.messages.at(-1).entryId, answer);
+  assert.equal(returned.model, written.model);
+  assert.equal(returned.thinkingLevel, written.thinkingLevel);
+
+  const alternate = await json(`/api/state?sessionId=${sessionId}&entryId=${fresh.currentId}&rounds=4`);
+  const branchPrompt = {sessionId, branchLeafId:alternate.viewLeafId, serverEpoch:written.serverEpoch,
+    message:'Continue from the preview', requestId:randomUUID()};
+  await json('/api/prompt', {...branchPrompt, serverEpoch:'expired-process'}, 409);
+  await checkLocalReply(waitForModel('/v1/chat/completions'),
+    () => request(url('/api/prompt'), {headers, data:branchPrompt}), state,
+    body => assert.deepEqual(modelInput(body), [{type:'text', text:branchPrompt.message}]));
+  const branchState = await state();
+  assert.ok(branchState.messages.some(message => message.entryId === fresh.currentId));
+  assert.ok(!branchState.messages.some(message => message.entryId === answer));
+  const stale = await json('/api/prompt', {...branchPrompt, requestId:randomUUID()}, 409);
+  assert.equal(stale.rejected, true);
+}
 
 async function checkHistoryApis(t, request, {dir, workspace, aId, bId}) {
   const left = {'x-chat-panel':'workspace-a'};
@@ -460,7 +762,9 @@ async function checkHistoryApis(t, request, {dir, workspace, aId, bId}) {
   const replies = await json(search + 'Visible%20fixture%20reply');
   assert.equal(replies.messages.length, 6);
   assert.ok(replies.messages.every(row => row.entryId === 'reply' && row.snippet === 'Visible fixture reply'));
-  assert.deepEqual(await json(search + 'stale%20branch'), {titles:[],messages:[]});
+  const inactive = await json(search + 'stale%20branch');
+  assert.equal(inactive.messages.length, 6);
+  assert.ok(inactive.messages.every(row => row.workspaceId === bId && row.entryId === 'unused' && row.snippet === 'stale branch'));
   assert.deepEqual(await json(search + 'hidden%20fixture%20thought'), {titles:[],messages:[]});
 
   const protect = id => json('/api/session/star', {data:{id,starred:true}});
@@ -641,6 +945,226 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
   const leftId = await ready(left, a, aId);
   await left.goto(origin + workspaceRequest('/?session=' + leftId, aId));
   assert.equal(await ready(left, a, aId), leftId);
+  await t.test('display and input preferences update already-open browsers without reloading', async () => {
+    const observer = await context.newPage();
+    const openAppearance = async page => {
+      await page.locator('#settings').click();
+      const pane = page.getByRole('dialog', {name:'系统设置', exact:true});
+      await pane.getByRole('button', {name:'外观与输入', exact:true}).click();
+      return pane;
+    };
+    try {
+      await observer.goto(origin + workspaceRequest('/', aId));
+      await ready(observer, a, aId);
+      const observed = await openAppearance(observer);
+      const source = await openAppearance(left);
+      const thinking = source.getByRole('switch', {name:'显示思考过程', exact:true});
+      await thinking.uncheck();
+      await observer.locator('html[data-show-thinking="false"]').waitFor();
+      assert.equal(await observed.getByRole('switch', {name:'显示思考过程', exact:true}).isChecked(), false);
+      const size = source.locator('[data-setting-key="textSize"] button').first();
+      await size.click();
+      await left.getByRole('option', {name:'较大', exact:true}).click();
+      await observer.locator('html[data-text-size="large"]').waitFor();
+      await size.click();
+      await left.getByRole('option', {name:i18n('settings.standard'), exact:true}).click();
+      await observer.locator('html[data-text-size="standard"]').waitFor();
+      await thinking.check();
+      await observer.locator('html[data-show-thinking="true"]').waitFor();
+      await source.getByRole('button', {name:'关闭', exact:true}).click();
+    } finally { await observer.close(); }
+  });
+  await t.test('project resources create and clear an override with the instance value retained', async () => {
+    const dialog = await openWorkspaceSettings(left);
+    await dialog.getByRole('button', {name:'项目工具、扩展与技能', exact:true}).click();
+    const row = dialog.locator('.agent-setting-row').filter({hasText:agentFixtureSkill});
+    const toggle = row.getByRole('switch');
+    assert.equal(await toggle.isChecked(), false);
+    const [changed] = await Promise.all([
+      left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/resources' && res.request().method() === 'POST'),
+      toggle.check(),
+    ]);
+    assert.equal(changed.status(), 200, await changed.text());
+    assert.equal((await changed.json()).skills.find(item => item.name === agentFixtureSkill).preference, true);
+    const [restored] = await Promise.all([
+      left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/resources' && res.request().method() === 'POST'),
+      row.getByRole('button', {name:'恢复继承设置', exact:true}).click(),
+    ]);
+    assert.equal(restored.status(), 200, await restored.text());
+    assert.deepEqual((await restored.json()).skills.filter(item => item.name === agentFixtureSkill)
+      .map(({enabled, preference}) => ({enabled, preference})), [{enabled:false, preference:null}]);
+    await dialog.getByRole('button', {name:'关闭', exact:true}).click();
+  });
+  await t.test('global settings search indexes live controls and focuses desktop and mobile fields', async () => {
+    const memoryRoute = /\/api\/settings\/memory-limit(?:\?|$)/;
+    await left.route(memoryRoute, route => route.fulfill({json:{available:true, limitMiB:256, activeMiB:256, minMiB:128, maxMiB:8192}}));
+    const requests = [];
+    const record = request => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/settings') || path.startsWith('/api/workspace')) requests.push([path, request.method()]);
+    };
+    left.on('request', record);
+    const viewport = left.viewportSize();
+    const dialog = left.getByRole('dialog', {name:i18n('search.label'), exact:true});
+    const box = dialog.getByRole('combobox');
+    const option = label => dialog.getByRole('option').filter({hasText:label});
+    const system = left.getByRole('dialog', {name:i18n('settings.title'), exact:true});
+    const project = left.getByRole('dialog', {name:i18n('workspace.settings'), exact:true});
+    const assertFocused = async (selector) => {
+      await left.waitForFunction(value => !!document.activeElement?.closest(value), selector);
+    };
+    try {
+      await left.keyboard.press('Control+k');
+      await box.fill('/bin/zsh');
+      await option(i18n('settings.shellPath.label')).waitFor();
+      await box.fill('retry.provider.maxRetries');
+      await option(i18n('settings.retry.provider.maxRetries.label')).waitFor();
+      assert.equal(requests.filter(([path]) => path === '/api/settings/advanced').length, 1);
+      assert.equal(requests.filter(([path]) => path === '/api/settings/agent').length, 1);
+      assert.equal(requests.filter(([path]) => path === '/api/workspace/resources').length, 1);
+      await box.press('ArrowDown');
+      await box.press('Enter');
+      await assertFocused('[data-setting-key="retry.provider.maxRetries"] input:focus');
+      await system.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
+
+      await left.setViewportSize({width:390, height:760});
+      await left.locator('#globalSearch').click();
+      await box.fill(i18n('memoryLimit.configured'));
+      await option(i18n('memoryLimit.configured')).click();
+      await assertFocused('.memory-settings-form input:focus');
+      assert.equal(await system.locator('.settings-layout').evaluate(layout => layout.classList.contains('settings-detail')), true);
+      await system.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
+
+      await left.locator('#globalSearch').click();
+      await box.fill('AGENTS.md');
+      await option(i18n('workspace.projectPrompt')).first().click();
+      await assertFocused('.workspace-settings-dialog [data-setting-key="AGENTS.md"]:focus');
+      await project.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
+      assert.deepEqual(requests.filter(([,method]) => method !== 'GET'), []);
+    } finally {
+      left.off('request', record);
+      await left.unroute(memoryRoute);
+      await left.setViewportSize(viewport);
+      if (await dialog.isVisible()) await box.press('Escape');
+      if (await system.isVisible()) await system.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
+      if (await project.isVisible()) await project.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
+    }
+  });
+  await t.test('the workspace picker hides a history row in the current page only', async () => {
+    const name = 'Picker history fixture';
+    const directory = join(a, name);
+    const file = join(directory, 'keep.txt');
+    await mkdir(directory);
+    await writeFile(file, 'Keep');
+    const {other, workspaceId} = await openWorkspace(left, directory);
+    await ready(other, directory, workspaceId);
+    await other.close();
+    await left.bringToFront();
+    const dirsRoute = /\/api\/dirs(?:\?|$)/;
+    const suggestion = 'Unregistered history suggestion';
+    const suggest = async route => {
+      const response = await route.fetch();
+      const result = await response.json();
+      const paths = [suggestion, 'Suggestion two', 'Suggestion three', 'Suggestion four'].map(name => join(a, name));
+      await route.fulfill({response, json:{...result, suggestions:[...(result.suggestions ?? []), ...paths]}});
+    };
+    await left.route(dirsRoute, suggest);
+    await left.reload();
+    await ready(left, a, aId);
+    const preview = await openWorkspacePicker(left);
+    const rows = preview.locator('.workspace-picker-row');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 4);
+    await preview.getByRole('button', {name:/展开全部/}).click();
+    assert.ok(await rows.count() > 4);
+    await preview.getByRole('button', {name:i18n('workspace.collapseHistory'), exact:true}).click();
+    assert.equal(await rows.count(), 4);
+    const filter = picker => picker.getByRole('searchbox', {name:i18n('workspace.searchLabel')});
+    const hide = async (picker, value) => {
+      await filter(picker).fill(value);
+      await picker.locator('.workspace-picker-row').filter({hasText:value}).getByRole('button', {name:i18n('workspace.hide'), exact:true}).click();
+      const confirm = left.getByRole('dialog', {name:i18n('workspace.hide'), exact:true});
+      await confirm.getByRole('button', {name:i18n('workspace.hide'), exact:true}).click();
+      await picker.getByText(i18n('workspace.noMatch'), {exact:true}).waitFor();
+    };
+    await hide(preview, suggestion);
+    await left.unroute(dirsRoute, suggest);
+    const openHistory = async page => {
+      const picker = await openWorkspacePicker(page);
+      await filter(picker).fill(name);
+      return picker;
+    };
+    const removed = [];
+    const record = request => { if (new URL(request.url()).pathname === '/api/dirs/remove') removed.push(request.method()); };
+    left.on('request', record);
+    await hide(preview, name);
+    assert.deepEqual(removed, []);
+    left.off('request', record);
+    assert.equal(await readFile(file, 'utf8'), 'Keep');
+    await preview.getByRole('button', {name:'关闭', exact:true}).click();
+    const again = await openHistory(left);
+    await again.getByText(i18n('workspace.noMatch'), {exact:true}).waitFor();
+    const second = await context.newPage();
+    try {
+      await second.goto(origin + workspaceRequest('/', aId));
+      await ready(second, a, aId);
+      await (await openHistory(second)).getByText(name, {exact:true}).waitFor();
+    } finally { await second.close(); }
+    await left.reload();
+    await ready(left, a, aId);
+    const reloaded = await openHistory(left);
+    await reloaded.getByText(name, {exact:true}).waitFor();
+    await reloaded.getByRole('button', {name:'关闭', exact:true}).click();
+  });
+  await t.test('a new phone conversation can save its assistant identity and download its transcript', async () => {
+    const phone = await context.newPage();
+    try {
+      await phone.setViewportSize({width:360, height:760});
+      await phone.goto(origin + workspaceRequest('/', aId));
+      const previous = await ready(phone, a, aId);
+      await phone.locator('#nav').click();
+      await phone.locator('#newChat').click();
+      await phone.waitForFunction(id => window.chatSessionId && window.chatSessionId !== id, previous);
+      const id = await ready(phone, a, aId);
+      const row = phone.locator('.session-row').filter({has:phone.locator(`.sess[data-session-id="${id}"]`)});
+      const openActions = async () => {
+        if (!await row.locator('.session-more').isVisible()) await phone.locator('#nav').click();
+        await row.locator('.session-more').click();
+      };
+      await openActions();
+      await row.getByRole('button', {name:'会话设置', exact:true}).click();
+      const settings = phone.getByRole('dialog', {name:'会话设置'});
+      await settings.getByRole('textbox', {name:'助手名称'}).fill('Phone assistant');
+      const warnsOnUnload = () => phone.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true})));
+      assert.equal(await warnsOnUnload(), true);
+      await settings.getByRole('checkbox', {name:'write', exact:true}).uncheck();
+      assert.equal(await settings.locator('select[aria-label="工具"]').evaluate(select => select.value), 'custom');
+      await settings.locator('input[type=file]').setInputFiles({name:'avatar.png', mimeType:'image/png', buffer:Buffer.from(testImage(8), 'base64')});
+      await settings.getByRole('button', {name:'保存', exact:true}).click();
+      await settings.waitFor({state:'hidden'});
+      assert.equal(await warnsOnUnload(), false);
+      if (await phone.locator('#sideToggle').isVisible()) await phone.locator('#sideToggle').click();
+      await input(phone).fill('Phone export fixture');
+      await send(phone, 'Phone export fixture', aId, id);
+      await phone.locator('.assistant .speaker-name').getByText('Phone assistant').waitFor();
+      assert.ok(await phone.locator('.assistant .who.avatar-ready > img').isVisible());
+      const metadata = phone.locator('.msg.assistant').last().getByRole('button', {name:i18n('chat.messageTime'), exact:true});
+      await metadata.click();
+      await phone.getByRole('region', {name:i18n('chat.messageTime'), exact:true}).waitFor();
+      assert.equal(await metadata.getAttribute('aria-expanded'), 'true');
+      await phone.locator('#total').click();
+      await phone.getByRole('region', {name:i18n('usage.title'), exact:true}).waitFor();
+      assert.equal(await metadata.getAttribute('aria-expanded'), 'false');
+      await phone.keyboard.press('Escape');
+      await row.locator('.session-md-action').waitFor({state:'attached'});
+      await openActions();
+      const [download] = await Promise.all([
+        phone.waitForEvent('download'),
+        row.getByRole('button', {name:/下载 Markdown/}).click(),
+      ]);
+      assert.equal(download.suggestedFilename(), 'Phone export fixture.md');
+    } finally { await phone.close(); }
+  });
   await t.test('refresh reveals the shell together after the sidebar finishes', async () => {
     const dirsUrl = /\/api\/dirs(?:\?|$)/;
     let releaseDirs;
@@ -813,7 +1337,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     await tab.close();
 
     const historyPicker = await openWorkspacePicker(left);
-    const historyRow = historyPicker.locator('.workspace-picker-open').filter({has:left.getByText(b.split(/[\\/]/).at(-1), {exact:true})});
+    const historyName = b.split(/[\\/]/).at(-1);
+    await historyPicker.getByRole('searchbox', {name:i18n('workspace.searchLabel')}).fill(historyName);
+    const historyRow = historyPicker.locator('.workspace-picker-open').filter({has:left.getByText(historyName, {exact:true})});
     await left.evaluate(() => { window.blockWorkspacePopup = true; });
     await historyRow.click();
     await notice.getByText(i18n('workspace.popupRetryHistory'), {exact:true}).waitFor();
@@ -953,23 +1479,27 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     const picker = await openWorkspacePicker(left);
     const name = b.split(/[\\/]/).at(-1);
     const pages = context.pages().length;
+    await picker.getByRole('searchbox', {name:i18n('workspace.searchLabel')}).fill(name);
     await picker.locator('.workspace-picker-open').filter({has:left.getByText(name, {exact:true})}).click({timeout:5000});
     await left.locator('.toast-host .toast[data-level="error"]').getByText(i18n('workspace.missingPath', {path:b}), {exact:true}).waitFor();
     assert.equal(context.pages().length, pages);
     await picker.getByRole('button', {name:'关闭', exact:true}).click();
   });
 
-  await t.test('settings logout confirms and preserves the workspace link on sign-in', async () => {
+  await t.test('sidebar and settings logout confirm and preserve the workspace link on sign-in', async () => {
     const link = new URLSearchParams({workspace:aId, session:leftId});
     await left.goto(`${origin}/?${link}`);
     assert.equal(await ready(left, a, aId), leftId);
+    const confirm = left.getByRole('dialog', {name:'退出站点？', exact:true});
+    await left.locator('.sidebar-account').getByRole('button', {name:'退出站点', exact:true}).click();
+    await confirm.getByRole('button', {name:'取消', exact:true}).click();
+    assert.equal((await context.request.get(origin + '/api/site/access')).status(), 204);
     await left.locator('.sidebar-account').getByRole('button', {name:'系统设置', exact:true}).click();
     const settings = left.getByRole('dialog', {name:'系统设置', exact:true});
     await settings.getByRole('button', {name:'站点安全', exact:true}).click();
     await settings.getByRole('button', {name:'更改站点密码', exact:true}).waitFor();
     const logout = settings.getByRole('button', {name:'退出站点', exact:true});
 
-    const confirm = left.getByRole('dialog', {name:'退出站点？', exact:true});
     await logout.click();
     await confirm.getByRole('heading', {name:'退出站点？', exact:true}).waitFor();
     assert.equal(await confirm.locator('.modal-content').count(), 0);
@@ -1090,7 +1620,8 @@ for (const skip of [false, true]) {
       assert.equal((await request(workspaceRequest('/?session=search-a', join(dir, 'workspace')))).headers.get('location'), '/setup.html');
     }
     assert.match(await (await request('/setup.html')).text(), /site-install/);
-    for (const path of ['/api/state', '/api/settings', '/api/settings/agent', '/api/sessions', '/api/session/archive-batch',
+    for (const path of ['/api/state', '/api/settings', '/api/settings/agent', '/api/settings/advanced',
+      '/api/settings/system-prompt', '/api/settings/memory-limit', '/api/sessions', '/api/session/archive-batch',
       '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
       assert.equal((await fetch(backend + path)).status, 401);
@@ -1132,6 +1663,47 @@ for (const skip of [false, true]) {
       detectInputDevice:true, showThinking:true, toolPanelDefault:'collapsed', readParentAgents:true,
       defaultThinkingLevel:null, imageAutoResize:true,
     });
+    await t.test('advanced settings, system prompt and workspace history use authenticated settings routes', async () => {
+      const advanced = '/api/settings/advanced';
+      const snapshot = await (await request(advanced)).json();
+      const key = 'retry.provider.maxRetries';
+      const data = {patch:{[key]:1}, base:{[key]:snapshot.values[key]}};
+      assert.equal((await request(advanced, {data, csrf:false})).status, 403);
+      const saved = await request(advanced, {data});
+      assert.equal(saved.status, 200);
+      assert.equal((await saved.json()).values[key], 1);
+      assert.equal((await request(advanced, {data})).status, 409);
+      const reset = await (await request(advanced)).json();
+      const base = Object.fromEntries(reset.resetGroups.network.map(field => [field, reset.resetValues[field]]));
+      assert.equal((await request(advanced, {data:{reset:'network', base}})).status, 200);
+
+      const route = '/api/settings/system-prompt';
+      const {revision} = await (await request(route)).json();
+      const created = await request(route, {data:{action:'save', revision, content:'Fixture prompt'}});
+      assert.equal(created.status, 200);
+      assert.equal(await readFile(join(agent, 'SYSTEM.md'), 'utf8'), 'Fixture prompt');
+      assert.equal((await request(route, {data:{action:'reset', revision}})).status, 409);
+      const resetPrompt = await request(route, {data:{action:'reset', revision:(await created.json()).revision}});
+      assert.equal(resetPrompt.status, 200);
+      assert.equal((await resetPrompt.json()).exists, false);
+      assert.deepEqual(await (await request('/api/settings/memory-limit')).json(), {available:false});
+
+      const history = join(dir, 'forgotten-history');
+      await mkdir(history);
+      const notes = join(history, 'keep.txt');
+      await writeFile(notes, 'Keep workspace files');
+      const {workspaceId} = await (await request('/api/dirs/add', {data:{dir:history}})).json();
+      const before = await (await request('/api/dirs')).json();
+      assert.ok(before.dirs.some(row => row.id === workspaceId));
+      const remove = '/api/dirs/remove';
+      assert.equal((await request(workspaceRequest(remove, workspaceId), {data:{workspaceId}})).status, 409);
+      assert.equal((await request(remove, {data:{workspaceId:before.defaultWorkspaceId}})).status, 409);
+      assert.equal((await request(remove, {data:{workspaceId}})).status, 200);
+      assert.ok(!(await (await request('/api/dirs')).json()).dirs.some(row => row.id === workspaceId));
+      assert.equal(await readFile(notes, 'utf8'), 'Keep workspace files');
+      assert.equal((await (await request('/api/dirs/add', {data:{dir:history}})).json()).workspaceId, workspaceId);
+      assert.equal((await request(remove, {data:{workspaceId}})).status, 200);
+    });
     const updateResponse = await request('/api/updates');
     assert.equal(updateResponse.status, 200);
     const update = await updateResponse.json();
@@ -1139,7 +1711,7 @@ for (const skip of [false, true]) {
     assert.equal(update.canInstall, false);
     assert.equal((await request('/api/updates', {data:{version:'99.0.0'}, csrf:false})).status, 403);
     assert.equal((await request('/api/updates/check', {data:{}})).status, 405);
-    for (const retired of ['/api/prompt-settings', '/api/tree', '/api/pi-resources',
+    for (const retired of ['/api/prompt-settings', '/api/pi-resources',
       '/api/memory-limit', '/api/chat-management', '/api/settings/models', '/api/client-diagnostics']) {
       assert.equal((await request(retired)).status, 404, retired);
     }
@@ -1163,7 +1735,7 @@ for (const skip of [false, true]) {
     const cross = await request('/api/settings', { headers: { 'sec-fetch-site': 'same-site', origin: 'http://other.local' } });
     assert.equal(cross.status, 403);
     assert.equal(cross.headers.get('access-control-allow-origin'), null);
-    let workspaces;
+    let workspaces, sessionManagementDraft;
     if (!skip) {
       await t.test('custom providers update live model catalogs and send a local request', {timeout:20000},
         () => checkCustomProviderRoutes(request, {modelsPath, agent, provider, waitForModel}));
@@ -1176,6 +1748,8 @@ for (const skip of [false, true]) {
         () => checkAgentSettingsRoutes(request, {dir, agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
       await t.test('project prompts are bound to the active workspace and update the next request', {timeout:20000},
         t => checkProjectPromptRoutes(t, request, {dir, aId:workspaces.aId, waitForModel}));
+      await t.test('session settings, native compression admission and archived exports use the requested session', {timeout:25000},
+        async t => { sessionManagementDraft = await checkSessionManagementRoutes(t, request, {dir, ...workspaces, waitForModel}); });
       const fresh = join(dir, '新工作区 B + &');
       await mkdir(fresh);
       const chromium = workspaceChromium();
@@ -1183,6 +1757,8 @@ for (const skip of [false, true]) {
         t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh, provider));
       await t.test('system defaults affect new thinking levels and Pi applies scoped image resize', {timeout:20000},
         t => checkConversationPreferences(t, request, {agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
+      await t.test('tree regeneration also works without an earlier receipt and is visible in both bound panels', {timeout:20000},
+        () => checkTreeRoutes(request, {...workspaces, waitForModel}));
     }
     await other('/api/me');
     const proxied = await other('/api/login', { data: { password }, headers: { 'x-forwarded-proto': 'https' } });
@@ -1208,6 +1784,13 @@ for (const skip of [false, true]) {
     assert.deepEqual(await (await afterRestart('/api/account')).json(), profile);
     if (workspaces) {
       const {aId,bId,sessionId,emptySessionId} = workspaces;
+      if (sessionManagementDraft) {
+        const {sessionId, values} = sessionManagementDraft;
+        const headers = {'x-chat-panel':'managed-session-restore','x-session-id':sessionId};
+        const response = await afterRestart(workspaceRequest(`/api/session-settings?sessionId=${sessionId}`, aId), {headers});
+        assert.equal(response.status, 200);
+        assert.deepEqual((await response.json()).values, values);
+      }
       const registry = JSON.parse(await readFile(join(dir, 'config', 'directories.json'), 'utf8'));
       assert.equal(registry.ids[join(dir, 'workspace')], aId);
       assert.equal(registry.ids[join(dir, '工作区 B + &')], bId);

@@ -6,13 +6,14 @@ import { fileURLToPath } from 'node:url';
 
 import { t } from './core/i18n.mjs';
 import { sendJson } from './core/http-response.mjs';
-import { acquireInstanceLock, assertInstanceSchema, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, verifyInstanceSchema } from './core/instance-config.mjs';
+import { acquireInstanceLock, assertInstanceSchema, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, rootServiceId, verifyInstanceSchema } from './core/instance-config.mjs';
 import { sameFilesystemPath } from './core/instance-paths.mjs';
 import { createLogger, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createPiResources } from './features/workspace/pi-resources.mjs';
-import { createPromptSettings } from './features/settings/prompt-settings.mjs';
+import { createPromptSettings, createSystemPromptSettings } from './features/settings/prompt-settings.mjs';
+import { createMemoryLimit, readActiveMemoryLimit } from './features/settings/memory-limit.mjs';
 import { createAgentSessionService } from './core/agent-session-service.mjs';
 import { readJson } from './core/request-json.mjs';
 import { createRuntimeRegistry } from './core/runtime-registry.mjs';
@@ -107,6 +108,16 @@ const workspaces = createWorkspaceService({
   defaultWorkspace: paths.workspaceDir,
   getPanelCwd: panel => sessionRegistry.application.readPanelContext(panel).cwd,
   onDirectoriesChanged: () => sessionIndex.remapWorkspaces(),
+  beforeRemove(cwd) {
+    agentSessions.resources.assertAvailable(cwd);
+    if (sessionRegistry.hasBusySessions(cwd) || sessionRegistry.hasActiveRequests(cwd)) {
+      throw Object.assign(new Error(t('settings.error.busy')), {status:409});
+    }
+  },
+  onRemoved(cwd) {
+    try { agentSessions.reloadResources(cwd); }
+    catch (error) { health.recordTransient('piResources', error); }
+  },
   readJson,
   json,
 });
@@ -131,6 +142,21 @@ const draftStore = createSessionDrafts({
 const settingsManager = createSettingsManager({
   piFile: paths.settingsFile,
   localFile: paths.localSettingsFile,
+  queueFile: path.join(paths.configDir, 'queued-pi-settings.json'),
+  canApply: () => {
+    if (sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests()) return false;
+    try { agentSessions.resources.assertAvailable(undefined); }
+    catch (error) { if (error.status === 409) return false; throw error; }
+    return true;
+  },
+  onApplied: keys => {
+    if (keys.some(key => !['defaultProvider', 'defaultModel', 'defaultThinkingLevel'].includes(key))) {
+      agentSessions.reloadResources();
+    } else {
+      broadcast({kind:'view-settings'});
+    }
+  },
+  onPending: pending => broadcast({kind:'pending-settings', pending}),
   pi,
 });
 
@@ -139,6 +165,11 @@ const agentSessions = createAgentSessionService({
   getRegistry:() => sessionRegistry,
   getModelRuntime:() => providerAuth.sessionRuntime(),
 });
+
+function applyPendingSettings() {
+  try { settingsManager.applyPending(); }
+  catch (error) { health.recordTransient('settings', error); }
+}
 
 const providerAuth = createProviderAuthService({
   agentDir: paths.agentDir,
@@ -215,7 +246,10 @@ const serveStatic = createStaticFileHandler({
 
 const independentRequest = await createIndependentRequestHandler({
   configDirectory: paths.configDir,
+  onAppearanceChanged: () => broadcast({kind:'appearance'}),
   voiceCacheDir: paths.voiceCacheDir,
+  memoryLimit:createMemoryLimit(instanceConfig.rootDir,
+    readActiveMemoryLimit('piweb-' + rootServiceId(instanceConfig.rootDir) + '.service')),
   readJson,
   json,
   health,
@@ -245,16 +279,18 @@ const globalRequest = createGlobalRequestHandler({
   readJson,
   piResources:agentSessions.resources,
   projectPrompts:createPromptSettings({context:agentSessions.projectContext, agentDir:paths.agentDir}),
+  systemPrompts:createSystemPromptSettings(paths.agentDir),
   projectPreferences:agentSessions.projectPreferences,
   workspaces,
   providerAuth,
   sessionApi,
   settings:settingsManager,
+  onViewChanged: () => broadcast({kind:'view-settings'}),
+  settingsLayers:cwd => pi.settingsLayers(cwd, paths.agentDir, agentSessions.resources.trust(cwd).trusted),
   effectiveImageAutoResize:cwd => {
     const trusted = pi.projectTrust(cwd, paths.agentDir, agentSessions.resources.policy(cwd).trust);
     return pi.imageAutoResize(cwd, paths.agentDir, trusted);
   },
-  reloadImagePreferences:() => agentSessions.reloadResources(),
   panelOf,
 });
 
@@ -293,6 +329,7 @@ async function bootstrap() {
   const dispatch = createRequestDispatcher({
     independentRequest, globalRequest, updateRequest, beginWork: updates?.beginWork, site, serveStatic, cookies, serverLog, health, json,
     paths, runtimeRegistry, startedAt, sessionApi, sessionService, providerAuth,
+    assertResourcesAvailable:agentSessions.resources.assertAvailable, applyPendingSettings,
   });
 
   const server = http.createServer((req, res) => {
@@ -329,7 +366,12 @@ async function bootstrap() {
     void cleanUploads();
     uploadSweep = setInterval(cleanUploads, 60 * 60_000);
     uploadSweep.unref();
-    resourceSweep = setInterval(sessionRegistry.stopIdleResources, 500);
+    const sweepResources = () => {
+      applyPendingSettings();
+      sessionRegistry.stopIdleResources();
+    };
+    sweepResources();
+    resourceSweep = setInterval(sweepResources, 500);
     resourceSweep.unref();
     console.log(`[PiWeb] http://${HOST}:${listeningPort} (v${APP_VERSION}, root: ${instanceConfig.rootDir})`);
   });

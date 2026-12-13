@@ -36,7 +36,12 @@ function create() {
     queue = write.catch(() => values);
     return write;
   }
-  return Object.freeze({ready:() => queue, save});
+  function refresh() {
+    const read = queue.then(() => sync({cache:'no-store'}));
+    queue = read.catch(() => values);
+    return read;
+  }
+  return Object.freeze({ready:() => queue, save, refresh});
 }
 
 export const PiAppearance = {create};

@@ -45,6 +45,31 @@ test('expandWorkspacePath expands leading tilde to home directory', () => {
   assert.equal(expandWorkspacePath('~/demo'), path.resolve(path.join(os.homedir(), 'demo')));
 });
 
+test('removing workspace history protects the selected and default directories and preserves files', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-forget-workspace-')));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const workspace = path.join(root, 'workspace');
+  fs.mkdirSync(workspace);
+  const notes = path.join(workspace, 'notes.txt');
+  fs.writeFileSync(notes, 'keep');
+  let panelCwd = workspace;
+  const start = () => createWorkspaceService({dirsFile:path.join(root, 'directories.json'), defaultWorkspace:root,
+    getPanelCwd:() => panelCwd, readJson:async value => value, json:(_res, value) => value});
+  const workspaces = start();
+  const id = workspaces.registerDirectory(workspace);
+  await workspaces.renameDir({workspaceId:id, name:'Kept label'}, {});
+  await assert.rejects(workspaces.removeDir({workspaceId:id}, {}), {status:409});
+  panelCwd = root;
+  await assert.rejects(workspaces.removeDir({workspaceId:workspaces.workspaceIdFor(root)}, {}), {status:409});
+  assert.deepEqual(await workspaces.removeDir({workspaceId:id}, {}), {ok:true});
+  assert.equal(fs.readFileSync(notes, 'utf8'), 'keep');
+  const restarted = start();
+  assert.equal(restarted.directoryForId(id), undefined);
+  assert.deepEqual(restarted.dirs(), [root]);
+  assert.equal(restarted.registerDirectory(workspace), id);
+  assert.equal(restarted.labels()[workspace], 'Kept label');
+});
+
 test('workspaces register one real directory and use one ID across restarts', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-workspace-')));
   const project = path.join(root, 'Project');

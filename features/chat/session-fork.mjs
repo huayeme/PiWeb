@@ -90,6 +90,7 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
         if (sessionId !== source.getSessionId() && target) branch = branchOwnership(manager.getSessionFile?.(), directory, previousNames, file);
       }
       if (sessionId === source.getSessionId()) fail('error.sessionInvalid', 409);
+      record.session.inheritPreferences?.(manager);
       releaseReservation = host.reserve(sessionId);
       const selected = await host.publishBranch(manager, cwd, releaseReservation, agent => {
         check();

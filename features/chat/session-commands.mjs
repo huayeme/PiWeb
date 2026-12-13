@@ -1,7 +1,7 @@
 import { t } from '../../core/i18n.mjs';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
-const hints = new Map([['model', '<provider/model>'], ['thinking', '<level>']]);
+const hints = new Map([['model', '<provider/model>'], ['thinking', '<level>'], ['compact', '[instructions]'], ['export', '[html|jsonl]']]);
 
 export function createSessionCommands({fallbackCwd}) {
   const builtin = PiChatRules.webCommands.map(name => ({

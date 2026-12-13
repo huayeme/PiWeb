@@ -1,5 +1,6 @@
 import { closeSelect } from '../core/select.js';
 import { t } from '../../shared/i18n.js';
+import { focusSettingsTarget, settingsTargets } from './settings-search.js';
 
 export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, canLeaveCategory = undefined, fallback }) {
   const { button, sheet } = ui.components;
@@ -70,7 +71,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     }).finally(() => { leaving = false; });
   }
 
-  function select(id, focus) {
+  function select(id, focus, target) {
     const next = entries.find(entry => entry.id === id);
     if (!next) return;
     const move = () => {
@@ -79,6 +80,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
       syncLayout();
       body.scrollTop = 0;
       if (focus) heading.focus({ preventScroll: true });
+      if (target) focusSettingsTarget(next.page, target, heading);
     };
     if (next === selected) move();
     else navigate(move);
@@ -107,9 +109,9 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     else if (sidebar.hidden && sidebar.contains(active)) heading.focus({ preventScroll: true });
   }
 
-  function open(category = undefined) {
+  function open(category = undefined, target = undefined) {
     if (dismiss) {
-      select(category, true);
+      select(category, true, target);
       return;
     }
     if (category) select(category, false);
@@ -117,19 +119,35 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     dismiss = view.open({ focus: heading, fallback });
     compact.addEventListener('change', syncViewport);
     onCategoryChange(body.hidden ? null : selected.id);
+    if (target) focusSettingsTarget(selected.page, target, heading);
   }
 
   function close() {
-    if (!dismiss) return false;
-    compact.removeEventListener('change', syncViewport);
-    dismiss(true);
-    dismiss = null;
-    onCategoryChange(null);
+    if (dismiss) {
+      compact.removeEventListener('change', syncViewport);
+      dismiss(true);
+      dismiss = null;
+      onCategoryChange(null);
+    } else if (view.back.isConnected) view.back.remove();
+    else return false;
     dialog.dispatchEvent(new Event('close'));
     return true;
   }
 
   Object.defineProperty(dialog, 'open', { get: () => !!dismiss });
   dialog.close = close;
-  return { dialog, closeButton: head.querySelector('.x'), open, close };
+  function searchEntries(openTarget = open) {
+    return entries.flatMap(({id, name, page}) => [
+      {title:name, detail:title, aliases:'', section:true, open:() => openTarget(id)},
+      ...settingsTargets(page).map(({id:target, title:label, group, aliases, key, section}) => ({
+        title:label, detail:[title, name, group].filter((value, index, all) => value && all.indexOf(value) === index).join(' · '),
+        aliases, key, section, open:() => openTarget(id, target),
+      })),
+    ]);
+  }
+  function prepare() {
+    view.back.hidden = true;
+    document.body.append(view.back);
+  }
+  return { dialog, closeButton: head.querySelector('.x'), open, close, prepare, searchEntries };
 }

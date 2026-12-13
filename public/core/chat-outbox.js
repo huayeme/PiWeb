@@ -12,6 +12,8 @@ import { apiAcknowledged, apiNetworkError, expectApiJson, readApiJson } from './
  * @property {boolean} [extension]
  * @property {boolean} [steer]
  * @property {string} [runId]
+ * @property {string} [branchLeafId]
+ * @property {string} [serverEpoch]
  * @property {string} [error]
  * @property {number} [missingImages]
  * @property {HTMLElement} [el]
@@ -132,7 +134,8 @@ export const PiChatOutbox = {
       const headers = {'content-type':'application/json', 'x-session-id':sessionId};
       const body = item.steer
         ? {message:item.text, steer:true, runId:item.runId, sessionId, requestId:id}
-        : {message:item.text, images:item.images, extension:item.extension, sessionId, requestId:id};
+        : {message:item.text, images:item.images, extension:item.extension, sessionId, requestId:id,
+          ...(item.branchLeafId ? {branchLeafId:item.branchLeafId, serverEpoch:item.serverEpoch} : {})};
       try {
         const response = await request('/api/prompt', {
           method:'POST', headers, signal:timeout(), body:JSON.stringify(body),

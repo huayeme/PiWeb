@@ -1,4 +1,4 @@
-import { expectApiJson } from '../core/api-json.js';
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 
 const kinds = ['tools', 'extensions', 'skills'];
@@ -6,20 +6,23 @@ const toolDescriptions = new Map([
   ['read', 'agentSettings.read'], ['bash', 'agentSettings.bash'], ['edit', 'agentSettings.edit'],
   ['write', 'agentSettings.write'], ['powershell', 'agentSettings.powershell'],
   ['grep', 'agentSettings.grep'], ['find', 'agentSettings.find'], ['ls', 'agentSettings.ls'],
+  ['codemode', 'agentSettings.codemode'],
 ]);
 const validSettings = data => kinds.every(kind => Array.isArray(data[kind]) && data[kind].every(item =>
   typeof item?.name === 'string' && typeof item.enabled === 'boolean' &&
   (kind === 'tools' || (typeof item.path === 'string' && ['project', 'user'].includes(item.scope) &&
     (item.loaded === null || typeof item.loaded === 'boolean')))));
 
-export function createAgentSettings({ ui, request, currentWorkspaceId, status }) {
-  const { button, field, group, section } = ui.components;
+export function createAgentSettings({ ui, request, currentWorkspaceId, status, openPackageSources = () => {},
+  owner = 'global' }) {
+  const { button, field, group, section, toolbar, input:makeInput } = ui.components;
   const { element } = ui;
-  const lists = kinds.map(kind => {
+  const project = owner === 'project';
+  const lists = (project ? kinds.slice(1) : kinds).map(kind => {
     const block = section(t('agentSettings.' + kind));
     const rows = group();
     if (kind !== 'skills') block.append(element('p', 'set-note agent-settings-note',
-      t(kind === 'tools' ? 'agentSettings.toolsNote' : 'agentSettings.resourcesNote')));
+      t(kind === 'tools' ? 'agentSettings.toolsNote' : project ? 'resources.projectNote' : 'resources.globalNote')));
     block.append(rows);
     return { kind, block, rows };
   });
@@ -27,9 +30,60 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
   const message = element('p');
   const retry = button(t('common.retry'), { onClick: () => void refresh() });
   feedback.append(message, retry);
+  const controls = section(t('resources.inventory'));
+  const scan = button(t('resources.scan'), {onClick:async () => {
+    if (await canClose()) void refresh();
+  }});
+  const reload = button(t(project ? 'resources.reloadProject' : 'resources.reloadGlobal'), {onClick:() => void reloadResources()});
+  const loaded = element('p', 'set-note');
+  const pending = element('p', 'set-note');
+  pending.setAttribute('role', 'status');
+  controls.append(toolbar(scan, reload), loaded, pending);
+  const details = section(t('resources.effective'));
+  const detailRows = group();
+  details.append(detailRows);
+  const diagnostics = section(t('resources.diagnostics'));
+  const diagnosticRows = group();
+  diagnostics.append(diagnosticRows);
+  const packages = section(t('resources.packages'));
+  const packageRows = group();
+  const backupInfo = element('p', 'set-note');
+  backupInfo.setAttribute('role', 'status');
+  backupInfo.hidden = true;
+  if (!project) packages.append(button(t('resources.packageSources'), {onClick:openPackageSources}));
+  packages.append(packageRows, backupInfo);
 
-  let visible = false, scope = null, reader = null, writing = false, refreshAfterWrite = false;
+  const nativeTools = section(t('resources.nativeTools'));
+  const rawTools = makeInput({label:t('resources.nativeTools'), multiline:true});
+  rawTools.rows = 5;
+  rawTools.spellcheck = false;
+  rawTools.placeholder = t('resources.inherit');
+  const applyTools = button(t('common.save'), {onClick:() => void writeToolEntries(false)});
+  const resetTools = button(t('resources.restoreInheritance'), {onClick:() => void writeToolEntries(true)});
+  nativeTools.append(element('p', 'set-note', t('resources.nativeToolsNote')),
+    group(field(t('resources.nativeTools'), {control:rawTools}).item), toolbar(resetTools, applyTools));
+  let toolBase = null, toolText = '';
+  const dirty = () => !project && rawTools.value !== toolText;
+  async function canClose() {
+    if (writing) return false;
+    if (!dirty()) return true;
+    if (!await ui.confirmText(t('settings.advanced.discard'), {
+      title:t('custom.discardTitle'), okText:t('prompt.discard'), danger:true,
+    })) return false;
+    rawTools.value = toolText;
+    syncTools();
+    return true;
+  }
+  function syncTools() {
+    rawTools.disabled = writing;
+    applyTools.disabled = writing || rawTools.value === toolText;
+    resetTools.disabled = writing || toolBase === null;
+  }
+  rawTools.oninput = syncTools;
+
+  let visible = false, scope = null, reader = null, writing = false, refreshAfterWrite = false, indexed;
   const switches = new Map();
+  const removals = new Set();
   const isCurrent = target => target === scope && target.workspaceId === currentWorkspaceId();
 
   function showFeedback(text = '', error = false) {
@@ -44,6 +98,14 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
     reader?.abort();
     reader = null;
     switches.clear();
+    removals.clear();
+    packages.hidden = backupInfo.hidden = details.hidden = diagnostics.hidden = nativeTools.hidden = true;
+    loaded.textContent = pending.textContent = '';
+    toolBase = null;
+    toolText = rawTools.value = '';
+    reload.disabled = true;
+    backupInfo.replaceChildren();
+    packageRows.replaceChildren();
     for (const { block, rows } of lists) {
       block.hidden = true;
       rows.replaceChildren();
@@ -53,19 +115,23 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
   function setVisible(value) {
     if (value === visible) return;
     visible = value;
-    if (visible) void refresh();
-    else {
-      scope = null;
-      clear();
+    if (visible) {
+      if (indexed?.workspaceId !== currentWorkspaceId()) void refresh();
+    } else {
+      indexed = undefined;
+      reader?.abort();
+      reader = null;
     }
   }
 
   function route(target) {
-    return '/api/settings/agent?' + new URLSearchParams({ workspace: target.workspaceId });
+    const params = new URLSearchParams({workspace:target.workspaceId});
+    if (!project) params.set('owner', 'global');
+    return (project ? '/api/workspace/resources?' : '/api/settings/agent?') + params;
   }
 
-  async function refresh() {
-    if (!visible) return;
+  async function refresh(indexOnly = false) {
+    if (!visible && !indexOnly) { indexed = undefined; return; }
     const workspaceId = currentWorkspaceId();
     if (workspaceId !== scope?.workspaceId) {
       clear();
@@ -92,6 +158,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
       if (reader !== controller || !isCurrent(target)) return;
       const focusKey = [...switches].find(([, input]) => input === document.activeElement)?.[0];
       render(data);
+      indexed = target;
       const focus = switches.get(focusKey) ??
         (retrying && document.activeElement === document.body ? switches.values().next().value : null);
       focus?.focus({ preventScroll: true });
@@ -104,15 +171,113 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
     }
   }
 
+  let indexing;
+  function index() {
+    if (indexed?.workspaceId === currentWorkspaceId()) return Promise.resolve();
+    indexing ??= refresh(true).finally(() => { indexing = undefined; });
+    return indexing;
+  }
+
   function render(data) {
     switches.clear();
+    removals.clear();
     for (const { kind, block, rows } of lists) {
       rows.replaceChildren(...data[kind].map(item => renderRow(kind, item)));
       if (!data[kind].length) rows.append(element('div', 'ui-empty',
         t(kind === 'tools' ? 'agentSettings.noTools' : kind === 'extensions' ? 'agentSettings.noExtensions' : 'agentSettings.noSkills')));
       block.hidden = false;
     }
+    packageRows.replaceChildren();
+    for (const entry of data.packages ?? []) {
+      const remove = button(t(entry.uninstall ? 'resources.uninstallPackage' : 'resources.removeSource'), {disabled:entry.removable === false});
+      const owner = t(entry.scope === 'project' ? 'agentSettings.project' : 'agentSettings.user');
+      remove.onclick = () => void removeItem(remove, {
+        action:'remove-package', scope:entry.scope, source:entry.source, uninstall:entry.uninstall,
+      }, t(entry.uninstall ? 'resources.uninstallPackageConfirm' : 'resources.removeSourceConfirm', {source:entry.source, owner}));
+      if (!remove.disabled) removals.add(remove);
+      packageRows.append(field(entry.source, {control:remove, description:owner}).item);
+    }
+    diagnosticRows.replaceChildren();
+    for (const issue of data.issues ?? []) {
+      diagnosticRows.append(field(issue.path ?? issue.source ?? t('resources.diagnostics'), {
+        description:t(issue.type === 'error' ? 'resources.diagnosticError' : 'resources.diagnosticWarning', {message:issue.message}),
+      }).item);
+    }
+    diagnostics.hidden = !diagnosticRows.children.length;
+    detailRows.replaceChildren();
+    if (data.prompts) {
+      detailRows.append(
+        field(t('resources.systemSource'), {description:data.prompts.system ?? t('resources.unset')}).item,
+        field(t('resources.appendSource'), {description:data.prompts.append ?? t('resources.unset')}).item,
+      );
+    }
+    for (const item of data.effective ?? []) {
+      const key = 'settings.' + item.key + '.label';
+      const title = t(key);
+      const value = item.value === null ? t('resources.unset') : typeof item.value === 'string' ? item.value : JSON.stringify(item.value);
+      detailRows.append(field(title === key ? item.key : title, {
+        description:t('resources.source.' + item.source), control:element('code', 'resource-value', value),
+      }).item);
+    }
+    details.hidden = !detailRows.children.length;
+    loaded.textContent = data.lastLoadedAt ? t(project ? 'resources.lastLoaded' : 'resources.lastLoadedWorkspace',
+      {time:new Date(data.lastLoadedAt).toLocaleString()})
+      : t('resources.notLoaded');
+    reload.disabled = project && !data.trusted;
+    showPending(data.pending);
+    if (!project && rawTools.value === toolText) {
+      toolBase = data.toolEntries ?? null;
+      const value = Array.isArray(toolBase) ? toolBase.join('\n') : toolBase === null ? '' : JSON.stringify(toolBase);
+      toolText = rawTools.value = value;
+    }
+    nativeTools.hidden = project;
+    syncTools();
+    packages.hidden = false;
     showFeedback();
+  }
+
+  function showPending(state) {
+    const affected = state?.keys?.includes('defaultTools');
+    pending.textContent = !affected ? '' : state.conflicts.includes('defaultTools') ? t('settings.pendingConflict', {keys:'defaultTools'})
+      : t(state.failed ? 'settings.pendingFailed' : 'settings.pending');
+  }
+
+  async function reloadResources() {
+    if (writing || !scope || !isCurrent(scope) || reload.disabled) return;
+    const target = scope;
+    reload.disabled = true;
+    try {
+      const response = await request(route(target), {method:'POST', headers:{'content-type':'application/json'},
+        body:JSON.stringify({action:'reload'})});
+      const data = await expectApiJson(response, {validate:validSettings});
+      if (isCurrent(target)) {
+        render(data);
+        showFeedback(t('resources.reloadQueued'));
+      }
+    } catch (error) { if (isCurrent(target)) showFeedback(error.message, true); }
+    finally { if (isCurrent(target)) reload.disabled = false; }
+  }
+
+  async function writeToolEntries(reset) {
+    if (writing || !scope || !isCurrent(scope)) return;
+    const target = scope;
+    writing = true;
+    syncTools();
+    try {
+      const value = reset ? null : rawTools.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      const response = await request(route(target), {method:'POST', headers:{'content-type':'application/json'},
+        body:JSON.stringify({action:'tool-entries', value, base:toolBase})});
+      const data = await expectApiJson(response, {validate:validSettings});
+      if (isCurrent(target)) {
+        rawTools.value = toolText;
+        render(data);
+      }
+    } catch (error) { if (isCurrent(target)) showFeedback(error.message, true); }
+    finally {
+      writing = false;
+      if (isCurrent(target)) syncTools();
+      if (refreshAfterWrite) { refreshAfterWrite = false; void refresh(); }
+    }
   }
 
   function renderRow(kind, entry) {
@@ -123,9 +288,10 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
       : t(entry.scope === 'project' ? 'agentSettings.project' : 'agentSettings.user');
     const { input, control } = ui.components.switch(tool ? entry.name : `${entry.name} · ${source}`);
     const description = tool ? (toolDescriptions.has(entry.name) ? t(toolDescriptions.get(entry.name)) : '')
-      : [source, t(entry.loaded === true ? 'agentSettings.loaded'
+      : [source, t(entry.blocked ? 'resources.blocked' : entry.loaded === true ? 'agentSettings.loaded'
         : entry.loaded === false ? 'agentSettings.unloaded' : 'agentSettings.unconfirmed')].join(' · ');
     const row = field('', { inline: true, control, description });
+    row.item.dataset.settingKey = id;
     row.item.classList.add('agent-setting-row');
     if (tool) row.item.classList.add('agent-setting-tool');
     const name = element(tool ? 'code' : 'span', 'agent-setting-name', entry.name);
@@ -143,8 +309,59 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
         : { kind, path: entry.path, scope: entry.scope, enabled: input.checked };
       void save(id, entry.enabled, input, change);
     };
-    switches.set(id, input);
+    if (entry.blocked) input.disabled = true;
+    else switches.set(id, input);
+    const actions = [];
+    if (entry.canInherit) {
+      const inherit = button(t('resources.restoreInheritance'), {
+        onClick:() => void save(id, entry.enabled, input, {kind,path:entry.path,scope:entry.scope,enabled:null}),
+      });
+      removals.add(inherit);
+      actions.push(inherit);
+    }
+    if (entry.removeId) {
+      const removeLabel = t('resources.backupResource');
+      const remove = button(removeLabel, {title:removeLabel + ' ' + entry.name});
+      remove.onclick = () => void removeItem(remove, {action:'backup-resource', id:entry.removeId},
+        t('resources.backupConfirm', {file:entry.path}));
+      removals.add(remove);
+      actions.push(remove);
+    }
+    if (actions.length) row.item.append(ui.components.toolbar(...actions));
     return row.item;
+  }
+
+  async function removeItem(control, body, confirmation) {
+    if (writing || !scope || !isCurrent(scope)) return;
+    const target = scope;
+    const label = control.textContent;
+    if (!await ui.confirmText(confirmation, {title:label, okText:label, danger:true}) || !isCurrent(target) || writing) return;
+    writing = true;
+    reader?.abort();
+    reader = null;
+    showFeedback();
+    for (const input of [...switches.values(), ...removals]) input.disabled = true;
+    try {
+      const result = await expectApiJson(await request(route(target), {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body),
+      }), {validate:apiAcknowledged});
+      if (!isCurrent(target)) return;
+      if (result.backup) {
+        backupInfo.replaceChildren(t('resources.backupSaved') + ' ', element('code', 'workspace-prompt-path', result.backup));
+        backupInfo.hidden = false;
+      }
+      status('notice', t('resources.removed'));
+    } catch (error) {
+      if (isCurrent(target)) status('error', error.message);
+    } finally {
+      writing = false;
+      const refreshRequested = refreshAfterWrite;
+      refreshAfterWrite = false;
+      if (isCurrent(target)) {
+        await refresh();
+        if (document.activeElement === document.body) (removals.values().next().value ?? switches.values().next().value)?.focus();
+      } else if (refreshRequested) void refresh();
+    }
   }
 
   async function save(id, previous, input, change) {
@@ -158,7 +375,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
     const target = scope;
     const returnFocus = document.activeElement === input;
     writing = true;
-    for (const control of switches.values()) control.disabled = true;
+    for (const control of [...switches.values(), ...removals]) control.disabled = true;
     try {
       const response = await request(route(target), {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(change),
@@ -172,7 +389,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
     } finally {
       writing = false;
       if (isCurrent(target)) {
-        for (const control of switches.values()) control.disabled = false;
+        for (const control of [...switches.values(), ...removals]) control.disabled = false;
         if (returnFocus && [input, document.body].includes(document.activeElement)) {
           switches.get(id)?.focus({ preventScroll: true });
         }
@@ -184,5 +401,8 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status })
     }
   }
 
-  return { sections: [feedback, ...lists.map(({ block }) => block)], setVisible, refresh };
+  const resourceSections = lists.map(({block}) => block);
+  resourceSections.splice(project ? 0 : 1, 0, controls);
+  return { sections: [feedback, ...resourceSections, ...(project ? [details] : [nativeTools]),
+    packages, diagnostics], setVisible, refresh, index, showPending, dirty, canClose };
 }

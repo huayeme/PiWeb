@@ -62,7 +62,10 @@ export function createSessionDrafts({file, managers, directory, allowed, readPre
     const cutoff = now() - maxAge;
     return Object.entries(store.read()).flatMap(([id, row]) => {
       if (!validId(id) || !(row?.updatedAt > cutoff) || !dirs.has(row.cwd) || (cwd !== undefined && cwd !== row.cwd)) return [];
-      if (!row.name && !row.preferences?.model && !row.preferences?.thinking && !row.parentSession) return [];
+      const preferences = row.preferences?.session;
+      if (!row.name && !row.preferences?.model && !row.preferences?.thinking && !row.parentSession &&
+          !preferences?.name && !preferences?.avatar && !preferences?.prompt &&
+          (!preferences?.toolMode || preferences.toolMode === 'inherit')) return [];
       return [{id, cwd:row.cwd, name:row.name, modified:new Date(row.updatedAt)}];
     });
   }

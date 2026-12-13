@@ -28,6 +28,61 @@ function readLocalFile(file) {
   } finally { fs.closeSync(descriptor); }
 }
 
+function editableFile(editPath) {
+  const file = readLocalFile(editPath);
+  const revision = createHash('sha256').update(JSON.stringify([editPath, file.exists, file.content, file.mode])).digest('hex');
+  return {...file, editPath, revision};
+}
+
+function writePromptFile(snapshot, before, content) {
+  const temporary = path.join(path.dirname(before.editPath), '.piweb-prompt-' + randomUUID() + '.tmp');
+  const descriptor = fs.openSync(temporary, 'wx', before.mode ?? 0o600);
+  try {
+    try {
+      fs.writeFileSync(descriptor, content, 'utf8');
+      if (process.platform !== 'win32' && before.mode !== undefined) fs.fchmodSync(descriptor, before.mode);
+    } finally { fs.closeSync(descriptor); }
+    if (snapshot().revision !== before.revision) throw fail('prompt.conflict', 409);
+    if (before.exists) renameSyncWithRetry(temporary, before.editPath);
+    else {
+      try { fs.linkSync(temporary, before.editPath); }
+      catch (error) { if (error.code === 'EEXIST') throw fail('prompt.conflict', 409); throw error; }
+    }
+  } finally { fs.rmSync(temporary, {force:true}); }
+}
+
+function promptInput(input, allowReset = false) {
+  const reset = allowReset && input?.action === 'reset';
+  if (typeof input?.revision !== 'string' || (reset ? Object.keys(input).length !== 2 :
+    (input.action !== 'save' || typeof input.content !== 'string' || Object.keys(input).length !== 3))) {
+    throw fail('prompt.invalidPayload');
+  }
+  if (!reset && input.content.length > PiPromptRules.maxLength) throw fail('prompt.tooLong', 400, {max:PiPromptRules.maxLength});
+  return reset;
+}
+
+export function createSystemPromptSettings(agentDir) {
+  function snapshot() {
+    const stat = fileInfo(agentDir);
+    if (!stat?.isDirectory() || !samePath(agentDir, fs.realpathSync(agentDir))) throw fail('prompt.notEditable');
+    return editableFile(path.join(agentDir, 'SYSTEM.md'));
+  }
+  function read() {
+    const {mode:_, ...result} = snapshot();
+    return result;
+  }
+  function save(input) {
+    const reset = promptInput(input, true);
+    const before = snapshot();
+    if (before.revision !== input.revision) throw fail('prompt.conflict', 409);
+    if (reset) {
+      if (before.exists) fs.unlinkSync(before.editPath);
+    } else writePromptFile(snapshot, before, input.content);
+    return {ok:true, ...read()};
+  }
+  return Object.freeze({read, save});
+}
+
 function validateDirectory(cwd, agentDir) {
   const stat = fileInfo(cwd);
   if (!stat?.isDirectory() || !samePath(cwd, fs.realpathSync(cwd)) || samePath(cwd, agentDir)) {
@@ -56,13 +111,12 @@ export function createPromptSettings({context, agentDir}) {
     const editPath = selected?.path ?? path.join(cwd, 'AGENTS.md');
     if (!projectNames.includes(path.basename(editPath))) throw fail('prompt.notEditable');
     validateDirectory(cwd, agentDir);
-    const file = readLocalFile(editPath);
-    const revision = createHash('sha256').update(JSON.stringify([editPath, file.exists, file.content, file.mode])).digest('hex');
+    const file = editableFile(editPath);
     const sources = loaded.map(entry => {
       const dir = path.dirname(entry.path);
       return {path:entry.path, scope:samePath(dir, cwd) ? 'project' : samePath(dir, agentDir) ? 'agent' : 'parent'};
     });
-    return {...file, editPath, revision, sources};
+    return {...file, sources};
   }
 
   function read(cwd) {
@@ -71,27 +125,10 @@ export function createPromptSettings({context, agentDir}) {
   }
 
   function save(cwd, input) {
-    if (input?.action !== 'save' || typeof input.revision !== 'string' || typeof input.content !== 'string' ||
-        Object.keys(input).some(key => !['action', 'content', 'revision'].includes(key))) {
-      throw fail('prompt.invalidPayload');
-    }
-    if (input.content.length > PiPromptRules.maxLength) throw fail('prompt.tooLong', 400, {max:PiPromptRules.maxLength});
+    promptInput(input);
     const before = snapshot(cwd);
     if (before.revision !== input.revision) throw fail('prompt.conflict', 409);
-    const temporary = path.join(cwd, '.piweb-prompt-' + randomUUID() + '.tmp');
-    const descriptor = fs.openSync(temporary, 'wx', before.mode ?? 0o600);
-    try {
-      try {
-        fs.writeFileSync(descriptor, input.content, 'utf8');
-        if (process.platform !== 'win32' && before.mode !== undefined) fs.fchmodSync(descriptor, before.mode);
-      } finally { fs.closeSync(descriptor); }
-      if (snapshot(cwd).revision !== before.revision) throw fail('prompt.conflict', 409);
-      if (before.exists) renameSyncWithRetry(temporary, before.editPath);
-      else {
-        try { fs.linkSync(temporary, before.editPath); }
-        catch (error) { if (error.code === 'EEXIST') throw fail('prompt.conflict', 409); throw error; }
-      }
-    } finally { fs.rmSync(temporary, {force:true}); }
+    writePromptFile(() => snapshot(cwd), before, input.content);
     return {ok:true, ...read(cwd)};
   }
 

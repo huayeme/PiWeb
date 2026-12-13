@@ -6,20 +6,40 @@ export function createGlobalRequestHandler({
   readJson,
   piResources,
   projectPrompts,
+  systemPrompts,
   projectPreferences,
   workspaces,
   providerAuth,
   sessionApi,
   settings,
   effectiveImageAutoResize,
-  reloadImagePreferences,
+  onViewChanged = () => {},
+  settingsLayers,
   panelOf,
 }) {
   async function viewPreferences(req, res, url) {
     const patch = req.method === 'POST' ? await readJson(req) : null;
     const cwd = workspaces.workspaceForRequest(url, panelOf(req));
-    if (patch && settings.savePreferences(patch)) reloadImagePreferences();
-    return json(res, {values:settings.viewPreferences(), effectiveImageAutoResize:effectiveImageAutoResize(cwd)});
+    if (patch) {
+      settings.savePreferences(patch);
+      if (!Object.hasOwn(patch, 'imageAutoResize') && !Object.hasOwn(patch, 'defaultThinkingLevel')) onViewChanged();
+    }
+    return json(res, {values:settings.viewPreferences(), effectiveImageAutoResize:effectiveImageAutoResize(cwd),
+      pending:settings.pendingState()});
+  }
+
+  async function advancedSettings(req, res, url) {
+    const patch = req.method === 'POST' ? await readJson(req) : null;
+    const cwd = url.searchParams.has('workspace') ? workspaces.workspaceForRequest(url, panelOf(req)) : null;
+    const result = req.method === 'GET' ? settings.viewAdvanced() : settings.saveAdvanced(patch);
+    if ('viewChanged' in result && result.viewChanged) onViewChanged();
+    return json(res, {...result, projectValues:cwd ? settings.projectValues(settingsLayers(cwd)) : {}});
+  }
+
+  async function systemPrompt(req, res, url) {
+    const cwd = workspaces.workspaceForRequest(url, panelOf(req));
+    const snapshot = req.method === 'GET' ? systemPrompts.read() : systemPrompts.save(await readJson(req));
+    return json(res, {...snapshot, sources:piResources.promptSources(cwd)});
   }
 
   async function defaultModel(req, res) {
@@ -32,28 +52,42 @@ export function createGlobalRequestHandler({
     };
     const models = (await runtime.getAvailable()).map(({provider, id, name}) => withProviderName({provider, id, name}));
     if (req.method === 'POST') {
+      if (input?.provider === null && input.id === null) {
+        settings.saveDefault({defaultProvider:null, defaultModel:null});
+        return json(res, {ok:true, pending:settings.pendingState()});
+      }
       const model = models.find(item => item.provider === input?.provider && item.id === input?.id);
       if (!model) return json(res, {error:t('error.modelUnavailable')}, 400);
       settings.saveDefault({defaultProvider:model.provider, defaultModel:model.id});
-      return json(res, {ok:true});
+      return json(res, {ok:true, pending:settings.pendingState()});
     }
     const current = settings.defaultModel();
-    return json(res, {models, current:current && withProviderName(current)});
+    return json(res, {models, current:current && withProviderName(current), pending:settings.pendingState()});
   }
 
-  async function agentSettings(req, res, url) {
+  async function agentSettings(req, res, url, owner = undefined) {
     const panel = panelOf(req);
-    const resolveWorkspace = () => workspaces.workspaceForRequest(url, panel);
+    const resolveWorkspace = () => owner === 'project' ? workspaces.boundWorkspaceForRequest(url, panel)
+      : workspaces.workspaceForRequest(url, panel);
     if (!url.searchParams.get('workspace')) return json(res, {error:t('workspace.unavailable')}, 404);
     const cwd = resolveWorkspace();
     // Inventory reads are asynchronous. Recheck the tab and directory before exposing or changing its settings.
     const validate = () => {
       if (resolveWorkspace() !== cwd) throw workspaces.unavailableWorkspace();
     };
-    return json(res, req.method === 'POST'
-      ? await piResources.saveAgent(cwd, await readJson(req), validate)
-      : await piResources.listAgent(cwd, validate));
+    if (req.method === 'GET') return json(res, await piResources.listAgent(cwd, validate, owner));
+    const value = await readJson(req);
+    if (['remove-package', 'backup-resource'].includes(value?.action)) {
+      const bound = () => {
+        if (workspaces.boundWorkspaceForRequest(url, panel) !== cwd) throw workspaces.unavailableWorkspace();
+      };
+      return json(res, await piResources.removeAgentItem(cwd, value, bound, owner));
+    }
+    return json(res, await piResources.saveAgent(cwd, value, validate, owner));
   }
+  const globalAgent = (req, res, url) => agentSettings(req, res, url,
+    url.searchParams.get('owner') === 'global' ? 'global' : undefined);
+  const projectAgent = (req, res, url) => agentSettings(req, res, url, 'project');
 
   function boundSettings(read, save) {
     return async (req, res, url) => {
@@ -88,8 +122,14 @@ export function createGlobalRequestHandler({
     ['DELETE /api/custom-providers', customProviders],
     ['GET /api/settings', viewPreferences],
     ['POST /api/settings', viewPreferences],
-    ['GET /api/settings/agent', agentSettings],
-    ['POST /api/settings/agent', agentSettings],
+    ['GET /api/settings/advanced', advancedSettings],
+    ['POST /api/settings/advanced', advancedSettings],
+    ['GET /api/settings/system-prompt', systemPrompt],
+    ['POST /api/settings/system-prompt', systemPrompt],
+    ['GET /api/settings/agent', globalAgent],
+    ['POST /api/settings/agent', globalAgent],
+    ['GET /api/workspace/resources', projectAgent],
+    ['POST /api/workspace/resources', projectAgent],
     ['GET /api/settings/default-model', defaultModel],
     ['POST /api/settings/default-model', defaultModel],
     ['GET /api/workspace/project-prompt', projectPrompt],
@@ -102,6 +142,8 @@ export function createGlobalRequestHandler({
     ['GET /api/dirs/browse', (req, res, url) => workspaces.browseDirs(req, res, url)],
     ['POST /api/dirs/add', (req, res) => workspaces.addDir(req, res)],
     ['POST /api/dirs/rename', (req, res) => workspaces.renameDir(req, res)],
+    ['POST /api/dirs/remove', (req, res, url) =>
+      workspaces.removeDir(req, res, () => workspaces.workspaceForRequest(url, panelOf(req)))],
     ['POST /api/session/star', (req, res, url) => sessionApi.starSession(req, res, url)],
     ['POST /api/session/rename', (req, res, url) => sessionApi.renameSession(req, res, url)],
     ['POST /api/session/archive', (req, res, url) => sessionApi.archiveSession(req, res, url)],
