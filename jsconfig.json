@@ -24,12 +24,17 @@
     "core/process-lock.mjs",
     "core/runtime-registry.mjs",
     "core/uploads-cleanup.mjs",
+    "features/chat/prompt-receipts.mjs",
     "features/chat/session-archive.mjs",
+    "features/chat/session-drafts.mjs",
     "features/chat/session-lifecycle.mjs",
     "features/settings/account-store.mjs",
     "features/settings/appearance-store.mjs",
+    "features/settings/legacy-pending.mjs",
+    "public/chat/chat-selection.js",
     "public/core/chat-connection.js",
-    "public/core/client-trace.js",
+    "public/core/chat-history-sync.js",
+    "public/core/chat-outbox.js",
     "public/core/viewport-layout.js"
   ]
 }

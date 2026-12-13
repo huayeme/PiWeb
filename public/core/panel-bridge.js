@@ -60,7 +60,7 @@ export const PiPanelBridge = (() => {
     });
     const id=newId();
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{pending.delete(id);reject(new Error(t('panel.timeout')));},name==='can-close'?120000:5000);
+      const timer=setTimeout(()=>{pending.delete(id);reject(new Error(t('panel.timeout')));},5000);
       pending.set(id,{source:target,name,resolve,reject,timer});
       try { send(target,envelope('request',name,data,id)); }
       catch(error) {clearTimeout(timer);pending.delete(id);reject(error);}

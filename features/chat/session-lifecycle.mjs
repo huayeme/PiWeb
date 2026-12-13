@@ -8,7 +8,9 @@ export function createSessionLifecycle({
   remember,
   stopExtensions,
   dispose,
+  onRetire = record => {},
   canReopen,
+  canReleaseViewed = _record => false,
   isRefreshing = /** @param {string} _id */ (_id) => false,
   onRecoveryError,
   now,
@@ -30,17 +32,27 @@ export function createSessionLifecycle({
     return { connected, viewed };
   }
 
+  function detach(id, record) {
+    if (liveSessions.get(id) !== record) return false;
+    const binding = remember(record);
+    if (getSelected() === record) onEvictSelected(binding);
+    liveSessions.delete(id);
+    record.phase = 'closing';
+    try { record.unsubscribe(); } catch (error) { onRecoveryError(error); }
+    return true;
+  }
+
   function scheduleClose(id, record, shouldStillClose) {
     if (idleClosures.has(id)) return;
     const closing = Promise.resolve().then(async () => {
-      if (!shouldStillClose()) return;
-      await stopExtensions(record.session);
-      if (!shouldStillClose() || !canReopen(record.session.sessionManager, record.session)) return;
-      const binding = remember(record);
-      if (getSelected() === record) onEvictSelected(binding);
-      liveSessions.delete(id);
-      record.unsubscribe();
-      dispose(record.session);
+      if (!shouldStillClose() || !detach(id, record)) return;
+      try {
+        onRetire(record);
+        await stopExtensions(record.session);
+      } finally {
+        record.phase = 'closed';
+        dispose(record.session);
+      }
     }).catch(onRecoveryError).finally(() => idleClosures.delete(id));
     idleClosures.set(id, closing);
   }
@@ -49,15 +61,21 @@ export function createSessionLifecycle({
     if (!Number.isFinite(maxLiveSessions) || maxLiveSessions < 1 || liveSessions.size <= maxLiveSessions) return;
     const candidates = [];
     for (const [id, record] of liveSessions) {
-      if (idleClosures.has(id) || viewed.has(id) || inUse(record)) continue;
+      if (idleClosures.has(id) || (viewed.has(id) && !canReleaseViewed(record)) || inUse(record)) continue;
       if (!canReopen(record.session.sessionManager, record.session)) continue;
-      candidates.push({ id, record, lastUsed: record.lastUsed });
+      candidates.push({id, record, viewed:viewed.has(id), lastUsed:record.lastUsed});
     }
-    candidates.sort((a, b) => a.lastUsed - b.lastUsed);
-    const excess = liveSessions.size - maxLiveSessions;
+    candidates.sort((a, b) => Number(a.viewed) - Number(b.viewed) || a.lastUsed - b.lastUsed);
+    const scheduled = [...idleClosures.keys()].filter(id => liveSessions.has(id)).length;
+    const excess = Math.max(0, liveSessions.size - maxLiveSessions - scheduled);
     for (const { id, record } of candidates.slice(0, excess)) {
-      scheduleClose(id, record, () => liveSessions.get(id) === record && !viewedSessionIds().viewed.has(id) && !inUse(record));
+      scheduleClose(id, record, () => liveSessions.get(id) === record && canClose(id, record));
     }
+  }
+
+  function canClose(id, record) {
+    return !inUse(record) && (canReleaseViewed(record) || !viewedSessionIds().viewed.has(id)) &&
+      canReopen(record.session.sessionManager, record.session);
   }
 
   function sweepIdle() {
@@ -73,9 +91,9 @@ export function createSessionLifecycle({
     }
     for (const [id, record] of liveSessions) {
       if (idleClosures.has(id)) continue;
-      if (viewed.has(id) || inUse(record)) { record.lastUsed = time; continue; }
-      const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff && !inUse(record);
-      if (!stillIdle() || !canReopen(record.session.sessionManager, record.session)) continue;
+      if ((viewed.has(id) && !canReleaseViewed(record)) || inUse(record)) { record.lastUsed = time; continue; }
+      const stillIdle = () => liveSessions.get(id) === record && record.lastUsed <= cutoff && canClose(id, record);
+      if (!stillIdle()) continue;
       scheduleClose(id, record, stillIdle);
     }
     evictOverflow(viewed);
@@ -88,10 +106,10 @@ export function createSessionLifecycle({
   }
 
   return Object.freeze({
+    detach,
     sweepIdle,
     evictOverflow,
     waitPending,
-    hasClosure: id => idleClosures.has(id),
     getClosure: id => idleClosures.get(id),
   });
 }

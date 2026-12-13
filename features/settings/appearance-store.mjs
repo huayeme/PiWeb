@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
-import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
+import { readJsonFile } from '../../core/json-store.mjs';
 
 const themes = new Set(['light', 'dark', 'system']);
 const styles = new Set(['bubble', 'bare']);
@@ -17,17 +17,5 @@ export function createAppearanceStore(directory) {
       style: styles.has(saved.style) ? saved.style : 'bubble',
     };
   }
-  function write(patch) {
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length) {
-      throw Object.assign(new Error(t('appearance.invalidPreference')), { status: 400 });
-    }
-    for (const [key, value] of Object.entries(patch)) {
-      const valid = key === 'theme' ? themes.has(value) : key === 'style' && styles.has(value);
-      if (!valid) throw Object.assign(new Error(t('appearance.invalidPreference')), { status: 400 });
-    }
-    const next = { ...read(), ...patch };
-    writeJsonFileAtomic(file, next, { indent: 2 });
-    return next;
-  }
-  return { read, write };
+  return { read };
 }

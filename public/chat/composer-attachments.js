@@ -1,6 +1,7 @@
 import { expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
-import { attachmentStrip } from './chat-messages.js';
+import { attachmentStrip } from './message-attachments.js';
+import { PiUI } from '../core/ui-common.js';
 
 export function createComposerAttachments({
   composer,
@@ -11,22 +12,46 @@ export function createComposerAttachments({
   pickFileBtn,
   input,
   session,
-  sessionDrafts,
   request,
-  insertAt,
   setStatus,
 }) {
-  let pending = [];
+  const drafts = new Map();
+  let activeId;
+  function list() { return drafts.get(activeId) || []; }
+
+  function remove(item) {
+    item.controller?.abort();
+    const remaining = list().filter(entry => entry !== item);
+    if (remaining.length) drafts.set(activeId, remaining);
+    else drafts.delete(activeId);
+    render();
+  }
 
   function render() {
-    attsEl.innerHTML = '';
-    attsEl.hidden = !pending.length;
-    if (pending.length) {
-      attsEl.appendChild(attachmentStrip(pending, image => {
-        pending = pending.filter(item => item !== image);
-        render();
-      }));
-    }
+    const items = list();
+    attsEl.hidden = !items.length;
+    const pending = attachmentStrip(items, remove, {
+      content(item, cell, renderImage) {
+        if (item.kind === 'image' && item.state === 'ready') { renderImage(); return; }
+        cell.classList.add('att-item');
+        const label = document.createElement('span');
+        label.textContent = item.name;
+        label.title = item.name;
+        cell.append(label);
+        if (item.state === 'preparing') {
+          const status = document.createElement('span');
+          status.setAttribute('role', 'status');
+          status.textContent = t('att.preparing');
+          cell.append(status);
+        }
+        if (item.state === 'failed') {
+          const retry = PiUI.components.button(t('common.retry'), {onClick:() => prepare(activeId, item)});
+          retry.title = item.error;
+          cell.append(retry);
+        }
+      },
+    });
+    attsEl.replaceChildren(...(items.length ? [pending] : []));
   }
 
   async function downscale(file, max = 1568) {
@@ -53,84 +78,62 @@ export function createComposerAttachments({
     }
   }
 
-  function reportFailures(failed) {
-    if (!failed.length) return;
-    const names = failed.map(item => item.name);
-    const detail = failed.length === 1
-      ? t('att.failedOne', { name: names[0], reason: failed[0].reason })
-      : t('att.summary', {
-          names: names.slice(0, 3).join(t('common.listSep')) + (names.length > 3 ? t('common.etc') : ''),
-          total: names.length,
-        });
-    setStatus('error', t('att.failed', { detail }));
-  }
-
-  async function addImages(files) {
-    const sessionId = session.id();
-    const failed = [];
-    for (const file of files) {
-      if (!file.type.startsWith('image/')) continue;
-      try {
-        const image = await downscale(file);
-        if (session.id() === sessionId) pending.push(image);
-        else {
-          const draft = sessionDrafts.get(sessionId) || { text: '', images: [] };
-          draft.images.push(image);
-          sessionDrafts.set(sessionId, draft);
-        }
-      } catch {
-        failed.push({ name: file.name || t('att.image'), reason: t('att.imageOpenFailed') });
-      }
-    }
-    render();
-    reportFailures(failed);
-  }
-
-  async function uploadFiles(files) {
-    const sessionId = session.id();
-    const paths = [];
-    const failed = [];
-    for (const file of files) {
-      try {
-        const response = await request(`/api/upload?name=${encodeURIComponent(file.name)}`, {
-          method: 'POST',
-          headers: { 'x-session-id': sessionId },
-          body: file,
+  async function prepare(sessionId, item) {
+    const included = () => drafts.get(sessionId)?.includes(item);
+    if (!included()) return;
+    const controller = new AbortController();
+    item.controller = controller;
+    item.state = 'preparing';
+    if (activeId === sessionId) render();
+    try {
+      if (item.kind === 'image') Object.assign(item, await downscale(item.file));
+      else {
+        const response = await request(`/api/upload?name=${encodeURIComponent(item.name)}`, {
+          method:'POST',
+          headers:{'x-session-id':sessionId},
+          body:item.file,
+          signal:controller.signal,
         });
         const data = await expectApiJson(response, {
-          fallback: 'att.serverRejected',
-          validate: payload => typeof payload.path === 'string' && !!payload.path,
+          fallback:'att.serverRejected',
+          validate:payload => typeof payload.path === 'string' && !!payload.path,
         });
-        paths.push(data.path);
-      } catch (error) {
-        failed.push({ name: file.name || t('att.file'), reason: error.message || t('att.uploadFailed') });
+        item.path = data.path;
       }
+      if (!included()) return;
+      item.state = 'ready';
+      item.file = null;
+    } catch (error) {
+      if (!included()) return;
+      item.state = 'failed';
+      item.error = item.kind === 'image' ? t('att.imageOpenFailed') : error.message || t('att.uploadFailed');
+      if (activeId === sessionId) setStatus('error', t('att.failed', {
+        detail:t('att.failedOne', {name:item.name, reason:item.error}),
+      }));
+    } finally {
+      item.controller = null;
+      if (included() && activeId === sessionId) render();
     }
-    reportFailures(failed);
-    if (!paths.length) return;
-    if (sessionId !== session.id()) {
-      const draft = sessionDrafts.get(sessionId) || { text: '', images: [] };
-      draft.text += (draft.text && !draft.text.endsWith('\n') ? '\n' : '') + paths.join('\n');
-      sessionDrafts.set(sessionId, draft);
-      return;
-    }
-    insertAt(input, (input.value && !input.value.endsWith('\n') ? '\n' : '') + paths.join('\n'));
-    input.focus();
   }
 
-  function sendFiles(files) {
-    if (session.archived()) return;
-    addImages(files.filter(f => f.type.startsWith('image/')));
-    uploadFiles(files.filter(f => !f.type.startsWith('image/')));
+  function addFiles(files) {
+    const sessionId = activeId;
+    if (!sessionId || session.archived() || session.loading() || !files.length) return;
+    const items = files.map(file => {
+      const kind = file.type.startsWith('image/') ? 'image' : 'file';
+      return {kind, name:file.name || t(kind === 'image' ? 'att.image' : 'att.file'), file, state:'preparing'};
+    });
+    drafts.set(sessionId, [...list(), ...items]);
+    for (const item of items) void prepare(sessionId, item);
   }
 
   pickImageBtn.onclick = () => imgInput.click();
-  imgInput.onchange = () => { addImages([...imgInput.files]); imgInput.value = ''; };
+  imgInput.onchange = () => { addFiles([...imgInput.files].filter(file => file.type.startsWith('image/'))); imgInput.value = ''; };
   input.addEventListener('paste', event => {
     const files = [...(event.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
     if (!files.length) return;
     event.preventDefault();
-    addImages(files);
+    addFiles(files);
   });
   for (const type of ['dragenter', 'dragover']) {
     document.addEventListener(type, event => {
@@ -146,22 +149,25 @@ export function createComposerAttachments({
     if (!event.dataTransfer?.files?.length) return;
     event.preventDefault();
     composer.classList.remove('drop');
-    sendFiles([...event.dataTransfer.files]);
+    addFiles([...event.dataTransfer.files]);
   });
   pickFileBtn.onclick = () => fileInput.click();
-  fileInput.onchange = () => { sendFiles([...fileInput.files]); fileInput.value = ''; };
+  fileInput.onchange = () => { addFiles([...fileInput.files]); fileInput.value = ''; };
 
   return Object.freeze({
-    list: () => pending,
-    count: () => pending.length,
-    set(images) {
-      pending = [...(images || [])];
+    list,
+    count: () => list().length,
+    blocked: () => list().find(item => item.state !== 'ready')?.state,
+    activate(id) { activeId = id; render(); },
+    restoreImages(images) {
+      for (const item of list()) item.controller?.abort();
+      drafts.set(activeId, (images || []).map(image => ({...image, kind:'image', name:t('att.image'), state:'ready'})));
       render();
     },
     clear() {
-      pending = [];
+      for (const item of list()) item.controller?.abort();
+      drafts.delete(activeId);
       render();
     },
-    render,
   });
 }

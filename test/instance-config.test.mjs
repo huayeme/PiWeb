@@ -242,10 +242,7 @@ test('every default writable runtime path stays inside WRITABLE_SUBDIRS', t => {
 
   for (const runKey of [
     'lockFile',
-    'updateLockFile',
-    'updateStatusFile',
     'serviceLogFile',
-    'diagnosticsLog',
   ]) {
     assert.equal(path.dirname(paths[runKey]), paths.runDir, `${runKey} must live in data/run/`);
   }

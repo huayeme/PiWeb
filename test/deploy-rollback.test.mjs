@@ -53,7 +53,6 @@ test('deployment entry scripts still run when opened through an installation lin
   for (const [file, status, message] of [
     ['deploy.mjs', 0, /Usage: node deploy/],
     ['deploy/service-host.mjs', 1, /Configure PiWeb/],
-    ['features/updates/updater.mjs', 1, /Missing required update tag/],
   ]) {
     const run = spawnSync(process.execPath, [join(link, file), '--help'], {
       cwd: dir, encoding: 'utf8', timeout: 5000, windowsHide: true,

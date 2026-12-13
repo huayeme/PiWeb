@@ -96,19 +96,17 @@ test('global routes return 405 with Allow header for unsupported methods on know
   const handle = createGlobalRequestHandler({
     json: (_res, data, status = 200, headers = {}) => { captured = { data, status, headers }; },
     readJson: async () => ({}),
-    promptSettings: {},
     workspaces: {},
     providerAuth: {},
     sessionApi: {},
     settingsGet: () => {},
-    settingsPost: () => {},
     panelOf: () => undefined,
   });
 
   const handled = await handle({ method: 'DELETE' }, {}, new URL('http://localhost/api/settings'));
   assert.notEqual(handled, false);
   assert.equal(captured.status, 405);
-  assert.equal(captured.headers.allow, 'GET, POST');
+  assert.equal(captured.headers.allow, 'GET');
   assert.ok(typeof captured.data.error === 'string' && captured.data.error.length > 0);
 
   const unknown = await handle({ method: 'GET' }, {}, new URL('http://localhost/api/nonexistent'));

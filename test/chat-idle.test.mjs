@@ -8,7 +8,7 @@ const cwd = '/fixture', grace = 10 * 60_000;
 
 function fixture({canReopen, onShutdown} = {}) {
   let time = 0;
-  const disposed = [], closed = [], errors = [], managers = new Map();
+  const disposed = [], closed = [], shutdowns = [], errors = [], managers = new Map();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
   const registry = createSessionRegistry({
     now:() => time, canReopen, getCurrentCwd:() => cwd,
@@ -18,8 +18,8 @@ function fixture({canReopen, onShutdown} = {}) {
     async buildSession(manager) {
       const id = manager.getSessionId();
       return {sessionId:id, sessionManager:manager, model:{id:'fixture'}, isIdle:true, subscribe:() => () => {},
-        async shutdownExtensions() { await onShutdown?.(id); closed.push(id); },
-        dispose:() => { assert.ok(closed.includes(id)); disposed.push(id); },
+        async shutdownExtensions() { shutdowns.push(id); await onShutdown?.(id); closed.push(id); },
+        dispose:() => { assert.ok(shutdowns.includes(id)); disposed.push(id); },
         async prompt(input) { started.resolve(); await finish.promise; manager.messages.push(input); }};
     },
   });
@@ -135,20 +135,23 @@ test('a returning request waits for an in-progress extension shutdown without lo
   leave.resolve();
   await Promise.all([request, sweep, nextSweep]);
   assert.equal(resumed, true);
-  assert.deepEqual(f.disposed, []);
+  assert.deepEqual(f.disposed, ['A']);
+  assert.equal(closes, 1);
+  assert.ok(f.registry.status('A'));
 });
 
-test('a failed extension shutdown keeps the chat live and can be retried', async () => {
+test('failed extension shutdown releases the instance once and the next opener builds another', async () => {
   let tries = 0;
   const f = fixture({onShutdown:() => { if (++tries === 1) throw new Error('extension shutdown failed'); }});
-  await f.add('A');
+  const first = await f.add('A');
   await f.advance(grace);
   assert.equal(f.errors[0]?.message, 'extension shutdown failed');
-  assert.deepEqual(f.disposed, []);
-  assert.ok(f.registry.status('A'));
-  await f.advance(30_000);
-  assert.deepEqual(f.closed, ['A']);
   assert.deepEqual(f.disposed, ['A']);
+  assert.equal(f.registry.status('A'), null);
+  const next = await f.registry.openLiveSession(first.sessionManager, cwd);
+  assert.notEqual(first, next);
+  assert.equal(tries, 1);
+  assert.equal(await f.request('returning', 'A'), true);
 });
 
 test('invalidating Pi settings uses the original in-memory conversation on its next request', async () => {

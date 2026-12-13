@@ -225,10 +225,10 @@ function createHarness() {
     stream,
     totalEl,
     katex: null,
-    session: { id: () => 's1', workspaceId: () => '', archived: () => false, browsing: () => false, streaming: () => chat.streaming },
+    session: { id: () => 's1', workspaceId: () => '', archived: () => false, streaming: () => chat.streaming },
     viewport: { scroll() {}, schedule() {}, hidden: () => false, restoring: () => false },
     panels: { place() {}, forget() {} },
-    actions: { activity() {}, settled() {}, status() {}, quote() {}, fork() {}, retry() {} },
+    actions: { activity() {}, settled() {}, status() {}, quote() {}, fork() {} },
   });
   return { stream, chat };
 }

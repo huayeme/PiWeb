@@ -100,7 +100,6 @@ export function createStaticFileHandler({ dir, publicDir }) {
     ['/shared/error-format.js', 'shared/error-format.js'],
     ['/shared/i18n.js', 'shared/i18n.js'],
     ['/shared/message-content.js', 'shared/message-content.js'],
-    ['/shared/prompt-rules.js', 'shared/prompt-rules.js'],
     ['/shared/voice-rules.js', 'shared/voice-rules.js'],
     ['/shared/workspace-link.js', 'shared/workspace-link.js'],
     ...(signetStyle ? [['/signet/style.css', signetStyle]] : []),

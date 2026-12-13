@@ -68,7 +68,9 @@ test('workspaces register one real directory and use one ID across restarts', as
   assert.notEqual(addedOther.workspaceId, projectId);
   assert.deepEqual(current.dirs(), [project, other]);
   await current.renameDir({workspaceId:projectId, name:'Project label'}, {});
-  current.saveSettings(project, {readParentAgents:false});
+  const legacy = JSON.parse(fs.readFileSync(file, 'utf8'));
+  legacy.settings = { [project]: {readParentAgents:false} };
+  fs.writeFileSync(file, JSON.stringify(legacy));
 
   const history = path.join(root, 'session-a.jsonl');
   fs.writeFileSync(history, JSON.stringify({type:'session',id:'session-a',cwd:project}) + '\n');
@@ -87,10 +89,11 @@ test('workspaces register one real directory and use one ID across restarts', as
   });
   const sessions = createSessionFiles({
     index, archive:{list:async()=>new Set()}, directory:root, defaultWorkspace:project, getAllowedDirs:restarted.dirs,
-    managers:{open:(file, _dir, cwd)=>({file,cwd})},
+    managers:{open:(file, _dir, cwd)=>({file,cwd,getSessionId:() => 'session-a'})},
   });
   assert.equal((await index.list())[0].cwd, project);
-  assert.deepEqual(await sessions.recentUnarchived(project), {file:history,cwd:project});
+  const latest = await sessions.recentUnarchived(project);
+  assert.deepEqual({file:latest.file, cwd:latest.cwd, id:latest.getSessionId()}, {file:history,cwd:project,id:'session-a'});
   assert.equal((await sessions.load('session-a', project)).cwd, project);
   assert.equal(await sessions.load('session-a', other), null);
 });

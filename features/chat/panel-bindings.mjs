@@ -42,11 +42,5 @@ export function createPanelBindings({findSession, selected, idleSelection, isCur
       Object.freeze({sessionId:row.sessionId,cwd:row.cwd,sequence:row.sequence,streaming:false});
   }
 
-  function previousFor(id) {
-    for (const record of records.values()) if (record.sessionId === id) return record;
-    const idle = idleSelection();
-    return idle?.sessionId === id ? idle : undefined;
-  }
-
-  return {records, binding, current, touch, remember, bind, read, previousFor};
+  return {records, binding, current, touch, remember, bind, read};
 }

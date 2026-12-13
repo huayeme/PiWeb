@@ -6,13 +6,10 @@ export const PiChatRules = (() => {
     });
   return Object.freeze({
     avatar,
-    aiAvatarPattern:new RegExp('^data:'+escaped(avatar.outputMime)+';base64,[A-Za-z0-9+/=]+$'),
     userAvatarPattern:new RegExp('^data:(?:'+avatar.formats.map(f=>escaped(f.mime)).join('|')+');base64,[A-Za-z0-9+/=]+$'),
     sessionNameLength: 200,
     workspaceNameLength: 80,
     memberNameLength: 24,
-    promptLength: 30000,
-    aiAvatarLength: 300000,
     userAvatarLength: 260000,
     aiName: 'AI',
     thinkingLevels: Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),

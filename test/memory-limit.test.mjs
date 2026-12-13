@@ -4,7 +4,6 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createMemoryLimit } from '../features/settings/memory-limit.mjs';
 
 function temporary(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-memory-limit-'));
@@ -12,32 +11,6 @@ function temporary(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-
-test('saving a memory limit does not change the active bound, and 0 removes the next bound', t => {
-  const dir = temporary(t);
-  const settings = createMemoryLimit(dir, { active: '0' });
-  assert.deepEqual(settings.state(), { available: true, limitMiB: 0, activeMiB: 0, minMiB: 256, maxMiB: 999999 });
-  assert.equal(settings.save(512).limitMiB, 512);
-  assert.equal(settings.state().activeMiB, 0);
-  assert.equal(JSON.parse(readFileSync(join(dir, 'piweb.config.json'), 'utf8')).memoryLimitMiB, 512);
-  const restarted = createMemoryLimit(dir, { active: '512' });
-  assert.equal(restarted.state().activeMiB, 512);
-  assert.equal(restarted.save(0).limitMiB, 0);
-  assert.equal(restarted.state().activeMiB, 512);
-});
-
-test('memory limit rejects invalid values and does not save on unsupported installations', t => {
-  const dir = temporary(t);
-  const supported = createMemoryLimit(dir, { active: '0' });
-  for (const value of [undefined, null, true, '512', 255, 512.5, -1, 1e6]) {
-    assert.throws(() => supported.save(value), { status: 400, code: 'memoryLimitInvalid' });
-  }
-  const unsupported = createMemoryLimit(dir, { active: '' });
-  assert.equal(unsupported.state().available, false);
-  assert.equal(unsupported.state().activeMiB, null);
-  assert.throws(() => unsupported.save(512), { status: 409, code: 'memoryLimitUnavailable' });
-  assert.equal(supported.state().limitMiB, 0);
-});
 
 test('managed start resolves piweb.config.json and enforces memory limit for user systemd piweb-<hash>.service', { skip: process.platform === 'win32' ? 'Linux systemd only' : false }, t => {
   const dir = temporary(t);

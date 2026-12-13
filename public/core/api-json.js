@@ -18,6 +18,10 @@ export function apiNetworkError(error) {
   return error;
 }
 
+/**
+ * @param {Response} response
+ * @param {{fallback?: string, validate?: (value: any) => boolean, decode?: (response: Response) => Promise<any>}} [options]
+ */
 export async function readApiJson(response, {fallback = 'data.invalidResponse', validate, decode = res => res.json()} = {}) {
   if (!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
     throw responseError(response, fallback);
@@ -36,6 +40,9 @@ export async function readApiJson(response, {fallback = 'data.invalidResponse', 
 
 export async function expectApiJson(response, options) {
   const data = await readApiJson(response, options);
-  if (!response.ok || data.error) throw responseError(response, options?.fallback || 'data.readFailed', data.error);
+  if (!response.ok || data.error) {
+    const error = responseError(response, options?.fallback || 'data.readFailed', data.error);
+    throw Object.assign(error, {rejected:data.rejected === true});
+  }
   return data;
 }

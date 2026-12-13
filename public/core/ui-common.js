@@ -2,7 +2,6 @@ import { t } from '../../shared/i18n.js';
 import { ICON } from './icons.js';
 import { activateOverlay, showOverlay, trapFocus } from './overlay.js';
 import {
-  canSegment,
   createSelectManager,
   enhanceSelect,
   enhanceSelects,
@@ -143,23 +142,6 @@ function initialize() {
 }
 
 const components = Object.freeze({
-  listToolbar({ title = '', count = '', options = [], value, onChange, actions = [] } = {}) {
-    const root = element('div', 'ui-toolbar-kit');
-    const head = element('div', 'ui-toolbar-kit-head');
-    const heading = element('h2', '', title);
-    const counter = element('span', 'ui-toolbar-kit-count', count);
-    const actionBox = element('div', 'ui-toolbar-kit-actions');
-    actionBox.append(...actions);
-    head.append(heading, counter, actionBox);
-    const controls = element('div', 'ui-toolbar-kit-controls');
-    if (options.length) {
-      controls.append(canSegment(options)
-        ? components.segmented({ label: t('ui.viewOf', { title }), options, value, onChange })
-        : createSelectManager()({ label: t('ui.viewOf', { title }), options, value, onChange }));
-    }
-    root.append(head, controls);
-    return { root, head, heading, counter, actions: actionBox, controls };
-  },
   select({ label = '', options = [], value, onChange } = {}) {
     const select = element('select', 'sel ui-toolbar-kit-select');
     select.setAttribute('aria-label', label || t('ui.select'));
@@ -283,127 +265,6 @@ const components = Object.freeze({
     input.form?.addEventListener('reset', () => show(false));
     return wrap;
   },
-  toggle({ label, checked = false, onChange } = {}) {
-    const button = element('button', 'sw');
-    button.type = 'button';
-    button.setAttribute('role', 'switch');
-    button.setAttribute('aria-label', label || t('ui.switch'));
-    button.setAttribute('aria-checked', String(checked));
-    button.append(element('i'));
-    Object.defineProperty(button, 'checked', {
-      get: () => button.getAttribute('aria-checked') === 'true',
-      set: value => button.setAttribute('aria-checked', String(Boolean(value))),
-    });
-    button.onclick = () => {
-      const value = button.getAttribute('aria-checked') !== 'true';
-      button.setAttribute('aria-checked', String(value));
-      onChange?.(value);
-    };
-    return button;
-  },
-  canSegment,
-  segmented({ label, options = [], value, onChange, disabled = false, readOnly = false } = {}) {
-    const group = element('div', 'ui-segmented');
-    group.setAttribute('role', 'radiogroup');
-    group.setAttribute('aria-label', label || t('ui.options'));
-    let current = value;
-    const buttons = options.map(option => {
-      const button = element('button', '', option.text);
-      button.type = 'button';
-      button.setAttribute('role', 'radio');
-      button.disabled = disabled || !!option.disabled;
-      if (option.reason) button.title = option.reason;
-      button.onclick = () => {
-        if (button.disabled || readOnly || Object.is(current, option.value)) return;
-        group.value = option.value;
-        onChange?.(option.value);
-      };
-      group.append(button);
-      return button;
-    });
-    const paint = () => {
-      let entry = buttons.findIndex((button, index) => !button.disabled && Object.is(options[index].value, current));
-      if (entry < 0) entry = buttons.findIndex(button => !button.disabled);
-      buttons.forEach((button, index) => {
-        button.setAttribute('aria-checked', String(Object.is(options[index].value, current)));
-        button.tabIndex = index === entry ? 0 : -1;
-      });
-    };
-    Object.defineProperty(group, 'value', { get: () => current, set: next => { current = next; paint(); } });
-    group.setAttribute('aria-disabled', String(disabled));
-    group.setAttribute('aria-readonly', String(readOnly));
-    group.onkeydown = event => {
-      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-      const enabled = buttons.filter(button => !button.disabled);
-      if (!enabled.length) return;
-      event.preventDefault();
-      const index = enabled.indexOf(document.activeElement);
-      const next = event.key === 'Home' ? enabled[0]
-        : event.key === 'End' ? enabled.at(-1)
-        : enabled[(index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + enabled.length) % enabled.length];
-      next.focus();
-      next.click();
-    };
-    paint();
-    return group;
-  },
-  stepper({ label, value, min, max, step = 1, fallback = 0, onChange } = {}) {
-    const box = element('div', 'step');
-    const input = element('input');
-    input.type = 'number';
-    input.inputMode = 'numeric';
-    input.value = value ?? '';
-    input.placeholder = t('ui.notSet');
-    input.step = String(step);
-    input.setAttribute('aria-label', label || t('ui.number'));
-    if (min !== undefined) input.min = String(min);
-    if (max !== undefined) input.max = String(max);
-    const apply = next => {
-      if (next !== undefined) {
-        if (min !== undefined) next = Math.max(min, next);
-        if (max !== undefined) next = Math.min(max, next);
-      }
-      input.value = next ?? '';
-      onChange?.(next);
-    };
-    const make = (direction, icon, text) => {
-      const button = element('button');
-      button.type = 'button';
-      button.innerHTML = icon;
-      button.setAttribute('aria-label', text + (label || t('ui.number')));
-      button.onclick = () => apply(Number(input.value || fallback) + direction * step);
-      return button;
-    };
-    input.onchange = () => {
-      if (input.value === '' || input.validity.badInput) apply(undefined);
-      else if (Number.isFinite(input.valueAsNumber)) apply(input.valueAsNumber);
-    };
-    box.append(make(-1, ICON.minus, t('ui.decrease')), input, make(1, ICON.plus, t('ui.increase')));
-    return box;
-  },
-  chips({ label, options = [], values = [], onChange } = {}) {
-    const group = element('div', 'chips');
-    const selected = new Set(values);
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', label || t('ui.multi'));
-    for (const option of options) {
-      const button = element('button', 'chip', option);
-      button.type = 'button';
-      const paint = () => {
-        button.classList.toggle('on', selected.has(option));
-        button.setAttribute('aria-pressed', String(selected.has(option)));
-      };
-      paint();
-      button.onclick = () => {
-        if (selected.has(option)) selected.delete(option);
-        else selected.add(option);
-        paint();
-        onChange?.([...selected]);
-      };
-      group.append(button);
-    }
-    return group;
-  },
   section(title, { note = '' } = {}) {
     const section = element('section', 'set-sec');
     const head = element('div', 'set-sec-head');
@@ -412,22 +273,8 @@ const components = Object.freeze({
     section.append(head);
     return section;
   },
-  groupFields(root) {
-    const sections = [...(root.matches?.('.set-sec') ? [root] : []), ...root.querySelectorAll('.set-sec')];
-    for (const section of sections) {
-      let group = null;
-      for (const child of [...section.children]) {
-        if (!child.classList.contains('set-item')) { group = null; continue; }
-        if (!group) { group = element('div', 'set-group'); child.before(group); }
-        group.append(child);
-      }
-    }
-    return root;
-  },
   group(...items) { const group = element('div', 'set-group'); group.append(...items); return group; },
   toolbar(...items) { const row = element('div', 'set-acts ui-toolbar'); row.append(...items); return row; },
-  stack(...items) { const stack = element('div', 'ui-stack'); stack.append(...items); return stack; },
-  formGrid(...items) { const grid = element('div', 'ui-form-grid'); grid.append(...items); return grid; },
   field(label, { control, description = '', inline = false } = {}) {
     const item = element('div', 'set-item');
     const head = element('div', 'set-head');
@@ -440,7 +287,7 @@ const components = Object.freeze({
     if (description) item.append(element('div', 'set-desc', description));
     return { item, head, label: text, control: ctl };
   },
-  sheet({ title, search = false, onClose, className = '' } = {}) {
+  sheet({ title, onClose, className = '' } = {}) {
     const back = element('div', 'sheet-back');
     const sheet = element('div', 'sheet ui-scope');
     if (className) sheet.classList.add(...className.split(/\s+/).filter(Boolean));
@@ -455,15 +302,6 @@ const components = Object.freeze({
     close.innerHTML = ICON.close;
     head.append(element('h2', 'sheet-title', title), close);
     sheet.append(head);
-    let searchInput = null;
-    if (search) {
-      const row = element('div', 'sheet-search');
-      const field = components.searchField({ label: t('ui.searchSettings') });
-      searchInput = field.input;
-      searchInput.spellcheck = false;
-      row.append(field.root);
-      sheet.append(row);
-    }
     const body = element('div', 'sheet-body');
     const foot = element('div', 'sheet-foot');
     sheet.append(body, foot);
@@ -482,81 +320,8 @@ const components = Object.freeze({
       }
     });
     return {
-      back, sheet, body, foot, search: searchInput,
+      back, sheet, body, foot,
       open: options => activateOverlay(back, options.focus, options.fallback),
-    };
-  },
-  settingsNavigator({ dialog, head, body, pages, onSelect }) {
-    const compact = matchMedia('(max-width:760px)');
-    const layout = element('div', 'settings-layout');
-    const sidebar = element('div', 'settings-sidebar');
-    const nav = element('nav', 'settings-nav');
-    nav.setAttribute('aria-label', t('settings.categories'));
-    sidebar.append(nav);
-    layout.append(sidebar, body);
-    head.after(layout);
-    dialog.classList.add('settings-navigator');
-
-    const title = head.querySelector('.sheet-title');
-    const detail = element('span', 'settings-detail-title');
-    detail.tabIndex = -1;
-    title.replaceChildren(element('span', 'settings-window-title', title.textContent), detail);
-    const back = element('button', 'ui-icon settings-back');
-    back.type = 'button';
-    back.ariaLabel = back.title = t('common.back');
-    back.innerHTML = ICON.chevronLeft;
-    head.prepend(back);
-
-    const buttons = new Map();
-    let selected;
-    function syncCurrentPage() {
-      const current = !compact.matches || layout.classList.contains('settings-detail') ? selected : null;
-      for (const [item, button] of buttons) {
-        if (item === current) button.setAttribute('aria-current', 'page');
-        else button.removeAttribute('aria-current');
-      }
-    }
-    function select(page, { showDetail = true, focus = false } = {}) {
-      selected = page;
-      detail.textContent = t(page.title);
-      for (const item of buttons.keys()) item.content.hidden = item !== page;
-      layout.classList.toggle('settings-detail', showDetail);
-      syncCurrentPage();
-      onSelect?.(page);
-      body.scrollTop = 0;
-      if (focus && compact.matches) (showDetail ? detail : buttons.get(page)).focus({ preventScroll: true });
-    }
-    for (const page of pages) {
-      const button = element('button', 'settings-nav-item ui-nav-row');
-      button.type = 'button';
-      const icon = element('span', 'settings-nav-icon');
-      icon.innerHTML = ICON[page.icon];
-      const arrow = element('span', 'settings-nav-arrow');
-      arrow.innerHTML = ICON.chevronRight;
-      button.append(icon, element('span', '', t(page.title)), arrow);
-      button.onclick = () => select(page, { focus: true });
-      buttons.set(page, button);
-      nav.append(button);
-    }
-    back.onclick = () => {
-      layout.classList.remove('settings-detail');
-      syncCurrentPage();
-      buttons.get(selected)?.focus({ preventScroll: true });
-    };
-    dialog.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || !compact.matches || !layout.classList.contains('settings-detail')) return;
-      event.preventDefault();
-      back.click();
-    });
-    function reset(options) {
-      compact.addEventListener('change', syncCurrentPage);
-      select(pages[0], options);
-    }
-    dialog.addEventListener('close', () => compact.removeEventListener('change', syncCurrentPage));
-    reset({ showDetail: false });
-    return {
-      reset,
-      setDisabled: value => { for (const button of buttons.values()) button.disabled = value; },
     };
   },
   modal({ title = '', label = '', className = '', sheet = true, footer = false, onClose, dismissOnBackdrop = false } = {}) {

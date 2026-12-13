@@ -8,19 +8,18 @@ export function createSlashCommandHandler({ sessionRegistry, readJson, json, syn
     const m = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text);
     if (!m) return json(res, { error: t('cmd.notACommand') }, 400);
     const name = m[1], rest = (m[2] || '').trim();
-    if ((await commands.archived()) && !['tree', 'session', 'copy', 'export'].includes(name)) {
+    if ((await commands.archived()) && !['session', 'copy'].includes(name)) {
       return json(res, { error: t('error.archivedReadOnlyUnarchive') }, 403);
     }
     const reply = out => json(res, { command: name, ...out });
     try {
-      if (commands.streaming() && name !== 'compact') return reply({ error: t('error.runningStopFirst') });
+      if (commands.streaming()) return reply({ error: t('error.runningStopFirst') });
 
-      if (name === 'tree') return reply({ open: 'tree' });
       if (name === 'model') {
         if (!rest) return reply({ open: 'model' });
         const result = await commands.applySetting('model', rest);
         if (!result) return reply({ open: 'model', query: rest });
-        return reply({ text: t('cmd.currentModel', { model: result.model.slice(result.model.indexOf('/') + 1) }) });
+        return reply({ text: t('cmd.currentModel', { model: result.model.id }) });
       }
       if (name === 'thinking') {
         const levels = [...await commands.readCommandState('thinking')];
@@ -62,14 +61,6 @@ export function createSlashCommandHandler({ sessionRegistry, readJson, json, syn
         const copied = await commands.readCommandState('copy');
         if (!copied) return reply({ error: t('cmd.nothingToCopy') });
         return reply({ copy: copied, text: t('cmd.copiedToClipboard') });
-      }
-      if (name === 'export') {
-        const file = await commands.exportSession(rest);
-        return reply({ text: t('cmd.exported', { file }) });
-      }
-      if (name === 'compact') {
-        const r = await commands.compactSession(rest || undefined);
-        return reply({ text: t('cmd.compacted'), detail: r });
       }
       if (await commands.executeExtensionCommand?.(name, rest)) return reply({ok:true});
       return reply({ send:text });

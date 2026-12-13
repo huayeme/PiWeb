@@ -1,0 +1,174 @@
+import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
+import { t } from '../../shared/i18n.js';
+import { PiUI } from '../core/ui-common.js';
+
+export function createModelPicker({view, request, appData, dataScope, canSelect, panels, closeCommands, loadCommands}) {
+  const $ = selector => document.querySelector(selector);
+  const {icons:ICON, escape:esc} = PiUI;
+  const {place:placePanel, forget:forgetPanel} = panels;
+  let models = [], currentModel = null, currentProvider = null, unavailableModel = null;
+  const isCurrentModel = m => m.id === currentModel && (!currentProvider || m.provider === currentProvider);
+  let modelSelectionVersion = 0;
+
+  function applySelectedModel(model, sessionId) {
+    if (sessionId !== view.id || !model?.id) return;
+    modelSelectionVersion++;
+    currentModel = model.id;
+    currentProvider = model.provider ?? null;
+    unavailableModel = null;
+    const index = models.findIndex(m => m.id === model.id && m.provider === model.provider);
+    if (index < 0) models.push(model);
+    else models[index] = {...models[index], ...model};
+    $("#modelName").textContent = modelLabel();
+    renderModelMenu();
+  }
+
+  const pretty = (m) => m.name || m.id;
+  const modelLabel = () => {
+    if (currentModel) return pretty(models.find(isCurrentModel) || { id: currentModel });
+    return unavailableModel ? t('model.unavailableShort', { model:unavailableModel.id }) : t('model.none');
+  };
+  const shortCtx = (n) => (!n ? "" : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
+
+  let modelQuery = "";
+
+  function renderModelMenu() {
+    const menu = $("#modelMenu");
+    menu.innerHTML = "";
+    if (models.length) {
+      const field = PiUI.components.searchField({label:t('model.search'),placeholder:t('model.searchPlaceholder'),value:modelQuery,
+        onChange:value => { modelQuery = value; renderModelList(); }});
+      field.root.classList.add('model-search');
+      field.root.onclick = e => e.stopPropagation();
+      field.input.onkeydown = e => { if (e.key === 'Escape') field.clearValue(); };
+      menu.append(field.root);
+    }
+    const list = document.createElement("div");
+    list.className = "list";
+    menu.appendChild(list);
+    renderModelList();
+    if (!models.length) return;
+    const search = menu.querySelector('.model-search input');
+    if (modelQuery) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
+  }
+
+  function renderModelList() {
+    const list = $("#modelMenu .list");
+    list.innerHTML = "";
+    if (!models.length) {
+      const d = document.createElement("div");
+      d.className = "none";
+      d.textContent = t('model.empty');
+      const go = PiUI.components.button(t('model.openSettings'), { onClick: () => { closeMenu(); $("#settings").click(); } });
+      go.classList.add('model-empty-action');
+      list.append(d, go);
+      return;
+    }
+    const q = modelQuery.trim().toLowerCase();
+    const hit = !q ? models : models.filter((m) => `${m.providerName || m.provider || ""}/${m.id} ${pretty(m)}`.toLowerCase().includes(q));
+    if (!hit.length) {
+      const d = document.createElement("div");
+      d.className = "none";
+      d.textContent = t('model.noMatch', { query: modelQuery });
+      list.appendChild(d);
+      return;
+    }
+    const groups = new Map();
+    for (const m of hit) {
+      const key = m.provider;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(m);
+    }
+    for (const [provider, items] of groups) {
+      const h = document.createElement("div");
+      h.className = "group";
+      h.textContent = items[0].providerName || provider || t('model.otherProvider');
+      list.appendChild(h);
+      for (const m of items) {
+        const b = document.createElement("button");
+        b.className = "item";
+        b.setAttribute("role", "option");
+        b.setAttribute("aria-checked", String(isCurrentModel(m)));
+        b.innerHTML = `${ICON.tick}
+          <span class="label">${esc(pretty(m))}</span>
+          <span class="meta">${m.reasoning ? esc("think · ") : ""}${shortCtx(m.contextWindow)}</span>`;
+        b.onclick = async () => {
+          closeMenu();
+          const sessionId = view.id, scope = view.scope;
+          const selectionVersion=++modelSelectionVersion;
+          try {
+            const response = await request("/api/model", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: m.id, provider: m.provider }) });
+            const result = await expectApiJson(response, {fallback:'model.switchFailed',
+              validate:data => apiAcknowledged(data) && typeof data.model === 'string' && typeof data.provider === 'string'});
+
+            if (scope === view.scope && selectionVersion === modelSelectionVersion) {
+              applySelectedModel(models.find(model=>model.id===result.model && model.provider===result.provider) || {...m,id:result.model},sessionId);
+            }
+          } catch(error) {
+            if (view.scope === scope) PiUI.showNotice(error.message || t('model.switchFailed'), { level: 'error' });
+          }
+        };
+        list.appendChild(b);
+      }
+    }
+  }
+
+  const openMenu = async (query) => {
+    if (view.archived || !view.id) return;
+    closeCommands();
+    modelQuery = query || "";
+    $("#picker").classList.add("open");
+    renderModelMenu();
+    placePanel($("#modelMenu"), $("#model"), { matchWidth: true, align: 'end' });
+    $("#model").setAttribute("aria-expanded", "true");
+
+    if (!models.length) await loadModels();
+    if ($("#picker").classList.contains("open")) {
+      placePanel($("#modelMenu"), $("#model"), { matchWidth: true, align: 'end' });
+    }
+  };
+  const closeMenu = () => {
+    const menu = $("#modelMenu"), trigger = $("#model");
+    const restoreFocus = menu.contains(document.activeElement);
+    forgetPanel(menu);
+    $("#picker").classList.remove("open");
+    trigger.setAttribute("aria-expanded", "false");
+    if (restoreFocus) trigger.focus({preventScroll:true});
+  };
+  $("#model").onclick = (e) => { e.stopPropagation(); $("#picker").classList.contains("open") ? closeMenu() : openMenu(); };
+
+  function loadModels() {
+    return appData.run('models', dataScope(), renderModels);
+  }
+  async function renderModels() {
+    if (!canSelect) return;
+    try {
+      const scope=view.scope, selectionVersion=modelSelectionVersion;
+      const d = await appData.read('models', {scope:dataScope()});
+      if (scope !== view.scope) return;
+      const selected = selectionVersion!==modelSelectionVersion ? models.find(isCurrentModel) : null;
+      models = d.models || [];
+
+      if(selectionVersion===modelSelectionVersion) {
+        currentModel = d.current || null;
+        currentProvider = d.currentProvider || null;
+        unavailableModel = d.unavailableModel || null;
+      }
+      else if(selected && !models.some(m=>m.id===selected.id && m.provider===selected.provider))models.push(selected);
+      $("#modelName").textContent = modelLabel();
+      renderModelMenu();
+    } catch {}
+  }
+
+
+  function snapshot(state) {
+    modelSelectionVersion++;
+    currentModel = state.model || null;
+    currentProvider = state.modelProvider || null;
+    unavailableModel = state.unavailableModel || null;
+    $("#modelName").textContent = modelLabel();
+    renderModelMenu();
+  }
+
+  return {open:openMenu, close:closeMenu, load:loadModels, selected:() => currentModel, snapshot, applySelectedModel};
+}

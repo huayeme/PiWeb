@@ -1,8 +1,8 @@
 import { t } from '../../core/i18n.mjs';
 
 const WEB_COMMANDS = [
-  ['settings'], ['model', '<provider/model>'], ['tree'], ['thinking', '<level>'],
-  ['export'], ['copy'], ['name'], ['session'], ['new'], ['compact'], ['resume'], ['reload'],
+  ['settings'], ['model', '<provider/model>'], ['thinking', '<level>'],
+  ['copy'], ['name'], ['session'], ['new'], ['resume'], ['reload'],
 ];
 
 export function createSessionCommands({fallbackCwd}) {

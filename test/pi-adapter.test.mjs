@@ -83,8 +83,8 @@ test('Pi loads a user-supplied extension from agentDir without host coupling', a
 test('web command list includes web actions and omits terminal-only commands', () => {
   const commands = createSessionCommands({fallbackCwd:() => '/'}).commands(null);
   assert.equal(commands.find(command => command.name === 'model').argumentHint, '<provider/model>');
-  assert.ok(commands.some(command => command.name === 'compact'));
-  assert.ok(!commands.some(command => ['quit', 'hotkeys', 'scoped-models'].includes(command.name)));
+  assert.ok(commands.some(command => command.name === 'thinking'));
+  assert.ok(!commands.some(command => ['quit', 'hotkeys', 'scoped-models', 'tree', 'compact', 'export'].includes(command.name)));
 });
 
 test('PiWeb shares Pi headless project trust and settings between resources and sessions', async t => {

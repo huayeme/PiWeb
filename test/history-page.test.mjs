@@ -13,9 +13,8 @@ function fixture(entries) {
     projected.push(entry.id);
     return [entry.message];
   }});
-  const manager = {getBranch:() => entries, getEntries:() => entries,
-    getEntry:id => entries.find(entry => entry.id === id), getLeafId:() => entries.at(-1).id, getCwd:() => '/fixture'};
-  const record = {session:{sessionId:'thread', sessionManager:manager, getActiveToolNames:() => []}};
+  const manager = {getBranch:() => entries, getEntries:() => entries, getCwd:() => '/fixture'};
+  const record = {session:{sessionId:'thread', sessionManager:manager}};
   return {record, projected, read:input => { projected.length = 0; return read(record, input); }};
 }
 
@@ -32,9 +31,6 @@ test('latest and older pages project only the requested conversation turns', asy
   assert.deepEqual(older.messages.map(row => row.entryId), f.projected);
   const restored = await f.read({rounds:'8', from:'a185'});
   assert.deepEqual(restored.messages.map(row => row.entryId), entries.slice(-30).map(entry => entry.id));
-  const preview = await f.read({rounds:'8', entryId:'u0', sessionId:'thread'});
-  assert.equal(preview.preview, true);
-  assert.equal(preview.history, undefined);
 });
 
 test('paged rows still match tool results by call ID and exclude off-page bodies', async () => {

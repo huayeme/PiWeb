@@ -1,6 +1,5 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
-import { PiUI } from '../core/ui-common.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
 export function positionActionMenu(trigger, menu) {
@@ -49,11 +48,7 @@ export function createSessionRowBuilder({
   ui,
   request,
   openSession,
-  closeNav,
   onArchive,
-  onSessionSettings,
-  onSessionCompact,
-  onSessionExport,
   refreshAll,
   setStatus,
 }) {
@@ -67,8 +62,7 @@ export function createSessionRowBuilder({
     if (session.current) button.setAttribute('aria-current', 'true');
     button.innerHTML = `<div class="t"><span class="session-title">${esc(session.title || t('session.untitled'))}</span></div>
         <div class="s"><span>${esc(relativeTime(session.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: session.messageCount }))}</span></div>`;
-    const select = () => openSession(session);
-    button.onclick = select;
+    button.onclick = () => openSession(session);
 
     const row = document.createElement('div');
     row.className = 'session-row';
@@ -104,6 +98,11 @@ export function createSessionRowBuilder({
         setStatus('error', error.message);
       }
     };
+    if (session.archived) {
+      row.append(archiveBtn);
+      return row;
+    }
+
     const starBtn = document.createElement('button');
     starBtn.type = 'button';
     starBtn.className = 'session-star-action ui-icon';
@@ -141,7 +140,7 @@ export function createSessionRowBuilder({
     renameBtn.title = renameBtn.ariaLabel = t('session.rename');
     renameBtn.innerHTML = ui.icons.rename;
     renameBtn.onclick = async () => {
-      const input = await PiUI.prompt(t('session.newName'), session.title || '');
+      const input = await ui.prompt(t('session.newName'), session.title || '');
       if (input === null) return;
       const name = input.trim();
       if (!name || name.length > PiChatRules.sessionNameLength) {
@@ -172,48 +171,7 @@ export function createSessionRowBuilder({
     trigger.title = trigger.ariaLabel = t('sidebar.sessionActions', { title: session.title || t('session.untitled') });
     trigger.innerHTML = ui.icons.more;
 
-    const settingsBtn = ui.element('button', 'session-settings-action');
-    settingsBtn.type = 'button';
-    settingsBtn.title = settingsBtn.ariaLabel = t('sidebar.sessionSettings');
-    settingsBtn.innerHTML = ui.icons.workspaceSettings;
-    settingsBtn.onclick = async () => {
-      if (session.current) closeNav();
-      if (session.current || await select()) onSessionSettings?.(session.id, trigger);
-    };
-
-    const compactBtn = ui.element('button', 'session-compact-action');
-    compactBtn.type = 'button';
-    compactBtn.title = compactBtn.ariaLabel = t('manage.compact');
-    compactBtn.innerHTML = ui.icons.compact;
-    compactBtn.onclick = async () => {
-      if (session.current) closeNav();
-      if (session.current || await select()) await onSessionCompact?.(session.id);
-    };
-
-    const makeExport = (format, labelKey) => {
-      const btn = ui.element('button', `session-export-${format}-action`);
-      btn.type = 'button';
-      btn.title = btn.ariaLabel = t(labelKey);
-      btn.innerHTML = ui.icons.download;
-      btn.onclick = async () => {
-        if (session.current) closeNav();
-        if (session.current || await select()) await onSessionExport?.(session.id, format, session.title || '');
-      };
-      return btn;
-    };
-
-    const exportMd = makeExport('md', 'manage.exportMd');
-    const exportJson = makeExport('json', 'manage.exportJson');
-    if (session.archived) row.append(archiveBtn);
-    const menuItems = session.archived ? [exportMd, exportJson] :
-      [settingsBtn, renameBtn, starBtn, null, compactBtn, exportMd, exportJson, null, archiveBtn];
-    for (const item of menuItems) {
-      if (!item) {
-        const sep = ui.element('div', 'session-menu-sep');
-        sep.setAttribute('role', 'separator');
-        menu.append(sep);
-        continue;
-      }
+    for (const item of [renameBtn, starBtn, archiveBtn]) {
       const label = ui.element('span', '', item.title);
       item.classList.remove('ui-icon');
       item.append(label);

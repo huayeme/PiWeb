@@ -1,7 +1,6 @@
 import { readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
-import { PiChatRules } from '../../shared/chat-rules.js';
 
 export function createComposerCommands({
   input,
@@ -23,6 +22,7 @@ export function createComposerCommands({
   let open = false;
   let selected = 0;
   let filtered = [];
+  let thinkingChoices = null;
 
   const SOURCE_LABEL = {
     builtin: t('cmd.source.builtin'),
@@ -30,12 +30,18 @@ export function createComposerCommands({
     skill: t('cmd.source.skill'),
     prompt: t('cmd.source.prompt'),
   };
-  const THINK_LEVELS = PiChatRules.thinkingLevels;
 
+  let commandRequestVersion = 0;
   async function loadCommands() {
     if (!capabilities.commands) { commands = []; return; }
-    try { commands = (await data.read('commands', { scope: dataScope() })).commands || []; }
-    catch (error) { if (error.name !== 'AbortError') commands = []; }
+    const version = ++commandRequestVersion;
+    const scope = dataScope();
+    try {
+      const result = await data.read('commands', {scope});
+      if (version === commandRequestVersion && scope === dataScope()) commands = result.commands || [];
+    } catch (error) {
+      if (version === commandRequestVersion && scope === dataScope() && error.name !== 'AbortError') commands = [];
+    }
   }
 
   function match(query) {
@@ -59,20 +65,21 @@ export function createComposerCommands({
   function close() {
     forgetPanel(cmdEl);
     open = false;
+    thinkingChoices = null;
     cmdEl.hidden = true;
     cmdEl.innerHTML = '';
   }
 
   function render() {
     const q = query();
-    if (!q) return close();
-    filtered = match(q.q);
+    if (!thinkingChoices && !q) return close();
+    filtered = thinkingChoices ?? match(q.q);
     selected = Math.min(selected, Math.max(0, filtered.length - 1));
     cmdEl.innerHTML = '';
     if (!filtered.length) {
       const empty = document.createElement('div');
       empty.className = 'none';
-      empty.textContent = q.q ? t('cmd.noSuch', { q: q.q }) : t('cmd.none');
+      empty.textContent = q?.q ? t('cmd.noSuch', { q: q.q }) : t('cmd.none');
       cmdEl.appendChild(empty);
     } else {
       filtered.forEach((c, i) => {
@@ -80,11 +87,12 @@ export function createComposerCommands({
         button.type = 'button';
         button.className = 'item' + (i === selected ? ' sel' : '');
         button.setAttribute('role', 'option');
+        button.setAttribute('aria-selected', String(i === selected));
         button.innerHTML = `<span class="cmd">/${esc(c.name)}${c.argumentHint ? ` <span class="hint">${esc(c.argumentHint)}</span>` : ''}</span>` +
           `<span class="label">${esc(c.description || '')}</span>` +
           `<span class="src">${SOURCE_LABEL[c.source] || ''}</span>`;
         button.onmousedown = e => e.preventDefault();
-        button.onclick = () => pick(i, true);
+        button.onclick = () => pick(i);
         cmdEl.appendChild(button);
       });
     }
@@ -95,38 +103,35 @@ export function createComposerCommands({
     if (sel) sel.scrollIntoView({ block: 'nearest' });
   }
 
-  function pick(index, use) {
+  function pick(index) {
     const cmd = filtered[index];
     if (!cmd) return;
+    if (thinkingChoices) {
+      close();
+      input.focus();
+      void runBuiltin('/' + cmd.name);
+      return;
+    }
     const q = query();
     if (!q) return close();
     const rest = input.value.slice(q.len);
     input.value = '/' + cmd.name + rest;
     input.setSelectionRange(input.value.length, input.value.length);
     resizeInput();
-    if (use) { close(); input.focus(); }
-    else render();
+    close();
+    input.focus();
   }
 
   function openThinkingMenu(levels) {
-    const list = levels && levels.length ? levels : THINK_LEVELS;
-    filtered = list.map(l => ({ name: `thinking ${l}`, description: l, source: 'builtin', thinking: l }));
-    cmdEl.innerHTML = '';
-    filtered.forEach(c => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'item';
-      button.innerHTML = `<span class="cmd">/${esc(c.name)}</span><span class="label">${esc(t('cmd.thinkingLevel'))}</span><span class="src">${esc(t('cmd.pick'))}</span>`;
-      button.onmousedown = e => e.preventDefault();
-      button.onclick = () => { close(); runBuiltin(`/thinking ${c.thinking}`); };
-      cmdEl.appendChild(button);
-    });
-    cmdEl.hidden = false;
-    placePanel(cmdEl, composer, { above: true, matchWidth: true });
-    open = true;
+    thinkingChoices = (levels || []).map(level => ({
+      name: `thinking ${level}`, description: t('cmd.thinkingLevel'), source: 'builtin',
+    }));
+    selected = 0;
+    render();
   }
 
   async function runBuiltin(text) {
+    const scope = dataScope();
     setAIStatus('executing');
     let result;
     try {
@@ -135,17 +140,20 @@ export function createComposerCommands({
         { validate: payload => typeof payload.command === 'string' }
       );
     } catch (error) {
+      if (scope !== dataScope()) return;
+      setAIStatus(session.streaming() ? 'running' : 'idle');
       return setStatus('error', t('cmd.failed', { message: error?.message || error }));
     }
+    if (scope !== dataScope()) return;
+    setAIStatus(session.streaming() ? 'running' : 'idle');
     if (result.send) return setStatus('error', t('error.unknownCommand'));
     if (result.copy) { try { await navigator.clipboard.writeText(result.copy); } catch {} }
     if (result.text) setStatus('notice', result.text);
     else if (result.error) setStatus('error', result.error);
-    else setAIStatus(session.streaming() ? 'running' : 'idle');
 
+    if (result.command === 'thinking' || result.command === 'model') void loadCommands();
     if (result.open === 'model') actions.openModel(result.query);
     else if (result.open === 'thinking') openThinkingMenu(result.levels);
-    else if (result.open === 'tree') actions.openTree();
     else if (result.open === 'settings') actions.openSettings();
     else if (result.open === 'new') actions.newSession();
     else if (result.open === 'resume') document.body.classList.add('nav');
@@ -171,13 +179,14 @@ export function createComposerCommands({
     }
     if (event.key === 'Tab') {
       event.preventDefault();
-      if (filtered.length) pick(selected, true);
+      if (filtered.length) pick(selected);
       return true;
     }
     if (event.key === 'Enter' && !event.shiftKey) {
-      if (filtered.length && !input.value.slice(0, input.selectionStart ?? 0).includes(' ')) {
+      const q = query();
+      if (filtered.length && (thinkingChoices || (q && q.q !== filtered[selected].name))) {
         event.preventDefault();
-        pick(selected, true);
+        pick(selected);
         return true;
       }
     }
@@ -190,9 +199,10 @@ export function createComposerCommands({
   }
 
   function onInput() {
+    thinkingChoices = null;
     selected = 0;
     render();
   }
 
-  return Object.freeze({ load: loadCommands, close, render, route, runBuiltin, handleKeydown, onInput });
+  return Object.freeze({ load: loadCommands, close, route, runBuiltin, handleKeydown, onInput });
 }

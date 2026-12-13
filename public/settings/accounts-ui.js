@@ -2,309 +2,322 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { formatUserError } from '../../shared/error-format.js';
 
-export const PiAccountsUI = (() => {
-  function create({ui, request:chatFetch, status:setStatus, reload:loadState, reloadModels:loadModels}) {
-    
-    const ACC_KIND = { oauth: t('acc.kind.oauth'), api_key: t('site.apiKey') };
-    const ACC_SOURCE = {
-      environment:t('acc.source.env'), stored:t('acc.source.stored'), runtime:t('acc.source.runtime'),
-      models_json_key:t('acc.source.config'), models_json_command:t('acc.source.config'),
-      fallback:t('acc.source.extension'),
+export const PiAccountsUI = {
+  create({ ui, request, status, reload, reloadModels }) {
+    const { button, group, searchField, sheet } = ui.components;
+    const { element } = ui;
+    const methods = { oauth: t('acc.kind.oauth'), api_key: t('site.apiKey') };
+    const sources = {
+      environment: t('acc.source.env'),
+      stored: t('acc.source.stored'),
+      runtime: t('acc.source.runtime'),
+      models_json_key: t('acc.source.config'),
+      models_json_command: t('acc.source.config'),
+      fallback: t('acc.source.extension'),
     };
-    let pageHost = null, accountList, onAccountListChange;
+    let list, add, picker, flow, refreshVersion = 0;
 
+    const getProviders = async () => {
+      const data = await expectApiJson(await request('/api/auth'), { validate: data => Array.isArray(data.providers) });
+      return data.providers;
+    };
+    const postAuth = async (action, body, validate = apiAcknowledged, fallback) => expectApiJson(await request('/api/auth/' + action, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }), { validate, fallback });
 
-    async function getAccounts() {
-      return expectApiJson(await chatFetch("/api/auth"), {validate:data => Array.isArray(data.providers)});
+    function showProgress(root) {
+      const loading = element('div', 'acc-empty ui-loading', t('acc.reading'));
+      loading.setAttribute('role', 'status');
+      root.replaceChildren(loading);
     }
 
-    const accEl = ui.element;
-    function appendAccounts(group, {onListChange} = {}) {
-      const title = t('settings.providerAccounts');
-      const list = accEl('div', 'acc-list');
-      const addBtn = ui.components.button(t('acc.add'));
-      const reloadBtn = ui.components.button(t('acc.refresh'));
-      const {item} = ui.components.field(title, {inline:true, control:ui.components.toolbar(addBtn, reloadBtn)});
-      item.classList.add('settings-block-head');
-      item.dataset.text = [title, t('acc.title'), 'account', t('acc.login'), t('acc.logout'), t('acc.provider'), 'api key', t('acc.kind.oauth'), addBtn.textContent, reloadBtn.textContent].join(' ');
-      item.append(list);
-      group.append(item);
-      accountList = list;
-      onAccountListChange = onListChange;
-      addBtn.onclick = openAccounts;
-      reloadBtn.onclick = () => refreshAccounts(list);
-      refreshAccounts(list);
+    function append(section) {
+      add = button(t('acc.add'), { onClick: openPicker });
+      section.querySelector('.set-sec-head').append(add);
+      list = element('div', 'acc-list');
+      section.append(list);
+      showProgress(list);
+      void refreshAccounts();
     }
 
-    function rebuildAccounts() {
-      if (accountList?.isConnected) refreshAccounts(accountList);
-    }
-
-    async function refreshAccounts(list) {
-      try { await renderAccounts(list); }
-      finally { if (list === accountList && list.isConnected) onAccountListChange?.(); }
-    }
-
-    async function renderAccounts(list) {
-      list.innerHTML = "";
-      list.appendChild(accEl("div", "acc-empty ui-loading", t('acc.reading')));
-      let d;
-      try { d = await getAccounts(); }
-      catch (e) { list.innerHTML = ""; list.appendChild(accEl("div", "acc-empty ui-error", t('acc.loadFailed') + e.message)); return; }
-      list.innerHTML = "";
-      const mine = d.providers.filter(p => p.status.configured || p.status.stored);
-      if (!mine.length) { list.appendChild(accEl("div", "acc-empty ui-empty", t('acc.none'))); return; }
-      for (const p of mine) {
-        const row = accEl("div", "acc-row");
-        row.append(accEl("span", "an", p.name));
-        if (p.status.type) row.append(accEl("span", "tag", ACC_KIND[p.status.type] || p.status.type));
-        if (!p.status.configured) row.append(accEl("span", "tag", t("acc.credentialUnavailable")));
-        row.append(accEl("span", "src", ACC_SOURCE[p.status.source] || t('acc.configured')));
-        const out = ui.components.button(t('acc.logout'), {kind:"danger"});
-        out.onclick = async () => {
-          if (!await ui.confirm(t('acc.logoutTitle'), t('acc.logoutBody'), t('acc.logout'), {danger:true})) return;
-          out.disabled = true; out.textContent = t('acc.loggingOut');
-          let r;
-          try { r = await expectApiJson(await chatFetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: p.id }) }), {validate:apiAcknowledged}); }
-          catch (e) { r = { error: e.message }; }
-          if (r.error) { out.disabled = false; out.textContent = t('acc.logout'); setStatus("error", r.error); return; }
-          setStatus('notice', t('acc.loggedOut', { provider: p.name }));
-          await loadModels(); await loadState();
-          refreshAccounts(list);
-        };
-        if (p.status.stored) row.append(out);
-        list.appendChild(row);
-      }
-    }
-
-    let authStep = null;
-    function postAuth(path, body) {
-      return chatFetch('/api/auth/' + path, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
-    }
-    function abortFlow(step) {
-      if (!step || step.cancelled) return;
-      step.cancelled = true;
-      step.early.length = 0;
-      if (authStep === step) authStep = null;
-      if (step.id && !step.finished) void postAuth('abort', {id:step.id}).catch(() => {});
-    }
-
-    function closeAuthSheet(abort) {
-      if (!pageHost) return;
-      if (abort) abortFlow(authStep);
-      pageHost.removeAll();
-    }
-
-    async function openAccounts() {
-      if (!pageHost) return;
-      const bar = accEl("div", "sheet-search");
-      const {root, input:q} = ui.components.searchField({label:t('acc.searchProviders')});
-      q.className = 'txt';
-      q.spellcheck = false;
-      bar.append(root);
-      const page = pageHost.push({ title: t('acc.add'), search: bar, instant: true });
-      const body = page.body;
-      body.appendChild(accEl("div", "acc-empty ui-loading", t('acc.reading')));
-      let d;
-      try { d = await getAccounts(); }
-      catch (e) {
-        if (page.removed) return;
-        body.innerHTML = "";
-        body.appendChild(accEl("div", "acc-empty ui-error", t('acc.providersFailed') + e.message));
+    async function refreshAccounts() {
+      if (!list?.isConnected) return;
+      const root = list;
+      const version = ++refreshVersion;
+      let providers;
+      try {
+        providers = await getProviders();
+      } catch (error) {
+        if (version !== refreshVersion || !root.isConnected) return;
+        const message = element('p', 'ui-error', t('acc.loadFailed') + error.message);
+        message.setAttribute('role', 'alert');
+        root.replaceChildren(message, button(t('common.retry'), { onClick: refreshAccounts }));
         return;
       }
-      if (page.removed) return;
-      body.innerHTML = "";
-      const content = accEl('div', 'settings-content settings-form-content');
-      body.append(content);
-      const draw = () => {
-        content.replaceChildren();
-        const term = q.value.trim().toLowerCase();
-        const list = d.providers.filter(p => (p.oauth || p.apiKey) &&
-        (!term || p.name.toLowerCase().includes(term) || p.id.includes(term)));
-        if (!list.length) {
-          content.append(ui.components.group(accEl('div', 'set-item set-note', d.providers.length ? t('acc.noProviders') : t('acc.emptyProviders'))));
+      if (version !== refreshVersion || !root.isConnected) return;
+      const accounts = providers.filter(provider => provider.status.configured || provider.status.stored);
+      const focusProvider = root.contains(document.activeElement) ? document.activeElement.dataset.provider : null;
+      root.replaceChildren(...accounts.map(accountRow));
+      if (!accounts.length) root.append(element('div', 'acc-empty ui-empty', t('acc.none')));
+      if (focusProvider) {
+        const focus = [...root.querySelectorAll('button')].find(control => control.dataset.provider === focusProvider) || add;
+        focus.focus({ preventScroll: true });
+      }
+    }
+
+    function accountRow(provider) {
+      const row = element('div', 'acc-row');
+      const name = element('div', 'acc-provider');
+      const metadata = [methods[provider.status.type], sources[provider.status.source] || t('acc.configured')];
+      if (!provider.status.configured) metadata.push(t('acc.credentialUnavailable'));
+      name.append(element('span', 'acc-name', provider.name), element('span', 'acc-meta', metadata.filter(Boolean).join(' · ')));
+      row.append(name);
+      if (provider.status.stored) {
+        const logout = button(t('acc.logout'), { kind: 'danger' });
+        logout.dataset.provider = provider.id;
+        logout.onclick = () => logoutProvider(provider, logout);
+        row.append(logout);
+      }
+      return row;
+    }
+
+    async function logoutProvider(provider, control) {
+      if (!await ui.confirm(t('acc.logoutTitle'), t('acc.logoutBody'), t('acc.logout'), { danger: true })) return;
+      control.disabled = true;
+      control.textContent = t('acc.loggingOut');
+      try {
+        await postAuth('logout', { provider: provider.id });
+        status('notice', t('acc.loggedOut', { provider: provider.name }));
+        await refreshChat();
+      } catch (error) {
+        status('error', error.message);
+      } finally {
+        control.disabled = false;
+        control.textContent = t('acc.logout');
+      }
+    }
+
+    async function refreshChat() {
+      void refreshAccounts();
+      try {
+        await reloadModels();
+        await reload();
+      } catch (error) { status('error', error.message); }
+    }
+
+    function closePicker() {
+      picker?.(true);
+      picker = null;
+    }
+
+    async function openPicker() {
+      if (picker) return;
+      const view = sheet({ title: t('acc.add'), className: 'site-settings-dialog', onClose: closePicker });
+      view.foot.remove();
+      const bar = element('div', 'sheet-search');
+      const { root, input } = searchField({ label: t('acc.searchProviders'), placeholder: t('acc.searchProviders') });
+      input.spellcheck = false;
+      bar.append(root);
+      view.body.before(bar);
+      showProgress(view.body);
+      picker = view.open({ focus: input, fallback: () => add });
+      let providers;
+      try {
+        providers = (await getProviders()).filter(provider => provider.oauth || provider.apiKey);
+      } catch (error) {
+        const message = element('p', 'ui-error', t('acc.providersFailed') + error.message);
+        message.setAttribute('role', 'alert');
+        view.body.replaceChildren(message);
+        return;
+      }
+      if (!view.back.isConnected) return;
+
+      function draw() {
+        const query = input.value.trim().toLowerCase();
+        const matches = providers.filter(provider => provider.name.toLowerCase().includes(query) || provider.id.toLowerCase().includes(query));
+        if (!matches.length) {
+          view.body.replaceChildren(element('div', 'ui-empty', t(providers.length ? 'acc.noProviders' : 'acc.emptyProviders')));
           return;
         }
-        for (const [configured, title] of [[true,'acc.connected'],[false,'acc.available']]) {
-          const providers = list.filter(p => Boolean(p.status.configured) === configured);
-          if (!providers.length) continue;
-          const section = ui.components.section(t(title));
-          const rows = accEl('div', 'dlg-provider-list');
-          for (const p of providers) {
-            const kinds = [p.oauth ? 'oauth' : null, p.apiKey ? 'api_key' : null].filter(Boolean);
-            const b = accEl('button', 'dlg-provider');
-            b.type = 'button';
-            const label = accEl('span', 'dlg-provider-copy');
-            label.append(accEl('span', 'dlg-provider-name', p.name), accEl('span', 'dlg-provider-meta', kinds.map(k => ACC_KIND[k]).join(' / ')));
-            const arrow = accEl('span', 'dlg-provider-arrow');
-            arrow.innerHTML = ui.icons.chevronRight;
-            arrow.setAttribute('aria-hidden', 'true');
-            b.append(label, arrow);
-            b.onclick = () => {
-              if (kinds.length === 1) return startLogin(p, kinds[0]);
-              const methods = pageHost.push({ title:t('acc.loginProvider', {provider:p.name}), instant:true });
-              methods.body.append(ui.components.group(...kinds.map(kind =>
-                ui.components.button(ACC_KIND[kind], {onClick:() => void startLogin(p, kind)}))));
-            };
-            rows.append(b);
+        const rows = matches.map(provider => {
+          const row = element('div', 'acc-row');
+          const name = element('span', 'acc-provider acc-name', provider.name);
+          const actions = element('div', 'acc-methods');
+          for (const [method, supported] of [['oauth', provider.oauth], ['api_key', provider.apiKey]]) {
+            if (!supported) continue;
+            const action = button(methods[method], { onClick: () => void startLogin(provider, method) });
+            action.setAttribute('aria-label', `${t('acc.loginProvider', { provider: provider.name })} · ${methods[method]}`);
+            actions.append(action);
           }
-          section.append(rows);
-          content.append(section);
-        }
-      };
-      q.oninput = draw;
+          row.append(name, actions);
+          return row;
+        });
+        view.body.replaceChildren(...rows);
+      }
+      input.oninput = draw;
       draw();
     }
 
-    async function startLogin(provider, kind) {
-      if (!pageHost || authStep) return;
-      const step = {id:null, early:[], callbacks:null, cancelled:false, finished:false};
-      authStep = step;
-      const cancel = () => abortFlow(step);
-      const page = pageHost.push({ title: t('acc.loginProvider', { provider: provider.name }), onBack: cancel, onClose: cancel, instant: true });
-      const body = page.body;
-      const content = accEl('div', 'settings-content settings-form-content');
-      const steps = ui.components.group();
-      content.append(steps);
-      body.append(content);
-      let wait = null;
-      const setWait = (txt) => {
-        if (wait) wait.remove(), (wait = null);
-        if (txt) { wait = accEl("div", "dlg-wait"); wait.append(accEl("span", "dot"), accEl("span", "", txt)); content.append(wait); }
-      };
-      const addStep = (k, value, opts = {}) => {
-        const box = accEl("div", "set-item dlg-step");
-        if (k) box.appendChild(accEl("div", "k", k));
-        const v = accEl("div", "v" + (opts.mono ? " mono" : ""));
-        if (opts.link) { const a = accEl("a", "", value); a.href = opts.link; a.target = "_blank"; a.rel = "noreferrer"; v.appendChild(a); }
-        else v.textContent = value;
-        box.appendChild(v);
-        if (opts.hint) box.appendChild(accEl("div", "hint", opts.hint));
-        steps.appendChild(box);
-        body.scrollTop = body.scrollHeight;
+    function closeLogin() {
+      if (!flow) return;
+      const step = flow;
+      flow = null;
+      step.dismiss(true);
+      if (step.id && !step.finished) void postAuth('abort', { id: step.id }).catch(() => {});
+    }
+
+    function close() {
+      closeLogin();
+      closePicker();
+      list = add = null;
+    }
+
+    async function startLogin(provider, method) {
+      if (flow) return;
+      const title = t('acc.loginProvider', { provider: provider.name });
+      const view = sheet({ title, className: 'site-settings-dialog', onClose: closeLogin });
+      view.foot.remove();
+      const steps = group();
+      const waiting = element('p', 'acc-wait', t('acc.reading'));
+      waiting.setAttribute('role', 'status');
+      view.body.append(steps, waiting);
+      const heading = view.sheet.querySelector('.sheet-title');
+      heading.tabIndex = -1;
+      const step = { dismiss: view.open({ focus: heading }), early: [] };
+      flow = step;
+
+      function addStep(label, value, options = {}) {
+        const box = element('div', 'set-item dlg-step');
+        if (label) box.append(element('div', 'k', label));
+        const detail = element('div', 'v');
+        if (/^https?:\/\//i.test(options.link)) {
+          const link = element('a', '', value);
+          link.href = options.link;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          detail.append(link);
+        } else detail.textContent = value;
+        box.append(detail);
+        if (options.hint) box.append(element('div', 'hint', options.hint));
+        steps.append(box);
+        view.body.scrollTop = view.body.scrollHeight;
         return box;
-      };
-      const reply = async value => expectApiJson(await postAuth('reply', {id:step.id, value}), {validate:apiAcknowledged});
-
-      let r;
-      try { r = await expectApiJson(await postAuth('login', {provider:provider.id, type:kind}), {fallback:'acc.loginStartFailed', validate:data => typeof data.id === 'string'}); }
-      catch (e) { r = {error:e.message}; }
-      if (step.cancelled || page.removed) {
-        if (r.id) void postAuth('abort', {id:r.id}).catch(() => {});
-        return;
-      }
-      if (r.error || !r.id) {
-        if (authStep === step) authStep = null;
-        addStep('', r.error || t('acc.loginStartFailed'));
-        return;
       }
 
-      step.id = r.id;
-      step.callbacks = {
-        onPrompt(p) {
-          setWait(null);
-          if (p.type === "secret" || p.type === "text" || p.type === "manual_code") {
-            const box = addStep(p.type === "manual_code" ? t('acc.enterCode') : "", p.message || (p.type === "secret" ? t('acc.pasteKey') : t('acc.pleaseInput')));
-            const row = accEl("div", "row");
-            const inp = ui.components.input();
-            inp.type = p.type === "secret" ? "password" : "text";
-            inp.placeholder = p.placeholder || "";
-            inp.autocomplete = "off";
-            const ok = ui.components.button(t('ui.ok'), {kind:"primary"});
-            const submit = async () => {
-              if (ok.disabled) return;
-              inp.disabled = ok.disabled = true;
-              try {
-                await reply(inp.value);
-                ok.textContent = t('acc.submitted');
-              } catch (error) {
-                if (step.finished || step.cancelled || !row.isConnected) return;
-                inp.disabled = ok.disabled = false;
-                setStatus('error', error.message);
-              }
-            };
-            ok.onclick = submit;
-            inp.onkeydown = (e) => { if (e.key === "Enter") submit(); };
-            row.append(inp, ok);
-            box.appendChild(row);
-          } else if (p.type === "select") {
-            const box = addStep("", p.message || t('acc.chooseOne'));
-            const sel = accEl("div", "dlg-sel");
-            for (const op of p.options || []) {
-              const b = ui.components.button(op.label);
-              b.onclick = async () => {
-                for (const option of sel.children) option.disabled = true;
-                try { await reply(op.id); }
-                catch (error) {
-                  if (step.finished || step.cancelled || !sel.isConnected) return;
-                  for (const option of sel.children) option.disabled = false;
-                  setStatus('error', error.message);
-                }
-              };
-              sel.appendChild(b);
-            }
-            box.appendChild(sel);
-          } else {
-            addStep("", t('acc.unknownPrompt', { type: p.type }));
-          }
-        },
-        onNotify(e) {
-          if (e.type === "auth_url") {
-            addStep(t('acc.openUrl'), e.url, { link: e.url, hint: e.instructions });
-            setWait(t('acc.waitingAuth'));
-          } else if (e.type === "device_code") {
-            const box = addStep(t('acc.openUrl'), e.verificationUri, { link: e.verificationUri });
-            const code = accEl("div", "v mono", e.userCode);
-            box.appendChild(accEl("div", "k", t('acc.enterThisCode')));
-            box.appendChild(code);
-            const cp = ui.components.button(t('acc.copyCode'));
-            cp.onclick = async () => { try { await navigator.clipboard.writeText(e.userCode); cp.textContent = t('common.copied'); } catch { cp.textContent = t('acc.copyFailedManual'); } };
-            const row = accEl("div", "row"); row.appendChild(cp); box.appendChild(row);
-            setWait(t('acc.waitingAuth'));
-          } else if (e.type === "info") {
-            addStep("", e.message || "");
-            if (e.links?.length) addStep(t('acc.relatedLinks'), e.links.map((l) => l.url).join("\n"));
-          } else if (e.type === "progress") {
-            setWait(e.message || t('acc.inProgress'));
-          }
-        },
-        async onDone(d) {
-          setWait(null);
-          addStep("", d.logout ? t('acc.loggedOutShort') : t('acc.loginSucceeded'));
-          await loadModels(); await loadState();
-          setStatus('notice', t(d.logout ? 'acc.loggedOut' : 'acc.loggedIn', { provider: d.providerName || provider.name }));
-          rebuildAccounts();   
-        },
-        onError(msg) { setWait(null); addStep(t('acc.failed'), msg ? formatUserError(msg, 'acc.loginFailed') : t('acc.loginFailed')); },
-        onAborted() { setWait(null); },
-      };
-      for (const event of step.early.splice(0)) if (event.id === step.id) deliverAuthEvent(step, event);
-    }
+      function setWait(message) {
+        waiting.textContent = message;
+        waiting.hidden = !message;
+      }
 
-    function deliverAuthEvent(step, e) {
-      const cb = step.callbacks;
-      if (step.finished || step.cancelled || !cb) return;
-      if (e.type === 'prompt') cb.onPrompt?.(e.prompt || {});
-      else if (e.type === 'event') cb.onNotify?.(e.event || {});
-      else if (['done', 'error', 'aborted'].includes(e.type)) {
+      async function reply(value, controls, onSuccess) {
+        for (const control of controls) control.disabled = true;
+        try {
+          await postAuth('reply', { id: step.id, value });
+          onSuccess?.();
+        } catch (error) {
+          if (step.finished || flow !== step) return;
+          for (const control of controls) control.disabled = false;
+          status('error', error.message);
+        }
+      }
+
+      function prompt(prompt) {
+        setWait('');
+        if (['secret', 'text', 'manual_code'].includes(prompt.type)) {
+          const form = element('form', 'row');
+          const secret = prompt.type === 'secret';
+          form.method = 'post';
+          const message = prompt.message || t(secret ? 'acc.pasteKey' : 'acc.pleaseInput');
+          const box = addStep(prompt.type === 'manual_code' ? t('acc.enterCode') : '', message);
+          const input = ui.components.input({ label: message });
+          input.type = secret ? 'password' : 'text';
+          input.placeholder = prompt.placeholder || '';
+          input.autocomplete = 'off';
+          const submit = button(t('ui.ok'), { kind: 'primary', type: 'submit' });
+          form.onsubmit = event => {
+            event.preventDefault();
+            if (submit.disabled) return;
+            void reply(input.value, [input, submit], () => {
+              input.value = '';
+              submit.textContent = t('acc.submitted');
+            });
+          };
+          form.append(input, submit);
+          box.append(form);
+          input.focus({ preventScroll: true });
+        } else if (prompt.type === 'select') {
+          const box = addStep('', prompt.message || t('acc.chooseOne'));
+          const options = element('div', 'dlg-sel');
+          for (const option of prompt.options || []) {
+            options.append(button(option.label, { onClick: () => void reply(option.id, options.children) }));
+          }
+          box.append(options);
+          options.firstElementChild?.focus({ preventScroll: true });
+        } else addStep('', t('acc.unknownPrompt', { type: prompt.type }));
+      }
+
+      function notify(event) {
+        if (event.type === 'auth_url') {
+          addStep(t('acc.openUrl'), event.url, { link: event.url, hint: event.instructions });
+          setWait(t('acc.waitingAuth'));
+        } else if (event.type === 'device_code') {
+          const box = addStep(t('acc.openUrl'), event.verificationUri, { link: event.verificationUri });
+          const copy = button(t('acc.copyCode'));
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(event.userCode);
+              copy.textContent = t('common.copied');
+            } catch { copy.textContent = t('acc.copyFailedManual'); }
+          };
+          const code = element('div', 'row');
+          code.append(element('span', 'v mono', event.userCode), copy);
+          box.append(element('div', 'k', t('acc.enterThisCode')), code);
+          setWait(t('acc.waitingAuth'));
+        } else if (event.type === 'info') {
+          addStep('', event.message || '');
+          if (event.links?.length) addStep(t('acc.relatedLinks'), event.links.map(link => link.url).join('\n'));
+        } else if (event.type === 'progress') setWait(event.message || t('acc.inProgress'));
+      }
+
+      step.receive = event => {
+        if (step.finished || flow !== step) return;
+        if (event.type === 'prompt') prompt(event.prompt || {});
+        else if (event.type === 'event') notify(event.event || {});
+        else if (['done', 'error', 'aborted'].includes(event.type)) {
+          step.finished = true;
+          setWait('');
+          if (event.type === 'done') {
+            closeLogin();
+            closePicker();
+            status('notice', t('acc.loggedIn', { provider: event.providerName || provider.name }));
+            void refreshChat();
+          } else if (event.type === 'error') addStep(t('acc.failed'), formatUserError(event.message, 'acc.loginFailed'));
+        }
+      };
+
+      try {
+        const result = await postAuth('login', { provider: provider.id, type: method }, data => typeof data.id === 'string', 'acc.loginStartFailed');
+        if (flow !== step) {
+          void postAuth('abort', { id: result.id }).catch(() => {});
+          return;
+        }
+        step.id = result.id;
+        for (const event of step.early.splice(0)) if (event.id === step.id) step.receive(event);
+      } catch (error) {
+        if (flow !== step) return;
         step.finished = true;
-        if (authStep === step) authStep = null;
-        if (e.type === 'done') cb.onDone?.(e);
-        else if (e.type === 'error') cb.onError?.(e.message);
-        else cb.onAborted?.();
+        setWait('');
+        addStep(t('acc.failed'), error.message);
       }
     }
 
-    function handleAuthEvent(e) {
-      if (!e || e.type === 'open') return;
-      const step = authStep;
-      if (step && !step.id) step.early.push(e);
-      else if (step && step.id === e.id) deliverAuthEvent(step, e);
-      else if (e.type === 'done') rebuildAccounts();
+    function handleEvent(event) {
+      if (!event || event.type === 'open') return;
+      if (flow && !flow.id && !flow.finished) flow.early.push(event);
+      else if (flow && flow.id === event.id) flow.receive(event);
+      else if (event.type === 'done') void refreshAccounts();
     }
 
-    return {append:appendAccounts, handleEvent:handleAuthEvent, close:closeAuthSheet, attachHost:(host)=>{pageHost=host;}, get opened(){return !!pageHost && pageHost.depth>0;}};
-  }
-  return {create};
-})();
+    return { append, close, handleEvent };
+  },
+};

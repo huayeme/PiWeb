@@ -6,22 +6,12 @@ export function createSessionCommandOperations({
   slot, assertCurrent, commandsQuery, archivedQuery, getCurrentCwd,
   actions, reloadResources,
 }) {
-  let commandCaches = new WeakMap();
   const queryCommands = commandsQuery && createSessionCommands(commandsQuery);
   function readCommands() {
     const record = slot();
     assertCurrent(record);
-    if (!commandCaches.has(record)) {
-      const commands = queryCommands.commands(record);
-
-      assertCurrent(record);
-      const cached = structuredClone(commands);
-      commandCaches.set(record, cached);
-      return {commands: structuredClone(cached), cwd: queryCommands.cwd(record)};
-    }
-    return {commands: structuredClone(commandCaches.get(record)), cwd: queryCommands.cwd(record)};
+    return {commands: queryCommands.commands(record), cwd: queryCommands.cwd(record)};
   }
-  function clearCommandCaches() { commandCaches = new WeakMap(); }
 
   function commandOperations() {
     const record = slot();
@@ -55,12 +45,10 @@ export function createSessionCommandOperations({
         throw new Error(t('error.unknownCommand'));
       },
       renameSession: name => actions.rename(record, name),
-      exportSession: target => actions.exportSession(record, {format:'native', target}),
-      compactSession: instructions => actions.compact(record, instructions),
       applySetting: (kind, value) => actions.configure(record, {kind,value}),
       executeExtensionCommand: (name, args) => actions.executeExtensionCommand(record, name, args),
     });
   }
 
-  return { readCommands, clearCommandCaches, commandOperations };
+  return { readCommands, commandOperations };
 }

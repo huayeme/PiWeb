@@ -1,8 +1,8 @@
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { t } from '../../core/i18n.mjs';
 
-export function historyPage(entries, {rounds: count, before, from, preview}) {
-  if (count == null || preview) return {entries};
+export function historyPage(entries, {rounds: count, before, from}) {
+  if (count == null) return {entries};
   const parsed = typeof count === 'number'
     ? count
     : typeof count === 'string' && count.trim() !== ''

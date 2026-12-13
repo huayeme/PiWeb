@@ -17,7 +17,6 @@ import { createAccountStore } from '../features/settings/account-store.mjs';
 import { createAppearanceStore } from '../features/settings/appearance-store.mjs';
 import { createIndependentRequestHandler } from '../routes/independent-routes.mjs';
 import { PiChatConnection } from '../public/core/chat-connection.js';
-import { createClientTrace } from '../public/core/client-trace.js';
 
 test('createJsonStore caches reads, serializes concurrent updates, and reports errors', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-store-'));
@@ -164,23 +163,19 @@ test('session registry evicts oldest idle reopenable sessions when exceeding max
   assert.equal(registry.metrics().maxLiveSessions, 2);
 });
 
-test('independent routes return unified { error, code } payload on /api/updates errors', async t => {
+test('removed update routes do not accept requests', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-upd-err-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const health = createModuleHealth({ log: () => {} });
   let captured = null;
   const handler = await createIndependentRequestHandler({
     configDirectory: dir,
-    clientDiagnostics: async () => {},
     json: (_res, data, code = 200, headers = {}) => { captured = { data, code, headers }; },
-    readJson: async () => ({}),
     health,
   });
 
-  await handler({ method: 'DELETE' }, {}, new URL('http://localhost/api/updates'), { getUser: () => ({ id: 'u1' }) });
-  assert.equal(captured.code, 405);
-  assert.equal(captured.data.code, 'updateUnavailable');
-  assert.ok(typeof captured.data.error === 'string' && captured.data.error.length > 0);
+  assert.equal(await handler({ method:'GET' }, {}, new URL('http://localhost/api/updates')), false);
+  assert.equal(captured, null);
   handler.shutdown();
 });
 
@@ -226,41 +221,16 @@ test('state stores cache reads and appearance always reads the configuration fil
   assert.deepEqual(store.read(), { count: 7 });
 
   const account = createAccountStore(dir);
-  account.write({ name: 'Alice', avatar: '', hidden: false });
+  await fs.writeFile(path.join(dir, 'account.json'), JSON.stringify({name:'Alice'}));
   const copy = account.read();
   copy.name = 'Mutated';
   assert.equal(account.read().name, 'Alice');
 
   const appearance = createAppearanceStore(dir);
-  appearance.write({ theme: 'dark' });
+  await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({theme:'dark'}));
   assert.deepEqual(appearance.read(), { theme: 'dark', style: 'bubble' });
   await fs.writeFile(path.join(dir, 'appearance.json'), JSON.stringify({ theme: 'light', style: 'bare', sidebarCollapsed: true }));
-  assert.deepEqual(appearance.write({ theme: 'system' }), { theme: 'system', style: 'bare' });
-});
-
-test('createClientTrace gates routine events unless debug trace is enabled, while reporting errors and slow renders', () => {
-  const sent = [];
-  let debug = false;
-  const { trace, flush } = createClientTrace({
-    enabled: () => debug,
-    send: async (_url, opts) => { sent.push(JSON.parse(opts.body).events); },
-  });
-
-  trace('render-end', { durationMs: 40 });
-  flush();
-  assert.equal(sent.length, 0);
-
-  trace('sse-error', { readyState: 2 });
-  trace('render-end', { durationMs: 820 });
-  flush();
-  assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].map(e => e.event), ['sse-error', 'render-end']);
-
-  debug = true;
-  trace('sse-open', { readyState: 1 });
-  flush();
-  assert.equal(sent.length, 2);
-  assert.deepEqual(sent[1].map(e => e.event), ['sse-open']);
+  assert.deepEqual(appearance.read(), { theme: 'light', style: 'bare' });
 });
 
 test('assertSignetCompatibility passes for current node-signet and rejects outdated implementations', async () => {
@@ -325,7 +295,7 @@ test('new settings preserve the conversation and stop old extensions before rebu
   assert.notEqual(current, previous);
   assert.equal(current.sessionManager, manager);
   assert.equal(registry.currentSessionId('fixture'), 's1');
-  assert.deepEqual(events, ['shutdownExtensions', 'unsubscribe', 'dispose']);
+  assert.deepEqual(events, ['unsubscribe', 'shutdownExtensions', 'dispose']);
 });
 
 test('canReopenSession allows reclaiming completely blank unsaved chats while protecting unsaved entries', () => {

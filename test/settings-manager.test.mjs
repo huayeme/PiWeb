@@ -5,124 +5,83 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createSettingsManager } from '../features/settings/settings-manager.mjs';
 
-test('PiWeb neither exposes nor changes Pi-only settings', t => {
+test('only chat preferences are exposed and initial model setup preserves native Pi settings', t => {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const piFile = join(dir, 'settings.json');
-  const piOnly = {
-    enabledModels: ['provider/*'], defaultProjectTrust: 'never',
-    branchSummary: { reserveTokens: 1024 }, httpProxy: 'http://localhost:7890', skills: ['./skills'],
-  };
-  writeFileSync(piFile, JSON.stringify({ ...piOnly, retry: { enabled: true } }));
-  const manager = createSettingsManager({ piFile, localFile: join(dir, 'local.json') });
-  const keys = ['enabledModels', 'defaultProjectTrust', 'branchSummary.reserveTokens', 'httpProxy', 'skills'];
-  const { settings, values, flat } = manager.payload();
-  assert.ok(settings.every(({ key }) => !keys.includes(key)));
-  assert.deepEqual(values, { retry: { enabled: true } });
-  assert.deepEqual({ ...flat }, { 'retry.enabled': true });
-  for (const key of keys) {
-    const value = key === 'branchSummary.reserveTokens' ? piOnly.branchSummary.reserveTokens : piOnly[key];
-    assert.throws(() => manager.save({ patch: { [key]: value } }), { status: 400 });
-    assert.throws(() => manager.save({ remove: [key] }), { status: 400 });
-  }
-  assert.deepEqual(manager.save({ patch: { 'retry.enabled': false } }).values, { retry: { enabled: false } });
-  const unchanged = manager.save({ patch: { 'retry.enabled': false } });
-  assert.equal(unchanged.unchanged, true);
-  assert.deepEqual(unchanged.values, { retry: { enabled: false } });
-  assert.deepEqual(JSON.parse(readFileSync(piFile, 'utf8')), { ...piOnly, retry: { enabled: false } });
-});
-
-test('number settings reject empty strings, booleans, null, arrays, floats, and unsafe integers', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-num-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const manager = createSettingsManager({ piFile: join(dir, 'settings.json'), localFile: join(dir, 'local.json') });
-
-  for (const invalid of ['', '   ', null, false, true, [], {}, 1.5, '1.5', Number.MAX_SAFE_INTEGER + 1]) {
-    assert.throws(() => manager.save({ patch: { 'retry.maxRetries': invalid } }), { status: 400 });
-  }
-
-  assert.deepEqual(manager.save({ patch: { 'retry.maxRetries': ' 5 ' } }).values, { retry: { maxRetries: 5 } });
-  assert.deepEqual(manager.save({ patch: { 'retry.maxRetries': 0 } }).values, { retry: { maxRetries: 0 } });
-});
-
-test('Pi and PiWeb settings are read only from their assigned files', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-source-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
   const piFile = join(dir, 'settings.json');
   const localFile = join(dir, 'PiWeb.json');
-  writeFileSync(piFile, JSON.stringify({ defaultModel: 'real-model', showThinking: false }));
-  writeFileSync(localFile, JSON.stringify({ defaultModel: 'wrong-model', detectInputDevice: false }));
-  const manager = createSettingsManager({ piFile, localFile });
-  assert.deepEqual(manager.payload().values, { defaultModel: 'real-model', detectInputDevice: false });
-  const saved = manager.save({ patch: { showThinking: true } });
-  assert.deepEqual(saved.values, { defaultModel: 'real-model', showThinking: true, detectInputDevice: false });
+  const pi = {skills:['./skills'], defaultThinkingLevel:'high', retry:{enabled:false}};
+  const local = {showThinking:false, defaultModel:'ignored', readParentAgents:false};
+  writeFileSync(piFile, JSON.stringify(pi));
+  writeFileSync(localFile, JSON.stringify(local));
+  const settings = createSettingsManager({piFile, localFile});
+  assert.deepEqual(settings.viewPreferences(), {showThinking:false, toolPanelDefault:'collapsed', detectInputDevice:true});
+  const model = {defaultProvider:'fixture', defaultModel:'chosen'};
+  settings.saveDefault(model);
+  assert.deepEqual(JSON.parse(readFileSync(piFile, 'utf8')), {...pi, ...model});
+  assert.deepEqual(JSON.parse(readFileSync(localFile, 'utf8')), local);
 });
 
-test('view preferences save while Pi is busy and mixed changes stay atomic', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-live-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const piFile = join(dir, 'settings.json');
-  const localFile = join(dir, 'PiWeb.json');
-  const changes = [];
-  let busy = true;
-  writeFileSync(piFile, JSON.stringify({ defaultModel: 'current-model' }));
-  const manager = createSettingsManager({ piFile, localFile, canChange: () => !busy, onChanged: change => changes.push(change) });
-
-  assert.equal(manager.save({ patch: { defaultModel: 'current-model', showThinking: false } }).piChanged, false);
-  assert.deepEqual(changes, [{
-    applied: ['showThinking'], piChanged: false,
-    viewPreferences: {showThinking: false, toolPanelDefault: 'collapsed', detectInputDevice: true},
-  }]);
-  assert.throws(() => manager.save({ patch: { defaultModel: 'next-model', showThinking: true } }), {status:409});
-  assert.deepEqual(manager.payload().values, {defaultModel:'current-model', showThinking:false});
-  assert.equal(changes.length, 1);
-  assert.equal(manager.save({ patch: { readParentAgents: false } }).piChanged, false);
-  assert.deepEqual(changes.at(-1), {applied:['readParentAgents'], piChanged:false, viewPreferences:null});
-  assert.equal(manager.save({ remove: ['showThinking'] }).piChanged, false);
-  assert.equal(changes.at(-1).viewPreferences.showThinking, true);
-
-  busy = false;
-  assert.equal(manager.save({ patch: { defaultModel: 'next-model' } }).piChanged, true);
-  assert.equal(changes.at(-1).viewPreferences, null);
-});
-
-test('staged Pi changes survive reopening the settings manager and preserve unrelated file edits', t => {
+test('startup imports legacy pending changes once without changing unknown keys', t => {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-pending-'));
   t.after(() => rmSync(dir, { recursive:true, force:true }));
   const piFile = join(dir, 'settings.json');
   const localFile = join(dir, 'PiWeb.json');
   const pendingFile = join(dir, 'pending.json');
-  let busy = true;
-  const options = { piFile, localFile, pendingFile, canChange:() => !busy };
-  writeFileSync(piFile, JSON.stringify({retry:{maxRetries:3}}));
-  const manager = createSettingsManager(options);
-
-  const result = manager.save({patch:{'retry.maxRetries':8, showThinking:false}});
-  assert.equal(result.pendingPi, true);
-  assert.equal(result.piChanged, false);
-  assert.deepEqual(manager.readPi(), {retry:{maxRetries:3}});
-  assert.deepEqual(manager.readLocal(), {showThinking:false});
-
-  writeFileSync(piFile, JSON.stringify({retry:{maxRetries:3, enabled:false}}));
+  const options = { piFile, localFile, pendingFile };
+  writeFileSync(piFile, JSON.stringify({ retry: { maxRetries: 3 }, images: { autoResize: true, blockImages: true } }));
+  const pending = {
+    defaultThinkingLevel: { value: 'high' },
+    'retry.maxRetries': { value: 8 },
+    'images.autoResize': { remove: true },
+    futureSetting: { value: 2 },
+  };
+  writeFileSync(pendingFile, JSON.stringify(pending));
+  const readPi = () => JSON.parse(readFileSync(piFile, 'utf8'));
   const reopened = createSettingsManager(options);
-  assert.equal(reopened.payload().flat['retry.maxRetries'], 8);
-  reopened.applyPending();
-  assert.equal(reopened.payload().pendingPi, true);
-  busy = false;
-  reopened.applyPending();
-  assert.deepEqual(reopened.readPi(), {retry:{maxRetries:8, enabled:false}});
-  assert.equal(reopened.payload().pendingPi, false);
+  writeFileSync(piFile, JSON.stringify({ ...readPi(), retry: { maxRetries: 3, enabled: false } }));
+  assert.throws(() => reopened.migratePending(), /retry.maxRetries, images.autoResize/);
+  assert.deepEqual(readPi(), {
+    retry: { maxRetries: 3, enabled: false },
+    images: { autoResize: true, blockImages: true },
+    defaultThinkingLevel: 'high',
+  });
+  writeFileSync(piFile, JSON.stringify({...readPi(), defaultThinkingLevel:"off"}));
+  assert.throws(() => reopened.migratePending(), /retry.maxRetries, images.autoResize/);
+  assert.equal(readPi().defaultThinkingLevel, "off");
+  assert.deepEqual(JSON.parse(readFileSync(pendingFile, 'utf8')), {
+    'retry.maxRetries':pending['retry.maxRetries'], 'images.autoResize':pending['images.autoResize'],
+    futureSetting:pending.futureSetting,
+  });
+  assert.deepEqual(JSON.parse(readFileSync(piFile + '.bak-PiWeb', 'utf8')), {
+    retry:{maxRetries:3, enabled:false}, images:{autoResize:true, blockImages:true},
+  });
 });
 
-test('a stale edit cannot overwrite the same field, and an empty tool list is explicit', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-conflict-'));
+test('legacy default provider and model migrate together and partial queues do not guess', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'piweb-settings-model-pending-'));
   t.after(() => rmSync(dir, {recursive:true, force:true}));
-  const manager = createSettingsManager({
-    piFile:join(dir, 'settings.json'),
-    localFile:join(dir, 'PiWeb.json'),
-  });
-  manager.save({patch:{defaultTools:[]}, base:{defaultTools:null}});
-  assert.deepEqual(manager.readPi().defaultTools, []);
-  assert.throws(() => manager.save({patch:{defaultTools:['read']}, base:{defaultTools:null}}), {status:409});
-  assert.deepEqual(manager.save({remove:['defaultTools'], base:{defaultTools:[]}}).values, {});
+  const piFile = join(dir, 'settings.json');
+  const localFile = join(dir, 'PiWeb.json');
+  const pendingFile = join(dir, 'pending.json');
+  const settings = createSettingsManager({piFile, localFile, pendingFile});
+  const read = file => JSON.parse(readFileSync(file, 'utf8'));
+  const native = {defaultProvider:'native', unknown:{supportedByPi:true}};
+  const queued = {defaultProvider:{value:'legacy'}, defaultModel:{value:'legacy-model'}};
+  writeFileSync(piFile, JSON.stringify(native));
+  writeFileSync(pendingFile, JSON.stringify({...queued, defaultThinkingLevel:{value:'high'}}));
+  assert.throws(settings.migratePending, /defaultProvider, defaultModel/);
+  assert.deepEqual(read(piFile), {...native, defaultThinkingLevel:'high'});
+  assert.deepEqual(read(pendingFile), queued);
+
+  writeFileSync(pendingFile, JSON.stringify({defaultModel:queued.defaultModel}));
+  assert.throws(settings.migratePending, /defaultModel/);
+  assert.deepEqual(read(pendingFile), {defaultModel:queued.defaultModel});
+  assert.deepEqual(read(piFile), {...native, defaultThinkingLevel:'high'});
+
+  writeFileSync(piFile, JSON.stringify({...native, defaultProvider:'legacy'}));
+  writeFileSync(pendingFile, JSON.stringify(queued));
+  settings.migratePending();
+  assert.deepEqual(read(piFile), {...native, defaultProvider:'legacy', defaultModel:'legacy-model'});
+  assert.deepEqual(read(pendingFile), {});
 });

@@ -4,9 +4,10 @@ const DEFAULT_MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
 const workspaceEvents = new Set(['streaming', 'done', 'session', 'archive']);
 
 export function createSessionEvents({
-  initialClients, touchPanel, isCurrent, panelBinding, now, getDefaultCwd = () => undefined,
+  initialClients, touchPanel, isCurrent, panelBinding, now, serverEpoch = null, getDefaultCwd = () => undefined,
   maxBufferedBytes = DEFAULT_MAX_BUFFERED_BYTES,
 }) {
+  let sequence = 0;
   const clients = new Map([...initialClients].map(res => [res, res.chatPanelId]));
   function disconnect(res) {
     if (!clients.has(res)) return;
@@ -65,7 +66,8 @@ export function createSessionEvents({
     if (!isCurrent(record)) return false;
     record.lastUsed = now();
     const selectedModel = payload.kind === 'model' && configuredModel(record.session) ? projectModel(record.session.model) : undefined;
-    const line = `data: ${JSON.stringify({ ...payload, ...(selectedModel ? {selectedModel} : {}), sessionId: record.session.sessionId, sequence: ++record.sequence })}\n\n`;
+    record.sequence = ++sequence;
+    const line = `data: ${JSON.stringify({ ...payload, ...(selectedModel ? {selectedModel} : {}), sessionId: record.session.sessionId, sequence:record.sequence, serverEpoch })}\n\n`;
     for (const [res, panel] of clients) {
       if (payload.kind === 'reset' && payload.panelId && panel !== undefined && panel !== payload.panelId) continue;
 
@@ -82,6 +84,7 @@ export function createSessionEvents({
 
   return {
     subscribe, disconnect, write, broadcast, broadcastWorkspace, sendToPanel, sendFor, closeAll,
+    currentSequence: () => sequence,
     clientCount: () => clients.size,
     connectedPanels: () => new Set(clients.values()),
   };

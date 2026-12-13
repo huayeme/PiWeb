@@ -2,10 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
-import { createLogger } from '../../core/logger.mjs';
-import { createCustomProviders, isManagedProvider } from '../settings/custom-providers.mjs';
-
-const authLog = createLogger('provider-auth');
+import { isManagedProvider } from '../settings/custom-providers.mjs';
 
 export function createProviderAuthService({
   agentDir,
@@ -19,7 +16,6 @@ export function createProviderAuthService({
   readJson,
   json,
 }) {
-  const customProviders = createCustomProviders(modelsFile);
   const authFile = path.join(agentDir, 'auth.json');
 
   function localConfig() {
@@ -30,7 +26,6 @@ export function createProviderAuthService({
   let modelRuntimeCache = null;
   let modelsStamp = null;
   let activeFlow = null;
-  let savingCustomProviders = false;
 
   function modelsMtime() {
     try { return fs.statSync(modelsFile).mtimeMs; } catch { return 0; }
@@ -80,38 +75,6 @@ export function createProviderAuthService({
       flow.signal.addEventListener('abort', cancel, {once:true});
       authEvent(flow, { type:'prompt', id:flow.id, prompt:{ ...prompt, signal:undefined } });
     });
-  }
-
-  async function customProviderRequest(req, res) {
-    const registry = getSessionRegistry();
-    try {
-      if (req.method === 'GET') return json(res, { providers: customProviders.list() }, 200);
-      if (req.method !== 'POST' && req.method !== 'DELETE') return json(res, { error: t('error.noEndpoint') }, 405, { allow: 'GET, POST, DELETE' });
-      const body = await readJson(req, { limit: 128 * 1024 });
-      if (savingCustomProviders) return json(res, { error: t('custom.saving') }, 409);
-      savingCustomProviders = true;
-      try {
-        const rt = await runtime();
-        if (isManagedProvider(body?.id) && registry.hasBusySessions(body.id)) {
-          return json(res, { error: t('custom.providerBusy') }, 409);
-        }
-        const saved = req.method === 'DELETE' ? customProviders.remove(body) : customProviders.save(body);
-        modelsStamp = modelsMtime();
-        let pending = false;
-        try { await rt.refresh({ allowNetwork: false, providers: [saved.id ?? saved.deleted] }); }
-        catch {
-          pending = true;
-          modelsStamp = null;
-          modelRuntimeCache = null;
-        }
-        registry.invalidate();
-        broadcast({ kind: 'model' });
-        return json(res, { ...saved, pending }, 200);
-      } finally { savingCustomProviders = false; }
-    } catch (error) {
-      if (!error.status) authLog.error('custom-provider-failed', { code: error.code || error.name });
-      return json(res, { error: error.status ? error.message : t('custom.failed'), field: error.field }, error.status || 500);
-    }
   }
 
   async function authProviders(res) {
@@ -227,7 +190,6 @@ export function createProviderAuthService({
     sessionRuntime,
     syncModels,
     refreshModelState,
-    customProviderRequest,
     authProviders,
     authLogin,
     authReply,

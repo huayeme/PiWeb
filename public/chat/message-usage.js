@@ -17,7 +17,7 @@ export async function copyText(text) {
   return ok;
 }
 
-export const fmtTokens = n => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+const fmtTokens = n => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
 export function fmtTime(ts) {
   const d = new Date(ts);
@@ -27,9 +27,9 @@ export function fmtTime(ts) {
   return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}/${md} ${hm}`;
 }
 
-export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, isStreaming }) {
-  const { inputTokens, usageTotals } = PiMessageContent;
-  const { icons: ICON, escape: esc } = PiUI;
+export function createMessageUsage({ totalEl, getTurn, isStreaming }) {
+  const { inputTokens } = PiMessageContent;
+  const { icons: ICON } = PiUI;
   const COPY_ICON = ICON.copy;
   const DONE_ICON = ICON.done;
 
@@ -68,74 +68,6 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
     renderReplyTimer(b);
   }
 
-  function usageRows(u, calls) {
-    const rows = [[t('usage.input'), String(u.input)], [t('usage.output'), String(u.output)]];
-    if (u.cacheRead) rows.push([t('usage.cacheRead'), String(u.cacheRead)]);
-    if (u.cacheWrite) rows.push([t('usage.cacheWrite'), String(u.cacheWrite)]);
-    rows.push([t('usage.total'), String(u.total)]);
-    if (u.cost) rows.push([t('usage.cost'), `$${u.cost.toFixed(4)}`]);
-    if (calls) rows.push([t('usage.modelCalls'), t('usage.times', { n: u.calls })]);
-    return rows;
-  }
-
-  let pop = null, popFor = null;
-  function closePop() {
-    forgetPanel(pop);
-    pop?.remove();
-    pop = null;
-    popFor = null;
-  }
-
-  let metaTimePop = null, metaTimeFor = null;
-  function closeMetaTime() {
-    if (!metaTimePop) return;
-    forgetPanel(metaTimePop);
-    metaTimePop.remove();
-    metaTimeFor?.setAttribute('aria-expanded', 'false');
-    metaTimePop = null;
-    metaTimeFor = null;
-  }
-
-  function toggleMetaTime(anchor, stats) {
-    if (metaTimeFor === anchor) return closeMetaTime();
-    closeMetaTime();
-    closePop();
-    const panel = document.createElement('div');
-    panel.className = 'pop meta-time';
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', t('chat.messageTime'));
-    stats.hidden = false;
-    panel.append(stats);
-    document.body.appendChild(panel);
-    anchor.setAttribute('aria-expanded', 'true');
-    placePanel(panel, anchor, { exactWidth: true });
-    requestAnimationFrame(() => panel.classList.add('in'));
-    metaTimePop = panel;
-    metaTimeFor = anchor;
-  }
-
-  function showPop(anchor, title, rows) {
-    if (popFor === anchor) return closePop();
-    closePop();
-    closeMetaTime();
-    pop = document.createElement('div');
-    pop.className = 'pop';
-    pop.innerHTML = `<div class="pop-t">${esc(title)}</div>`
-      + rows.map(([k, v]) => `<div class="pop-r"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
-    document.body.appendChild(pop);
-    placePanel(pop, anchor, { exactWidth: true });
-    popFor = anchor;
-    requestAnimationFrame(() => pop?.classList.add('in'));
-  }
-
-  document.addEventListener('pointerdown', e => {
-    if (metaTimePop && !metaTimePop.contains(e.target) && !metaTimeFor?.contains(e.target)) closeMetaTime();
-    if (pop && !pop.contains(e.target) && !popFor?.contains(e.target)) closePop();
-  }, true);
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeMetaTime(); closePop(); }
-  });
-
   function addMeta(el, getText) {
     const meta = document.createElement('div');
     meta.className = 'meta';
@@ -160,46 +92,26 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
     };
     const stats = document.createElement('span');
     stats.className = 'stats';
-    stats.hidden = true;
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'copy meta-more';
-    more.title = more.ariaLabel = t('ui.more');
-    more.setAttribute('aria-haspopup', 'dialog');
-    more.setAttribute('aria-expanded', 'false');
-    more.innerHTML = ICON.moreVertical;
-    more.onclick = e => { e.stopPropagation(); toggleMetaTime(more, stats); };
-    meta.append(btn, stats, more);
+    meta.append(btn, stats);
     (el.querySelector('.col') || el).appendChild(meta);
     return { meta, stats };
   }
 
-  let total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0, calls: 0 };
+  let total = { input: 0, output: 0 };
 
   function renderTotal() {
-    totalEl.hidden = false;
-    totalEl.textContent = t('usage.summary', {
-      input: fmtTokens(total.input),
-      output: fmtTokens(total.output),
-      cost: `$${total.cost.toFixed(2)}`,
-    });
-    totalEl.onclick = e => { e.stopPropagation(); showPop(totalEl, t('usage.title'), usageRows(total, true)); };
+    totalEl.textContent = `${t('usage.input')} ${fmtTokens(total.input)} · ${t('usage.output')} ${fmtTokens(total.output)} tokens`;
   }
 
   function bumpTotal(u) {
     if (!u) return;
     total.input += inputTokens(u);
     total.output += u.output || 0;
-    total.cacheRead += u.cacheRead || 0;
-    total.cacheWrite += u.cacheWrite || 0;
-    total.total += u.totalTokens ?? (inputTokens(u) + (u.cacheRead || 0) + (u.cacheWrite || 0) + (u.output || 0));
-    total.cost += u.cost?.total || 0;
-    total.calls += 1;
     renderTotal();
   }
 
   function resetTotal() {
-    total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0, calls: 0 };
+    total = { input: 0, output: 0 };
     renderTotal();
   }
 
@@ -210,13 +122,7 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
       b.replyStartedAt = msg.replyStartedAt;
       b.replyEndedAt = msg.replyEndedAt;
     }
-    const u = msg?.usage;
-    if (u) {
-      b.usage = b.usage || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 };
-      const current = usageTotals(u);
-      for (const key of Object.keys(b.usage)) b.usage[key] += current[key];
-      bumpTotal(u);
-    }
+    bumpTotal(msg?.usage);
     renderStats(b);
   }
 
@@ -224,11 +130,8 @@ export function createMessageUsage({ totalEl, placePanel, forgetPanel, getTurn, 
     addMeta,
     addUsage,
     bumpTotal,
-    closeMetaTime,
-    closePop,
     renderReplyTimer,
     renderStats,
-    renderTotal,
     resetTotal,
     snapshotTotal: () => ({ ...total }),
     restoreTotal(saved) { total = { ...saved }; renderTotal(); },

@@ -1,16 +1,16 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
-import { PiChatOutbox } from '../core/chat-outbox.js';
+import { createComposerDelivery } from './composer-delivery.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiInputKeyboard } from '../core/input-keyboard.js';
 import { PiChatQuote } from './chat-quote.js';
 import { PiVoiceInput } from './voice-input.js';
 
-import { attachmentStrip } from './chat-messages.js';
+import { attachmentStrip } from './message-attachments.js';
 import { createComposerAttachments } from './composer-attachments.js';
 import { createComposerCommands } from './composer-commands.js';
 
-export function createChatComposer({stream, input, sendBtn, session, request, data, dataScope, capabilities,
+export function createChatComposer({stream, input, sendBtn, session, request, outboxKey, data, dataScope, capabilities,
   mentions, panels, messages, actions, randomId}) {
   const $ = selector => document.querySelector(selector);
   const {icons:ICON} = PiUI;
@@ -18,7 +18,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   const inputKeyboard = PiInputKeyboard.create(input);
   const {enterCreatesNewline, composingInput} = inputKeyboard;
   const {status: setStatus, activity: setAIStatus, resize: resizeInput} = actions;
-  const {addUser, captureReplyStop} = messages;
+  const {captureReplyStop} = messages;
 
   const sessionDrafts = new Map();
   let messageQuote = null, pendingMentions = [];
@@ -81,45 +81,18 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     closeMentions();
     if (session.id()) {
       if (messageQuote) quoteDrafts.set(session.id(), messageQuote); else quoteDrafts.delete(session.id());
-      if (input.value || attachments.count() || pendingMentions.length) sessionDrafts.set(session.id(), { text: input.value, images: [...attachments.list()], mentions: [...pendingMentions] });
+      if (input.value || pendingMentions.length) sessionDrafts.set(session.id(), { text: input.value, mentions: [...pendingMentions] });
       else sessionDrafts.delete(session.id());
     }
     const draft = sessionDrafts.get(sessionId);
     input.value = draft?.text || "";
-    attachments.set(draft?.images || []);
+    attachments.activate(sessionId);
     pendingMentions = [...(draft?.mentions || [])];
     setMessageQuote(quoteDrafts.get(sessionId) || null);
     renderMentions();
     commands.close();
     resizeInput();
   }
-
-  const EMOJI = ["😀", "😄", "😁", "😆", "😅", "🤣", "😊", "🙂", "😉", "😍", "🤔", "🤨", "😐", "😴", "😮", "😢", "😭", "😤", "😡", "🥳", "😎", "🤯", "🙏", "👍", "👎", "👌", "✌️", "🤝", "💪", "👀", "🧠", "🔥", "✨", "🎉", "❤️", "💔", "✅", "❌", "⚠️", "❓", "💡", "📌", "🚀", "🐛", "📎", "🖼️", "📝", "⏰"];
-  function renderEmojiMenu() {
-    const menu = $("#emojiMenu");
-    menu.innerHTML = "";
-    for (const e of EMOJI) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = e;
-      b.onclick = () => { insertAt(input, e); closeEmoji(); input.focus(); };
-      menu.appendChild(b);
-    }
-  }
-  const closeEmoji = () => { forgetPanel($("#emojiMenu")); $("#emojiPicker").classList.remove("open"); };
-  $("#emoji").onclick = (e) => {
-    e.stopPropagation();
-    const on = $("#emojiPicker").classList.toggle("open");
-    if (on) { actions.closeModel(); placePanel($("#emojiMenu"), $(".composer"), { above: true }); }
-    else forgetPanel($("#emojiMenu"));
-  };
-
-  function insertAt(el, s) {
-    const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
-    el.setRangeText(s, a, b, "end");
-    el.dispatchEvent(new Event("input"));
-  }
-  renderEmojiMenu();
 
   const composer = $(".composer");
   const commands = createComposerCommands({
@@ -143,62 +116,33 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
     pickFileBtn: $("#pickFile"),
     input,
     session,
-    sessionDrafts,
     request,
-    insertAt,
     setStatus,
   });
 
   const voiceUI = PiVoiceInput.create({input, request, session});
   function cancelVoice(){voiceUI.cancel();}
 
-  const outgoingMessages = PiChatOutbox.create({
-    request,
-    changed:item => {
-      if (!session.loading()) paintOutgoing(item);
-      if (item.state === 'failed' && item.sessionId === session.id()) setAIStatus('error');
-    },
-  });
-  function paintOutgoing(item) {
-    if (item.sessionId !== session.id()) return;
-    if (!item.el?.isConnected) {
+  const delivery = createComposerDelivery({request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus});
 
-      if (item.state === 'sent') return;
-      stream.querySelector('.empty')?.remove();
-      item.el = addUser(item.text, item.images, item.timestamp, null);
-    }
-    const meta = item.el.querySelector('.meta');
-    let status = meta.querySelector('.delivery-status');
-    if (!status) { status = document.createElement('span'); status.className = 'delivery-status'; status.setAttribute('role', 'status'); meta.append(status); }
-    const pending = item.state !== 'sent';
-    meta.toggleAttribute('data-pending', pending);
-    status.replaceChildren();
-    if (!pending) return;
-    status.textContent = item.state === 'sending' ? t('msg.sending') : t('msg.sendFailed');
-    if (item.state === 'failed') {
-      status.title = item.error || '';
-      const retry = PiUI.components.button(t('common.retry'), {onClick:() => { if (!outgoingMessages.busy(session.id()) && !session.streaming()) void deliverOutgoing(item); }});
-      status.append(retry);
-    }
-  }
-  async function deliverOutgoing(item) {
-    if (session.archived() || item.sessionId !== session.id()) return;
-    const delivered = await outgoingMessages.deliver(item);
-    if (delivered && item.sessionId === session.id() && (item.branchLeafId || session.browsing())) {
-      try { await actions.load({reason:'branch-send'}); } catch (error) { actions.loadFailed(error); }
-    }
-  }
   async function send(text0) {
     if (session.archived() || !session.started() || session.loading()) return;
-    if (outgoingMessages.busy(session.id())) return;
+    if (delivery.busy()) return;
     if (session.streaming()) { setStatus('notice', t('chat.stopBeforeSend')); return; }
     let text = (typeof text0 === "string" ? text0 : input.value).trim();
 
     if (!text && !attachments.count() && !pendingMentions.length) return;
+    const blocked = attachments.blocked();
+    if (blocked) {
+      setStatus(blocked === 'failed' ? 'error' : 'notice', t(blocked === 'failed' ? 'att.retryBeforeSend' : 'att.preparing'));
+      return;
+    }
 
+    let extension = false;
     if (!messageQuote && !attachments.count() && !pendingMentions.length && text.startsWith("/")) {
       const route = commands.route(text);
-      if (route === "builtin" || route === "server") {
+      extension = route === "server";
+      if (route === "builtin") {
         input.value = "";
         input.style.height = "auto";
         commands.close();
@@ -206,28 +150,31 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
       }
     }
     const quoteImages = messageQuote?.images || [];
-    if (!session.model()) { setStatus('error', t('error.noModel')); return; }
+    if (!extension && !session.model()) { setStatus('error', t('error.noModel')); return; }
     if (pendingMentions.length) {
       const prefix = pendingMentions.map(item => item.markdown).join(' ');
       text = text ? `${prefix} ${text}` : prefix;
     }
     if (messageQuote) text = PiChatQuote.format(messageQuote.text, quoteImages.length, text);
-    const item = { id:randomId(), text, images:[...quoteImages, ...attachments.list()].map(({ data, mimeType }) => ({ data, mimeType })), sessionId:session.id(), branchLeafId:session.browsing() ? session.leaf() : null, timestamp:Date.now(), state:'sending' };
-    outgoingMessages.track(item);
-    paintOutgoing(item);
+    const files = attachments.list().filter(item => item.kind === 'file').map(item => item.path);
+    if (files.length) text = [text, ...files].filter(Boolean).join('\n');
+    const images = [...quoteImages, ...attachments.list().filter(item => item.kind === 'image')]
+      .map(({data, mimeType}) => ({data, mimeType}));
+    const item = {id:randomId(), text, images, extension, sessionId:session.id(), timestamp:Date.now(), state:'sending'};
+    delivery.track(item);
     setMessageQuote(null); quoteDrafts.delete(session.id());
     attachments.clear(); pendingMentions = []; renderMentions(); input.value = ''; resizeInput(); commands.close();
-    await deliverOutgoing(item);
+    await delivery.send(item);
 
   }
   async function stopReply() {
+    const scope = dataScope();
     const markStopped = captureReplyStop();
     try {
       const response = await request('/api/abort', { method: 'POST' });
       await expectApiJson(response, {fallback:'chat.stopFailed', validate:apiAcknowledged});
-      markStopped();
-      setStatus('notice', t('chat.stopped'));
-    } catch (error) { setStatus('error', error.message); }
+      if (scope === dataScope()) { markStopped(); setStatus('notice', t('chat.stopped')); }
+    } catch (error) { if (scope === dataScope()) setStatus('error', error.message); }
   }
   sendBtn.onclick = () => (session.streaming() ? stopReply() : send());
   input.addEventListener("keydown", (e) => {
@@ -334,29 +281,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   window.visualViewport?.addEventListener('resize', placeMentions);
   window.visualViewport?.addEventListener('scroll', placeMentions);
 
-  function reconcileOutgoing(snapshotMessages) {
-    for (const item of outgoingMessages.values()) {
-      if (item.sessionId !== session.id()) continue;
-      const acknowledged = snapshotMessages.some(message => {
-        if (message.role !== 'user' || !(message.timestamp >= item.timestamp - 2000)) return false;
-        const parts = Array.isArray(message.content) ? message.content : null;
-        const text = parts ? parts.filter(part => part.type === 'text').map(part => part.text || '').join('') : message.content || '';
-        const images = (parts || []).filter(part => part.type === 'image').map(({data,mimeType}) => ({data,mimeType}));
-        return text === item.text && JSON.stringify(images) === JSON.stringify(item.images);
-      });
-      if (acknowledged || item.state === 'sent') outgoingMessages.forget(item.id);
-      else paintOutgoing(item);
-    }
-  }
-
-  function receiveUser(message) {
-    const item = outgoingMessages.get(message.requestId);
-    if (item) { item.state = 'sent'; paintOutgoing(item); }
-    else addUser(message.content, message.images || [], message.timestamp, null);
-  }
-
   function restoreDraft({text, images}) {
-    attachments.set(images || []);
+    attachments.restoreImages(images);
     input.value = text || "";
     resizeInput();
   }
@@ -367,11 +293,10 @@ export function createChatComposer({stream, input, sendBtn, session, request, da
   }
 
   return Object.freeze({
-    closeCmds: commands.close, closeEmoji, cancelVoice, loadCommands: commands.load, receiveUser, reconcileOutgoing,
+    closeCmds: commands.close, cancelVoice, loadCommands: commands.load, receiveUser:delivery.receiveUser, reconcileOutgoing:delivery.reconcile,
     restoreDraft, setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
-    busy: outgoingMessages.busy,
-    confirm: outgoingMessages.confirm,
+    receiveDelivery:delivery.receiveDelivery,
     hasDraft: () => Boolean(input.value.trim() || attachments.count() || pendingMentions.length),
     quote(value) { setMessageQuote(value); input.focus(); },
   });

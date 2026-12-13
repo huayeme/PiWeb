@@ -10,11 +10,10 @@ import {
   expandWorkspacePath,
   isWorkspaceDirectory,
   loadWorkspaceDirectories,
-  removeWorkspaceDirectory,
   saveWorkspaceDirectories,
 } from './workspace-directories.mjs';
 
-export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json, onDirectoriesChanged = () => {}, beforeRemove = () => {}, onRemoved = () => {} }) {
+export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json, onDirectoriesChanged = () => {} }) {
   defaultWorkspace = canonicalizePath(defaultWorkspace);
   let state = loadWorkspaceDirectories(dirsFile, defaultWorkspace);
 
@@ -33,20 +32,6 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
   const defaultCwd = () => defaultWorkspace;
   const unavailableWorkspace = () => Object.assign(new Error(t('workspace.unavailable')), { status: 404 });
   const readParentAgentsOverride = cwd => state.settings[cwd]?.readParentAgents ?? null;
-
-  function saveSettings(cwd, input) {
-    const value = input?.readParentAgents;
-    if (value !== null && typeof value !== 'boolean') {
-      throw Object.assign(new Error(t('workspace.invalidPromptInheritance')), { status: 400 });
-    }
-    if (value !== readParentAgentsOverride(cwd)) {
-      update(next => {
-        if (value === null) delete next.settings[cwd];
-        else next.settings[cwd] = { readParentAgents: value };
-      });
-    }
-    return { ok: true, readParentAgentsOverride: value };
-  }
 
   function workspaceForRequest(url, panel) {
     const requested = url.searchParams.get('workspace');
@@ -113,18 +98,6 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     json(res, { ok: true });
   }
 
-  async function removeDir(req, res) {
-    const { workspaceId } = await readJson(req);
-    const dir = directoryForId(workspaceId);
-    if (!dir) throw unavailableWorkspace();
-    if (dir === defaultWorkspace) return json(res, { error: t('workspace.configuredDefault') }, 409);
-    beforeRemove(dir);
-    update(next => removeWorkspaceDirectory(next, dir));
-    onDirectoriesChanged();
-    onRemoved(dir, workspaceId);
-    json(res, { ok: true });
-  }
-
   return {
     dirs,
     labels,
@@ -135,12 +108,10 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     unavailableWorkspace,
     workspaceForRequest,
     readParentAgentsOverride,
-    saveSettings,
     registerDirectory,
     suggest,
     browseDirs,
     addDir,
     renameDir,
-    removeDir,
   };
 }

@@ -26,10 +26,5 @@ export function createSessionArchive(file, { onError = null } = {}) {
         return [...ids];
       });
     },
-    async addAll(ids) {
-      if (!ids.length) return;
-      await store.update(current => [...new Set([...current, ...ids])]);
-    },
-    invalidate: store.invalidate,
   };
 }

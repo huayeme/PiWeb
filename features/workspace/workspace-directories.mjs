@@ -95,10 +95,3 @@ export function loadWorkspaceDirectories(file, defaultWorkspace) {
   }
   return state;
 }
-
-export function removeWorkspaceDirectory(state, dir) {
-  state.dirs = state.dirs.filter(value => value !== dir);
-  delete state.ids[dir];
-  delete state.labels[dir];
-  delete state.settings[dir];
-}

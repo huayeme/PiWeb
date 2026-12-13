@@ -2,19 +2,19 @@ import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js
 import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
-export function openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger, hiddenDirectories }) {
+export function openWorkspacePicker({ ui, request: chatFetch, data: appData, workspace, closeNav, trigger, refreshSessions, onTrustChange }) {
+  const currentWorkspaceId = workspace.id;
   const { shortPath } = ui;
   const c = ui.components;
   const view = c.modal({ title: t('workspace.switch'), className: 'workspace-picker ui-dialog' });
   const { dialog } = view;
-  let busy = false, expanded = false, entries = [], prepared = null;
+  let busy = false, entries = [], prepared = null;
 
   const list = ui.element('div', 'workspace-picker-list');
   const history = c.section(t('workspace.history'));
-  const more = c.button(t('workspace.expandAll'), { onClick: () => { expanded = !expanded; render(); more.focus(); } });
   const search = c.searchField({ label: t('workspace.searchLabel'), placeholder: t('workspace.searchPlaceholder'), onChange: () => render() });
   search.root.classList.add('workspace-picker-search');
-  history.append(search.root, list, more);
+  history.append(search.root, list);
 
   const input = c.input({ label: t('workspace.pathLabel'), placeholder: t('workspace.pathPlaceholder') });
   input.spellcheck = false;
@@ -33,7 +33,77 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
   manual.append(form, browse);
   form.addEventListener('submit', event => { event.preventDefault(); void openWorkspace(input.value, open); });
   view.body.classList.add('ui-preferences');
-  view.body.append(history, manual);
+  const current = c.section(t('workspace.trustTitle'));
+  current.classList.add('workspace-trust');
+  const trust = c.group();
+  current.append(trust);
+  view.body.append(history, manual, current);
+
+  const trustRoute = '/api/workspace/pi-resources';
+  async function loadTrust() {
+    trust.replaceChildren(ui.element('div', 'ui-loading', t('common.loading')));
+    try {
+      const data = await expectApiJson(await chatFetch(trustRoute), {
+        validate: value => typeof value.trusted === 'boolean',
+      });
+      if (!dialog.open) return;
+      const choices = [[true, 'resources.trust'], [false, 'resources.block'], [null, 'resources.inherit']];
+      const buttons = choices.filter(([value]) => value !== data.trustOverride).map(([value, label]) => {
+        const button = c.button(t(label), {disabled:busy, onClick:() => saveTrust(value)});
+        button.dataset.trust = value === null ? 'inherit' : String(value);
+        return button;
+      });
+      trust.replaceChildren(c.field(t(data.trusted ? 'resources.trusted' : 'resources.blocked'), {
+        control:c.toolbar(...buttons),
+      }).item);
+    } catch (error) {
+      if (dialog.open) trust.replaceChildren(ui.element('p', 'ui-error', error.message),
+        c.button(t('common.retry'), {disabled:busy, onClick:loadTrust}));
+    }
+  }
+
+  async function saveTrust(value) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (value === true && !await ui.confirmText(t('resources.trustConfirm'), {
+        title:t('workspace.trustTitle'), okText:t('resources.trust'),
+      })) return;
+      await expectApiJson(await chatFetch(trustRoute, {
+        method:'POST',
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({action:'trust', value}),
+      }), {validate:apiAcknowledged});
+      void onTrustChange();
+      if (dialog.open) await loadTrust();
+    } catch (error) { showError(error.message); }
+    finally { setBusy(false); }
+  }
+
+  async function renameWorkspace() {
+    if (busy) return;
+    const current = entries.find(entry => entry.id === currentWorkspaceId);
+    if (!current) return;
+    const value = await ui.prompt(t('workspace.name'), current.label);
+    if (value === null || !dialog.open) return;
+    const name = value.trim();
+    if (name === current.label) return;
+    if (!name || name.length > PiChatRules.workspaceNameLength) {
+      showError(t('common.nameError', {limit:PiChatRules.workspaceNameLength}));
+      return;
+    }
+    setBusy(true);
+    try {
+      await expectApiJson(await chatFetch('/api/dirs/rename', {
+        method:'POST',
+        headers:{'content-type':'application/json'},
+        body:JSON.stringify({workspaceId:currentWorkspaceId, name}),
+      }), {fallback:'workspace.renameFailed', validate:apiAcknowledged});
+      current.label = name;
+      await refreshSessions();
+    } catch (error) { showError(error.message); }
+    finally { setBusy(false); render(); }
+  }
 
   const setBusy = value => {
     busy = value;
@@ -108,7 +178,9 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
   };
 
   function openTab(entry, retry = false) {
-    const target = window.open(workspacePage(entry.id), '_blank');
+    const url = new URL('/', location.origin);
+    url.searchParams.set('workspace', entry.id);
+    const target = window.open(url.href, '_blank');
     if (!target) {
       prepared = entry;
       const manualOpen = entry.action === open;
@@ -163,21 +235,22 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     }
     if (error) { showError(error); (action === open ? input : action).focus(); return; }
     appData.invalidate(['dirs']);
-    if (hiddenDirectories.delete(result.dir)) render();
     openTab({ dir, id: result.workspaceId, action });
   }
 
   function render() {
     if (prepared && prepared.action !== open) clearPrepared();
     const query = search.input.value.trim().toLocaleLowerCase();
-    const matches = entries.filter(entry => ((entry.id && entry.id === currentWorkspaceId) || !hiddenDirectories.has(entry.dir)) &&
-      (!query || `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query)));
-    const limit = PiChatRules.workspaceHistoryPreview;
-    const visible = query || expanded ? matches : matches.slice(0, limit);
+    const matches = entries.filter(entry => !query ||
+      `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query));
     list.replaceChildren();
-    for (const entry of visible) {
+    for (const entry of matches) {
       const row = ui.element('div', 'workspace-picker-row');
-      const select = c.button('', { disabled: busy, onClick: event => openWorkspace(entry.dir, event.currentTarget) });
+      const select = c.button('', { disabled: busy, onClick: event => {
+        if (entry.id === currentWorkspaceId) { dialog.close(); return; }
+        const action = event.currentTarget;
+        void openWorkspace(entry.dir, action);
+      }});
       select.classList.add('workspace-picker-open', 'ui-nav-row');
       const icon = ui.element('span', 'ui-icon');
       icon.innerHTML = ui.icons.folder;
@@ -187,32 +260,17 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
       row.append(select);
       if (entry.id && entry.id === currentWorkspaceId) {
         select.setAttribute('aria-current', 'true');
-        const current = ui.element('span', 'ui-icon workspace-picker-current');
-        current.innerHTML = ui.icons.check;
-        current.setAttribute('aria-hidden', 'true');
-        row.append(current);
-      } else {
-        const remove = ui.element('button', 'ui-icon');
-        remove.type = 'button';
-        remove.disabled = busy;
-        remove.title = remove.ariaLabel = t('workspace.removeHistory');
-        remove.innerHTML = ui.icons.close;
-        remove.onclick = async () => {
-          if (!await ui.confirmText(t('workspace.removeConfirm', { label: entry.label }), { title: t('workspace.removeHistory'), okText: t('workspace.removeHistory') })) return;
-          if (!dialog.open) return;
-          hiddenDirectories.add(entry.dir);
-          render();
-          ui.showNotice(t('workspace.removed'), { level: 'success' });
-          search.input.focus();
-        };
-        row.append(remove);
+        const rename = ui.element('button', 'ui-icon workspace-rename');
+        rename.type = 'button';
+        rename.disabled = busy;
+        rename.title = rename.ariaLabel = t('workspace.rename');
+        rename.innerHTML = ui.icons.rename;
+        rename.onclick = renameWorkspace;
+        row.append(rename);
       }
       list.append(row);
     }
-    if (!visible.length) list.append(ui.element('div', 'ui-empty', query ? t('workspace.noMatch') : t('workspace.noHistory')));
-    more.hidden = !!query || matches.length <= limit;
-    more.textContent = expanded ? t('workspace.collapseHistory') : t('workspace.expandAllCount', { n: matches.length });
-    more.setAttribute('aria-expanded', String(expanded));
+    if (!matches.length) list.append(ui.element('div', 'ui-empty', query ? t('workspace.noMatch') : t('workspace.noHistory')));
   }
 
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
@@ -222,9 +280,11 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     clearTimeout(browseTimer);
     browseVersion++;
     view.back.remove();
-    trigger?.focus({ preventScroll: true });
+    const focus = trigger?.isConnected ? trigger : document.querySelector('.workspace-switch');
+    focus?.focus({ preventScroll: true });
   }, { once: true });
   view.open();
+  void loadTrust();
   const loading = ui.element('div', 'ui-loading', t('history.reading'));
   loading.setAttribute('role', 'status');
   list.append(loading);
@@ -244,7 +304,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, cur
     failure.append(message, c.button(t('common.retry'), {
       onClick: () => {
         dialog.close();
-        openWorkspacePicker({ ui, request: chatFetch, data: appData, currentWorkspaceId, workspacePage, closeNav, trigger, hiddenDirectories });
+        openWorkspacePicker({ ui, request: chatFetch, data: appData, workspace, closeNav, trigger, refreshSessions, onTrustChange });
       },
     }));
     list.replaceChildren(failure);

@@ -208,9 +208,3 @@ export function createSelectManager() {
     return button;
   };
 }
-
-export function canSegment(options) {
-  return options.length > 0 && options.length <= 4 && options.every(option =>
-    [...String(option.text).normalize('NFC')].reduce((length, character) =>
-      length + (/\p{Mark}/u.test(character) ? 0 : character.codePointAt(0) <= 127 ? 1 : 2), 0) <= 12);
-}

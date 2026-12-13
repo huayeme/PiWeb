@@ -1,5 +1,5 @@
 export const PiChatConnection = (() => {
-  function create({open, receive, reconnect, trace = (_event, _details) => {}, setTimer = setTimeout, clearTimer = clearTimeout}) {
+  function create({open, receive, reconnect, setTimer = setTimeout, clearTimer = clearTimeout}) {
     const source = open();
     let snapshotStarted = false, disposed = false, finish;
     const ready = new Promise(resolve => { finish = resolve; });
@@ -13,13 +13,11 @@ export const PiChatConnection = (() => {
     };
     const onOpen = () => {
       if (disposed) return;
-      trace('sse-open', {reason:snapshotStarted ? 'reconnect' : 'initial', readyState:source.readyState});
       clearTimer(timer); finish();
       if (snapshotStarted) reconnect();
     };
     const onError = () => {
       if (disposed) return;
-      trace('sse-error', {readyState:source.readyState});
       clearTimer(timer); finish();
     };
 

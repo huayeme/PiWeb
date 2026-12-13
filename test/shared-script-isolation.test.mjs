@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const browserScripts = ['shared/chat-rules.js', 'shared/voice-rules.js', 'shared/workspace-link.js', 'shared/prompt-rules.js', 'shared/i18n.js', 'shared/message-content.js'];
+const browserScripts = ['shared/chat-rules.js', 'shared/voice-rules.js', 'shared/workspace-link.js', 'shared/i18n.js', 'shared/message-content.js'];
 
 function importers() {
   const found = new Set();

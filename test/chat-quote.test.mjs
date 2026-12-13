@@ -7,9 +7,9 @@ globalThis.document = {createElement:() => ({})};
 function fixture() {
   const notices = [], quotes = [];
   let focused = 0;
-  const browser = {treeBrowsing:false, streaming:true, turn:null};
+  const browser = {streaming:true, turn:null};
   const options = {
-    session:{archived:() => false, browsing:() => browser.treeBrowsing, streaming:() => browser.streaming},
+    session:{archived:() => false, streaming:() => browser.streaming},
     activeReply:() => browser.turn?.el,
     status:(kind, text) => notices.push({kind, text}),
     quote:({text}) => { quotes.push(text); focused++; },
@@ -51,14 +51,11 @@ test('a reply that has finished without content keeps the empty-content notice',
   assert.deepEqual(notices, [{kind:'notice', text:'此消息无可引用的内容'}]);
 });
 
-test('a new reply does not block quoting a finished or previewed reply', () => {
+test('a new reply does not block quoting a finished reply', () => {
   const {browser, reply, notices, quotes} = fixture();
   const previous = reply('历史回复');
   browser.turn = reply();
   previous.click();
-  browser.treeBrowsing = true;
-  browser.turn = previous;
-  previous.click();
   assert.deepEqual(notices, []);
-  assert.deepEqual(quotes, ['历史回复', '历史回复']);
+  assert.deepEqual(quotes, ['历史回复']);
 });
