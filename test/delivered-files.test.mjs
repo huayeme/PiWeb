@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { outputFileChunks } from '../core/output-files.mjs';
 import { createSessionRegistry } from '../features/chat/session-registry.mjs';
 
-test('downloads declared files without directory exclusions, retaining session and size checks', async t => {
+test('downloads declared files without starting an agent, retaining workspace, session and size checks', async t => {
   const root = await mkdtemp(join(tmpdir(), 'piweb-delivery-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cwd = join(root, 'workspace');
@@ -35,10 +35,10 @@ test('downloads declared files without directory exclusions, retaining session a
       find: id => id === 'session' ? {id, cwd} : null,
       open: () => manager,
     },
-    buildSession: async sessionManager => ({sessionManager, sessionId:'session', subscribe:() => () => {}}),
+    buildSession: async () => assert.fail('downloads must not initialize the agent or its extensions'),
   });
-  assert.equal(await application.runRequest({method:'GET', cwd, requested:'session'}, () => {}), true);
   const download = (target, sessionId = 'session') => application.openDeliveredFile({target, sessionId});
+  await assert.rejects(application.openDeliveredFile({target:targets[0], sessionId:'session', cwd:root}), {statusCode:404});
   for (const target of targets) {
     const file = await download(target);
     try {

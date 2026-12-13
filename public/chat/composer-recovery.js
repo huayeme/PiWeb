@@ -29,7 +29,6 @@ export function createComposerRecovery({drafts, delivery}) {
         text:item.text,
         attachments:readyImages(item.images),
         incomplete:!!item.missingImages,
-        preparedText:item.plainText !== true,
       }));
     }
     const latest = draftChoice(source);

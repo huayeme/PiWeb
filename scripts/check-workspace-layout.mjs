@@ -826,7 +826,11 @@ async function checkChatPaging(t, viewport) {
     ]) window.fixtureEvents.receive({...event,sessionId});
   }, {sessionId:base.sessionId,requestId:sent.requestId,user,reply});
   await page.locator('#stream .assistant .part').filter({hasText:'New reply'}).waitFor();
-  assert.equal(await page.locator('#stream .msg[data-entry-id=reply] .regenerate').isEnabled(), true);
+  for (const entryId of ['new', 'reply']) {
+    const branch = page.locator(`#stream .msg[data-entry-id="${entryId}"] .fork`);
+    assert.equal(await branch.count(), 1);
+    assert.equal(await branch.isEnabled(), true);
+  }
   assert.equal(await page.locator('#stream .msg.user .body').filter({hasText:'New question'}).count(), 1);
   assert.equal(await rows.count(), 5);
   assert.equal(await page.locator('#send').evaluate(button => button.classList.contains('stop')), false);

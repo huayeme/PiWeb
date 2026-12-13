@@ -78,22 +78,16 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
 
   function addForkButton(el, meta, stats, entryId = null) {
     addQuoteButton(el, meta, {session, activeReply:() => turn?.el, status:actions.status, quote:actions.quote});
-    const isUser = el.classList.contains('user');
     el.dataset.entryId = entryId || '';
-    function action(title, icon, regenerate) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = regenerate ? 'copy fork regenerate' : 'copy fork';
-      button.title = title;
-      button.setAttribute('aria-label', title);
-      button.innerHTML = icon;
-      button.hidden = session.archived();
-      button.disabled = session.archived() || !entryId;
-      button.onclick = () => actions.fork(el, button, isUser, regenerate);
-      meta.insertBefore(button, stats);
-    }
-    action(isUser ? t('chat.forkFromUser') : t('chat.forkFromAssistant'), ICON.fork, false);
-    if (!isUser) action(t('chat.regenerate'), ICON.regenerate, true);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy fork';
+    button.title = button.ariaLabel = t('chat.forkTitle');
+    button.innerHTML = ICON.fork;
+    button.hidden = session.archived();
+    button.disabled = session.archived() || !entryId;
+    button.onclick = () => actions.fork(el, button);
+    meta.insertBefore(button, stats);
   }
 
   function addUser(text, images = [], ts = 0, entryId = null) {

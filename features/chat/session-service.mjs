@@ -140,13 +140,12 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     return {...await runtime.readState(input), serverEpoch, log:[...log]};
   }
 
-  async function readPanelSelection(panel, operationId) {
-    const selection = await runtime.readPanelSelection(panel, operationId);
+  async function readPanelSelection(panel) {
+    const selection = await runtime.readPanelSelection(panel);
     if (!selection.sessionId || !allows(selection.cwd)) return {sessionId:null, workspaceId:null};
     return {
       sessionId:selection.sessionId,
       workspaceId:workspaceIdFor(selection.cwd),
-      ...(selection.forkDraft ? {forkDraft:selection.forkDraft} : {}),
     };
   }
 
@@ -157,6 +156,12 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     });
     if (!result) throw failure('error.modelUnavailable', 404);
     return {ok:true, model:result.model.id, provider:result.model.provider};
+  }
+
+  function openDeliveredFile(scope, id, target) {
+    const sessionId = id || runtime.currentSessionId(scope.panel);
+    const cwd = scope.workspaceId == null && !scope.panel ? undefined : workspaceFor(scope);
+    return runtime.openDeliveredFile({sessionId, target, cwd});
   }
 
   function connectEvents(panel, stream) {
@@ -174,7 +179,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     pickModel, pickThinking:level => runtime.configureRequest({kind:'thinking', value:level}), runCommand, connectEvents,
     readWorkspaceFiles:query => workspaceFiles(runtime.readRequestContext().cwd, query),
     fork:runtime.forkRequest, prompt:runtime.promptRequest, abort:runtime.abortRequest, upload:runtime.uploadInput,
-    openDeliveredFile:runtime.openDeliveredFile, readModels:runtime.readModels, readCommands:runtime.readCommands,
+    openDeliveredFile, readModels:runtime.readModels, readCommands:runtime.readCommands,
     runRequest:runtime.runRequest, requestArchived:runtime.requestArchived, bindRequestPanel:runtime.bindRequestPanel,
   });
 }

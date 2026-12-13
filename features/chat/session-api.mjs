@@ -6,7 +6,6 @@ import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 
 const panelOf = req => req.headers['x-chat-panel'];
 const scopeOf = (req, url) => ({panel:panelOf(req), workspaceId:url.searchParams.get('workspace')});
-const validForkOperation = id => typeof id === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(id);
 
 /** @import {createSessionService} from './session-service.mjs' */
 /**
@@ -64,16 +63,14 @@ export function createSessionApi({service, readJson, json}) {
     return json(res, await service.readState(searchParams.get('sessionId'), input));
   }
 
-  async function selection(req, res, url) {
+  async function selection(req, res, _url) {
     const panel = panelOf(req);
     if (typeof panel !== 'string' || !panel) return json(res, {error:t('error.sessionMissing')}, 400);
-    const id = url?.searchParams.get('fork');
-    return json(res, await service.readPanelSelection(panel, validForkOperation(id) ? id : null));
+    return json(res, await service.readPanelSelection(panel));
   }
 
   async function forkSession(req, res) {
-    const id = req.headers['x-fork-operation-id'];
-    try { return json(res, await service.fork(() => readJson(req), validForkOperation(id) ? id : null)); }
+    try { return json(res, await service.fork(() => readJson(req))); }
     catch (error) { return json(res, {error:error.message || t('chat.forkFailed')}, error.status || 500); }
   }
 
@@ -116,10 +113,11 @@ export function createSessionApi({service, readJson, json}) {
     }
   }
 
-  async function deliveredFile(_req, res, url) {
+  async function deliveredFile(req, res, url) {
     let file;
     try {
-      file = await service.openDeliveredFile({sessionId:url.searchParams.get('sessionId'), target:url.searchParams.get('path')});
+      const id = url.searchParams.get('sessionId') || req.headers['x-session-id'];
+      file = await service.openDeliveredFile(scopeOf(req, url), id, url.searchParams.get('path'));
     } catch (error) {
       if (error.statusCode === 404 || error.statusCode === 403) return json(res, {error:error.message}, error.statusCode);
       throw error;

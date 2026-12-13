@@ -12,10 +12,7 @@ function planPrompt(body) {
     .filter(image => image && typeof image.data === 'string' && /^image\//.test(String(image.mimeType || '')))
     .map(({data, mimeType}) => ({type:'image', data, mimeType}));
   if (!text.trim() && !images.length) fail(t('error.emptyMessage'), 400);
-  // The browser records this before composing references and attachments into the text.
-  const plainText = body.plainText === true && typeof body.message === 'string' &&
-    (body.images == null || (Array.isArray(body.images) && !body.images.length));
-  return {text, images, extension:false, plainText};
+  return {text, images, extension:false};
 }
 
 export function createSessionRoutes({tasks, host, archived, emit, onError = _error => {}, onChanged = _record => {}, rememberFailure}) {
@@ -162,7 +159,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       if (!prompt.extension && !configuredModel(record.session)) fail(t('error.noModel'));
       preflight();
       const release = tasks.beginPrompt(record, prompt);
-      const delivery = receipts.begin(record, requestId, prompt);
+      const delivery = receipts.begin(record, requestId);
       // A lost HTTP acknowledgement leaves the same operation running and discoverable.
       queueMicrotask(() => { void execute(record, release, prompt, delivery).catch(onError); });
       admission?.resolve(undefined);
@@ -181,5 +178,5 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     receipts.userPersisted(record, entry);
   }
 
-  return Object.freeze({send, userPersisted, snapshot:receipts.snapshot, canAutoRegenerate:receipts.canAutoRegenerate});
+  return Object.freeze({send, userPersisted, snapshot:receipts.snapshot});
 }

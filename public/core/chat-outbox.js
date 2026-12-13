@@ -10,7 +10,6 @@ import { apiAcknowledged, apiNetworkError, expectApiJson, readApiJson } from './
  * @property {number} timestamp
  * @property {'sending'|'received'|'accepted'|'handled'|'failed'|'unknown'} state
  * @property {boolean} [extension]
- * @property {boolean} [plainText]
  * @property {boolean} [steer]
  * @property {string} [runId]
  * @property {string} [error]
@@ -133,7 +132,7 @@ export const PiChatOutbox = {
       const headers = {'content-type':'application/json', 'x-session-id':sessionId};
       const body = item.steer
         ? {message:item.text, steer:true, runId:item.runId, sessionId, requestId:id}
-        : {message:item.text, images:item.images, extension:item.extension, plainText:item.plainText, sessionId, requestId:id};
+        : {message:item.text, images:item.images, extension:item.extension, sessionId, requestId:id};
       try {
         const response = await request('/api/prompt', {
           method:'POST', headers, signal:timeout(), body:JSON.stringify(body),

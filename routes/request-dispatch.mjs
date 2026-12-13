@@ -111,12 +111,12 @@ export function createRequestDispatcher({
           return json(res, { error: t('site.methodNotAllowed') }, 405, allow ? { allow } : {});
         }
 
-        const fileSession = url.pathname === '/api/file' ? url.searchParams.get('sessionId') : null;
+        // Reading an existing result must not start a Pi session or bind a browser tab.
+        if (route === '/api/file') return await chatHandler(req, res, url);
         if (['/api/models', '/api/prompt', '/api/model'].includes(route)) await providerAuth.syncModels();
-        const panel = fileSession ? undefined : panelOf(req);
-        const requested = fileSession || req.headers['x-session-id'];
-        const workspaceId = url.searchParams.get('workspace');
-        const cwd = fileSession && workspaceId === null ? undefined : sessionService.workspaceFor({panel, workspaceId});
+        const panel = panelOf(req);
+        const requested = req.headers['x-session-id'];
+        const cwd = sessionService.workspaceFor({panel, workspaceId:url.searchParams.get('workspace')});
         const sessionStarted = performance.now();
         const handled = await sessionService.runRequest({
           method:req.method, panel, requested, cwd, switchView:req.method === 'POST' && switchRoutes.has(route),

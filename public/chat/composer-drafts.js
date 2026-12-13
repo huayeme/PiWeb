@@ -1,13 +1,7 @@
 const emptyDraft = Object.freeze({text:'', quote:null, mentions:Object.freeze([]), attachments:Object.freeze([]),
-  incomplete:false, preparedText:false, steerId:null});
+  incomplete:false, steerId:null});
 const keyFor = ({sessionId, workspaceId}) => sessionId && workspaceId && JSON.stringify([workspaceId, sessionId]);
 const hasContent = ({text, quote, mentions, attachments}) => !!(text.trim() || quote || mentions.length || attachments.length);
-
-export function isPlainTextDraft(draft, verifiedSeed = false) {
-  const {text, quote, mentions, attachments, incomplete, preparedText} = draft;
-  return !!text.trim() && !text.trimStart().startsWith('/') && !quote && !mentions.length &&
-    !attachments.length && !incomplete && (!preparedText || verifiedSeed);
-}
 
 export function steeringText({text, quote, mentions, attachments}) {
   const message = text.trim();
@@ -24,9 +18,8 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
     for (const row of JSON.parse(storage.getItem(key) || '[]')) {
       if (typeof row?.id !== 'string' || typeof row.workspaceId !== 'string' || typeof row.text !== 'string'
         || !Array.isArray(row.mentions) || !Array.isArray(row.attachments)) continue;
-      // Older drafts may contain prepared history without an origin marker.
       drafts.set(keyFor({sessionId:row.id, workspaceId:row.workspaceId}), {
-        ...emptyDraft, ...row, preparedText:row.preparedText !== false, revision:++revision,
+        ...emptyDraft, ...row, revision:++revision,
       });
     }
   } catch {}

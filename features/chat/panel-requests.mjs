@@ -16,10 +16,10 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
       record === panels.current(context.panel);
   }
 
-  function select(record, forkReceipt = null) {
+  function select(record) {
     if (!record || !isCurrent(record) || !directory.allows(record.session.sessionManager.getCwd())) return false;
     const context = sessionContext.getStore();
-    if (context?.panel) bindPanel(context.panel, record, {forkReceipt});
+    if (context?.panel) bindPanel(context.panel, record);
     else { selection.current = record; selection.idle = null; }
     if (context) {
       if (context.active && context.slot !== record) {
@@ -121,21 +121,12 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
     if (firstBinding && isSessionDraft(context.slot.session.sessionManager)) directory.save(context.slot);
   }
 
-  async function readPanelSelection(panel, operationId = null, readForkDraft = async (_receipt, _cwd) => null) {
-    for (;;) {
-      const pending = panelMutations.get(panel);
-      if (pending) await pending.catch(() => {});
-      touchPanel(panel);
-      const current = panels.read(panel);
-      const binding = panelBinding(panel);
-      const receipt = binding?.forkReceipt;
-      if (!operationId || receipt?.operationId !== operationId || current.sessionId !== binding.sessionId ||
-          current.cwd !== binding.cwd || !directory.allows(binding.cwd)) return current;
-      const draft = await readForkDraft(receipt, binding.cwd);
-      // A selection change while reading the source invalidates the receipt.
-      if (binding !== panelBinding(panel)) continue;
-      return draft ? {...current, forkDraft:{operationId, sourceSessionId:receipt.sourceSessionId, ...draft}} : current;
+  async function readPanelSelection(panel) {
+    for (let pending = panelMutations.get(panel); pending; pending = panelMutations.get(panel)) {
+      await pending.catch(() => {});
     }
+    touchPanel(panel);
+    return panels.read(panel);
   }
 
   return {

@@ -61,7 +61,7 @@ const view = createChatSelection(location.href);
 Object.defineProperty(window, 'chatSessionId', {get:() => view.id});
 const chatTransport = PiChatTransport.create({panelId:chatPanelId, selection:view.requestScope});
 const operations = createChatRequests({
-  transport:chatTransport, view, getData:() => appData, randomId,
+  transport:chatTransport, view, getData:() => appData,
   seedDraft:(target, draft) => composer.seedDraft(target, draft),
   loadState:options => { closeMenu(); return loadState(options); },
   stateLoadFailed:error => stateLoadFailed(error),
@@ -214,35 +214,26 @@ function afterMessages(s) {
 
 let forkBusy = false;
 
-async function forkMessage(el, fork, isUser, regenerate = false) {
+async function forkMessage(el, fork) {
   if (forkBusy || view.archived || operations.switching) return;
-  const sourceScope = view.scope;
   const entryId = el.dataset.entryId;
+  if (!el.isConnected || !entryId) return;
   if (messages.streaming) { setStatus('notice', t('chat.stopBeforeFork')); return; }
-  if (composer.hasDraft()) {
-    if (!(await PiUI.confirm(t('chat.forkTitle'), t('chat.forkConfirm'), t('chat.forkTitle')))) return;
-  }
-  if (sourceScope !== view.scope || operations.switching || !el.isConnected || !entryId) return;
+  const isUser = el.classList.contains('user');
   forkBusy = true;
   fork.disabled = true;
   setStatus('notice', t('chat.forking'), { id: 'fork' });
   try {
-    const response = await chatFetch("/api/fork", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entryId, sessionId:view.id, regenerate }) });
-    const result = await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
+    const response = await chatFetch('/api/fork', {
+      method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({entryId, sessionId:view.id}),
+    });
+    await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
     closeNav();
-    if (regenerate) {
-      const automatic = result.autoRegenerate === true;
-      const target = {sessionId:result.sessionId, workspaceId:result.workspaceId ?? view.workspaceId};
-      if (automatic) setStatus('notice', t('chat.forkCreated'), {id:'fork'});
-      if (!await composer.sendSeededDraft(target, automatic)) {
-        const message = automatic ? 'chat.sendSeededDraftManually' : 'chat.regenerateReviewInput';
-        setStatus('notice', t(message), {id:'fork'});
-      }
-      return;
-    }
     setStatus('notice', isUser ? t('chat.forkCreatedUser') : t('chat.forkCreated'), { id: 'fork' });
-  } catch (e) { setStatus("error", e.message, { id: 'fork' }); }
-  finally {
+  } catch (error) {
+    const rejected = error.name === 'AbortError' || (error.status >= 400 && error.status < 500 && error.status !== 408);
+    setStatus('error', rejected ? error.message : t('chat.forkUncertain'), {id:'fork'});
+  } finally {
     forkBusy = false; fork.disabled = view.archived || !el.dataset.entryId;
   }
 }

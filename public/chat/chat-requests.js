@@ -12,14 +12,11 @@ const invalidations = new Map([
 
 const validDraft = draft => typeof draft?.text === 'string' && Array.isArray(draft.images) &&
   draft.images.every(image => typeof image?.data === 'string' && typeof image.mimeType === 'string');
-/** @returns {string} */
-const defaultRandomId = () => crypto.randomUUID();
 
-export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed, randomId = defaultRandomId}) {
+export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed}) {
   let switching = false;
   let switchQueue = Promise.resolve();
   let recovery = null;
-  let forkRecovery = null;
   const affectedSelection = ['state', 'dirs', 'models', 'commands'];
 
   async function request(url, options = {}) {
@@ -58,27 +55,11 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
   }
 
   async function readPanelSelection() {
-    const fork = forkRecovery;
-    const scope = view.scope;
-    const url = '/api/panel-selection' + (fork ? '?' + new URLSearchParams({fork:fork.id}) : '');
-    const response = await transport.request(url, {cache:'no-store', signal:AbortSignal.timeout(15000)});
-    const {sessionId, workspaceId, forkDraft} = await expectApiJson(response, {
+    const response = await transport.request('/api/panel-selection', {cache:'no-store', signal:AbortSignal.timeout(15000)});
+    const {sessionId, workspaceId} = await expectApiJson(response, {
       validate:data => data.sessionId === null && data.workspaceId === null ||
       typeof data.sessionId === 'string' && typeof data.workspaceId === 'string'});
-    const selection = {sessionId, workspaceId};
-    if (fork && forkRecovery === fork && view.scope === scope && sessionId && sessionId !== fork.sourceSessionId &&
-        workspaceId === fork.workspaceId && forkDraft?.operationId === fork.id &&
-        forkDraft.sourceSessionId === fork.sourceSessionId && validDraft(forkDraft)) {
-      seedDraft(selection, {text:forkDraft.text, images:forkDraft.images});
-      fork.result = selection;
-      forkRecovery = null;
-    }
-    return selection;
-  }
-
-  function recoveredFork(fork) {
-    if (!fork?.result) return null;
-    return Response.json({ok:true, ...fork.result, autoRegenerate:false});
+    return {sessionId, workspaceId};
   }
 
   function send(url, options = {}) {
@@ -95,41 +76,27 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
     const operation = switchQueue.then(async () => {
       if (scope !== view.scope || view.pending) throw new DOMException(t('chat.sessionChanged'), 'AbortError');
       switching = true;
-      let fork = null;
       try {
-        forkRecovery = null;
-        if (route === '/api/fork') {
-          fork = {id:randomId(), sourceSessionId:view.id, workspaceId:view.workspaceId, result:null};
-          const headers = new Headers(options.headers);
-          headers.set('x-fork-operation-id', fork.id);
-          options = {...options, headers};
-          forkRecovery = fork;
-        }
         const response = await request(url, {...options, signal:options.signal ?? AbortSignal.timeout(30000)});
         if (response.ok) {
           const selectedId = data => route === '/api/session' ? data.id : data.sessionId;
           const data = await expectApiJson(response.clone(), {validate:data =>
-            apiAcknowledged(data) && typeof selectedId(data) === 'string' && !!selectedId(data) && (!fork || validDraft(data))});
+            apiAcknowledged(data) && typeof selectedId(data) === 'string' && !!selectedId(data) &&
+            (route !== '/api/fork' || validDraft(data))});
           const selection = {sessionId:selectedId(data), workspaceId:data.workspaceId ?? view.workspaceId};
-          if (fork) {
+          if (route === '/api/fork' && (data.text || data.images.length)) {
             seedDraft(selection, {text:data.text, images:data.images});
-            forkRecovery = null;
           }
           view.acknowledge(selection);
           await reloadSelection();
         } else if (response.status === 409 || response.status === 408 || response.status >= 500) {
           await recoverSelection();
-          return recoveredFork(fork) ?? response;
-        } else if (fork) {
-          forkRecovery = null;
         }
         return response;
       } catch (error) {
         // The mutation may have committed even though its response is unavailable.
         // Recover with reads only, including when the response body was truncated.
         await recoverSelection();
-        const recovered = recoveredFork(fork);
-        if (recovered) return recovered;
         throw error;
       } finally { switching = false; }
     });

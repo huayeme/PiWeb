@@ -1,6 +1,6 @@
 import {visibleCustom} from './transcript.mjs';
 import { t } from '../../core/i18n.mjs';
-import {createSessionFork, readForkDraft} from './session-fork.mjs';
+import {createSessionFork} from './session-fork.mjs';
 import {createSessionRoutes} from './session-routes.mjs';
 import {createStateQuery} from './state-query.mjs';
 import {createSessionModels} from './session-models.mjs';
@@ -132,7 +132,7 @@ export function createSessionRegistry({
     },
   });
   const { openDeliveredFile, uploadInput } = createSessionAttachments({
-    slot, findLiveSession: pool.find, assertCurrent, attachmentDir,
+    slot, inspect:sessions.inspect, assertCurrent, attachmentDir,
   });
 
   function compactStreamEvent(event) {
@@ -189,9 +189,9 @@ export function createSessionRegistry({
   const host = Object.freeze({
     assertLive:assertCurrent, isSelected:requests.isSelected,
     reserve:pool.reserve, isPublished:id => !!pool.find(id),
-    async publishBranch(manager, cwd, reservation, prepare, receipt) {
+    async publishBranch(manager, cwd, reservation, prepare) {
       const record = await pool.open(manager.getSessionId(), cwd, () => ({manager, cwd}), {reservation, prepare});
-      return requests.select(record, receipt);
+      return requests.select(record);
     },
   });
   const sessionRoutes = createSessionRoutes({
@@ -199,23 +199,14 @@ export function createSessionRegistry({
     rememberFailure:record => isSessionDraft(record.session.sessionManager),
   });
   const sessionFork = createSessionFork({tasks, host, managers, directory,
-    archived:isArchived, existingNames:existingSessionNames, onError:onRecoveryError,
-    canAutoRegenerate:sessionRoutes.canAutoRegenerate});
+    archived:isArchived, existingNames:existingSessionNames, onError:onRecoveryError});
 
   async function promptRequest(load, ack) {
     await sessionRoutes.send(slot(), load, requests.panel(), ack);
   }
 
-  async function forkRequest(load, operationId = null) {
-    return sessionFork.fork(slot(), load, operationId);
-  }
-
-  function readPanelSelection(panel, operationId = null) {
-    return requests.readPanelSelection(panel, operationId, ({sourceSessionId, sourceEntryId}, cwd) => {
-      if (!sourceEntryId) return Promise.resolve({text:'', images:[]});
-      return sessions.inspect(sourceSessionId, cwd, manager => readForkDraft(manager, sourceEntryId))
-        .catch(error => { onRecoveryError(error); return null; });
-    });
+  async function forkRequest(load) {
+    return sessionFork.fork(slot(), load);
   }
 
   const configureRequest = input => actions.configure(slot(), input);
@@ -251,7 +242,7 @@ export function createSessionRegistry({
   const application = Object.freeze({
     readState, readCommands, readModels, commandOperations,
     readRequestContext:requests.readRequestContext, readPanelContext:panels.read, currentSessionId:requests.currentSessionId,
-    readPanelSelection,
+    readPanelSelection:requests.readPanelSelection,
     isPreparing:pool.isPreparing, drafts:sessions.drafts, status:pool.status, runningSessions:pool.runningSessions,
     subscribe:events.subscribe, write:events.write, broadcastWorkspace:events.broadcastWorkspace,
     renameSession, selectSession:requests.selectSession, selectLatest:requests.selectLatest, startSession,

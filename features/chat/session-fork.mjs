@@ -36,16 +36,11 @@ function forkDraft(content) {
   };
 }
 
-export function readForkDraft(manager, entryId) {
-  const entry = manager.getEntries().find(entry => entry.id === entryId);
-  return entry?.type === 'message' && entry.message.role === 'user' ? forkDraft(entry.message.content) : null;
-}
-
 export function createSessionFork({tasks, host, managers, directory, archived, existingNames,
-  canAutoRegenerate = (_manager, _entryId) => false, onError = _error => {}}) {
+  onError = _error => {}}) {
   const fail = (key, status) => { throw Object.assign(new Error(t(key)), {status}); };
 
-  async function fork(record, load, operationId = null) {
+  async function fork(record, load) {
     const assertLive = () => {
       try { host.assertLive(record); }
       catch (error) { error.status ??= 409; throw error; }
@@ -62,25 +57,17 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       tasks.claim(record, release, 'fork');
       const input = await load();
       check();
+      if (input?.regenerate === true) fail('error.legacyPromptRoute', 400);
       if (input?.sessionId !== record.session.sessionId) fail('error.sessionChangedRefresh', 409);
       if (await archived(input.sessionId)) fail('branch.archived', 403);
       check();
 
       const source = record.session.sessionManager;
-      const entries = source.getBranch();
-      const index = entries.findIndex(e => e.id === input.entryId);
-      let entry = entries[index];
+      const entry = source.getBranch().find(e => e.id === input.entryId);
       if (entry?.type !== 'message' || !['user','assistant'].includes(entry.message.role)) fail('branch.onlyMessage', 400);
-      const regenerate = input.regenerate === true;
-      if (regenerate) {
-        if (entry.message.role !== 'assistant') fail('branch.onlyMessage', 400);
-        entry = entries.slice(0, index).findLast(e => e.type === 'message' && e.message.role === 'user');
-        if (!entry) fail('branch.onlyMessage', 400);
-      }
       const isUser = entry.message.role === 'user';
       const target = isUser ? entry.parentId : entry.id;
       const content = isUser ? entry.message.content : '';
-      const autoRegenerate = regenerate && canAutoRegenerate(source, entry.id);
       const cwd = source.getCwd();
       const file = source.getSessionFile();
       const base = (forkBase(source) || t('session.untitled')).slice(0, chatRules.sessionNameLength - 12);
@@ -104,20 +91,13 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       }
       if (sessionId === source.getSessionId()) fail('error.sessionInvalid', 409);
       releaseReservation = host.reserve(sessionId);
-      const receipt = operationId ? {
-        operationId, sourceSessionId:input.sessionId, sourceEntryId:isUser ? entry.id : null,
-      } : null;
       const selected = await host.publishBranch(manager, cwd, releaseReservation, agent => {
         check();
         agent.setSessionName(name);
-      }, receipt);
+      });
       if (!selected) fail('error.sessionInvalid', 409);
       published = true;
-      return {
-        ok:true, sessionId,
-        ...(regenerate ? {autoRegenerate} : {}),
-        ...forkDraft(content),
-      };
+      return {ok:true, sessionId, ...forkDraft(content)};
     } finally {
       try {
         if (!published && branch && !host.isPublished(sessionId)) {

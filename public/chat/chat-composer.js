@@ -1,6 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
-import { createComposerDrafts, isPlainTextDraft, steeringText } from './composer-drafts.js';
+import { createComposerDrafts, steeringText } from './composer-drafts.js';
 import { createComposerDelivery } from './composer-delivery.js';
 import { createComposerRecovery, readyImages } from './composer-recovery.js';
 import { PiUI } from '../core/ui-common.js';
@@ -25,7 +25,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const drafts = createComposerDrafts({
     key:outboxKey + ':drafts', warn:() => setStatus('warning', t('draft.storageLimited')),
   });
-  let activeDraft = null, seeded = null;
+  let activeDraft = null, pendingDraftFocus = null;
   const matchesDraft = target => !!activeDraft && !!target &&
     target.sessionId === activeDraft.sessionId && target.workspaceId === activeDraft.workspaceId;
   const currentDraft = () => drafts.read(activeDraft);
@@ -107,8 +107,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     activeDraft = target;
     renderDraft();
     if (drafts.warnIncomplete(target)) setStatus('warning', t('draft.incomplete'));
-    if (seeded && matchesDraft(seeded.target) && !seeded.focused) {
-      seeded.focused = true;
+    if (matchesDraft(pendingDraftFocus)) {
+      pendingDraftFocus = null;
       return true;
     }
     return false;
@@ -228,7 +228,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     updateSteerButton();
   }
 
-  async function send({verifiedSeed = false} = {}) {
+  async function send() {
     if (session.streaming() || !canSubmit()) return false;
     const draft = currentDraft();
     const {text:raw, quote:messageQuote, mentions:pendingMentions, attachments:items} = draft;
@@ -269,7 +269,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const images = [...quoteImages, ...items.filter(item => item.kind === 'image')]
       .map(({data, mimeType}) => ({data, mimeType}));
     const target = activeDraft;
-    const item = {id:randomId(), text, images, extension, plainText:isPlainTextDraft(draft, verifiedSeed),
+    const item = {id:randomId(), text, images, extension,
       ...target, timestamp:Date.now(), state:'sending'};
     delivery.track(item, () => drafts.discard(target));
     renderDraft();
@@ -428,17 +428,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   function seedDraft(target, {text, images}) {
     if (drafts.read(target).modified) return;
-    if (!drafts.update(target, {text:text || '', attachments:readyImages(images), preparedText:true})) return;
-    seeded = {target, revision:drafts.read(target).revision, focused:false};
+    if (!drafts.update(target, {text, attachments:readyImages(images)})) return;
+    pendingDraftFocus = target;
     drafts.flush();
-  }
-
-  async function sendSeededDraft(target, autoRegenerate = false) {
-    const draft = currentDraft(), seed = seeded;
-    seeded = null;
-    if (!autoRegenerate || !seed || !matchesDraft(target) || !matchesDraft(seed.target) ||
-        seed.revision !== draft.revision || !isPlainTextDraft(draft, true)) return false;
-    return send({verifiedSeed:true});
   }
 
   function recoverDraft(source, target, choice) {
@@ -459,7 +451,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   return Object.freeze({
     closeCmds: commands.close, cancelVoice, loadCommands: commands.load, updateSteerButton,
-    seedDraft, sendSeededDraft, recoverableDrafts:recovery.choices, recoverDraft,
+    seedDraft, recoverableDrafts:recovery.choices, recoverDraft,
     setStreaming, switchSession: switchComposerSession,
     updateInputDeviceSetting: inputKeyboard.update,
     receiveUser(message) {
@@ -488,15 +480,11 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     listDrafts:workspaceId => [...delivery.pending(workspaceId), ...drafts.list(workspaceId)],
     clearDrafts() {
       cancelVoice();
-      activeDraft = seeded = null;
+      activeDraft = pendingDraftFocus = null;
       drafts.clear();
       delivery.clear();
       closeMentions();
       renderDraft();
-    },
-    hasDraft() {
-      const {text, quote, mentions, attachments:items} = currentDraft();
-      return Boolean(text.trim() || quote || mentions.length || items.length);
     },
     quote(value) {
       if (!available()) return;

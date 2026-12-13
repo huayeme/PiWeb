@@ -6,16 +6,16 @@ import { openOutputFile } from '../../core/output-files.mjs';
 import { saveUploadBody } from '../../core/upload-body.mjs';
 import { PiMessageContent } from '../../shared/message-content.js';
 
-export function createSessionAttachments({ slot, findLiveSession, assertCurrent, attachmentDir }) {
-  async function openDeliveredFile({sessionId, target}) {
-    const record = sessionId ? findLiveSession(sessionId) : slot();
-    if (!record) throw Object.assign(new Error(t('error.sessionMissing')), {statusCode:404});
-    const manager = record.session.sessionManager;
-    const declared = target && manager.getEntries().some(entry => entry.type === 'message' && entry.message.role === 'assistant' &&
-      PiMessageContent.assistantParts(entry.message).some(part => part.attachments?.some(link => link.target === target)));
-    if (!declared) throw Object.assign(new Error(t('file.notDelivered')), {statusCode:403});
-    const cwd = manager.getCwd();
-    return openOutputFile(target, {cwd});
+export function createSessionAttachments({ slot, inspect, assertCurrent, attachmentDir }) {
+  async function openDeliveredFile({sessionId, target, cwd = undefined}) {
+    const directory = sessionId && await inspect(sessionId, cwd, manager => {
+      const declared = target && manager.getEntries().some(entry => entry.type === 'message' && entry.message.role === 'assistant' &&
+        PiMessageContent.assistantParts(entry.message).some(part => part.attachments?.some(link => link.target === target)));
+      if (!declared) throw Object.assign(new Error(t('file.notDelivered')), {statusCode:403});
+      return manager.getCwd();
+    });
+    if (!directory) throw Object.assign(new Error(t('error.sessionMissing')), {statusCode:404});
+    return openOutputFile(target, {cwd:directory});
   }
 
   async function uploadInput({name, req}) {

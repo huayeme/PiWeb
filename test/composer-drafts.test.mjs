@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createComposerDrafts, isPlainTextDraft, steeringText } from '../public/chat/composer-drafts.js';
+import { createComposerDrafts, steeringText } from '../public/chat/composer-drafts.js';
 import { createComposerRecovery } from '../public/chat/composer-recovery.js';
 import { PiChatOutbox } from '../public/core/chat-outbox.js';
 
@@ -153,23 +153,6 @@ test('supplemental instructions accept only plain text', () => {
   assert.equal(steeringText({...plain, attachments:[{kind:'file'}]}), null);
 });
 
-test('ordinary text keeps its provenance when attachment references are folded into the request', () => {
-  const plain = {text:'Read this.', quote:null, mentions:[], attachments:[], incomplete:false, preparedText:false};
-  assert.equal(isPlainTextDraft(plain), true);
-  for (const patch of [
-    {text:'/summary'}, {quote:{text:'quoted'}}, {mentions:[{name:'notes'}]},
-    {attachments:[{kind:'file', path:'/uploads/table.xlsx'}]}, {attachments:[{kind:'image'}]},
-    {incomplete:true}, {preparedText:true},
-  ]) assert.equal(isPlainTextDraft({...plain, ...patch}), false);
-  assert.equal(isPlainTextDraft({...plain, preparedText:true}, true), true);
-
-  const storage = tabStorage();
-  const {preparedText:_, ...legacy} = plain;
-  storage.setItem('drafts', JSON.stringify([{id:target.sessionId, workspaceId:target.workspaceId, ...legacy}]));
-  const resumed = createComposerDrafts({key:'drafts', storage}).read(target);
-  assert.equal(isPlainTextDraft(resumed), false);
-});
-
 test('incomplete attachment notices do not keep an empty row in the draft list', () => {
   const options = {key:'drafts', storage:tabStorage()};
   const original = createComposerDrafts(options);
@@ -215,7 +198,6 @@ test('expired conversations recover one draft or outbox message at a time withou
   assert.equal(restored.text, uncertain.text);
   assert.equal(restored.attachments[0].data, 'abc');
   assert.equal(restored.incomplete, true);
-  assert.equal(restored.preparedText, true);
   assert.equal(outbox.get(uncertain.id, target.sessionId, target.workspaceId), undefined);
   assert.equal(outbox.receive({requestId:uncertain.id, status:'accepted'}, target.sessionId, target.workspaceId), false);
   assert.equal(outbox.get(item.id, target.sessionId, target.workspaceId), item);

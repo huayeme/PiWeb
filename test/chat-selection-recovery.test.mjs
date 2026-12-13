@@ -47,8 +47,8 @@ test('an interrupted new conversation aligns with the server without retrying th
   assert.equal(operations.switching, false);
 });
 
-for (const mismatch of [null, 'operationId', 'sourceSessionId', 'workspaceId']) {
-  test(mismatch ? 'fork recovery rejects a different ' + mismatch : 'an interrupted fork restores its draft once for manual sending', async t => {
+for (const scenario of ['question', 'answer', 'interrupted']) {
+  test('branch selection for ' + scenario, async t => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
     globalThis.location = {origin:'http://fixture'};
     t.after(() => {
@@ -56,54 +56,50 @@ for (const mismatch of [null, 'operationId', 'sourceSessionId', 'workspaceId']) 
       else delete globalThis.location;
     });
     const calls = [], seeded = [];
-    const operationId = 'fixture-operation-id';
     const before = {sessionId:'old', workspaceId:'project'};
     const after = {sessionId:'fork', workspaceId:'project'};
-    const draft = {text:'Edit this', images:[{data:'fixture', mimeType:'image/png'}]};
-    let pending = null;
+    const draft = scenario === 'question'
+      ? {text:'Edit this', images:[{data:'fixture', mimeType:'image/png'}]}
+      : {text:'', images:[]};
+    let pending = null, selected = before;
     const view = {
-      scope:'chat:0', ...before, id:before.sessionId,
+      scope:'chat:0', ...before,
       get pending() { return pending; },
       requestScope:() => before,
       awaitServerSelection() { pending = {sessionId:null}; },
+      acknowledge(selection) { pending = selection; },
     };
     const operations = createChatRequests({
       view,
-      randomId:() => operationId,
       transport:{
         async request(url, options) {
           calls.push([options.method ?? 'GET', url]);
           if (url === '/api/fork') {
-            assert.equal(options.headers.get('x-fork-operation-id'), operationId);
-            throw new Error('response disconnected');
+            if (scenario === 'interrupted') throw new Error('response disconnected');
+            return Response.json({ok:true, ...after, ...draft});
           }
-          const receipt = {...after, forkDraft:{operationId, sourceSessionId:before.sessionId, ...draft}};
-          if (mismatch === 'workspaceId') receipt.workspaceId = 'different';
-          else if (mismatch) receipt.forkDraft[mismatch] = 'different';
-          return Response.json(receipt);
+          return Response.json(after);
         },
       },
       seedDraft:(target, content) => seeded.push([target, content]),
       getData:() => ({invalidate() {}}),
       async loadState() {
-        await operations.readPanelSelection();
+        assert.deepEqual(seeded, scenario === 'question' ? [[after, draft]] : []);
+        selected = pending.sessionId ? pending : await operations.readPanelSelection();
         pending = null;
       },
       stateLoadFailed:assert.fail,
     });
     const request = operations.request('/api/fork', {method:'POST'});
-    if (mismatch) {
+    if (scenario === 'interrupted') {
       await assert.rejects(request, /response disconnected/);
       assert.deepEqual(seeded, []);
+      assert.deepEqual(calls, [['POST', '/api/fork'], ['GET', '/api/panel-selection']]);
     } else {
-      const recovered = await request;
-      assert.deepEqual(await recovered.json(), {ok:true, ...after, autoRegenerate:false});
-      assert.deepEqual(seeded, [[after, draft]]);
+      assert.deepEqual(await (await request).json(), {ok:true, ...after, ...draft});
+      assert.deepEqual(calls, [['POST', '/api/fork']]);
     }
-    assert.deepEqual(calls, [['POST', '/api/fork'], ['GET', '/api/panel-selection?fork=' + operationId]]);
-    if (!mismatch) {
-      await operations.readPanelSelection();
-      assert.deepEqual(seeded, [[after, draft]]);
-    }
+    assert.deepEqual(selected, after);
+    assert.equal(operations.switching, false);
   });
 }
