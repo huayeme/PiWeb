@@ -18,6 +18,7 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
     agentDir:paths.agentDir,
     workspaceId:workspaces.workspaceIdFor,
     pi,
+    settings,
     changed:reloadResources,
     busy:cwd => getRegistry().hasBusySessions(cwd) || getRegistry().hasActiveRequests(cwd),
   });

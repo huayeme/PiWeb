@@ -30,6 +30,20 @@ export function createGlobalRequestHandler({
     return json(res, {models, current:current && withProviderName(current)});
   }
 
+  async function agentSettings(req, res, url) {
+    const panel = panelOf(req);
+    const resolveWorkspace = () => workspaces.workspaceForRequest(url, panel);
+    if (!url.searchParams.get('workspace')) return json(res, {error:t('workspace.unavailable')}, 404);
+    const cwd = resolveWorkspace();
+    // Inventory reads are asynchronous. Recheck the tab and directory before exposing or changing its settings.
+    const validate = () => {
+      if (resolveWorkspace() !== cwd) throw workspaces.unavailableWorkspace();
+    };
+    return json(res, req.method === 'POST'
+      ? await piResources.saveAgent(cwd, await readJson(req), validate)
+      : await piResources.listAgent(cwd, validate));
+  }
+
   const customProviders = (req, res) => providerAuth.customProviderRequest(req, res);
   const routes = new Map([
     ['GET /api/auth', (_req, res) => providerAuth.authProviders(res)],
@@ -41,6 +55,8 @@ export function createGlobalRequestHandler({
     ['POST /api/custom-providers', customProviders],
     ['DELETE /api/custom-providers', customProviders],
     ['GET /api/settings', (_req, res) => json(res, {values:settings.viewPreferences()})],
+    ['GET /api/settings/agent', agentSettings],
+    ['POST /api/settings/agent', agentSettings],
     ['GET /api/settings/default-model', defaultModel],
     ['POST /api/settings/default-model', defaultModel],
     ['GET /api/dirs', (req, res, url) => sessionApi.dirs(req, res, url)],

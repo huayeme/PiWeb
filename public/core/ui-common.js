@@ -282,6 +282,17 @@ const components = Object.freeze({
   },
   group(...items) { const group = element('div', 'set-group'); group.append(...items); return group; },
   toolbar(...items) { const row = element('div', 'set-acts ui-toolbar'); row.append(...items); return row; },
+  switch(label) {
+    const input = element('input');
+    input.type = 'checkbox';
+    input.setAttribute('role', 'switch');
+    input.setAttribute('aria-label', label);
+    const control = element('label', 'settings-switch');
+    const track = element('span', 'settings-switch-track');
+    track.setAttribute('aria-hidden', 'true');
+    control.append(input, track);
+    return { input, control };
+  },
   /** @param {string} label @param {{control?:Node, description?:string, inline?:boolean}} [config] */
   field(label, { control, description = '', inline = false } = {}) {
     const item = element('div', 'set-item');

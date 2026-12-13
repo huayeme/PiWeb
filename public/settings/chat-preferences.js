@@ -100,19 +100,11 @@ export function createChatPreferences({ ui, request, status, appearance }) {
 
   function preference(label, key, options = null) {
     const toggle = !options;
-    const input = toggle ? element('input') : select({
+    const entry = toggle ? ui.components.switch(label) : null;
+    const input = entry?.input ?? select({
       label, options: options.map(([value, text]) => ({ value, text })),
     });
-    let control = input;
-    if (toggle) {
-      input.type = 'checkbox';
-      input.setAttribute('role', 'switch');
-      input.setAttribute('aria-label', label);
-      control = element('label', 'settings-switch');
-      const track = element('span', 'settings-switch-track');
-      track.setAttribute('aria-hidden', 'true');
-      control.append(input, track);
-    }
+    const control = entry?.control ?? input;
     input.disabled = true;
     const { item } = field(label, { inline: true, control });
     const focusControl = toggle ? input : enhanceSelect(input);

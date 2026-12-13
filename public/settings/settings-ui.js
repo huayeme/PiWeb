@@ -1,4 +1,5 @@
 import { createChatPreferences } from './chat-preferences.js';
+import { createAgentSettings } from './agent-settings.js';
 import { PiCustomProviders } from './custom-providers.js';
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
@@ -7,16 +8,18 @@ import { openPasswordSettings } from './site-security-settings.js';
 import { createUpdateSettings } from './update-settings.js';
 
 export const PiSettingsUI = {
-  create({ ui, request, accounts, status, appearance, onLogout }) {
+  create({ ui, request, accounts, status, appearance, onLogout, currentWorkspaceId = () => null }) {
     const { button, field, group, section, sheet } = ui.components;
     const { element, icons } = ui;
     const trigger = document.getElementById('settings');
     const compact = matchMedia('(max-width:760px)');
+    const agentSettings = createAgentSettings({ ui, request, status, currentWorkspaceId });
     let dismiss, closePassword, preferences, stopListening;
 
     function close() {
       if (closePassword?.() === false) return;
       accounts.close();
+      agentSettings.setVisible(false);
       stopListening?.();
       dismiss?.(true);
       dismiss = null;
@@ -67,6 +70,7 @@ export const PiSettingsUI = {
 
       const categories = [
         { id: 'accounts', name: t('settings.accounts'), icon: icons.user, sections: [providers, customProviders.section, preferences.defaultModel] },
+        { id: 'agent', name: t('agentSettings.title'), icon: icons.ai, sections: agentSettings.sections },
         { id: 'appearance', name: t('settings.appearance'), icon: icons.systemTheme, sections: preferences.appearanceSections },
         { id: 'security', name: t('site.security'), icon: icons.shieldCheck, sections: [security] },
         { id: 'updates', name: t('update.title'), icon: icons.download, sections: [updates] },
@@ -86,7 +90,7 @@ export const PiSettingsUI = {
         item.append(glyph, element('span', 'settings-nav-label', name), arrow);
         nav.append(item);
         view.body.append(page);
-        return { name, item, page };
+        return { id, name, item, page };
       });
 
       let selected = categories[0];
@@ -103,6 +107,7 @@ export const PiSettingsUI = {
           if (category === selected && !compact.matches) category.item.setAttribute('aria-current', 'page');
           else category.item.removeAttribute('aria-current');
         }
+        agentSettings.setVisible(selected.id === 'agent' && !view.body.hidden);
       }
 
       for (const category of categories) {
@@ -160,6 +165,7 @@ export const PiSettingsUI = {
     }
 
     trigger.onclick = open;
-    return { open, close, refreshModels: () => preferences?.refreshModels(), get opened() { return !!dismiss; } };
+    return { open, close, refreshModels: () => preferences?.refreshModels(), refreshAgent: agentSettings.refresh,
+      get opened() { return !!dismiss; } };
   },
 };

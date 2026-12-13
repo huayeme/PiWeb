@@ -129,6 +129,7 @@ const draftStore = createSessionDrafts({
 const settingsManager = createSettingsManager({
   piFile: paths.settingsFile,
   localFile: paths.localSettingsFile,
+  pi,
 });
 
 const agentSessions = createAgentSessionService({

@@ -200,12 +200,14 @@ function observeSnapshot(snapshot) {
 }
 
 function selectSnapshot(snapshot) {
+  const workspaceChanged = view.workspaceId !== snapshot.workspaceId;
   if (composer.switchSession(snapshot.sessionId, snapshot.workspaceId)) input.focus();
   view.select(snapshot);
   setArchivedView(snapshot.archived);
   modelPicker.snapshot(snapshot);
   applyThinkingLevel(snapshot);
-  void loadCommands();
+  if (workspaceChanged) void settingsUI.refreshAgent();
+  void loadCommands().then(settingsUI.refreshAgent);
 }
 
 function afterMessages(s) {
@@ -244,6 +246,7 @@ const chatEvents = createChatEvents({
   chatPanelId, view, historyView, appData, messages, composer, transport:chatTransport,
   reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
   applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel,
+  refreshAgentSettings: () => settingsUI.refreshAgent(),
   handleAuth:event => {
     accountsUI.handleEvent(event);
     if (event.type === 'done') settingsUI.refreshModels();
@@ -269,7 +272,8 @@ async function newSession() {
 const accountsUI = PiAccountsUI.create({ui:PiUI, request:chatFetch, status:setStatus,
   reload:loadState, reloadModels:() => { appData.invalidate(['models']); return loadModels(); },
 });
-const settingsUI = PiSettingsUI.create({ui:PiUI, appearance, request:chatFetch, accounts:accountsUI, status:setStatus, onLogout:composer.clearDrafts});
+const settingsUI = PiSettingsUI.create({ui:PiUI, appearance, request:chatFetch, accounts:accountsUI,
+  currentWorkspaceId:() => view.workspaceId, status:setStatus, onLogout:composer.clearDrafts});
 
 (async () => {
   setStatus('busy', t('chat.loading'));

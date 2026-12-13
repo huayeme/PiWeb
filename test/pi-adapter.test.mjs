@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -208,6 +208,154 @@ test('PiWeb shares Pi headless project trust and settings between resources and 
 
   await writeFile(join(agentDir, 'trust.json'), JSON.stringify({ [dir]: false }));
   assert.equal(await skillCommandsEnabled(), false);
+});
+
+test('Pi resource inventory honors trust and exposes disabled entries without loading extensions or installing packages', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-resource-inventory-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const cwd = join(dir, 'workspace');
+  const agentDir = join(dir, 'agent');
+  const projectDir = join(cwd, '.pi');
+  const userExtension = join(agentDir, 'extensions', 'user-fixture.js');
+  const projectExtension = join(projectDir, 'extensions', 'project-fixture.js');
+  const skillPath = join(agentDir, 'skills', 'folder-label', 'SKILL.md');
+  const marker = join(dir, 'extension-started');
+  for (const file of [userExtension, projectExtension, skillPath]) await mkdir(dirname(file), {recursive:true});
+  const extension = `import { writeFileSync } from 'node:fs';
+    writeFileSync(${JSON.stringify(marker)}, 'loaded');
+    export default function () {}`;
+  await writeFile(userExtension, extension);
+  await writeFile(projectExtension, extension);
+  await writeFile(skillPath, '---\nname: inventory-fixture\ndescription: Fixture skill\n---\nSkill body\n');
+  const globalFile = join(agentDir, 'settings.json');
+  const disabled = {extensions:['-extensions/user-fixture.js'], skills:['-skills/folder-label']};
+  const localSettings = JSON.stringify({ ...disabled, packages:['git:https://example.invalid/piweb/missing-fixture'] });
+  await writeFile(globalFile, localSettings);
+  await writeFile(join(projectDir, 'settings.json'), JSON.stringify({extensions:['extensions/project-fixture.js']}));
+
+  const pi = createPiAdapter();
+  const untrusted = await pi.listResourceInventory({cwd, agentDir, trusted:false});
+  const trusted = await pi.listResourceInventory({cwd, agentDir, trusted:true});
+  const expected = [
+    {kind:'extensions', name:'user-fixture', path:userExtension, scope:'user', enabled:false},
+    {kind:'skills', name:'inventory-fixture', path:skillPath, scope:'user', enabled:false},
+  ];
+  assert.deepEqual(untrusted.resources, expected);
+  assert.deepEqual(trusted.resources.filter(resource => resource.scope === 'user'), expected);
+  assert.deepEqual(trusted.resources.filter(resource => resource.scope === 'project'), [
+    {kind:'extensions', name:'project-fixture', path:projectExtension, scope:'project', enabled:true},
+  ]);
+  await assert.rejects(access(marker), {code:'ENOENT'});
+  await assert.rejects(access(join(agentDir, 'git')), {code:'ENOENT'});
+  assert.equal(await readFile(globalFile, 'utf8'), localSettings);
+
+  await writeFile(globalFile, JSON.stringify(disabled));
+  const runtime = await pi.ModelRuntime.create({authPath:join(agentDir, 'auth.json'), modelsPath:join(agentDir, 'models.json')});
+  async function reload(resourcePolicy) {
+    const loader = pi.createResourceLoader({
+      cwd, agentDir, resourcePolicy, extensionFactories:[() => {}],
+    });
+    await loader.reload();
+    return loader;
+  }
+  async function build(loader) {
+    const {session} = await pi.createAgentSession({
+      cwd, agentDir, resourceLoader:loader, modelRuntime:runtime,
+      sessionManager:pi.SessionManager.create(cwd, join(dir, 'sessions')),
+    });
+    session.dispose();
+  }
+
+  const disabledLoader = await reload({trust:false});
+  await build(disabledLoader);
+  assert.deepEqual(pi.resourceReport(cwd), {trusted:false, loaded:[], resources:[]});
+  await assert.rejects(access(marker), {code:'ENOENT'});
+  const policy = {trust:false, extensions:{[userExtension]:true}, skills:{[skillPath]:true}};
+  const enabledLoader = await reload(policy);
+  await build(enabledLoader);
+  assert.equal(await readFile(marker, 'utf8'), 'loaded');
+  assert.deepEqual(pi.resourceReport(cwd), {
+    trusted:false,
+    loaded:[userExtension, skillPath],
+    resources:[
+      {kind:'extensions', path:userExtension, filePath:userExtension, name:'user-fixture'},
+      {kind:'skills', path:skillPath, filePath:skillPath, name:'inventory-fixture'},
+    ],
+  });
+  pi.invalidateResourceReports(cwd);
+  await build(enabledLoader);
+  assert.equal(pi.resourceReport(cwd), undefined);
+  const refreshedLoader = await reload({...policy, trust:true});
+  await build(refreshedLoader);
+  assert.equal(pi.resourceReport(cwd).trusted, true);
+  assert.ok(pi.resourceReport(cwd).loaded.includes(projectExtension));
+  pi.invalidateResourceReports();
+  await build(refreshedLoader);
+  assert.equal(pi.resourceReport(cwd), undefined);
+});
+
+test('Pi tool settings keep native defaults and apply explicit built-in switches to restored transcripts', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'piweb-default-tools-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const agentDir = join(dir, 'agent');
+  const projectDir = join(dir, '.pi');
+  const sessionsDir = join(dir, 'sessions');
+  for (const folder of [agentDir, projectDir, sessionsDir]) await mkdir(folder);
+  const pi = createPiAdapter();
+  const {names, defaults} = pi.builtinTools();
+  assert.ok(['read', 'grep', 'write', 'ls'].every(name => names.includes(name)));
+  assert.ok(defaults.every(name => names.includes(name)));
+  assert.deepEqual(pi.resolveDefaultTools(undefined), defaults);
+  assert.deepEqual(pi.resolveDefaultTools([]), []);
+  assert.deepEqual(pi.resolveDefaultTools(['-read', '+grep']), [...defaults.filter(name => name !== 'read'), 'grep']);
+  assert.deepEqual(pi.resolveDefaultTools(['grep', '+ls', '-grep']), ['ls']);
+
+  const manager = pi.SessionManager.create(dir, sessionsDir);
+  const history = manager.getSessionFile();
+  const timestamp = Date.now();
+  const historyEntries = [
+    manager.getHeader(),
+    {type:'message', id:'system', parentId:null, timestamp:new Date(timestamp).toISOString(),
+      message:{role:'system', content:'Fixture system prompt', timestamp,
+        toolsAdded:['read', 'ls', 'fixture_tool'].map(name => ({name, description:name, parameters:{type:'object'}}))}},
+    {type:'message', id:'user', parentId:'system', timestamp:new Date(timestamp).toISOString(),
+      message:{role:'user', content:'Saved prompt', timestamp}},
+    {type:'thinking_level_change', id:'thinking', parentId:'user',
+      timestamp:new Date(timestamp).toISOString(), thinkingLevel:'off'},
+  ];
+  const historyText = historyEntries.map(entry => JSON.stringify(entry)).join('\n') + '\n';
+  await writeFile(history, historyText);
+  const runtime = await pi.ModelRuntime.create({authPath:join(agentDir, 'auth.json'), modelsPath:join(agentDir, 'models.json')});
+  const settings = join(agentDir, 'settings.json');
+  const projectSettings = join(projectDir, 'settings.json');
+
+  async function activeTools({trusted = false, fresh = false, tools = undefined} = {}) {
+    const loader = pi.createResourceLoader({
+      cwd:dir, agentDir, resourcePolicy:{trust:trusted},
+      extensionFactories:[extension => extension.registerTool({
+        name:'fixture_tool', label:'Fixture', description:'Fixture extension tool',
+        parameters:{type:'object'}, async execute() { return {content:[], details:{}}; },
+      })],
+    });
+    await loader.reload();
+    const {session} = await pi.createAgentSession({
+      cwd:dir, agentDir, resourceLoader:loader, modelRuntime:runtime, tools,
+      sessionManager:fresh ? pi.SessionManager.create(dir, sessionsDir) : pi.SessionManager.open(history, sessionsDir),
+    });
+    try { return [...session.getActiveToolNames()].sort(); }
+    finally { session.dispose(); }
+  }
+  await writeFile(settings, JSON.stringify({defaultTools:['write']}));
+  assert.deepEqual(await activeTools(), ['fixture_tool', 'ls', 'read']);
+  await writeFile(settings, JSON.stringify({defaultTools:[]}));
+  assert.deepEqual(await activeTools({fresh:true}), ['fixture_tool']);
+  assert.deepEqual(await activeTools(), ['fixture_tool', 'ls', 'read']);
+  await writeFile(settings, JSON.stringify({defaultTools:['-read', '+grep', '-fixture_tool']}));
+  assert.deepEqual(await activeTools(), ['fixture_tool', 'grep', 'ls']);
+  await writeFile(projectSettings, JSON.stringify({defaultTools:['read', 'write', '-ls']}));
+  assert.deepEqual(await activeTools({trusted:true}), ['fixture_tool', 'read']);
+  assert.deepEqual(await activeTools({tools:['write']}), ['write']);
+  assert.equal(await readFile(history, 'utf8'), historyText);
 });
 
 test('Pi credentials use auth.json before the key in models.json', async t => {

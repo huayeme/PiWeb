@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 const resourceKinds = ['extensions', 'skills'];
 const outsideAgentSkills = path.join(process.env.HOME || os.homedir(), '.agents');
 const keepResource = resource => !resource.metadata.baseDir || path.relative(outsideAgentSkills, resource.metadata.baseDir) !== '';
+const resourceName = resourcePath => {
+  const stem = path.basename(resourcePath, path.extname(resourcePath));
+  return /^(?:index|skill)$/i.test(stem) ? path.basename(path.dirname(resourcePath)) : stem;
+};
 function readPromptFile(file) {
   if (!file) return;
   try { return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); }
@@ -19,6 +23,18 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
   const reportVersions = new Map();
   let globalReportVersion = 0;
   const reportVersion = cwd => `${globalReportVersion}/${reportVersions.get(cwd) ?? 0}`;
+  const sdkResourcePaths = () => requireSdk(fileURLToPath(new URL('core/source-info.js', sdkEntry())));
+  function matchingResourcePath(paths, filePath) {
+    const { getResourcePathKey, isSyntheticPath } = sdkResourcePaths();
+    let key = getResourcePathKey(filePath);
+    if (isSyntheticPath(filePath)) return paths.get(key);
+    for (;;) {
+      if (paths.has(key)) return paths.get(key);
+      const parent = path.dirname(key);
+      if (parent === key) return undefined;
+      key = parent;
+    }
+  }
   const projectTrust = (cwd, agentDir, override) => {
     if (typeof override === 'boolean') return override;
     const decision = new (kernel().ProjectTrustStore)(agentDir).get(cwd);
@@ -26,6 +42,28 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
     const settings = kernel().SettingsManager.create(cwd, agentDir, { projectTrusted: false });
     return !kernel().hasTrustRequiringProjectResources(cwd) || settings.getDefaultProjectTrust() === 'always';
   };
+  async function listResourceInventory({cwd, agentDir, trusted}) {
+    const settingsManager = kernel().SettingsManager.create(cwd, agentDir, {
+      projectTrusted:projectTrust(cwd, agentDir, trusted),
+    });
+    const manager = new (kernel().DefaultPackageManager)({cwd, agentDir, settingsManager});
+    const resolved = await manager.resolve(async () => 'skip');
+    const { getResourcePathKey } = sdkResourcePaths();
+    const entries = resourceKinds.flatMap(kind => resolved[kind].filter(resource =>
+      keepResource(resource) && ['user', 'project'].includes(resource.metadata.scope),
+    ).map(resource => ({
+      kind, path:resource.path, scope:resource.metadata.scope, enabled:resource.enabled,
+    })));
+    const skillPaths = entries.filter(entry => entry.kind === 'skills').map(entry => entry.path);
+    const skillByPath = new Map(skillPaths.map(entry => [getResourcePathKey(entry), entry]));
+    const names = new Map();
+    const {skills} = kernel().loadSkills({cwd, agentDir, skillPaths, includeDefaults:false});
+    for (const skill of skills) {
+      const entry = matchingResourcePath(skillByPath, skill.filePath);
+      if (entry && !names.has(entry)) names.set(entry, skill.name);
+    }
+    return {resources:entries.map(entry => ({...entry, name:names.get(entry.path) ?? resourceName(entry.path)}))};
+  }
   const loaders = createPort(loader => ({
     ...methods(loader, ['getExtensions', 'getSkills', 'getPrompts']),
     async reload() {
@@ -49,9 +87,19 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
     },
   }));
   function reportLoadedResources(loader) {
-    const {cwd, settingsManager, version} = loaderContexts.get(loader);
+    const {cwd, settingsManager, version, resolvedPaths} = loaderContexts.get(loader);
     if (version !== reportVersion(cwd)) return;
-    reportResources.set(cwd, { trusted: settingsManager.isProjectTrusted() });
+    const loadedResource = (kind, filePath, name) => ({
+      kind, filePath, name,
+      path:matchingResourcePath(resolvedPaths.get(kind), filePath) ?? filePath,
+    });
+    const extensions = loader.getExtensions().extensions
+      .filter(extension => !extension.path.startsWith('<inline'))
+      .map(extension => loadedResource('extensions', extension.resolvedPath, resourceName(extension.path)));
+    const skills = loader.getSkills().skills.map(skill => loadedResource('skills', skill.filePath, skill.name));
+    const resources = [...extensions, ...skills];
+    const loaded = [...new Set(resources.flatMap(resource => [resource.path, resource.filePath]))];
+    reportResources.set(cwd, {trusted:settingsManager.isProjectTrusted(), loaded, resources});
   }
   return {
     unwrap:loaders.unwrap,
@@ -68,6 +116,7 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
       requireSdk(fileURLToPath(new URL('core/extensions/loader.js', sdkEntry()))).clearExtensionCache();
     },
     projectTrust,
+    listResourceInventory,
     resourceReport: cwd => reportResources.get(cwd),
     invalidateResourceReports(cwd) {
       if (cwd === undefined) {
@@ -112,18 +161,22 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
       loader = new (kernel().DefaultResourceLoader)({ ...options, settingsManager });
       modelListeners.set(loader, listeners);
       const resolveResources = loader.packageManager.resolve.bind(loader.packageManager);
+      const resolvedPaths = new Map(resourceKinds.map(kind => [kind, new Map()]));
       loader.packageManager.resolve = async (...args) => {
         const resolved = await resolveResources(...args);
+        const { getResourcePathKey } = sdkResourcePaths();
         for (const kind of resourceKinds) {
           resolved[kind] = resolved[kind].filter(keepResource)
             .map(resource => ({
               ...resource,
               enabled: resourcePolicy?.[kind]?.[resource.path] ?? resource.enabled,
             }));
+          resolvedPaths.set(kind, new Map(resolved[kind].filter(resource => resource.enabled)
+            .map(resource => [getResourcePathKey(resource.path), resource.path])));
         }
         return resolved;
       };
-      loaderContexts.set(loader, { cwd, agentDir, settingsManager, resourcePolicy, version:reportVersion(cwd) });
+      loaderContexts.set(loader, { cwd, agentDir, settingsManager, resourcePolicy, resolvedPaths, version:reportVersion(cwd) });
       return loaders.wrap(loader);
     },
   };

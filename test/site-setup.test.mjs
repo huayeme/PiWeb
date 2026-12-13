@@ -48,6 +48,28 @@ function browser(origin) {
 }
 
 const customFixtureKey = '!custom$fixture';
+const agentFixtureSkill = 'agent-settings-user-fixture';
+
+async function checkLocalReply(turn, send, readState, check) {
+  try {
+    assert.equal((await send()).ok, true);
+    const body = await Promise.race([
+      turn.request,
+      delay(5000, null, {ref:false}).then(() => assert.fail('The local model did not receive the prompt.')),
+    ]);
+    await check(body);
+  } finally { turn.finish(); }
+  const timeout = Date.now() + 5000;
+  do {
+    const state = await readState();
+    if (!state.streaming) {
+      assert.match(JSON.stringify(state.messages.at(-1)), /"OK"/);
+      return;
+    }
+    await delay(25);
+  } while (Date.now() < timeout);
+  assert.fail('The local model did not finish the reply.');
+}
 
 async function checkCustomProviderRoutes(request, { modelsPath, agent, provider, waitForModel }) {
   const endpoint = '/api/custom-providers';
@@ -113,28 +135,11 @@ async function checkCustomProviderRoutes(request, { modelsPath, agent, provider,
   await requestJson('/api/model', {headers,data:model});
   const remove = {method:'DELETE', data:{id:updated.id,revision:updated.revision}};
 
-  async function usingModel(path, run) {
-    const turn = waitForModel(path);
-    try {
-      const result = await requestJson('/api/prompt', {headers,data:{sessionId:ready.sessionId,message:'Local model fixture',requestId:randomUUID()}});
-      assert.equal(result.ok, true);
-      const requestBody = await Promise.race([
-        turn.request,
-        delay(5000, null, {ref:false}).then(() => assert.fail('The local model did not receive the prompt.')),
-      ]);
-      await run(requestBody);
-    } finally { turn.finish(); }
-    const timeout = Date.now() + 5000;
-    do {
-      const state = await requestJson('/api/state', {headers});
-      if (!state.streaming) {
-        assert.match(JSON.stringify(state), /"OK"/);
-        return;
-      }
-      await delay(25);
-    } while (Date.now() < timeout);
-    assert.fail('The local model did not finish the reply.');
-  }
+  const usingModel = (path, check) => checkLocalReply(
+    waitForModel(path),
+    () => requestJson('/api/prompt', {headers,data:{sessionId:ready.sessionId,message:'Local model fixture',requestId:randomUUID()}}),
+    () => requestJson('/api/state', {headers}), check,
+  );
 
   await usingModel('/custom/v1/chat/completions', async requestBody => {
     assert.equal(requestBody.model, model.id);
@@ -162,6 +167,88 @@ function workspaceRequest(path, workspace) {
   const url = new URL(path, 'http://fixture');
   url.searchParams.set('workspace', workspace);
   return url.pathname + url.search;
+}
+
+async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bId, waitForModel}) {
+  const skill = agentFixtureSkill;
+  const extension = 'agent-settings-project-fixture';
+  const projectExtensions = join(workspace, '.pi', 'extensions');
+  const projectExtension = join(projectExtensions, extension + '.ts');
+  await mkdir(projectExtensions, {recursive:true});
+  await writeFile(projectExtension,
+    `export default pi => pi.registerCommand("${extension}", {description:"Local test", handler:async () => {}});\n`);
+  const settingsPath = join(agent, 'settings.json');
+  const native = JSON.parse(await readFile(settingsPath, 'utf8'));
+  const environment = '/api/settings/agent';
+  const source = {'x-chat-panel':'agent-settings-first'};
+  const target = {'x-chat-panel':'agent-settings-second'};
+  async function json(path, id, headers, options = {}, status = 200) {
+    const response = await request(workspaceRequest(path, id), {headers, ...options});
+    const body = await response.text();
+    assert.equal(response.status, status, body);
+    return JSON.parse(body);
+  }
+  const readA = () => json(environment, aId, source);
+  const readB = () => json(environment, bId, target);
+  const postA = (data, status) => json(environment, aId, source, {data}, status);
+  const postB = (data, status) => json(environment, bId, target, {data}, status);
+  const commands = async (id, headers) => (await json('/api/commands', id, headers)).commands.map(item => item.name);
+  const trust = value => json('/api/workspace/pi-resources', bId, target, {data:{action:'trust',value}});
+  const tool = {kind:'tools',name:'read',enabled:false};
+  const session = await json('/api/state', aId, source);
+  await json('/api/state', bId, target);
+  await trust(false);
+  assert.equal((await request(environment, {headers:source})).status, 404);
+  await json(environment, aId, source, {data:tool, csrf:false}, 403);
+  await json(environment, bId, source, {}, 409);
+  await json(environment, bId, source, {data:tool}, 409);
+  assert.equal((await readB()).extensions.some(row => row.scope === 'project'), false);
+  const projectToggle = {kind:'extensions',path:projectExtension,scope:'project',enabled:false};
+  await postB(projectToggle, 404);
+
+  await trust(true);
+  const aCommands = await commands(aId, source);
+  const bCommands = await commands(bId, target);
+  assert.ok(aCommands.includes('skill:' + skill));
+  assert.equal(aCommands.includes(extension), false);
+  assert.ok(bCommands.includes(extension));
+  const user = (await readA()).skills.find(row => row.name === skill);
+  const project = (await readB()).extensions.find(row => row.scope === 'project' && row.path === projectExtension);
+  assert.ok(user?.enabled && user.loaded);
+  assert.ok(project?.enabled && project.loaded);
+  const skillToggle = {kind:'skills',path:user.path,scope:'user',enabled:false};
+  await postB({...projectToggle,path:join(dir,'outside.ts')}, 404);
+
+  const usingModel = check => checkLocalReply(
+    waitForModel('/v1/chat/completions'),
+    () => json('/api/prompt', aId, source, {data:{sessionId:session.sessionId,message:'Agent settings fixture',requestId:randomUUID()}}),
+    () => json('/api/state', aId, source), check,
+  );
+  await usingModel(async body => {
+    assert.ok(body.tools.some(item => item.function.name === 'read'));
+    await postA(tool, 409);
+    await postA(skillToggle, 409);
+    const updated = await postB(projectToggle);
+    assert.equal(updated.extensions.find(row => row.path === project.path).enabled, false);
+  });
+  assert.equal((await commands(bId, target)).includes(extension), false);
+  assert.equal((await readB()).extensions.find(row => row.path === project.path).loaded, false);
+  await postA({...tool,name:'extension-tool'}, 400);
+  assert.equal((await postA(tool)).tools.find(row => row.name === 'read').enabled, false);
+  await usingModel(async body => {
+    assert.equal(body.tools.some(item => item.function.name === 'read'), false);
+    assert.ok(body.tools.some(item => item.function.name === 'write'));
+  });
+  await commands(bId, target);
+  await postA(skillToggle);
+  assert.equal((await commands(aId, source)).includes('skill:' + skill), false);
+  assert.equal((await commands(bId, target)).includes('skill:' + skill), false);
+  assert.equal((await json('/api/state', aId, source)).sessionId, session.sessionId);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), {...native, defaultTools:['-read']});
+  const prefs = JSON.parse(await readFile(join(dir, 'config', 'pi-resources.json'), 'utf8'));
+  assert.equal(prefs.global.skills[user.path], false);
+  assert.deepEqual(prefs.workspaces[bId], {trust:true, extensions:{[project.path]:false}});
+  assert.equal(prefs.workspaces[aId], undefined);
 }
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -678,6 +765,12 @@ for (const skip of [false, true]) {
     }
     const agent = join(dir, 'agent');
     await mkdir(agent, { recursive: true });
+    if (!skip) {
+      const skill = join(agent, 'skills', agentFixtureSkill);
+      await mkdir(skill, {recursive:true});
+      await writeFile(join(skill, 'SKILL.md'),
+        `---\nname: ${agentFixtureSkill}\ndescription: Test skill\n---\nTest skill instructions.\n`);
+    }
     let probes = 0;
     const waitingModels = new Map();
     function waitForModel(path) {
@@ -759,7 +852,7 @@ for (const skip of [false, true]) {
       assert.equal((await request(workspaceRequest('/?session=search-a', join(dir, 'workspace')))).headers.get('location'), '/setup.html');
     }
     assert.match(await (await request('/setup.html')).text(), /site-install/);
-    for (const path of ['/api/state', '/api/settings', '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
+    for (const path of ['/api/state', '/api/settings', '/api/settings/agent', '/api/modules', '/api/runtime', '/api/events', '/api/workspace-files', '/api/custom-providers', '/api/memory-limit', '/api/updates', '/api/updates/check']) {
       assert.equal((await request(path)).status, 401);
       assert.equal((await fetch(backend + path)).status, 401);
     }
@@ -827,6 +920,8 @@ for (const skip of [false, true]) {
       const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
       await mkdir(b);
       await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
+      await t.test('agent settings preserve scope, reload Pi resources and apply tool switches to an existing conversation', {timeout:20000},
+        () => checkAgentSettingsRoutes(request, {dir, agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
       const fresh = join(dir, '新工作区 B + &');
       await mkdir(fresh);
       const chromium = workspaceChromium();

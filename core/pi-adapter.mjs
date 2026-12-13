@@ -115,7 +115,7 @@ const sessions = createPort(instance => ({
   ...methods(instance, [
     'abort', 'setSessionName', 'waitForIdle',
   ], [
-    'dispose', 'abortCompaction',
+    'dispose', 'abortCompaction', 'getActiveToolNames',
     'getAvailableThinkingLevels', 'getLastAssistantText', 'getSessionStats', 'getContextUsage',
   ]),
   subscribe(listener) {
@@ -206,10 +206,25 @@ export function createPiAdapter(health = createModuleHealth()) {
   const sdkEntry = () => entry ??= import.meta.resolve(packageName);
   const kernel = () => namespace ??= health.create('piKernel', () => requireSdk(fileURLToPath(sdkEntry())));
   const forward = name => (...args) => kernel()[name](...args);
+  const sdkModule = file => requireSdk(fileURLToPath(new URL(file, sdkEntry())));
+  const toolSettings = () => sdkModule('core/settings-manager.js');
+  const toolNames = () => sdkModule('core/tools/index.js').allToolNames;
   const resources = createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, createPort, methods});
+  function configuredToolModifiers(settings) {
+    const { isToolModifier, DEFAULT_TOOL_NAMES } = toolSettings();
+    const configured = [settings.getGlobalSettings().defaultTools, settings.getProjectSettings().defaultTools]
+      .flatMap(entries => Array.isArray(entries) ? entries.filter(isToolModifier) : []);
+    if (!configured.length) return [];
+    const marked = new Set(configured.map(entry => entry.slice(1)));
+    const selected = new Set(settings.getDefaultTools() ?? DEFAULT_TOOL_NAMES);
+    // SDK modifiers also apply to tools restored from the transcript, unlike defaultTools alone.
+    return [...toolNames()].filter(name => marked.has(name))
+      .map(name => (selected.has(name) ? '+' : '-') + name);
+  }
   return Object.freeze({
     async createAgentSession({sessionManager, modelRuntime, resourceLoader, ...options}) {
       const loader = resources.unwrap(resourceLoader);
+      const settingsManager = resources.settingsFor(loader);
       const manager = managers.unwrap(sessionManager);
       const runtime = runtimes.unwrap(modelRuntime);
       const desiredModel = manager && selectedModel(manager);
@@ -223,9 +238,13 @@ export function createPiAdapter(health = createModuleHealth()) {
       if (manager && draftThinking.has(manager) && !manager.getBranch().some(entry => entry.type === 'message' && ['user', 'assistant'].includes(entry.message.role))) {
         options.thinkingLevel = draftThinking.get(manager);
       }
+      if (settingsManager && options.tools === undefined && !options.noTools) {
+        const modifiers = configuredToolModifiers(settingsManager);
+        if (modifiers.length) options.tools = modifiers;
+      }
       const {session} = await kernel().createAgentSession({
         ...options,
-        settingsManager: resources.settingsFor(loader),
+        settingsManager,
         sessionManager: manager,
         modelRuntime: runtime,
         resourceLoader: loader,
@@ -272,8 +291,16 @@ export function createPiAdapter(health = createModuleHealth()) {
     createResourceLoader:resources.createResourceLoader,
     clearExtensionCache:resources.clearExtensionCache,
     projectTrust:resources.projectTrust,
+    listResourceInventory:resources.listResourceInventory,
     resourceReport:resources.resourceReport,
     invalidateResourceReports:resources.invalidateResourceReports,
+    builtinTools() {
+      return {names:[...toolNames()], defaults:[...toolSettings().DEFAULT_TOOL_NAMES]};
+    },
+    resolveDefaultTools(defaultTools) {
+      const settings = kernel().SettingsManager.inMemory({defaultTools});
+      return settings.getDefaultTools() ?? [...toolSettings().DEFAULT_TOOL_NAMES];
+    },
     readDraftPreferences(port) {
       const manager = managers.unwrap(port);
       return {model:selectedModel(manager), thinking:draftThinking.get(manager)};

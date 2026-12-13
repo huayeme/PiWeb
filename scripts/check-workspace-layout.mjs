@@ -72,7 +72,8 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
             trustOverride = payload.value;
             return Response.json({ok:true});
           }
-          return Response.json({trusted:trustOverride === true, trustOverride, trustSource:trustOverride === null ? 'pi' : 'web'});
+          return Response.json({trusted:trustOverride === true, trustOverride, trustSource:trustOverride === null ? 'pi' : 'web',
+            inheritedOverrides:true});
         }
         return Response.json({error:'Unexpected workspace request'}, {status:404});
       },
@@ -371,6 +372,7 @@ for (const [mode, viewport, isMobile, theme] of [
     await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
 
     const trust = workspaceDialog.locator('.workspace-trust');
+    await trust.getByText('可在系统设置中的「工具、扩展与技能」管理扩展和技能。', {exact:true}).waitFor();
     const trustButton = trust.locator('[data-trust="true"]');
     await activate(trustButton);
     const confirm = page.getByRole('dialog', {name:'工作区信任', exact:true});
@@ -482,7 +484,7 @@ test('system settings categories, writes and focus work across viewports and the
     const sheetBody = settings.locator('.sheet-body');
     await nav.waitFor();
     await assertFits(settings, width);
-    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['账号与模型','外观与输入','站点安全','软件更新']);
+    assert.deepEqual(await nav.getByRole('button').allTextContents(), ['账号与模型','工具、扩展与技能','外观与输入','站点安全','软件更新']);
     assert.equal(await sheetBody.isVisible(), !mobile, 'phones initially show the settings categories');
     if (!mobile) {
       const [listBox, detailBox] = await Promise.all([nav.boundingBox(), sheetBody.boundingBox()]);
@@ -565,6 +567,186 @@ test('system settings categories, writes and focus work across viewports and the
     await page.close();
   }
 });
+
+for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
+  test(`agent settings validate the active workspace and recover from errors at ${width}px`, {timeout:30000}, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const mobile = width < 761;
+    const page = await browser.newPage({
+      viewport:{width,height:mobile ? 680 : 820}, isMobile:mobile, hasTouch:mobile,
+      colorScheme:theme, reducedMotion:'reduce',
+    });
+    page.setDefaultTimeout(5000);
+    await installChatEvents(page);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const siblingId = '6fc2d857-9777-433a-be64-478d8dcc2764';
+    const extensionName = 'LongUnbrokenExtensionNameForTruncation'.repeat(3);
+    const extension = {
+      name:extensionName,path:'/fixture/pi/extensions/notes.mjs',scope:'user',overrideScope:'project',enabled:true,loaded:true,
+    };
+    const skill = {
+      name:'工作区技能',path:'/fixture/project/skills/summary/SKILL.md',scope:'project',enabled:false,loaded:null,
+    };
+    const agentData = {
+      tools:['read','bash','edit','write','powershell','grep','find','ls','fixture-tool'].map(name => ({name,enabled:name === 'read'})),
+      extensions:[extension],skills:[skill],
+    };
+    const blankWorkspace = {tools:[{name:'ls',enabled:true}],extensions:[],skills:[]};
+    const snapshot = {sessionId:'chat',workspaceId,streaming:false,serverEpoch:'fixture',sequence:1,messages:[],history:{hasMore:false}};
+    const shell = (await readFile(new URL('index.html', publicDir), 'utf8'))
+      .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
+    const reads = [];
+    const writes = [];
+    let activeWorkspace = workspaceId, holdRead = false;
+    const releaseWrite = Promise.withResolvers();
+    const releaseRead = Promise.withResolvers();
+    t.after(() => { releaseWrite.resolve(); releaseRead.resolve(); });
+    await page.route(`${origin}/**`, async route => {
+      const {pathname, searchParams} = new URL(route.request().url());
+      if (pathname === '/') return route.fulfill({contentType:'text/html',body:shell});
+      if (pathname === '/api/settings/agent') {
+        const workspace = searchParams.get('workspace');
+        if (route.request().method() === 'GET') {
+          reads.push(workspace);
+          if (reads.length === 1) return route.fulfill({status:500,json:{error:'配置暂时不可读。'}});
+          if (holdRead && workspace === workspaceId) await releaseRead.promise;
+        } else {
+          const body = route.request().postDataJSON();
+          writes.push({workspace,body});
+          if (writes.length === 1) {
+            await releaseWrite.promise;
+            return route.fulfill({status:409,json:{error:'配置暂时无法保存。'}});
+          }
+          const item = agentData[body.kind].find(entry => body.kind === 'tools' ? entry.name === body.name : entry.path === body.path);
+          item.enabled = body.enabled;
+          if ('loaded' in item) item.loaded = null;
+        }
+        return route.fulfill({json:workspace === workspaceId ? agentData : blankWorkspace});
+      }
+      const responses = {
+        '/api/state':{...snapshot,workspaceId:activeWorkspace},
+        '/api/dirs':{current:activeWorkspace,dirs:[{id:activeWorkspace,dir:cwd,label:'PiWeb',current:true,sessions:[]}]},
+        '/api/models':{models:[],current:null,currentProvider:null},
+        '/api/commands':{commands:[]},
+        '/api/account':{name:'测试用户'},
+        '/api/auth':{providers:[]},
+        '/api/custom-providers':{providers:[]},
+        '/api/settings/default-model':{models:[],current:null},
+        '/api/updates':{version:'0.2.1',canInstall:true},
+      };
+      if (pathname.startsWith('/api/')) return route.fulfill({json:responses[pathname] || {}});
+      return fulfillAsset(route, pathname);
+    });
+    const emit = kind => page.evaluate(kind => window.fixtureEvents.receive({kind}), kind);
+    const agentResponse = (method, workspace = workspaceId) => page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/settings/agent' && url.searchParams.get('workspace') === workspace &&
+        response.request().method() === method;
+    });
+    await page.goto(origin);
+    await page.locator('body:not(.app-booting)').waitFor();
+    if (mobile) await page.locator('#nav').tap();
+    const trigger = page.getByRole('button', {name:'系统设置',exact:true});
+    await trigger.click();
+    const settings = page.getByRole('dialog', {name:'系统设置',exact:true});
+    const agent = settings.getByRole('button', {name:'工具、扩展与技能',exact:true});
+    await settings.waitFor();
+    assert.deepEqual(reads, [], 'the agent endpoint is read when its category opens');
+    await agent.click();
+    const detail = settings.locator('.settings-page[data-category="agent"]');
+    await detail.getByRole('alert').filter({hasText:'加载失败。配置暂时不可读。'}).waitFor();
+    await detail.getByRole('button', {name:'重试',exact:true}).click();
+    const read = detail.getByRole('switch', {name:'read',exact:true});
+    await read.waitFor();
+    assert.deepEqual(reads, [workspaceId,workspaceId]);
+    assert.deepEqual(await detail.getByRole('heading').allTextContents(), ['内置工具','扩展','技能']);
+    assert.deepEqual(await detail.locator('code').allTextContents(), agentData.tools.map(item => item.name));
+    await detail.getByText('读取文件内容', {exact:true}).waitFor();
+    const extensionRow = detail.locator('.agent-setting-row').filter({hasText:extensionName});
+    const skillRow = detail.locator('.agent-setting-row').filter({hasText:skill.name});
+    const name = extensionRow.locator('.agent-setting-name');
+    assert.equal(await name.getAttribute('title'), extension.path);
+    assert.equal(await name.evaluate(el => el.scrollWidth > el.clientWidth), true);
+    await extensionRow.getByText('实例资源（由当前工作区覆盖） · 已加载', {exact:true}).waitFor();
+    await skillRow.getByText('当前工作区资源 · 加载状态未确认', {exact:true}).waitFor();
+    await assertFits(settings.locator('.sheet-body'), width);
+    if (!mobile) {
+      const toolRows = await detail.locator('.agent-setting-tool').evaluateAll(rows => rows.slice(0,8).map(row => {
+        const name = row.querySelector('.agent-setting-name').getBoundingClientRect();
+        const description = row.querySelector('.set-desc').getBoundingClientRect();
+        const toggle = row.querySelector('.settings-switch').getBoundingClientRect();
+        const box = row.getBoundingClientRect();
+        return {nameX:name.left,descX:description.left,nameY:name.top,descY:description.top,
+          centered:Math.abs(toggle.top + toggle.height / 2 - box.top - box.height / 2) < 1,
+          height:box.height,bottom:box.bottom};
+      }));
+      const detailBox = await settings.locator('.sheet-body').boundingBox();
+      assert.ok(toolRows.every(row => row.height >= 42 && row.height <= 46 && row.centered &&
+        row.descX > row.nameX && Math.abs(row.nameY - row.descY) < 4));
+      assert.ok(toolRows.every(row => row.descX === toolRows[0].descX), 'tool descriptions align');
+      assert.ok(toolRows.at(-1).bottom <= detailBox.y + detailBox.height, 'all eight tools fit the initial desktop view');
+    } else {
+      await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
+      await assertFits(settings.locator('.sheet-body'), width);
+      await page.evaluate(() => { document.documentElement.dataset.textSize = 'standard'; });
+    }
+
+    const failed = agentResponse('POST');
+    await read.click();
+    await detail.getByRole('switch', {name:'read',exact:true,disabled:true}).waitFor();
+    await read.evaluate(input => input.click());
+    releaseWrite.resolve();
+    await failed;
+    await page.getByText('保存失败，已恢复之前的选择。配置暂时无法保存。', {exact:true}).waitFor();
+    assert.equal(await read.isChecked(), true);
+    assert.equal(await read.isEnabled(), true);
+    assert.equal(writes.length, 1);
+    await Promise.all([agentResponse('POST'), read.click()]);
+    await detail.getByRole('switch', {name:'read',exact:true,checked:false,disabled:false}).waitFor();
+    assert.equal(await read.evaluate(input => input === document.activeElement), true);
+    await Promise.all([agentResponse('POST'), extensionRow.getByRole('switch').click()]);
+    await extensionRow.getByText('实例资源（由当前工作区覆盖） · 加载状态未确认', {exact:true}).waitFor();
+    extension.loaded = false;
+    await Promise.all([agentResponse('GET'), emit('model')]);
+    await extensionRow.getByText('实例资源（由当前工作区覆盖） · 未加载', {exact:true}).waitFor();
+    await Promise.all([agentResponse('POST'), skillRow.getByRole('switch').click()]);
+    await skillRow.getByRole('switch', {checked:true,disabled:false}).waitFor();
+    assert.deepEqual(writes, [
+      {workspace:workspaceId,body:{kind:'tools',name:'read',enabled:false}},
+      {workspace:workspaceId,body:{kind:'tools',name:'read',enabled:false}},
+      {workspace:workspaceId,body:{kind:'extensions',path:extension.path,scope:'user',enabled:false}},
+      {workspace:workspaceId,body:{kind:'skills',path:skill.path,scope:'project',enabled:true}},
+    ]);
+
+    if (mobile) {
+      await page.keyboard.press('Escape');
+      const nav = settings.getByRole('navigation', {name:'设置类别',exact:true});
+      await nav.waitFor();
+      assert.equal(await agent.evaluate(el => el === document.activeElement), true);
+    } else {
+      await settings.getByRole('button', {name:'账号与模型',exact:true}).click();
+    }
+    const readsBeforeBack = reads.length;
+    holdRead = true;
+    const oldRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/settings/agent');
+    await Promise.all([oldRequest, agent.click()]);
+    assert.equal(reads.length, readsBeforeBack + 1);
+    activeWorkspace = siblingId;
+    await Promise.all([agentResponse('GET', siblingId), emit('reset')]);
+    releaseRead.resolve();
+    await detail.getByText('没有可用的扩展。', {exact:true}).waitFor();
+    await detail.getByText('没有可用的技能。', {exact:true}).waitFor();
+    assert.deepEqual(await detail.locator('code').allTextContents(), ['ls']);
+    const doneReading = reads.length;
+    await settings.getByRole('button', {name:'关闭',exact:true}).click();
+    assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+    await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/commands'), emit('model')]);
+    assert.equal(reads.length, doneReading);
+    assert.deepEqual(errors, []);
+  });
+}
 
 for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
   test(`custom provider editor and model refresh work at ${width}px`, {timeout:30000}, async t => {

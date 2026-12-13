@@ -1,10 +1,23 @@
+import path from 'node:path';
 import { readJsonFile, writeJsonFileAtomic } from '../../core/json-store.mjs';
 import { t } from '../../core/i18n.mjs';
 
 const kinds = ['extensions', 'skills'];
 const failure = (key, status = 400) => Object.assign(new Error(t(key)), { status });
 
-export function createPiResources({ file, agentDir, pi, workspaceId, changed, busy }) {
+function isLoaded(resource, report) {
+  if (!Array.isArray(report?.resources)) return null;
+  return report.resources.some(loaded => {
+    if (loaded.kind !== resource.kind) return false;
+    if (path.relative(resource.path, loaded.path) === '') return true;
+    if (resource.kind !== 'skills' || !loaded.filePath) return false;
+    // Pi may inventory a skill directory but report the SKILL.md file that it loaded.
+    const relative = path.relative(resource.path, loaded.filePath);
+    return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep));
+  });
+}
+
+export function createPiResources({ file, agentDir, pi, settings, workspaceId, changed, busy }) {
   const read = () => readJsonFile(file, () => ({}));
   const workspaceEntry = (state, cwd) => state.workspaces?.[workspaceId(cwd)] ?? {};
   const policy = cwd => {
@@ -28,6 +41,79 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
     };
   }
 
+  const trustedForInventory = (state, cwd) => workspaceEntry(state, cwd).trust ?? pi.projectTrust(cwd, agentDir);
+
+  async function inventory(cwd) {
+    if (!workspaceId(cwd)) throw failure('workspace.unavailable', 404);
+    const trusted = trustedForInventory(read(), cwd);
+    const {resources} = await pi.listResourceInventory({cwd, agentDir, trusted});
+    return {resources, trusted};
+  }
+
+  function snapshot(cwd, scanned, validate) {
+    validate();
+    const state = read();
+    return {...scanned, state, trusted:scanned.trusted && trustedForInventory(state, cwd)};
+  }
+
+  function describe(cwd, {resources, state, trusted}) {
+    const own = workspaceEntry(state, cwd);
+    const report = pi.resourceReport(cwd);
+    const loaded = report?.trusted === trusted ? report : null;
+    const result = {tools:settings.viewTools(), extensions:[], skills:[]};
+    for (const resource of resources) {
+      const {kind, path, name, scope} = resource;
+      if (!kinds.includes(kind) || (scope !== 'user' && (scope !== 'project' || !trusted))) continue;
+      const preference = own[kind]?.[path];
+      result[kind].push({
+        path, name, scope,
+        enabled:preference ?? state.global?.[kind]?.[path] ?? resource.enabled,
+        loaded:isLoaded(resource, loaded),
+        ...(scope === 'user' && typeof preference === 'boolean' ? {overrideScope:'project'} : {}),
+      });
+    }
+    return result;
+  }
+
+  async function listAgent(cwd, validate = () => {}) {
+    return describe(cwd, snapshot(cwd, await inventory(cwd), validate));
+  }
+
+  async function saveAgent(cwd, body, validate = () => {}) {
+    const {kind, enabled} = body ?? {};
+    if (typeof enabled !== 'boolean' || (kind !== 'tools' && !kinds.includes(kind))) {
+      throw failure('resources.invalid');
+    }
+    if (kind !== 'tools' && (typeof body.path !== 'string' || !path.isAbsolute(body.path) ||
+        !['user', 'project'].includes(body.scope))) {
+      throw failure('resources.invalid');
+    }
+    const current = snapshot(cwd, await inventory(cwd), validate);
+    if (kind === 'tools') {
+      if (busy(undefined)) throw failure('settings.error.busy', 409);
+      if (settings.saveTool(body.name, enabled)) changed(undefined);
+    } else {
+      const item = describe(cwd, current)[kind].find(row => row.path === body.path && row.scope === body.scope);
+      if (!item) throw failure('resources.missing', 404);
+      const project = item.scope === 'project' || item.overrideScope === 'project';
+      const owner = project ? cwd : undefined;
+      if (busy(owner)) throw failure('settings.error.busy', 409);
+      if (item.enabled !== enabled) {
+        const {state} = current;
+        let own;
+        if (project) {
+          state.workspaces ??= {};
+          own = state.workspaces[workspaceId(cwd)] ??= {};
+        } else own = state.global ??= {};
+        const selections = own[kind] ??= {};
+        selections[item.path] = enabled;
+        writeJsonFileAtomic(file, state, {indent:2});
+        changed(owner);
+      }
+    }
+    return describe(cwd, current);
+  }
+
   function saveTrust(cwd, body) {
     if (body?.action !== 'trust' || (body.value !== null && typeof body.value !== 'boolean')) {
       throw failure('resources.invalid');
@@ -45,5 +131,5 @@ export function createPiResources({ file, agentDir, pi, workspaceId, changed, bu
     return { ok: true };
   }
 
-  return { trust, saveTrust, policy };
+  return { trust, saveTrust, listAgent, saveAgent, policy };
 }

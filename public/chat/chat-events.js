@@ -11,6 +11,7 @@ export function createChatEvents({
   chatPanelId, view, historyView, appData, messages, composer, transport,
   reportModuleFault, setArchivedView, setStreaming, setSteering, refreshSessions, refreshHistory,
   applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel, handleAuth, switching, recoverSelection,
+  refreshAgentSettings = () => {},
 }) {
   const reload = reason => historyView.load({reason}).catch(historyView.failed);
   let summaryTimer = null;
@@ -59,7 +60,7 @@ export function createChatEvents({
     }
     if (kind === 'model' && !sessionId) {
       appData.invalidate(['models', 'commands']);
-      if (historyView.started) { void loadModels(); void loadCommands(); }
+      if (historyView.started) void Promise.allSettled([loadModels(), loadCommands()]).then(refreshAgentSettings);
       return;
     }
 
@@ -111,6 +112,7 @@ export function createChatEvents({
       messages.systemError(event.message);
     } else if (kind === 'done') {
       scheduleSummaryRefresh();
+      void refreshAgentSettings();
     } else if (kind === 'session') {
       historyView.invalidateSnapshot();
       scheduleSummaryRefresh();

@@ -71,6 +71,16 @@
 .settings-model-feedback>.set-err{margin:0;flex:1 1 12rem}
 .settings-appearance-note{margin-block:var(--space-6) 0}
 .settings-update-status{margin-block-start:var(--space-5);padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);background:var(--fill);color:var(--dim);font-size:var(--fs-control);line-height:var(--lh-note)}
+.agent-settings-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-4)}
+.agent-settings-feedback+.set-sec{margin-block-start:0}
+.agent-settings-note{margin:0 0 var(--space-4)}
+.agent-setting-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-setting-row .set-desc{margin-block-start:0}
+.system-settings .agent-setting-row .set-ctl{flex:none}
+.system-settings .set-group>.agent-setting-tool{padding-block:var(--space-2)}
+.agent-setting-tool .set-label{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-7)}
+.agent-setting-tool .agent-setting-name{flex:0 0 min(11ch,100%)}
+.agent-setting-tool .set-desc{flex:1 1 auto;min-width:min(7rem,100%)}
 
 .settings-switch{position:relative;display:grid;place-items:center;min-height:var(--control-height)}
 .settings-switch>input{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
