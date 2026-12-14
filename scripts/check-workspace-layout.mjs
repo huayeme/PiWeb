@@ -2536,6 +2536,7 @@ async function checkChatPaging(t, viewport) {
   const answer = message('assistant','answer','**Saved answer** with $x^2$');
   const base = {sessionId:'chat',workspaceId:'workspace',model:'fixture-model',modelProvider:'fixture',streaming:false,serverEpoch:'fixture'};
   let snapshot = {...base, sequence:2, messages:[first,answer], history:{hasMore:true,before:'first'}};
+  let archiveAfterLatest = false;
   const allowPrompt = Promise.withResolvers();
   t.after(() => allowPrompt.resolve());
   await page.route(`${origin}/**`, async route => {
@@ -2552,6 +2553,11 @@ async function checkChatPaging(t, viewport) {
           history:{hasMore:false, before:older.entryId, after:first.entryId}}});
       }
       if (url.searchParams.has('before')) return route.fulfill({json:{...base,messages:[older,olderAnswer]}});
+      if (archiveAfterLatest && url.searchParams.get('readingTarget') === 'latest') {
+        const latest = snapshot;
+        snapshot = {...snapshot, archived:true};
+        return route.fulfill({json:latest});
+      }
       return route.fulfill({json:snapshot});
     }
     if (path === '/api/prompt') {
@@ -2674,14 +2680,22 @@ async function checkChatPaging(t, viewport) {
     event:{type:'message_end', entryId:stopped.entryId, message:stopped}}), stopped);
   assert.notEqual(await page.locator('#total').textContent(), savedUsage);
   assert.equal(await page.locator('.msg[data-entry-id=stopped]').count(), 0);
+  archiveAfterLatest = true;
+  await page.evaluate(() => {
+    // Reconnect as soon as the latest page renders, before its next animation frame.
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.msg[data-entry-id=stopped]')) return;
+      observer.disconnect();
+      window.fixtureEvents.reconnect();
+    });
+    observer.observe(document.querySelector('#stream'), {subtree:true, childList:true});
+  });
   await page.getByRole('button', {name:'回到底部', exact:true}).click();
   const stoppedReply = page.locator('.msg[data-entry-id=stopped]');
   await stoppedReply.waitFor();
   assert.match(await stoppedReply.locator('.body').textContent(), /已中止|已停止/);
   assert.equal(await page.locator('#input').inputValue(), 'Keep this draft while reading');
 
-  snapshot = {...snapshot, archived:true};
-  await page.evaluate(() => window.fixtureEvents.reconnect());
   await page.locator('.composer').waitFor({state:'hidden'});
   const archivedIds = await rows.evaluateAll(elements => elements.map(element => element.dataset.entryId));
   assert.deepEqual(archivedIds, ['first','answer','new','reply','last-user','stopped']);

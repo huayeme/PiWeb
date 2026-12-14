@@ -33,8 +33,9 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       return position?.version === 2 ? position : null;
     } catch { return null; }
   }
-  function savePosition() {
-    if (!session.id() || preview || leavingPage || pendingPositionRestore || restoringScroll || loadingState || !chat.clientHeight || chatPaintHidden()) return;
+  function savePosition({restored = false} = {}) {
+    if (!session.id() || preview || leavingPage || loadingState || !chat.clientHeight || chatPaintHidden()) return;
+    if (!restored && (pendingPositionRestore || restoringScroll)) return;
     const messages = [...stream.querySelectorAll('.msg')];
     const index = messages.findIndex(element => element.offsetTop + element.offsetHeight > chat.scrollTop);
     const anchor = messages[index];
@@ -181,6 +182,8 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
           if (target) target.scrollIntoView({block:'start'});
           else chat.scrollTop = 0;
         }
+        // A reconnect can start before the scroll event or the next frame.
+        savePosition({restored:true});
       } else if (revealed?.isConnected) {
         stick = false;
         revealed.scrollIntoView({block:'center'});
