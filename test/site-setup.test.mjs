@@ -715,6 +715,27 @@ async function checkSessionQueue(request, {aId, waitForModel}) {
   const clearedDesktop = await json('/api/state', desktop);
   assert.equal(clearedDesktop.queue.count, 0);
   assert.equal(clearedDesktop.promptDeliveries.find(receipt => receipt.requestId === stale.requestId)?.status, 'handled');
+
+  const anchor = clearedDesktop.treeLeafId;
+  const busy = waitForModel('/v1/chat/completions');
+  try {
+    // Run on an earlier path so the original path is still available in preview.
+    const answer = clearedDesktop.messages.find(message => message.role === 'assistant' && message.entryId);
+    assert.ok(answer);
+    await json('/api/retry', desktop, {sessionId, entryId:answer.entryId, requestId:randomUUID(),
+      leafId:anchor, serverEpoch:clearedDesktop.serverEpoch});
+    await Promise.race([busy.request, delay(5000, null, {ref:false}).then(() => assert.fail('Regeneration did not start'))]);
+    const {runId, serverEpoch} = await json('/api/state', desktop);
+    for (const [index, headers] of [desktop, phone].entries()) {
+      const queued = await json('/api/prompt', headers, {sessionId, queue:true, runId, serverEpoch,
+        branchLeafId:anchor, requestId:randomUUID(), message:`Preview queued ${index + 1}`});
+      assert.equal(queued.queue.count, index + 1);
+    }
+  } finally { busy.finish(); }
+  const continued = await waitState(state => !state.streaming && !state.queue.count);
+  assert.deepEqual(continued.messages.filter(message => message.role === 'user').slice(-3)
+    .map(message => JSON.stringify(message.content).match(/Queued second|Preview queued [12]/)?.[0]),
+    ['Queued second', 'Preview queued 1', 'Preview queued 2']);
 }
 
 async function checkTreeRoutes(request, {aId, bId, waitForModel}) {

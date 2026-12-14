@@ -75,23 +75,26 @@ export function createSessionEvents({
       payload = {...payload, treeLeafId:record.session.sessionManager.getLeafId?.() ?? null};
     }
     record.sequence = ++sequence;
-    const line = `data: ${JSON.stringify({...payload, sessionId:record.session.sessionId, sequence:record.sequence, serverEpoch})}\n\n`;
+    sendToSession(record.session.sessionId, record.session.sessionManager.getCwd(), payload, record.sequence);
+    return true;
+  }
+
+  function sendToSession(sessionId, cwd, payload, eventSequence = ++sequence) {
+    const line = `data: ${JSON.stringify({...payload, sessionId, sequence:eventSequence, serverEpoch})}\n\n`;
     for (const [res, panel] of clients) {
       if (payload.kind === 'reset' && payload.panelId && panel !== undefined && panel !== payload.panelId) continue;
 
       const binding = panel === undefined ? null : panelBinding(panel);
       if (panel !== undefined && !binding) continue;
-      if (binding?.sessionId !== record.session.sessionId) {
-        const cwd = record.session.sessionManager.getCwd();
+      if (binding?.sessionId !== sessionId) {
         if (workspaceOf(panel) !== cwd || (panel !== undefined && !workspaceEvents.has(payload.kind))) continue;
       }
       write(res, line);
     }
-    return true;
   }
 
   return {
-    subscribe, write, broadcast, broadcastWorkspace, sendToPanel, sendFor, closeAll,
+    subscribe, write, broadcast, broadcastWorkspace, sendToPanel, sendFor, sendToSession, closeAll,
     currentSequence: () => sequence,
     clientCount: () => clients.size,
     connectedPanels: () => new Set(clients.values()),

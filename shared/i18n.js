@@ -274,6 +274,7 @@ export const PiI18n = (() => {
       'chat.queueInvalid': '队列只接收普通消息。',
       'chat.queueFull': '队列已满。等已有消息处理后再试。',
       'chat.queueUnavailable': '当前无法添加排队消息。',
+      'chat.queueSessionUnavailable': '暂时无法打开会话，排队消息尚未发送。',
       'chat.completionSound': '任务完成提示音',
       'session.unread': '有未读结果',
       'site.loginDuration': '保持登录',

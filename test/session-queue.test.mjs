@@ -9,30 +9,52 @@ import {createSessionTree} from '../features/chat/session-tree.mjs';
 import {PiChatOutbox} from '../public/core/chat-outbox.js';
 
 function fixture() {
-  const sessionId = randomUUID(), saved = [], submitted = [], errors = [];
-  let routes, rejectPrompt = false, loseReceipt = false;
+  const sessionId = randomUUID(), saved = [], submitted = [], errors = [], queueEvents = [];
+  let routes, rejectPrompt = false, loseReceipt = false, openError = null, leafId = 'current-leaf';
   const queue = createSessionQueue({
-    runInSession:(_id, _cwd, use) => use(record), start:(...args) => routes.startQueued(...args),
-    emit() {}, onError:error => errors.push(error),
+    runInSession(_id, _cwd, use) {
+      if (openError) throw openError;
+      return use(record);
+    },
+    start:(...args) => routes.startQueued(...args),
+    emit:(id, cwd, event) => queueEvents.push({id, cwd, event}), onError:error => errors.push(error),
   });
   const tasks = createChatTasks({onIdle:record => queue.idle(record)});
-  const entries = [{id:'old-leaf', parentId:null}, {id:'current-leaf', parentId:'old-leaf'}];
+  const entries = [{id:'old-leaf', parentId:null}, {id:'current-leaf', parentId:'old-leaf'},
+    {id:'preview-leaf', parentId:'old-leaf'}, {id:'other-leaf', parentId:'old-leaf'}];
+  const getEntry = id => entries.find(entry => entry.id === id);
+  function append(entry) {
+    const next = {id:randomUUID(), parentId:leafId, ...entry};
+    entries.push(next);
+    leafId = next.id;
+    return next;
+  }
   const record = tasks.attach({session:{
     sessionId, model:{id:'fixture'}, sessionManager:{
       getSessionId:() => sessionId, getCwd:() => '/fixture',
-      getEntries:() => entries, getEntry:id => entries.find(entry => entry.id === id), getLeafId:() => entries.at(-1).id,
+      getEntries:() => entries, getEntry, getLeafId:() => leafId,
+      getBranch(id) {
+        const branch = [];
+        for (let entry = getEntry(id); entry; entry = getEntry(entry.parentId)) branch.unshift(entry);
+        return branch;
+      },
       appendCustomEntry() {},
+    },
+    selectPromptBranch(id) {
+      leafId = id;
+      append({type:'custom'});
     },
     async prompt(text, options) {
       if (rejectPrompt) throw Error('Input rejected before sending');
       submitted.push({text, images:options.images});
       options.preflightResult('started');
       if (loseReceipt) throw Error('Connection ended after starting');
-      routes.userPersisted(record, {id:randomUUID(), message:{role:'user', content:text}});
+      routes.userPersisted(record, append({type:'message', message:{role:'user', content:text}}));
+      append({type:'message', message:{role:'assistant', content:'answer'}});
     },
   }});
   routes = createSessionRoutes({
-    tasks, queue, tree:createSessionTree({}), archived:() => false,
+    tasks, queue, tree:createSessionTree({emit() {}}), archived:() => false,
     host:{assertLive() {}, isSelected:() => true}, emit:(_record, event) => saved.push(event),
   });
   async function send(options) {
@@ -47,9 +69,59 @@ function fixture() {
     }
     assert.fail('Queue did not reach the expected state');
   }
-  return {sessionId, queue, routes, record, tasks, saved, submitted, errors, send, waitFor,
+  return {sessionId, queue, routes, record, tasks, saved, submitted, errors, queueEvents, send, waitFor,
+    failOpen:error => { openError = error; },
     reject:value => { rejectPrompt = value; }, loseReceipt:value => { loseReceipt = value; }};
 }
+
+test('queued sends continue their own preview branch in order, including after manual retry', async t => {
+  const f = fixture();
+  t.after(() => f.queue.close());
+  const from = {branchLeafId:'preview-leaf', serverEpoch:'current'};
+  f.reject(true);
+  const first = await f.send({...from, message:'first'});
+  await f.send({branchLeafId:'other-leaf', serverEpoch:'current', message:'other branch'});
+  await f.send({...from, message:'second'});
+  await f.waitFor(state => state.blockedId === first.requestId);
+  f.reject(false);
+  f.queue.resume(f.record);
+  await f.waitFor(state => !state.count && !f.tasks.busy(f.record));
+  assert.deepEqual(f.submitted.map(item => item.text), ['first', 'other branch', 'second']);
+  const manager = f.record.session.sessionManager;
+  const messages = branch => branch.filter(entry => entry.message?.role === 'user').map(entry => entry.message.content);
+  assert.deepEqual(messages(manager.getBranch(manager.getLeafId())), ['first', 'second']);
+  const other = manager.getEntries().find(entry => entry.message?.content === 'other branch');
+  const branch = manager.getBranch(other.id);
+  assert.equal(branch[1].id, 'other-leaf');
+  assert.deepEqual(messages(branch), ['other branch']);
+  assert.deepEqual(f.errors, []);
+});
+
+test('a failed session load publishes a blocked queue without replaying or losing the head', async t => {
+  const f = fixture();
+  t.after(() => f.queue.close());
+  const openError = new Error('Unable to load session fixture');
+  f.failOpen(openError);
+  const first = await f.send({message:'first'});
+  const second = await f.send({message:'second'});
+  await f.waitFor(state => state.blockedId === first.requestId);
+  const paused = f.queue.view(f.record);
+  assert.equal(paused.count, 2);
+  assert.equal(paused.paused, true);
+  assert.ok(paused.error);
+  assert.deepEqual(f.errors, [openError]);
+  assert.deepEqual(f.queueEvents.at(-1), {
+    id:f.sessionId, cwd:'/fixture', event:{kind:'queue', queue:paused},
+  });
+  assert.deepEqual(f.submitted, []);
+  assert.deepEqual(f.routes.snapshot(f.record).deliveries, [first, second].map(({requestId}) => ({requestId, status:'queued'})));
+
+  f.failOpen(null);
+  f.routes.discardQueued(f.record, first.requestId);
+  f.queue.resume(f.record);
+  await f.waitFor(state => !state.count && !f.tasks.busy(f.record));
+  assert.deepEqual(f.submitted.map(item => item.text), ['second']);
+});
 
 test('a file-only Unix message stays in the queue on a definite failure and can be retried', async t => {
   const f = fixture();

@@ -66,13 +66,17 @@ export function createSessionRegistry({
     },
   });
   const sessions = createSessionDirectory({pool, allows:allowsWorkspace, files, draftStore, now, onRecoveryError, onTranscriptChanged});
-  const queue = createSessionQueue({emit:sendFor, onError:onRecoveryError,
+  const queue = createSessionQueue({onError:onRecoveryError,
+    emit(id, cwd, payload) {
+      const record = pool.find(id);
+      if (!record || !sendFor(record, payload)) events.sendToSession(id, cwd, payload);
+    },
     start:(record, item, shouldStart) => sessionRoutes.startQueued(record, item, shouldStart),
     async runInSession(id, cwd, run) {
       if (pool.status(id)?.busy) return;
       applyPendingSettings(true);
       const record = await sessions.open(id, cwd, 'POST');
-      if (!record) return;
+      if (!record) throw new Error(t('error.sessionInvalid'));
       pool.beginRequest(record);
       try { await run(record); }
       finally { pool.finishRequest(record); }

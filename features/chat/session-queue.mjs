@@ -11,24 +11,33 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
   let totalBytes = 0;
   let closed = false;
 
-  function view(record) {
-    const queue = queues.get(key(record));
+  function state(id) {
+    const queue = queues.get(id);
     if (!queue) return {count:0, paused:false, error:null};
     return {count:queue.items.length - Number(!!queue.running), paused:queue.paused, error:queue.error,
       ...(queue.error && !queue.running ? {blockedId:queue.items[0]?.requestId} : {})};
   }
 
-  function update(record) { emit(record, {kind:'queue', queue:view(record)}); }
+  const view = record => state(key(record));
+  const update = (id, queue) => emit(id, queue.cwd, {kind:'queue', queue:state(id)});
+
+  function block(id, queue, message) {
+    queue.paused = true;
+    queue.error = message;
+    update(id, queue);
+  }
 
   function schedule(id) {
     if (closed || scheduled.has(id) || !queues.get(id)?.items.length || queues.get(id).paused) return;
     scheduled.add(id);
     setImmediate(async () => {
       let consumed = false;
+      let opened = false;
+      const queue = queues.get(id);
       try {
-        const queue = queues.get(id);
         if (closed || !queue || queue.paused) return;
         await runInSession(id, queue.cwd, async record => {
+          opened = true;
           if (closed || queue.paused) return;
           const item = queue.items[0];
           if (!item) return;
@@ -36,32 +45,39 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
           try { execute = await start(record, item, () => !closed && !queue.paused); }
           catch (error) {
             if (error.code === 'TASK_BUSY') return;
-            queue.paused = true;
-            queue.error = error.message;
-            update(record);
+            block(id, queue, error.message);
             if (!error.status || error.status >= 500) onError(error);
             return;
           }
           if (!execute) return;
           queue.running = true;
-          update(record);
-          let failure;
-          try { failure = await execute(); }
+          update(id, queue);
+          let result;
+          try { result = await execute(); }
           finally {
             if (!closed) {
               queue.running = false;
+              const {failure, fromLeafId, nextLeafId} = result ?? {};
+              if (fromLeafId && nextLeafId && nextLeafId !== fromLeafId) {
+                // Advance only the waiting messages that targeted this exact path.
+                for (const pending of queue.items) {
+                  if (pending.prompt.branchLeafId === fromLeafId) pending.prompt.branchLeafId = nextLeafId;
+                }
+              }
               if (failure) {
-                queue.paused = true;
-                queue.error = failure;
+                block(id, queue, failure);
               } else {
                 removeHead(id, queue);
                 consumed = true;
+                update(id, queue);
               }
-              update(record);
             }
           }
         });
-      } catch (error) { onError(error); }
+      } catch (error) {
+        if (!opened && !closed && queue?.items.length) block(id, queue, t('chat.queueSessionUnavailable'));
+        onError(error);
+      }
       finally {
         scheduled.delete(id);
         if (consumed) schedule(id);
@@ -100,15 +116,15 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
       }
       queue.items.push({requestId, prompt, bytes});
       totalBytes += bytes;
-      update(record);
+      update(id, queue);
       schedule(id);
     },
     pause(record, runId) {
       stopped.set(record.session.sessionManager, runId);
-      const queue = queues.get(key(record));
+      const id = key(record), queue = queues.get(id);
       if (!queue) return;
       queue.paused = true;
-      update(record);
+      update(id, queue);
     },
     discardBlocked(record, requestId) {
       const id = key(record), queue = queues.get(id);
@@ -116,7 +132,7 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
           queue.items[0]?.requestId !== requestId) throw fail('chat.queueChanged');
       removeHead(id, queue);
       queue.error = null;
-      update(record);
+      update(id, queue);
       return view(record);
     },
     resume(record) {
@@ -125,7 +141,7 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
       if (queue) {
         queue.paused = false;
         queue.error = null;
-        update(record);
+        update(id, queue);
         schedule(id);
       }
       return view(record);

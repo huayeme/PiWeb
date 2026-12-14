@@ -137,8 +137,20 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     host.assertLive(record);
     if (tasks.busy(record)) return null;
     verifyModel(record, prompt);
+    const manager = record.session.sessionManager;
+    const fromLeafId = prompt.branchLeafId ?? manager.getLeafId();
     if (prompt.branchLeafId != null) tree.selectPromptBranch(record, prompt.branchLeafId, true);
-    return prepareExecution(record, prompt, requestId, undefined, true);
+    const execute = prepareExecution(record, prompt, requestId, undefined, true);
+    return async () => {
+      const failure = await execute();
+      const status = receipts.find(record, requestId)?.status;
+      const leafId = manager.getLeafId();
+      // Branch selection itself can append a position entry before a rejected send.
+      const confirmed = failure || status === 'accepted' || status === 'handled';
+      const nextLeafId = confirmed && leafId && fromLeafId && leafId !== fromLeafId &&
+        manager.getBranch(leafId).some(entry => entry.id === fromLeafId) ? leafId : null;
+      return {failure, fromLeafId, nextLeafId};
+    };
   }
 
   async function enqueue(record, body, ack) {

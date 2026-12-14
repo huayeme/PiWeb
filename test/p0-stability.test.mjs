@@ -138,6 +138,7 @@ test('session events reach the current conversation and its workspace summaries'
   const log = new Map();
   const bindings = new Map([
     ['same-session', {cwd:'project-a', sessionId:'session-a'}],
+    ['same-session-phone', {cwd:'project-a', sessionId:'session-a'}],
     ['same-workspace', {cwd:'project-a', sessionId:'session-a2'}],
     ['other-workspace', {cwd:'project-b', sessionId:'session-b'}],
   ]);
@@ -151,12 +152,15 @@ test('session events reach the current conversation and its workspace summaries'
   }
   const record = {session:{sessionId:'session-a', sessionManager:{getCwd:() => 'project-a'}}, sequence:0};
   events.sendFor(record, {kind:'event'});
+  events.sendToSession('session-a', 'project-a', {kind:'queue', queue:{count:1, paused:true}});
   events.sendFor(record, {kind:'done'});
   events.broadcastWorkspace('project-a', {kind:'archive'});
   events.broadcast({kind:'view-settings'});
-  assert.deepEqual(log.get('same-session'), ['event','done','archive','view-settings']);
+  assert.deepEqual(log.get('same-session'), ['event','queue','done','archive','view-settings']);
+  assert.deepEqual(log.get('same-session-phone'), log.get('same-session'));
   assert.deepEqual(log.get('same-workspace'), ['done','archive','view-settings']);
   assert.deepEqual(log.get('other-workspace'), ['view-settings']);
+  assert.equal(record.sequence, 3);
 });
 
 test('voice worker pool close() terminates active worker cleanly', async () => {
