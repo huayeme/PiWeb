@@ -7,6 +7,7 @@ export function createRuntimePool({
   chatPanels, connectedPanels, getSelected, onDetach, onRegister, subscribe, currentSequence,
 }) {
   const liveSessions = new Map();
+  const replacedSelections = new WeakSet();
   const transitions = new Map();
   const retiring = new WeakMap();
   const preparations = new Map();
@@ -141,12 +142,22 @@ export function createRuntimePool({
     if (!record.requests) record.requestCompletion = Promise.withResolvers();
     record.requests++;
   }
+  function reclaimReplacedBlank(record) {
+    if (!stopping && isCurrent(record) && replacedSelections.has(record.session.sessionManager)) {
+      void lifecycle.discardUnboundBlank(record)?.catch(onRecoveryError);
+    }
+  }
+  function releaseSelection(record) {
+    replacedSelections.add(record.session.sessionManager);
+    reclaimReplacedBlank(record);
+  }
   function finishRequest(record) {
     if (--record.requests === 0) {
       record.requestCompletion.resolve();
       record.requestCompletion = null;
     }
     record.lastUsed = now();
+    reclaimReplacedBlank(record);
   }
   async function buildAndPublish(id, manager, cwd, prepare = null) {
     if (manager.getSessionId() !== id || manager.getCwd() !== cwd) return null;
@@ -299,6 +310,6 @@ export function createRuntimePool({
     reserve, isPreparing:id => preparations.has(id), preparingSessionIds:() => [...preparations.keys()],
     open, withSession, maintainHistory, invalidate, reloadSession:record => staleSessions.add(record),
     hasPendingSettings:record => staleSessions.has(record), stopIdleResources,
-    ...lifecycle, shutdown,
+    sweepIdle:lifecycle.sweepIdle, evictOverflow:lifecycle.evictOverflow, releaseSelection, reclaimReplacedBlank, shutdown,
   };
 }

@@ -61,7 +61,7 @@ function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFin
   return {registry, sessions, add, seed, openSession, open, request, advance, disposed, closed, errors, aborts, started, finish};
 }
 
-test('repeated blank chats are evicted while the current tab keeps its in-memory blank chat', async () => {
+test('repeated new chats immediately release the previous blank runtime', async () => {
   const f = fixture();
   const panel = 'blank-tab';
   assert.equal(await f.sessions.runRequest({panel, method:'GET', cwd, blank:true}, f.sessions.bindRequestPanel), true);
@@ -69,9 +69,9 @@ test('repeated blank chats are evicted while the current tab keeps its in-memory
   for (let i = 0; i < 30; i++) {
     assert.equal(await f.sessions.runRequest({panel, method:'POST', cwd, switchView:true},
       () => f.sessions.startSession(cwd)), true);
+    assert.equal(f.registry.metrics().liveSessions, 1);
   }
   const id = f.sessions.currentSessionId(panel);
-  assert.ok(f.registry.metrics().liveSessions <= 20);
   assert.deepEqual(f.sessions.drafts(cwd), []);
   await f.advance(grace);
   assert.equal(f.registry.metrics().liveSessions, 1);
@@ -82,6 +82,38 @@ test('repeated blank chats are evicted while the current tab keeps its in-memory
   assert.equal(f.disposed.length, 31);
   assert.deepEqual(f.errors, []);
   await f.registry.shutdown();
+});
+
+test('a replaced blank chat stays live for other tabs and in-flight requests', async () => {
+  const f = fixture();
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  let reading;
+  try {
+    const first = 'first-tab', second = 'second-tab';
+    assert.equal(await f.sessions.runRequest({panel:first, method:'GET', cwd, blank:true}, f.sessions.bindRequestPanel), true);
+    const original = f.sessions.currentSessionId(first);
+    assert.equal(await f.request(second, original), true);
+    reading = f.request(second, original, async () => {
+      started.resolve();
+      await release.promise;
+    });
+    await started.promise;
+
+    const newChat = panel => f.sessions.runRequest({panel, method:'POST', cwd, switchView:true}, () => f.sessions.startSession(cwd));
+    assert.equal(await newChat(first), true);
+    assert.equal(f.sessions.currentSessionId(second), original);
+    assert.equal(f.registry.metrics().liveSessions, 2);
+    assert.equal(await newChat(second), true);
+    assert.equal(f.registry.metrics().liveSessions, 3);
+    release.resolve();
+    await reading;
+    assert.equal(f.sessions.status(original), null);
+    assert.equal(f.registry.metrics().liveSessions, 2);
+  } finally {
+    release.resolve();
+    await reading;
+    await f.registry.shutdown();
+  }
 });
 
 test('a named blank chat is not saved when its first prompt fails before delivery', async () => {
@@ -106,6 +138,38 @@ test('a named blank chat is not saved when its first prompt fails before deliver
       assert.deepEqual(saved, []);
     } finally { detach(); }
   } finally { await f.registry.shutdown(); }
+});
+
+test('switching away during a rejected first prompt releases the blank chat once the task ends', async () => {
+  const started = Promise.withResolvers(), rejectPrompt = Promise.withResolvers(), retired = Promise.withResolvers();
+  const f = fixture({
+    onShutdown:retired.resolve,
+    initializeAgent(agent) {
+      agent.prompt = async () => {
+        started.resolve();
+        await rejectPrompt.promise;
+        throw new Error('Input rejected');
+      };
+    },
+  });
+  const panel = 'blank-with-prompt';
+  try {
+    await f.sessions.runRequest({panel, method:'GET', cwd, blank:true}, f.sessions.bindRequestPanel);
+    const original = f.sessions.currentSessionId(panel);
+    await f.request(panel, original,
+      () => f.sessions.promptRequest(() => ({sessionId:original, requestId:'rejected-prompt-id', message:'First prompt'}), () => {}), 'POST');
+    await started.promise;
+
+    assert.equal(await f.sessions.runRequest({panel, method:'POST', cwd, switchView:true},
+      () => f.sessions.startSession(cwd)), true);
+    assert.equal(f.sessions.status(original)?.busy, true);
+    rejectPrompt.resolve();
+    assert.equal(await retired.promise, original);
+    assert.equal(f.registry.metrics().liveSessions, 1);
+  } finally {
+    rejectPrompt.resolve();
+    await f.registry.shutdown();
+  }
 });
 
 test('a bound panel can discard a queued message while its session runtime cannot open', async () => {

@@ -27,6 +27,14 @@ export function createSessionLifecycle({
     return !viewed.has(id) && !bound.has(id) && canDiscard(record);
   }
 
+  function discardUnboundBlank(record) {
+    if (getSelected() === record || inUse(record) || !canDiscard(record)) return;
+    for (const binding of chatPanels.values()) {
+      if (binding.sessionId === record.session.sessionId) return;
+    }
+    return close(record);
+  }
+
   function evictOverflow(viewed = viewedSessions(connectedPanels())) {
     if (!Number.isFinite(maxLiveSessions) || maxLiveSessions < 1 || liveSessions.size <= maxLiveSessions) return [];
     const bound = boundSessions();
@@ -54,5 +62,5 @@ export function createSessionLifecycle({
     return Promise.all([...closing, ...evictOverflow(viewed)]);
   }
 
-  return {sweepIdle, evictOverflow};
+  return {sweepIdle, evictOverflow, discardUnboundBlank};
 }

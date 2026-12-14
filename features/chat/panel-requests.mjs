@@ -19,6 +19,7 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
   function select(record) {
     if (!record || !isCurrent(record) || !directory.allows(record.session.sessionManager.getCwd())) return false;
     const context = sessionContext.getStore();
+    const previous = panels.current(context?.panel);
     if (context?.panel) bindPanel(context.panel, record);
     else { selection.current = record; selection.idle = null; }
     if (context) {
@@ -29,6 +30,7 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
       context.slot = record;
       context.binding = panelBinding(context.panel);
     }
+    if (previous && previous !== record) pool.releaseSelection(previous);
     sendFor(record, {kind:'reset', panelId:context?.panel, reason:'panel-switch'});
     return true;
   }

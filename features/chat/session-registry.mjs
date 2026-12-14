@@ -33,7 +33,10 @@ export function createSessionRegistry({
   if (typeof isArchived !== 'function') throw new Error(t('error.missingArchiveCheck'));
   if (typeof commandModelMatch !== 'function') throw new Error(t('error.missingModelMatch'));
 
-  const tasks = createChatTasks({publish:sendFor, onError:onRecoveryError, onIdle:record => queue.idle(record)});
+  const tasks = createChatTasks({publish:sendFor, onError:onRecoveryError, onIdle(record) {
+    queue.idle(record);
+    pool.reclaimReplacedBlank(record);
+  }});
   const selection = {current:null, idle:null};
   const panels = createPanelBindings({
     findSession:id => pool.find(id), isCurrent:record => pool.isCurrent(record),
@@ -46,7 +49,8 @@ export function createSessionRegistry({
   const pool = createRuntimePool({
     tasks, buildSession, allowsWorkspace, onRecoveryError,
     canReopen:manager => !sessions.isBlank(manager) && canReopen(manager), now, maxLiveSessions, idleMs,
-    canDiscard:record => !record.hasCustomOutput && sessions.isBlank(record.session.sessionManager) && isSessionDraft(record.session.sessionManager),
+    canDiscard:record => !record.hasCustomOutput && !queue.pending(record.session.sessionId) &&
+      sessions.isBlank(record.session.sessionManager) && isSessionDraft(record.session.sessionManager),
     chatPanels:panels.records, connectedPanels:events.connectedPanels, getSelected:() => selection.current,
     subscribe:subscribeAgent, currentSequence:events.currentSequence,
     onRegister(record) {
