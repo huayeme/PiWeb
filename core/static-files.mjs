@@ -111,7 +111,7 @@ export function createStaticFileHandler({ dir, publicDir }) {
       res.writeHead(405, { allow: 'GET, HEAD' }).end();
       return true;
     }
-    const { pathname, search } = url;
+    const { pathname } = url;
     if (pathname.startsWith('/vendor/katex/')) {
       if (!katexRoot) { res.writeHead(404).end(); return true; }
       const wanted = path.resolve(katexRoot, '.' + pathname.slice('/vendor/katex'.length));
@@ -127,14 +127,16 @@ export function createStaticFileHandler({ dir, publicDir }) {
     }
     try {
       const decoded = decodeURIComponent(pathname);
-      if (decoded === '/' || path.resolve(publicDir, '.' + decoded) === path.join(publicDir, 'index.html')) {
+      const sessionPath = PiWorkspaceLink.fromPath(decoded);
+      if (decoded === '/' || sessionPath || path.resolve(publicDir, '.' + decoded) === path.join(publicDir, 'index.html')) {
         if (!site.getUser(req) || !site.complete) {
-          res.writeHead(303, { location: '/setup.html' + PiWorkspaceLink.search(search), 'cache-control': 'no-store' }).end();
+          res.writeHead(303, { location: '/setup.html' + PiWorkspaceLink.search(url.href), 'cache-control': 'no-store' }).end();
           return true;
         }
       }
       const asset = assets.get(decoded);
-      const file = asset ? path.resolve(dir, asset) : path.resolve(publicDir, '.' + (decoded === '/' ? '/index.html' : decoded));
+      const file = asset ? path.resolve(dir, asset) :
+        path.resolve(publicDir, '.' + (decoded === '/' || sessionPath ? '/index.html' : decoded));
       if (!asset && !file.startsWith(publicDir + path.sep)) { res.writeHead(403).end(); return true; }
       const real = await fs.promises.realpath(file);
       const allowed = asset

@@ -12,6 +12,7 @@ export const PiChatTransport = (() => {
         if (workspaceId && !target.searchParams.has('workspace')) target.searchParams.set('workspace', workspaceId);
         headers.set('x-chat-panel',panelId);
         if (!omitSession && !headers.has('x-session-id') && sessionId) headers.set('x-session-id', sessionId);
+        if (!headers.has('x-session-id')) headers.set('x-chat-entry', 'blank');
       }
       return request(target.href,{...options,headers});
     }

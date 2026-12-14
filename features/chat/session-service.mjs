@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
 import { t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
@@ -23,14 +24,17 @@ const searchLimit = 6;
  * @param {ReturnType<typeof createSessionArchive>} ports.sessionStars
  * @param {(row: {id:string, cwd:string, path?:string}, query:string, signal?:AbortSignal) => Promise<{name?:string, firstText:string, match:{snippet:string,entryId:string|null}|null}|null>} ports.searchSession
  * @param {(text:string) => string} ports.searchText
- * @param {Pick<ReturnType<typeof createWorkspaceService>, 'workspaceFor'|'workspaceIdFor'|'directoryForId'|'dirs'|'suggest'|'labels'|'allows'|'unavailableWorkspace'> & Partial<Pick<ReturnType<typeof createWorkspaceService>, 'defaultCwd'>>} ports.workspaces
+ * @param {Pick<ReturnType<typeof createWorkspaceService>, 'workspaceFor'|'workspaceIdFor'|'directoryForId'|'dirs'|'suggest'|'labels'|'allows'|'unavailableWorkspace'> & Partial<Pick<ReturnType<typeof createWorkspaceService>, 'defaultCwd'|'details'>>} ports.workspaces
  * @param {() => Promise<void>} ports.syncModels
  * @param {() => object[]} [ports.moduleStatus]
  * @param {string} [ports.serverEpoch]
  * @param {ReadonlyArray<unknown>} [ports.log]
+ * @param {ReturnType<typeof import('./session-unread.mjs').createSessionUnread>} [ports.unread]
+ * @param {() => {policy:string, days:number, protectStarred:boolean, archivedOnly:boolean}} [ports.historyPolicy]
+ * @param {(file:string) => void} [ports.markSessionFile]
  */
 export function createSessionService({runtime, sessionIndex, sessionArchive, sessionStars, searchSession, searchText, workspaces, syncModels,
-  moduleStatus = () => [], serverEpoch = null, log = []}) {
+  moduleStatus = () => [], serverEpoch = null, log = [], unread, historyPolicy, markSessionFile = _file => {}}) {
   const {allows, workspaceFor, workspaceIdFor, directoryForId, unavailableWorkspace} = workspaces;
   const runCommand = createSlashCommandRunner({commandOperations:runtime.commandOperations, syncModels});
   let catalogWrites = Promise.resolve();
@@ -44,6 +48,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     const [history, stars, archived] = await Promise.all([sessionIndex.list(cwd), sessionStars.list(), sessionArchive.list()]);
     const allowed = new Set(workspaces.dirs().filter(allows));
     const selected = runtime.currentSessionId(panel);
+    const markers = unread?.list() ?? {};
     const rows = new Map();
     function add(row) {
       if (rows.has(row.id) || runtime.isPreparing(row.id) || !allowed.has(row.cwd) ||
@@ -59,6 +64,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
       id:row.id, workspaceId:workspaceIdFor(row.cwd),
       title:sessionTitle(row.name || row.firstMessage || ''),
       archived:archived.has(row.id), starred:stars.has(row.id),
+      unread:!!markers[row.id],
       current:row.id === selected, running:activeIds.has(row.id) || !!runtime.status(row.id)?.streaming,
       modified:row.modified.getTime(), messageCount:row.messageCount, draft:!!row.draft,
     }));
@@ -84,6 +90,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
         ? draftIds.filter(id => !catalog.archived.has(id) && !catalog.listed.has(id) && !runtime.isPreparing(id)) : [];
       return {
         id, dir, label:labels[dir] || path.basename(dir) || dir, current:dir === cwd,
+        ...workspaces.details?.(dir),
         sessions:[...(offset === 0 ? starred : []), ...paged.slice(offset, end)],
         nextOffset:end < paged.length ? end : null,
         localDraftIds,
@@ -181,6 +188,39 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     return confirm ? writeCatalog(plan) : plan();
   }
 
+  function sweepHistory(now = Date.now()) {
+    const policy = historyPolicy?.();
+    if (!policy || policy.policy === 'keep') return Promise.resolve();
+    return writeCatalog(async () => {
+      const [rows, archived, starred] = await Promise.all([sessionIndex.list(), sessionArchive.list(), sessionStars.list()]);
+      const cutoff = now - policy.days * 86_400_000;
+      const remove = policy.policy === 'delete';
+      for (const row of rows) {
+        if (!row.path || !row.lastConversationAt || row.lastConversationAt > cutoff || !allows(row.cwd) ||
+            (policy.protectStarred && starred.has(row.id)) ||
+            (remove ? policy.archivedOnly && !archived.has(row.id) : archived.has(row.id))) continue;
+        await runtime.maintainHistory(row.id, row.cwd, remove, async () => {
+          if (JSON.stringify(historyPolicy()) !== JSON.stringify(policy)) return false;
+          const stat = await fs.lstat(row.path).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+          if (!stat?.isFile() || stat.nlink !== 1 || Math.trunc(stat.mtimeMs) !== row.modified.getTime()) return false;
+          if (remove) {
+            await fs.unlink(row.path);
+            markSessionFile(row.path);
+            await sessionArchive.set(row.id, false);
+            await sessionStars.set(row.id, false);
+            const marker = unread?.list()[row.id];
+            if (marker) unread.clear(row.id, marker);
+            runtime.broadcastWorkspace(row.cwd, {kind:'session'});
+          } else {
+            await sessionArchive.set(row.id, true);
+            runtime.broadcastWorkspace(row.cwd, {kind:'archive', archiveSessionId:row.id, archived:true});
+          }
+          return true;
+        });
+      }
+    });
+  }
+
   async function renameSession(scope, id, value) {
     const cwd = workspaceFor(scope);
     if (!await runtime.renameSession(id, cwd, value)) throw missingSession();
@@ -189,6 +229,13 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
 
   function selectedWorkspace(cwd) {
     return {ok:true, sessionId:runtime.readRequestContext().sessionId, workspaceId:workspaceIdFor(cwd)};
+  }
+
+  function readSessionResult(scope, id, marker) {
+    const cwd = workspaceFor(scope);
+    if (id !== runtime.currentSessionId(scope.panel) || typeof marker !== 'string') throw wrongWorkspace();
+    if (unread?.clear(id, marker)) runtime.broadcastWorkspace(cwd, {kind:'session-read'});
+    return {ok:true};
   }
 
   async function pickWorkspace(scope, workspaceId) {
@@ -205,10 +252,11 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     return {ok:true, id};
   }
 
-  async function startSession(workspaceId) {
+  async function startSession(workspaceId, copyFrom = null) {
     const {cwd} = runtime.readRequestContext();
     if (workspaceId != null && directoryForId(workspaceId) !== cwd) throw wrongWorkspace();
-    if (!allows(cwd) || !await runtime.startSession(cwd)) throw unavailableWorkspace();
+    if (copyFrom !== null && copyFrom !== runtime.readRequestContext().sessionId) throw wrongWorkspace();
+    if (!allows(cwd) || !await runtime.startSession(cwd, copyFrom)) throw unavailableWorkspace();
     return selectedWorkspace(cwd);
   }
 
@@ -272,7 +320,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
   }
 
   return Object.freeze({
-    workspaceFor, listDirectories, searchSessions, starSession, archiveSession, archiveBatch, renameSession,
+    workspaceFor, listDirectories, searchSessions, starSession, archiveSession, archiveBatch, renameSession, readSessionResult, sweepHistory,
     pickWorkspace, selectSession, startSession, readState, readPanelSelection, readTree,
     navigateTree:load => runtime.navigateTree(readTreeMutation(load)),
     retry:(load, ack) => runtime.retryRequest(readTreeMutation(load), ack),
@@ -280,11 +328,16 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     readWorkspaceFiles:query => workspaceFiles(runtime.readRequestContext().cwd, query),
     fork:runtime.forkRequest, prompt:(load, ack) => runtime.promptRequest(async () => {
       const input = await load();
-      if (input?.branchLeafId != null && input.serverEpoch !== serverEpoch) throw failure('tree.changed', 409);
+      if ((input?.branchLeafId != null || input?.editEntryId != null) && input.serverEpoch !== serverEpoch) throw failure('tree.changed', 409);
       return input;
     }, ack), abort:runtime.abortRequest, upload:runtime.uploadInput,
     openDeliveredFile, openSessionExport, readModels:runtime.readModels, readCommands:runtime.readCommands,
     readSessionSettings:runtime.readSessionSettings, saveSessionSettings:runtime.saveSessionSettings, compactSession:runtime.compactSession,
+    resumeQueue:runtime.resumeQueue,
     runRequest:runtime.runRequest, requestArchived:runtime.requestArchived, bindRequestPanel:runtime.bindRequestPanel,
+    turnBoundary(panel, requested) {
+      const id = requested || runtime.currentSessionId(panel);
+      return !!id && !runtime.status(id)?.busy && !runtime.isPreparing(id);
+    },
   });
 }

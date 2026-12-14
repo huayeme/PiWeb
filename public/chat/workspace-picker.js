@@ -6,7 +6,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
   const currentWorkspaceId = workspace.id;
   const { shortPath } = ui;
   const c = ui.components;
-  let busy = false, entries = null, prepared = null, expanded = false;
+  let busy = false, entries = null, prepared = null, expanded = false, defaultWorkspaceId = null;
   const view = c.modal({
     title: t('workspace.switch'), className: 'workspace-picker', sheet: false,
     onClose: () => { if (!busy) view.dialog.close(); },
@@ -120,6 +120,7 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
 
   function openTab(entry, retry = false) {
     const url = new URL('/', location.origin);
+    url.searchParams.set('new', '1');
     url.searchParams.set('workspace', entry.id);
     const target = window.open(url.href, '_blank');
     if (!target) {
@@ -201,11 +202,33 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     }
   }
 
+  async function changeWorkspace(entry, action) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (action === 'remove' && !await ui.confirmText(t('workspace.removeConfirm', {label:entry.label}), {
+        title:t('workspace.remove'), okText:t('workspace.remove'), danger:true,
+      })) return;
+      const response = await chatFetch('/api/dirs/' + action, {method:'POST', headers:{'content-type':'application/json'},
+        body:JSON.stringify({workspaceId:entry.id, ...(action === 'star' ? {starred:!entry.starred} : {})})});
+      const result = await expectApiJson(response, {validate:apiAcknowledged});
+      if (action === 'remove') entries = entries.filter(item => item.id !== entry.id);
+      else entry.starred = result.starred;
+      appData.invalidate(['dirs']);
+      setBusy(false);
+      render();
+      search.input.focus({preventScroll:true});
+    } catch (error) { showError(error.message); }
+    finally { setBusy(false); }
+  }
+
   function render() {
     if (prepared && prepared.action !== open) clearPrepared();
     const query = search.input.value.trim().toLocaleLowerCase();
     const matches = entries.filter(entry => (entry.id === currentWorkspaceId || !hiddenDirectories.has(entry.dir)) &&
-      (!query || `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query)));
+      (!query || `${entry.label} ${entry.dir} ${shortPath(entry.dir)}`.toLocaleLowerCase().includes(query)))
+      .sort((a, b) => Number(!!b.starred) - Number(!!a.starred) || (b.lastUsed || 0) - (a.lastUsed || 0) ||
+        Number(b.id === currentWorkspaceId) - Number(a.id === currentWorkspaceId));
     const limit = PiChatRules.workspaceHistoryPreview;
     const visible = query || expanded ? matches : matches.slice(0, limit);
     list.replaceChildren();
@@ -222,12 +245,21 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
       text.append(ui.element('span', 'workspace-picker-name', entry.label), ui.element('span', 'workspace-picker-path', shortPath(entry.dir)));
       select.append(icon, text);
       row.append(select);
+      const actions = ui.element('div', 'workspace-picker-actions');
+      if (entry.id) {
+        const star = c.button('', {disabled:busy, onClick:() => void changeWorkspace(entry, 'star')});
+        star.className = 'ui-icon workspace-picker-star';
+        star.title = star.ariaLabel = t(entry.starred ? 'workspace.unstar' : 'workspace.star');
+        star.setAttribute('aria-pressed', String(!!entry.starred));
+        star.innerHTML = ui.icons.star;
+        actions.append(star);
+      }
       if (entry.id === currentWorkspaceId) {
         select.setAttribute('aria-current', 'true');
         const current = ui.element('span', 'ui-icon workspace-picker-current');
         current.innerHTML = ui.icons.check;
         current.setAttribute('aria-hidden', 'true');
-        row.append(current);
+        actions.append(current);
       } else {
         const hide = ui.element('button', 'ui-icon workspace-picker-hide');
         hide.type = 'button';
@@ -235,8 +267,16 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
         hide.disabled = busy;
         hide.innerHTML = ui.icons.close;
         hide.onclick = () => void hideWorkspace(entry, hide);
-        row.append(hide);
+        actions.append(hide);
+        if (entry.id && entry.id !== defaultWorkspaceId) {
+          const remove = c.button('', {disabled:busy, onClick:() => void changeWorkspace(entry, 'remove')});
+          remove.className = 'ui-icon workspace-picker-remove';
+          remove.title = remove.ariaLabel = t('workspace.remove');
+          remove.innerHTML = ui.icons.archive;
+          actions.append(remove);
+        }
       }
+      row.append(actions);
       list.append(row);
     }
     if (!visible.length) list.append(ui.element('div', 'ui-empty', query ? t('workspace.noMatch') : t('workspace.noHistory')));
@@ -267,7 +307,8 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
       for (const dir of data.suggestions || []) {
         if (!known.has(dir)) known.set(dir, { dir, label: dir.split(/[\\/]/).filter(Boolean).at(-1) || dir });
       }
-      entries = [...known.values()].sort((a, b) => Number(b.id === currentWorkspaceId) - Number(a.id === currentWorkspaceId));
+      defaultWorkspaceId = data.defaultWorkspaceId;
+      entries = [...known.values()];
       render();
     } catch (error) {
       if (!dialog.open) return;

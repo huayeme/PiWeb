@@ -109,10 +109,13 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
         }
         if (pathname === '/api/workspace/project-prompt') {
           if (options?.method === 'POST') {
+            if (payload.action === 'preview') return Response.json({ok:true, enabled:true, append:'',
+              content:promptContent, editPath:'/fixture/config/prompts.json', revision:promptRevision, exists:true, sources:[],
+              preview:{base:null, append:[{scope:'project', content:payload.content}], contextFiles:[]}});
             if (payload.content === '我的冲突编辑') {
               promptRevision = 'fixture-prompt-external';
               promptContent = '磁盘最新说明';
-              return Response.json({error:'项目文件在编辑期间已修改。请重新读取后再保存。'}, {status:409});
+              return Response.json({error:'提示词设置在编辑期间已修改。请重新读取后再保存。'}, {status:409});
             }
             if (payload.revision !== promptRevision) return Response.json({error:'Unexpected project revision'}, {status:409});
             promptContent = payload.content;
@@ -120,10 +123,13 @@ async function loadWorkspace(page, theme, beforeData, { starred = false } = {}) 
           } else if (++promptReads === 1) {
             return Response.json({error:'临时读取失败'}, {status:503});
           }
-          const editPath = cwd + '/CLAUDE.md';
-          const sources = [{path:editPath, scope:'project'}];
-          if (parentOverride !== false) sources.unshift({path:'/fixture/AGENTS.md', scope:'parent'});
-          return Response.json({ok:true, content:promptContent, editPath, revision:promptRevision, exists:true, sources});
+          const editPath = '/fixture/config/prompts.json';
+          const sources = [
+            {path:'/fixture/AGENTS.md', scope:'parent', type:'context', content:'上级说明',
+              preference:null, defaultEnabled:parentOverride !== false},
+            {path:cwd + '/CLAUDE.md', scope:'project', type:'context', content:'原生说明', preference:null, defaultEnabled:true},
+          ];
+          return Response.json({ok:true, content:promptContent, editPath, revision:promptRevision, exists:true, sources, enabled:true, append:''});
         }
         if (pathname === '/api/workspace/settings') {
           if (options?.method === 'POST') parentOverride = payload.readParentAgents;
@@ -495,7 +501,7 @@ test('voice keeps recording, recognition errors and retry in one compact popup',
   await mic.click();
   const popup = page.getByRole('dialog', {name:'语音输入', exact:true});
   await popup.getByRole('button', {name:'开始下载'}).click();
-  await popup.getByText(/正在录音 0:0\d \/ 5:00/).waitFor();
+  await popup.getByText(/正在录音 0:0\d \/ 10:00/).waitFor();
   assert.equal(await popup.evaluate(el => el.clientWidth < innerWidth && el.clientHeight < innerHeight / 2), true);
   await popup.getByRole('button', {name:'停止录音'}).click();
   await popup.getByText('正在识别…已处理 35%', {exact:true}).waitFor();
@@ -578,8 +584,9 @@ for (const [mode, viewport, isMobile, theme] of [
     const sessionMenu = sidebar.locator('.session-row .session-menu:popover-open');
     await assertMenuAnchor(sessionTrigger, sessionMenu);
     assert.deepEqual(await sessionMenu.locator(':scope > *').allTextContents(), [
-      '会话设置', '重命名会话', isMobile && theme === 'dark' ? '取消星标' : '添加星标', '', '压缩上下文',
-      '导出当前分支文本（Markdown）', '导出完整会话（JSON，含所有分支）', '', '归档',
+      '会话设置', '使用相同设置新建对话', '重命名会话', isMobile && theme === 'dark' ? '取消星标' : '添加星标', '', '压缩上下文',
+      '导出当前分支文本（Markdown）', '导出完整会话（JSON，含所有分支）', '下载 HTML · 完整会话记录',
+      '下载 JSONL · 当前分支', '导出 PDF', '', '归档',
     ]);
     await page.keyboard.press('Escape');
     await activate(switcher);
@@ -735,7 +742,7 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     const category = settings.getByRole('navigation').getByRole('button', {name:'项目提示词',exact:true});
     const close = settings.getByRole('button', {name:'关闭',exact:true});
     const editor = settings.getByRole('textbox', {name:'项目提示词',exact:true});
-    const save = settings.getByRole('button', {name:'保存项目文件',exact:true});
+    const save = settings.getByRole('button', {name:'保存项目提示词',exact:true});
     const discard = page.getByRole('dialog', {name:'放弃提示词修改？',exact:true});
 
     await activate(trigger);
@@ -753,8 +760,8 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await activate(category);
     await editor.waitFor();
     assert.equal(await editor.inputValue(), '已有项目说明');
-    assert.equal(await settings.locator('.prompt-sources .set-item').filter({hasText:'编辑的文件'}).locator('.set-note').textContent(), cwd + '/CLAUDE.md');
-    assert.deepEqual(await settings.locator('.prompt-editor-head button').allTextContents(), ['重置项目提示词','保存项目文件']);
+    assert.equal(await settings.locator('.prompt-sources .set-item').filter({hasText:'PiWeb 保存位置'}).locator('.set-note').textContent(), '/fixture/config/prompts.json');
+    assert.deepEqual(await settings.locator('.prompt-editor-head button').allTextContents(), ['重置项目提示词','预览下一轮提示词','保存项目提示词']);
     const [editorBox, actionsBox] = await Promise.all([editor.boundingBox(), settings.locator('.prompt-editor-head').boundingBox()]);
     assert.ok(actionsBox.y + actionsBox.height < editorBox.y);
     await assertFits(settings.locator('.sheet-body'), width);
@@ -763,23 +770,26 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await activate(inheritance.getByRole('button', {name:'读取上级目录说明',exact:true}));
     await activate(page.getByRole('option', {name:'关闭',exact:true}));
     await inheritance.getByText('当前为关闭，全局默认为开启。', {exact:true}).waitFor();
-    await inheritance.getByText('/fixture/AGENTS.md', {exact:true}).waitFor({state:'hidden'});
+    await inheritance.locator('select[aria-label="/fixture/AGENTS.md"] option[value="inherit"]').filter({hasText:'默认（关闭）'}).waitFor({state:'attached'});
     assert.equal(await editor.inputValue(), '我的冲突编辑');
     await activate(save);
-    await settings.getByRole('alert').filter({hasText:'项目文件在编辑期间已修改'}).waitFor();
+    await settings.getByRole('alert').filter({hasText:'提示词设置在编辑期间已修改'}).waitFor();
     assert.equal(await editor.inputValue(), '我的冲突编辑');
     await activate(close);
     await activate(discard.getByRole('button', {name:'取消',exact:true}));
     assert.equal(await editor.inputValue(), '我的冲突编辑');
-    await activate(settings.getByRole('button', {name:'重新读取项目文件',exact:true}));
+    await activate(settings.getByRole('button', {name:'重新读取项目提示词',exact:true}));
     await activate(discard.getByRole('button', {name:'放弃修改',exact:true}));
     await page.waitForFunction(() => document.querySelector('.workspace-prompt textarea').value === '磁盘最新说明');
     await editor.fill('解决冲突后保存');
+    await activate(settings.getByRole('button', {name:'预览下一轮提示词',exact:true}));
+    await settings.locator('.prompt-preview').getByText('解决冲突后保存', {exact:true}).waitFor();
+    await settings.getByText('预览包含尚未保存的修改。', {exact:true}).waitFor();
     await activate(save);
-    await settings.getByText('项目文件已保存，从下一条消息起生效。', {exact:true}).waitFor();
+    await settings.getByText('项目提示词已保存，从下一轮任务起生效。', {exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
       pathname:'/api/workspace/project-prompt', queryWorkspace:workspaceId,
-      payload:{action:'save', revision:'fixture-prompt-external', content:'解决冲突后保存'},
+      payload:{action:'save', revision:'fixture-prompt-external', content:'解决冲突后保存', enabled:true, append:'', selections:[]},
     });
 
     const leave = mobile ? settings.locator('.settings-back') : settings.getByRole('button', {name:'常规',exact:true});
@@ -827,9 +837,10 @@ test('system settings categories, writes and focus work across viewports and the
       let advancedValues = Object.fromEntries(advancedFields.map(field => [field.key, null]));
       advancedValues.extensions = 42;
       const resetGroups = {all:Object.keys(advancedValues)};
-      let prompt = {editPath:'/fixture/agent/SYSTEM.md', revision:'1', content:'Old prompt', exists:true,
-        workspaceDirectory:'/fixture/project', readParentAgents:false,
-        sources:{system:'/fixture/project/.pi/SYSTEM.md', append:'/fixture/project/.pi/APPEND_SYSTEM.md'}};
+      let prompt = {editPath:'/fixture/config/prompts.json', revision:'1', content:'Old prompt', exists:true,
+        workspaceDirectory:'/fixture/project', enabled:true, append:'',
+        sources:[{path:'/fixture/agent/SYSTEM.md', type:'system', scope:'agent', content:'Native prompt',
+          preference:null, defaultEnabled:true}]};
       let limitMiB = 512;
       window.settingsWrites = [];
       window.appliedPreferences = [];
@@ -1061,18 +1072,17 @@ test('system settings categories, writes and focus work across viewports and the
     const prompt = promptEditor.getByRole('textbox', {name:'系统提示词', exact:true});
     await promptEditor.locator('.prompt-sources').waitFor();
     assert.deepEqual(await promptEditor.locator('.prompt-sources .set-note').allTextContents(), [
-      '/fixture/project', '/fixture/agent/SYSTEM.md', '已关闭',
-      '/fixture/project/.pi/SYSTEM.md', '/fixture/project/.pi/APPEND_SYSTEM.md',
+      '/fixture/project', '/fixture/config/prompts.json',
     ]);
     await prompt.fill('Latest prompt');
     await promptEditor.getByRole('button', {name:'保存提示词', exact:true}).click();
-    await page.getByText('已保存 SYSTEM.md，从下一条消息起生效。').waitFor();
+    await page.getByText('系统提示词已保存，从下一轮任务起生效。').waitFor();
     await promptEditor.waitFor({state:'hidden'});
     await settings.locator('[data-settings-group="prompts"] .ui-button').first().click();
-    await promptEditor.getByRole('button', {name:'恢复 Pi 默认提示词'}).click();
-    await page.getByRole('dialog', {name:'恢复 Pi 默认提示词', exact:true})
-      .getByRole('button', {name:'恢复 Pi 默认提示词'}).click();
-    await page.getByText('已恢复 Pi 默认提示词，从下一条消息起生效。').waitFor();
+    await promptEditor.getByRole('button', {name:'重置 PiWeb 系统提示词'}).click();
+    await page.getByRole('dialog', {name:'重置 PiWeb 系统提示词', exact:true})
+      .getByRole('button', {name:'重置 PiWeb 系统提示词'}).click();
+    await page.getByText('已重置 PiWeb 系统提示词，从下一轮任务起生效。').waitFor();
     assert.equal(await prompt.inputValue(), '');
     await promptEditor.getByRole('button', {name:'关闭',exact:true}).click();
     if (mobile) await back.click();
@@ -2482,7 +2492,7 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
     kind:'streaming', sequence:3, sessionId:'chat', value:true, runId:'fixture-run', canSteer:true,
   }));
   const steer = page.locator('#steer');
-  const stop = page.locator('#send.stop');
+  const stop = page.locator('#stopReply');
   await steer.waitFor();
   const [steerBox, stopBox] = await Promise.all([steer.boundingBox(), stop.boundingBox()]);
   assert.ok(steerBox.x + steerBox.width <= stopBox.x && stopBox.x + stopBox.width <= width);
@@ -2531,6 +2541,14 @@ async function checkChatPaging(t, viewport) {
     const url = new URL(route.request().url()), path = url.pathname;
     if (path === '/') return route.fulfill({contentType:'text/html',body:shell});
     if (path === '/api/state') {
+      if (url.searchParams.has('readingIndex')) {
+        return route.fulfill({json:{sessionId:base.sessionId, reading:{count:3, first:older.entryId,
+          entries:[older, first, snapshot.messages.find(item => item.entryId === 'new')].map(item => ({id:item.entryId, text:item.content[0].text.split('\n')[0]})),
+        }}});
+      }
+      if (url.searchParams.get('readingTarget') === older.entryId) {
+        return route.fulfill({json:{...snapshot, messages:[older], history:{hasMore:false, before:older.entryId, after:first.entryId}}});
+      }
       if (url.searchParams.has('before')) return route.fulfill({json:{...base,messages:[older]}});
       if (url.searchParams.get('from') === 'older') return route.fulfill({json:{...snapshot,messages:[older,...snapshot.messages],history:{hasMore:false,before:'older'}}});
       return route.fulfill({json:snapshot});
@@ -2625,10 +2643,21 @@ async function checkChatPaging(t, viewport) {
   assert.equal(await page.locator('.msg[data-entry-id=reply]').getAttribute('data-unchanged-probe'), 'keep');
   assert.equal(await rows.count(), 5);
 
+  snapshot = {...snapshot, reading:{count:3, first:older.entryId}};
+  await page.evaluate(() => window.fixtureEvents.reconnect());
+  await page.locator('#input').fill('Keep this draft while reading');
+  await page.getByRole('button', {name:'3 次提问', exact:true}).click();
+  await page.getByRole('dialog', {name:'提问目录'}).getByRole('button', {name:'Earlier message', exact:true}).click();
+  await page.locator('.msg[data-entry-id=answer]').waitFor({state:'detached'});
+  assert.equal(await page.locator('#input').inputValue(), 'Keep this draft while reading');
+  await page.getByRole('button', {name:'回到底部', exact:true}).click();
+  await page.locator('.msg[data-entry-id=reply]').waitFor();
+  assert.equal(await page.locator('#input').inputValue(), 'Keep this draft while reading');
+
   snapshot = {...snapshot, archived:true};
   await page.evaluate(() => window.fixtureEvents.reconnect());
   await page.locator('.composer').waitFor({state:'hidden'});
-  assert.equal(await rows.count(), 5);
+  assert.equal(await rows.count(), 4);
   assert.deepEqual(errors, []);
 }
 

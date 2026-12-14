@@ -12,6 +12,8 @@ export const settingsPages = [
 const groups = {
   display: ['appearance.title', 'appearance', 'settings.scope.piweb'],
   input: ['settings.section.input', 'appearance'],
+  uploads: ['maintenance.uploads', 'appearance'],
+  voice: ['voice.settings', 'appearance'],
   reading: ['settings.display', 'appearance'],
   images: ['settings.section.images', 'agent'],
   context: ['settings.section.context', 'agent'],
@@ -27,6 +29,7 @@ const groups = {
   extensions: ['settings.section.extensions', 'agent'],
   security: ['site.security', 'security', 'settings.scope.piweb'],
   updates: ['update.title', 'security', 'settings.scope.piweb'],
+  history: ['maintenance.history', 'security', 'settings.scope.piweb'],
   network: ['settings.section.connection', 'advanced'],
   retry: ['settings.section.retry', 'advanced'],
   queue: ['settings.section.piQueue', 'advanced', 'settings.scope.pi'],

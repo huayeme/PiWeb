@@ -42,7 +42,13 @@ export function createMarkdownRenderer({ katex, session }) {
           })
         : link.target;
       const html = link.image
-        ? `<img class="output-image" src="${attribute(url)}" alt="${attribute(link.label || t('chat.imageAlt'))}" loading="lazy" />`
+        ? (() => {
+          const image = `<img class="output-image" src="${attribute(url)}" alt="${attribute(link.label || t('chat.imageAlt'))}" loading="lazy" />`;
+          if (!link.local) return image;
+          const download = new URL(url, location.origin);
+          download.searchParams.delete('inline');
+          return `<a href="${attribute(download.pathname + download.search)}" download>${image}</a>`;
+        })()
         : `<a href="${attribute(url)}" target="_blank" rel="noreferrer">${esc(link.label || link.target)}</a>`;
       text = text.replace(esc(link.markdown), html);
     }

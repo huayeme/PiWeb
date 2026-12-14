@@ -35,8 +35,10 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
   const uploads = [], signals = [], sources = [], timers = new Set();
   const connected = Promise.withResolvers();
   let tick, time = 0, microphoneRequests = 0, trackStops = 0;
+  const document = new EventTarget();
+  Object.assign(document, {querySelector(selector) { assert.equal(selector, '#voice'); return button; }, hidden:false});
   const browser = {
-    document:{querySelector:selector => { assert.equal(selector, '#voice'); return button; }, addEventListener() {}},
+    document,
     navigator:{mediaDevices:{getUserMedia:async () => { microphoneRequests++; return {getTracks:() => [{stop() { trackStops++; }}]}; }}},
     MediaRecorder:class {
       start() { this.state = 'recording'; }
@@ -88,6 +90,7 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     input, uploads, signals, sources, detail, hint, action, foot, dialog, waitForRequest, cancel:controls.cancel,
     close:() => onClose(), microphoneRequests:() => microphoneRequests, trackStops:() => trackStops,
     elapse(seconds) { time = seconds * 1000; tick?.(); },
+    background() { document.hidden = true; document.dispatchEvent(new Event('visibilitychange')); document.hidden = false; },
     changeSession() { sessionId = 'another-session'; },
     async respond(response) { transcript.resolve(response); await stopped; return inputEvents; },
     async accept() { transcript.resolve(accepted()); return connected.promise; },
@@ -127,19 +130,19 @@ test('voice leaves the draft alone if the user switches conversations', async ()
 });
 
 
-test('recording shows a countdown, stops at five minutes and trims a delayed stop to a valid WAV', async () => {
+test('recording shows a countdown, stops at ten minutes and trims a delayed stop to a valid WAV', async () => {
   const voice = await recording('', {autoStop:false, duration:rules.maxSeconds + 3});
-  assert.match(voice.detail.textContent, /0:00 \/ 5:00/);
+  assert.match(voice.detail.textContent, /0:00 \/ 10:00/);
   assert.equal(voice.dialog.open, true);
   assert.equal(voice.action.textContent, t('voice.stopRecording'));
-  voice.elapse(270);
+  voice.elapse(570);
   assert.equal(voice.hint.textContent, t('voice.remaining', {seconds:30}));
-  voice.elapse(271);
+  voice.elapse(571);
   assert.equal(voice.hint.textContent, t('voice.remaining', {seconds:29}));
-  voice.elapse(300);
-  assert.equal(voice.detail.textContent, t('voice.limitReached', {minutes:5}));
+  voice.elapse(600);
+  assert.equal(voice.detail.textContent, t('voice.limitReached', {minutes:10}));
   await voice.waitForRequest();
-  assert.equal(voice.uploads[0].byteLength, 9600044);
+  assert.equal(voice.uploads[0].byteLength, rules.maxWavBytes);
   assert.doesNotThrow(() => validateAudio(Buffer.from(voice.uploads[0])));
   await voice.finish('识别成功');
   assert.equal(voice.dialog.open, false);
@@ -184,6 +187,19 @@ test('closing the popup during recording stops the microphone without uploading'
   assert.equal(voice.trackStops(), 1);
   assert.equal(voice.dialog.open, false);
   assert.equal(voice.uploads.length, 0);
+});
+
+test('hiding the tab stops the microphone and waits for explicit recognition of retained audio', async () => {
+  const voice = await recording('', {autoStop:false});
+  voice.background();
+  assert.equal(voice.trackStops(), 1);
+  assert.equal(voice.uploads.length, 0);
+  assert.equal(voice.action.textContent, t('voice.transcribeSaved'));
+  const recognition = voice.action.onclick();
+  (await voice.accept()).push({phase:'succeeded', text:'录音保留'});
+  await recognition;
+  assert.equal(voice.uploads.length, 1);
+  assert.equal(voice.input.value, '录音保留');
 });
 
 test('closing the popup during recognition ignores even a late successful response', async () => {

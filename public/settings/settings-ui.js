@@ -12,6 +12,10 @@ import { createUpdateSettings } from './update-settings.js';
 import { createAdvancedSettings } from './advanced-settings.js';
 import { createSystemPromptSettings } from './system-prompt-settings.js';
 import { createMemorySettings } from './memory-settings.js';
+import { createMaintenanceSettings } from './maintenance-settings.js';
+import { createVoiceSettings } from './voice-settings.js';
+import { createRuntimeSettings } from './runtime-settings.js';
+import { createBackupSettings } from './backup-settings.js';
 
 export const PiSettingsUI = {
   create({ ui, request, accounts, status, appearance, onLogout, onPreferences = (_result, _workspaceId) => {}, currentWorkspaceId = () => null }) {
@@ -86,6 +90,13 @@ export const PiSettingsUI = {
       );
       const updateSettings = createUpdateSettings({ui, request});
       rows('updates').append(updateSettings.element);
+      rows('updates').append(createRuntimeSettings({ui, request}).row);
+      rows('history').append(createBackupSettings({ui, request}).row);
+      const maintenance = createMaintenanceSettings({ui, request});
+      const voice = createVoiceSettings({ui, request});
+      rows('history').append(maintenance.history);
+      rows('uploads').append(maintenance.uploads);
+      rows('voice').append(voice.element);
       const memory = createMemorySettings({ui, request, onLayoutChange:refresh});
       rows('system').append(memory.row);
       preferences = createChatPreferences({ui, request, status, appearance, onPreferences, currentWorkspaceId, queuePreference});
@@ -133,7 +144,7 @@ export const PiSettingsUI = {
       refresh();
       void customProviders.load();
       void preferences.refreshModels();
-      loadUpdates = () => Promise.all([updateSettings.load(), advanced.load(), memory.load()]);
+      loadUpdates = () => Promise.all([updateSettings.load(), advanced.load(), memory.load(), maintenance.load(), voice.load()]);
       loadIndex = () => Promise.all([advanced.load(), memory.load(), agentSettings.index()]);
       externalEntries = () => [...(systemPrompt.searchEntries?.() ?? []), ...(agentSettings.searchEntries?.() ?? [])];
     }
@@ -147,7 +158,7 @@ export const PiSettingsUI = {
         const result = await request('/api/logout', { method: 'POST' });
         if (!result.ok) throw new Error();
         onLogout?.();
-        location.replace('/setup.html' + PiWorkspaceLink.search(location.search));
+        location.replace('/setup.html' + PiWorkspaceLink.search(location.href));
       } catch {
         status('notice', t('site.tryAgain'));
       } finally {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -64,4 +64,38 @@ test('batch archive preserves the latest and starred sessions and only adds conf
   ]);
   await service.archiveSession(detached, 'old', false);
   assert.deepEqual(await archives.list(), new Set(['existing']));
+});
+
+test('history retention uses the conversation date and protects starred, busy and unarchived sessions', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'piweb-history-retention-'));
+  t.after(() => rm(base, {recursive:true, force:true}));
+  const cwd = join(base, 'work');
+  await mkdir(cwd);
+  const projectFile = join(cwd, 'project.txt');
+  await writeFile(projectFile, 'file made during a conversation');
+  const now = Date.now(), old = now - 8 * 86_400_000;
+  const archive = createSessionArchive(join(base, 'archive.json'));
+  const stars = createSessionArchive(join(base, 'stars.json'));
+  const rows = [];
+  for (const id of ['expired', 'starred', 'busy', 'active', 'recent']) {
+    const path = join(base, id + '.jsonl');
+    await writeFile(path, id);
+    rows.push({id, path, cwd, lastConversationAt:id === 'recent' ? now : old, modified:new Date((await stat(path)).mtimeMs)});
+    if (id !== 'active') await archive.set(id, true);
+  }
+  await stars.set('starred', true);
+  const policy = {policy:'keep', days:7, protectStarred:true, archivedOnly:true};
+  const service = createSessionService({
+    sessionIndex:{list:async () => rows}, sessionArchive:archive, sessionStars:stars, historyPolicy:() => ({...policy}),
+    workspaces:{allows:dir => dir === cwd},
+    runtime:{maintainHistory:async (id, _cwd, _remove, apply) => id !== 'busy' && apply(), broadcastWorkspace() {}},
+  });
+  await service.sweepHistory(now);
+  assert.equal(await readFile(rows[0].path, 'utf8'), 'expired');
+  policy.policy = 'delete';
+  await service.sweepHistory(now);
+  await assert.rejects(readFile(rows[0].path), {code:'ENOENT'});
+  assert.equal((await archive.list()).has('expired'), false);
+  for (const row of rows.slice(1)) assert.equal(await readFile(row.path, 'utf8'), row.id);
+  assert.equal(await readFile(projectFile, 'utf8'), 'file made during a conversation');
 });

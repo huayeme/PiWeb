@@ -17,9 +17,7 @@ async function voiceJson(request, url, options, fallback) {
   catch { throw requestError('voice.unavailable'); }
   if (!response.ok) {
     if (response.status === 409) throw new VoiceRequestError(data.error || t('voice.busy'));
-    if (response.status === 400 && url === '/api/voice/transcribe') {
-      throw new VoiceRequestError(t('voice.badRecording', {minutes:rules.maxSeconds / 60}));
-    }
+    if (response.status === 400 && url === '/api/voice/transcribe') throw new VoiceRequestError(data.error || t('voice.transcribeFailed'));
     throw requestError(response.status === 503 ? 'voice.unavailable' : fallback);
   }
   return data;
@@ -85,6 +83,7 @@ export const PiVoiceInput = {
     function cancel() {
       const job = active;
       active = null;
+      voiceBtn.title = t('chat.voice');
       if (job) {
         if (job.remoteId) {
           void request(`/api/voice/jobs/${encodeURIComponent(job.remoteId)}/cancel`, {method:'POST'}).catch(() => {});
@@ -105,11 +104,11 @@ export const PiVoiceInput = {
       return AbortSignal.any ? AbortSignal.any([job.controller.signal, deadline]) : deadline;
     };
 
-    async function encodeVoice(blob) {
+    async function encodeVoice(blob, seconds) {
       const context = new AudioContext();
       try {
         const audio = await context.decodeAudioData(await blob.arrayBuffer());
-        const length = Math.min(rules.maxSamples, Math.ceil(audio.duration * rules.sampleRate));
+        const length = Math.min(seconds * rules.sampleRate, Math.ceil(audio.duration * rules.sampleRate));
         const offline = new OfflineAudioContext(rules.channels, length, rules.sampleRate);
         const source = offline.createBufferSource(); source.buffer = audio; source.connect(offline.destination); source.start();
         const samples = (await offline.startRendering()).getChannelData(0);
@@ -125,7 +124,7 @@ export const PiVoiceInput = {
     }
 
     const transcribing = job => job.limitReached
-      ? t('voice.limitReached', {minutes:rules.maxSeconds / 60}) : t('voice.transcribing');
+      ? t('voice.limitReached', {minutes:job.seconds / 60}) : t('voice.transcribing');
 
     function watchRecognition(job) {
       const signal = job.controller.signal;
@@ -175,14 +174,16 @@ export const PiVoiceInput = {
 
     async function recognize(job) {
       if (!current(job)) return;
+      job.readyForRetry = false;
       try {
         if (!job.remoteId) {
-          job.wav ??= await encodeVoice(job.blob);
+          job.wav ??= await encodeVoice(job.blob, job.seconds);
           job.blob = null;
           if (!current(job)) return;
           show(t('voice.uploading'));
           const accepted = await voiceJson(request, '/api/voice/transcribe', {
-            method:'POST', headers:{'Content-Type':'audio/wav'}, body:job.wav, signal:job.controller.signal,
+            method:'POST', headers:{'Content-Type':'audio/wav', ...(job.revision ? {'x-voice-revision':job.revision} : {})},
+            body:job.wav, signal:job.controller.signal,
           }, 'voice.transcribeFailed');
           if (!current(job)) return;
           if (typeof accepted.jobId !== 'string' || !voiceJobId.test(accepted.jobId)) throw requestError('voice.unavailable');
@@ -192,15 +193,56 @@ export const PiVoiceInput = {
         const result = await watchRecognition(job);
         job.remoteId = null;
         if (!current(job)) return;
-        job.remoteId = null;
         if (result.phase === 'failed') throw new VoiceRequestError(result.error);
-        job.wav = null;
-        if (!result.text) show(t('voice.emptyTranscript'));
-        else { cancel(); appendTranscript(result.text); }
+        job.readyForRetry = true;
+        voiceBtn.title = t('voice.recordingRetained');
+        if (!result.text) showRetained(job, t('voice.emptyTranscript'));
+        else {
+          const original = input.value;
+          if (job.recognizedDraft === original && original.endsWith(job.recognizedText)) {
+            input.setRangeText(result.text, original.length - job.recognizedText.length, original.length, 'end');
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+          } else appendTranscript(result.text);
+          job.recognizedText = result.text;
+          job.recognizedDraft = input.value;
+          view.panel.dialog.close();
+        }
       } catch (error) {
         if (!current(job)) return;
         const text = error instanceof VoiceRequestError ? error.message : t('voice.recordFailed');
-        show(text, job.wav ? {hint:t('voice.retryReady'), actionText:t('voice.retry'), action:() => recognize(job)} : {});
+        job.readyForRetry = !!(job.wav || job.blob);
+        if (job.readyForRetry) {
+          voiceBtn.title = t('voice.recordingRetained');
+          showRetained(job, text);
+        }
+        else show(text);
+      }
+    }
+
+    function showRetained(job, title = t('voice.recordingRetained')) {
+      if (!current(job)) return;
+      show(title, {hint:job.destination ? t('voice.destination', {origin:job.destination}) : t('voice.retryReady'),
+        actionText:t('voice.retry'), action:() => retryRecording(job)});
+    }
+
+    async function retryRecording(job) {
+      if (!job.revision || job.remoteId) return recognize(job);
+      show(t('voice.starting'));
+      try {
+        const status = await voiceJson(request, '/api/voice', {signal:timeout(job, rules.statusTimeoutMs)}, 'voice.statusFailed');
+        if (!current(job)) return;
+        if (status.revision === job.revision) return recognize(job);
+        const destination = status.destination || '';
+        show(t('voice.settingsChanged'), {
+          hint:destination ? t('voice.destination', {origin:destination}) : t('voice.retryReady'),
+          actionText:t('voice.transcribeSaved'), action:() => {
+            job.revision = status.revision;
+            job.destination = destination;
+            return recognize(job);
+          },
+        });
+      } catch (error) {
+        if (current(job)) showRetained(job, error.message);
       }
     }
 
@@ -208,7 +250,13 @@ export const PiVoiceInput = {
       const readStatus = () => voiceJson(request, '/api/voice', {signal:timeout(job, rules.statusTimeoutMs)}, 'voice.statusFailed');
       let status = await readStatus();
       if (!current(job)) return false;
-      if (status?.ready) return true;
+      const applySettings = () => {
+        job.seconds = Number.isInteger(status?.seconds) ? status.seconds : rules.maxSeconds;
+        job.destination = status?.destination || '';
+        job.revision = status?.revision;
+        return true;
+      };
+      if (status?.ready) return applySettings();
       if (!status?.preparing) {
         const description = status?.bytes
           ? t('voice.prepareBody', {size:t('voice.approxSize', {mb:Math.round(status.bytes / 1000000)})})
@@ -232,7 +280,7 @@ export const PiVoiceInput = {
       }
       if (!current(job)) return false;
       if (!status?.ready) throw requestError('voice.prepareFailed');
-      return true;
+      return applySettings();
     }
 
     function startCapture(job) {
@@ -250,6 +298,14 @@ export const PiVoiceInput = {
         releaseCapture(job);
         job.blob = new Blob(chunks, {type:recorder.mimeType});
         chunks.length = 0;
+        if (job.heldInBackground) {
+          job.readyForRetry = true;
+          show(t('voice.backgroundSaved', {duration:clockLabel(job.elapsed)}), {
+            hint:job.destination ? t('voice.destination', {origin:job.destination}) : '',
+            actionText:t('voice.transcribeSaved'), action:() => recognize(job),
+          });
+          return;
+        }
         return recognize(job);
       };
       recorder.start();
@@ -263,30 +319,32 @@ export const PiVoiceInput = {
       };
       const tick = () => {
         if (!current(job)) return;
-        const elapsed = Math.min(rules.maxSeconds, Math.floor((browser.performance.now() - started) / 1000));
-        const remaining = rules.maxSeconds - elapsed;
+        const elapsed = job.elapsed = Math.min(job.seconds, Math.floor((browser.performance.now() - started) / 1000));
+        const remaining = job.seconds - elapsed;
         if (remaining <= 0) {
           job.limitReached = true;
           stop();
           return;
         }
-        const hint = remaining <= rules.warningSeconds ? t('voice.remaining', {seconds:remaining}) : '';
-        show(t('voice.elapsed', {elapsed:clockLabel(elapsed), limit:clockLabel(rules.maxSeconds)}),
-          {hint, actionText:t('voice.stopRecording'), action:stop, timer:true});
+        const warning = remaining <= rules.warningSeconds ? t('voice.remaining', {seconds:remaining}) : '';
+        const destination = job.destination ? t('voice.destination', {origin:job.destination}) : '';
+        show(t('voice.elapsed', {elapsed:clockLabel(elapsed), limit:clockLabel(job.seconds)}),
+          {hint:[warning, destination].filter(Boolean).join(' · '), actionText:t('voice.stopRecording'), action:stop, timer:true});
       };
       tick();
       job.timer = browser.setInterval(tick, 1000);
     }
 
     voiceBtn.onclick = async () => {
+      if (active?.readyForRetry) { showRetained(active); return; }
       if (active || session.archived()) return;
-      /** @type {{sessionId:string, controller:AbortController, stream?:MediaStream, recorder?:MediaRecorder}} */
+      /** @type {{sessionId:string, controller:AbortController, stream?:MediaStream, recorder?:MediaRecorder, seconds?:number, destination?:string, revision?:string, readyForRetry?:boolean, heldInBackground?:boolean, elapsed?:number}} */
       const job = active = {sessionId:session.id(), controller:new AbortController()};
       show(t('voice.starting'));
       try {
         if (!navigator.mediaDevices?.getUserMedia || !MediaRecorder) throw requestError('voice.needSecureContext');
         if (!(await prepare(job))) return;
-        show(t('voice.waitingForMicrophone'));
+        show(t('voice.waitingForMicrophone'), {hint:job.destination ? t('voice.destination', {origin:job.destination}) : ''});
         let stream;
         try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
         catch (error) { throw new VoiceRequestError(rules.errorText(error, 'voice.notStarted')); }
@@ -304,7 +362,11 @@ export const PiVoiceInput = {
         show(error instanceof VoiceRequestError ? error.message : t('voice.recordFailed'));
       }
     };
-    document.addEventListener('visibilitychange', () => { if (document.hidden && active?.stream) cancel(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden || active?.recorder?.state !== 'recording') return;
+      active.heldInBackground = true;
+      active.recorder.stop();
+    });
     browser.addEventListener('pagehide', cancel);
     return {cancel};
   },

@@ -49,7 +49,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   const scroll = () => { if (!restoringScroll && stick && !chatPaintHidden()) chat.scrollTop = chat.scrollHeight; };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = null; scroll(); }); };
 
-  async function loadState({reason = undefined, reveal = null, clearPreview = false} = {}) {
+  async function loadState({reason = undefined, reveal = null, clearPreview = false, readingTarget = null} = {}) {
     if (historySync.version) savePosition();
     const selection = viewActions.pendingSelection();
     if (selection) {
@@ -70,8 +70,9 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection ?? requestedPreview;
       if (!historySync.current(version)) return;
       const branchChanged = reason === 'tree-navigation';
-      const anchor = reason === 'view-mutation' || branchChanged || preview || requestedPreview ? null : historyStart;
+      const anchor = reason === 'view-mutation' || branchChanged || preview || requestedPreview || readingTarget ? null : historyStart;
       const params = new URLSearchParams({rounds:String(PiChatRules.history.rounds)});
+      if (readingTarget) params.set('readingTarget', readingTarget);
       if (anchor) params.set('from', anchor);
       if (expected?.sessionId) {
         params.set('sessionId', expected.sessionId);
@@ -86,7 +87,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       if (expected?.sessionId && s.sessionId !== expected.sessionId) throw new Error(t('chat.sessionChanged'));
       try { savedPosition = JSON.parse(sessionStorage.getItem(scrollKey(s.sessionId)) || 'null'); } catch {}
 
-      if (savedPosition?.version !== 2 || branchChanged || requestedPreview || clearPreview) savedPosition = null;
+      if (savedPosition?.version !== 2 || branchChanged || requestedPreview || clearPreview || readingTarget) savedPosition = null;
 
       if (savedPosition && !savedPosition.bottom && savedPosition.entryId && !s.messages.some(m => m.entryId === savedPosition.entryId)) {
         params.set('from', savedPosition.entryId);
@@ -140,12 +141,13 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     viewActions.observeSnapshot(s);
     historyStart = s.messages[0]?.entryId || null;
     historyPaging = s.history || null;
+    reading = s.reading ?? null;
     serverEpoch = s.serverEpoch;
     updateHistoryMore();
     viewActions.selectSnapshot(s);
 
     restoringScroll = true;
-    stick = !savedPosition || !!savedPosition.bottom;
+    stick = readingTarget ? readingTarget === 'latest' : !savedPosition || !!savedPosition.bottom;
 
     messages.replaceHistory(s);
     viewActions.afterMessages(s);
@@ -170,7 +172,14 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     const restore = () => {
       if (version !== historySync.version) return;
       if (!chat.clientHeight) { pendingPositionRestore = restore; return; }
-      if (revealed?.isConnected) {
+      if (readingTarget) {
+        if (readingTarget === 'latest') chat.scrollTop = chat.scrollHeight;
+        else {
+          const target = findEntry(readingTarget);
+          if (target) target.scrollIntoView({block:'start'});
+          else chat.scrollTop = 0;
+        }
+      } else if (revealed?.isConnected) {
         stick = false;
         revealed.scrollIntoView({block:'center'});
       } else if (stick) chat.scrollTop = chat.scrollHeight;
@@ -203,6 +212,54 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   }
 
   let historyStart = null, historyPaging = null, olderLoading = false, olderLoadToken = 0, serverEpoch = null;
+  let reading = null;
+  const navigator = PiUI.element('div', 'history-navigator');
+  navigator.hidden = true;
+  const start = PiUI.components.button('↑', {onClick:() => jump(reading?.first)});
+  start.title = start.ariaLabel = t('history.first');
+  const end = PiUI.components.button('↓', {onClick:() => jump('latest')});
+  end.title = end.ariaLabel = t('history.latest');
+  const index = PiUI.components.button('', {onClick:() => void openIndex()});
+  index.setAttribute('aria-haspopup', 'dialog');
+  navigator.append(start, index, end);
+  chat.after(navigator);
+
+  function jump(readingTarget) {
+    if (!readingTarget || loadingState || viewActions.pendingSelection()) return;
+    loadState({reason:'reading-position', readingTarget}).catch(stateLoadFailed);
+  }
+
+  async function openIndex() {
+    if (loadingState || !session.id()) return;
+    const sessionId = session.id(), leafId = preview?.leafId;
+    const panel = PiUI.components.modal({title:t('history.questionDirectory'), className:'reading-directory',
+      onClose:() => panel.dialog.close(), dismissOnBackdrop:true});
+    panel.dialog.addEventListener('close', () => { panel.back.remove(); restoreFocus(index); }, {once:true});
+    panel.body.textContent = t('common.loading');
+    panel.open();
+    try {
+      const params = new URLSearchParams({rounds:'1', sessionId, readingIndex:'1'});
+      if (preview) {
+        params.set('entryId', preview.entryId);
+        params.set('viewLeafId', preview.leafId);
+      }
+      const result = await appData.read('state', {scope:chatPanelId + ':reading-index', url:'/api/state?' + params});
+      if (!panel.dialog.open) return;
+      if (result.sessionId !== session.id() || leafId !== preview?.leafId) return panel.dialog.close();
+      const list = PiUI.element('ol', 'reading-index-list');
+      for (const entry of result.reading.entries) {
+        const item = PiUI.element('li');
+        item.append(PiUI.components.button(entry.text || t('history.imageQuestion'), {onClick:() => {
+          panel.dialog.close();
+          jump(entry.id);
+        }}));
+        list.append(item);
+      }
+      panel.body.replaceChildren(list);
+    } catch (error) {
+      if (panel.dialog.open) panel.body.textContent = error.message;
+    }
+  }
   const historyMore = PiUI.components.button(t('history.loadOlder'), {onClick:() => loadOlderHistory()});
   const historyNewer = PiUI.components.button(t('history.loadNewer'), {onClick:() => loadOlderHistory(undefined, true)});
   const returnCurrent = () => loadState({reason:'tree-return', clearPreview:true});
@@ -217,9 +274,12 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     historyMore.hidden = !historyPaging?.hasMore;
     historyMore.disabled = olderLoading;
     historyMore.textContent = olderLoading ? t('history.loadingOlder') : t('history.loadOlder');
-    historyNewer.hidden = !preview || !historyPaging?.after;
+    historyNewer.hidden = !historyPaging?.after;
     historyNewer.disabled = olderLoading;
     historyNewer.textContent = t('history.loadNewer');
+    index.textContent = t('history.questions', {count:reading?.count ?? 0});
+    navigator.hidden = !(reading?.count && (historyPaging?.hasMore || historyPaging?.after ||
+      chat.scrollHeight > chat.clientHeight + 1));
   }
   chat.addEventListener('scroll', () => {
     if (performance.now() <= scrollIntentUntil && chat.scrollTop < 160 && !restoringScroll && !loadingState && !chatPaintHidden()) void loadOlderHistory();
@@ -235,6 +295,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     });
   }
   new ResizeObserver(scheduleHistoryFill).observe(chat);
+  new ResizeObserver(updateHistoryMore).observe(stream);
   window.addEventListener('workbenchresize', scheduleHistoryFill);
   /** @param {number} [rounds] */
   async function loadOlderHistory(rounds = PiChatRules.history.rounds, newer = false) {
@@ -331,6 +392,8 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   return Object.freeze({
     load: loadState, failed: stateLoadFailed, waitForChatVisible, revealEntry, returnCurrent,
     get preview() { return preview; },
+    get readingOlder() { return !!historyPaging?.after; },
+    get serverEpoch() { return serverEpoch; },
     get loading() { return loadingState; },
     get started() { return initialSnapshotStarted; },
     get version() { return historySync.version; },

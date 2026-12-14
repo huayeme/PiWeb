@@ -74,7 +74,7 @@ test('uploads cleanup removes expired files and stale .part files while preservi
     await fs.utimes(file, mtime, mtime);
   };
 
-  await writeWithAge('old.png', 'old-bytes', 25 * 60 * 60_000);
+  await writeWithAge('old.png', 'old-bytes', 8 * 24 * 60 * 60_000);
   await writeWithAge('fresh.png', 'fresh', 2 * 60 * 60_000);
   await writeWithAge('.upload-stale.part', 'partial', 2 * 60 * 60_000);
   await writeWithAge('.upload-active.part', 'active', 5 * 60_000);

@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { createPromptLoader } from './prompt-loader.mjs';
-import { readSessionPreferences } from './session-preferences.mjs';
+import { effectiveRolePrompt, readSessionPreferences } from './session-preferences.mjs';
 
-export function createAgentSessionService({pi, health, workspaces, paths, settings, getRegistry, getModelRuntime, createPiResources}) {
+export function createAgentSessionService({pi, health, workspaces, paths, settings, getRegistry, getModelRuntime, createPiResources, resolvePrompts}) {
   const {resourceLoader, contextFiles} = health.create('promptLoader', () => createPromptLoader(pi));
 
   function reloadResources(cwd) {
@@ -34,13 +34,18 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
       readParentAgents:readParentAgentsOverride ?? readParentAgentsDefault,
     };
   }
-  const projectContext = cwd => contextFiles(cwd, projectPreferences(cwd));
+  const nativePromptSources = cwd => ({
+    global:pi.promptSources(cwd, paths.agentDir, false),
+    effective:resources.promptSources(cwd),
+    context:contextFiles(cwd),
+    readParentAgents:projectPreferences(cwd).readParentAgents,
+  });
 
   async function build(manager, cwd) {
     resources.assertAvailable(cwd);
     const loader = resourceLoader(cwd, {
       resourcePolicy:resources.policy(cwd),
-      beforeAgentStart:() => ({contextFiles:projectContext(cwd), sessionPrompt:readSessionPreferences(manager).prompt}),
+      beforeAgentStart:() => resolvePrompts(cwd, effectiveRolePrompt(readSessionPreferences(manager))),
     });
     await loader.reload();
     const {session} = await pi.createAgentSession({
@@ -49,5 +54,5 @@ export function createAgentSessionService({pi, health, workspaces, paths, settin
     return session;
   }
 
-  return {build, reloadResources, resources, projectContext, projectPreferences};
+  return {build, reloadResources, resources, nativePromptSources, projectPreferences};
 }

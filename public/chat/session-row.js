@@ -66,6 +66,12 @@ export function createSessionRowBuilder({
     if (session.draft || session.hasDraft) {
       button.querySelector('.session-title').textContent = t('draft.label') + ' · ' + button.title;
     }
+    if (session.unread) {
+      const indicator = ui.element('span', 'session-unread');
+      indicator.setAttribute('role', 'img');
+      indicator.ariaLabel = t('session.unread');
+      button.querySelector('.t').prepend(indicator);
+    }
     button.onclick = () => openSession(session);
 
     const row = document.createElement('div');
@@ -178,10 +184,12 @@ export function createSessionRowBuilder({
       item.onclick = () => void onSessionAction(action, session, trigger);
       return item;
     };
-    const exports = [buttonFor('md', 'session.exportMarkdown', ui.icons.download), buttonFor('json', 'session.exportJson', ui.icons.download)];
+    const exports = [buttonFor('md', 'session.exportMarkdown', ui.icons.download), buttonFor('json', 'session.exportJson', ui.icons.download),
+      buttonFor('html', 'session.exportHtml', ui.icons.download), buttonFor('jsonl', 'session.exportJsonl', ui.icons.download),
+      buttonFor('pdf', 'session.exportPdf', ui.icons.download)];
     const settings = buttonFor('settings', 'session.settings', ui.icons.workspaceSettings);
-    const items = session.draft ? [settings] : session.archived ? [...exports, buttonFor('html', 'session.exportHtml', ui.icons.download),
-      buttonFor('jsonl', 'session.exportJsonl', ui.icons.download)] : [settings, renameBtn, starBtn, null,
+    const copySettings = buttonFor('copy-settings', 'session.copySettings', ui.icons.plus);
+    const items = session.draft ? [settings] : session.archived ? exports : [settings, copySettings, renameBtn, starBtn, null,
       buttonFor('compact', 'session.compact', ui.icons.compact), ...exports, null, archiveBtn];
     if (session.archived) row.append(archiveBtn);
     for (const item of items) {

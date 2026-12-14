@@ -29,7 +29,7 @@ export const PiApi = (() => {
     const cookieName = response.headers.get('x-pi-csrf-cookie');
     if (cookieName) csrfCookie = cookieName;
     if (response.headers.has('x-pi-site-entry')) {
-      location.replace('/setup.html' + PiWorkspaceLink.search(location.search));
+      location.replace('/setup.html' + PiWorkspaceLink.search(location.href));
       throw new Error(t('auth.sessionExpired'));
     }
     return response;

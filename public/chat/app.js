@@ -84,10 +84,12 @@ const sessionView = {
   archived: () => view.archived, model: () => modelPicker.selected(),
   streaming: () => running,
   preview: () => historyView.preview,
+  serverEpoch:() => historyView.serverEpoch,
   loading: () => historyView.loading || !!view.pending, started: () => historyView.started,
   switching: () => operations.switching,
 };
 const sessionManagement = createSessionManagement({ui:PiUI, request:chatFetch, session:sessionView, dataScope,
+  createSession,
   selectSession:row => workspaceUI.openSession(row), status:setStatus,
   refresh:() => loadState({reason:'server-reset'}).catch(stateLoadFailed),
 });
@@ -96,7 +98,8 @@ const messages = createChatMessages({stream, totalEl, katex, session:sessionView
   viewport:{scroll:() => historyView.scroll(), schedule:() => historyView.schedule(),
     hidden:chatPaintHidden, restoring:() => historyView.restoringScroll},
   actions:{status:setStatus, activity:setAIStatus, settled:() => scheduleSummaryRefresh(),
-    quote:value => composer.quote(value), fork:forkMessage, regenerate:row => { if (row.isConnected) void tree.retry(row.dataset.entryId); }},
+    quote:value => composer.quote(value), editPrompt:value => composer.editPrompt(value), fork:forkMessage,
+    regenerate:row => { if (row.isConnected) void tree.retry(row.dataset.entryId); }},
 });
 const composer = createChatComposer({stream, input, sendBtn, session:sessionView, request:chatFetch,
   outboxKey:'pi-chat-outbox:v2',
@@ -104,6 +107,9 @@ const composer = createChatComposer({stream, input, sendBtn, session:sessionView
   actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query),
     openTree:() => tree.open(),
     branchSent:item => {
+      if (item.editEntryId && view.id === item.sessionId && view.workspaceId === item.workspaceId) {
+        return historyView.load({reason:'tree-navigation', clearPreview:true}).catch(stateLoadFailed);
+      }
       const preview = historyView.preview;
       if (preview?.leafId === item.branchLeafId && preview.sessionId === item.sessionId && preview.workspaceId === item.workspaceId) {
         return historyView.returnCurrent().catch(stateLoadFailed);
@@ -130,11 +136,53 @@ const modelPicker = createModelPicker({
 });
 const {open:openMenu, close:closeMenu, load:loadModels, applySelectedModel} = modelPicker;
 
-function applyViewPreferences({values, effectiveImageAutoResize}) {
+function applyViewPreferences({values, effectiveImageAutoResize, uploadMode = 'select'}) {
   updateInputDeviceSetting(values?.detectInputDevice);
   updateThinkingVisibility(values?.showThinking);
+  document.documentElement.dataset.expandThinking = String(values?.expandThinking === true);
+  document.documentElement.dataset.showMessageTiming = String(values?.showMessageTiming === true);
   updateToolPanelDefault(values?.toolPanelDefault);
   composer.updateImageAutoResize(effectiveImageAutoResize ?? values?.imageAutoResize);
+  composer.updateRunningSendMode(values?.runningSendMode);
+  composer.updateUploadMode(uploadMode);
+  completionSound = values?.completionSound === true;
+}
+
+let completionSound = false, completionAudio, pendingRead;
+function enableCompletionAudio() {
+  if (!completionSound || !window.AudioContext) return;
+  completionAudio ??= new AudioContext();
+  if (completionAudio.state === 'suspended') void completionAudio.resume().catch(() => {});
+}
+document.addEventListener('pointerdown', enableCompletionAudio, {passive:true});
+document.addEventListener('keydown', enableCompletionAudio);
+
+function markCurrentResultRead() {
+  if (!pendingRead || document.visibilityState !== 'visible' || pendingRead.sessionId !== view.id || chatPaintHidden()) return;
+  const value = pendingRead;
+  pendingRead = null;
+  void chatFetch('/api/session/read', {
+    method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(value),
+  }).then(response => {
+    if (!response.ok && view.id === value.sessionId) pendingRead ??= value;
+  }).catch(() => { if (view.id === value.sessionId) pendingRead ??= value; });
+}
+document.addEventListener('visibilitychange', markCurrentResultRead);
+
+function onCompleted({sessionId, unread}) {
+  if (sessionId === view.id) {
+    pendingRead = {sessionId, marker:unread};
+    markCurrentResultRead();
+  }
+  if (!completionSound || completionAudio?.state !== 'running') return;
+  const oscillator = completionAudio.createOscillator(), gain = completionAudio.createGain();
+  const start = completionAudio.currentTime;
+  oscillator.frequency.value = 660;
+  gain.gain.setValueAtTime(0.04, start);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
+  oscillator.connect(gain).connect(completionAudio.destination);
+  oscillator.start(start);
+  oscillator.stop(start + 0.15);
 }
 
 function loadViewPreferences() {
@@ -230,7 +278,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeNav(); composer.closeCmds(); composer.closeEmoji(); } });
 
 function observeSnapshot(snapshot) {
-  view.observe(snapshot);
+  view.observe(snapshot, snapshot.draft === false);
 }
 
 function selectSnapshot(snapshot) {
@@ -250,6 +298,9 @@ function selectSnapshot(snapshot) {
 }
 
 function afterMessages(s) {
+  pendingRead = s.unread ? {sessionId:s.sessionId, marker:s.unread} : null;
+  markCurrentResultRead();
+  composer.setQueue(s.queue);
   composer.reconcileOutgoing(s.messages, s.promptDeliveries, s.streaming);
   setAIStatus(s.streaming ? 'running' : 'idle');
   setStreaming(s.streaming, s.runId, s.canSteer);
@@ -291,6 +342,8 @@ const chatEvents = createChatEvents({
   refreshSharedPreferences: () => settingsUI.refreshPreferences() ?? refreshViewPreferences(),
   refreshAppearance: () => appearance.refresh().then(values => settingsUI.syncAppearance(values)).catch(() => {}),
   showPending: pending => settingsUI.showPending(pending),
+  completed:onCompleted,
+  updateAvailable:setAvailableUpdate,
   updateTree:tree.update,
   handleAuth:event => {
     accountsUI.handleEvent(event);
@@ -301,9 +354,20 @@ const chatEvents = createChatEvents({
 });
 const {connect:connectEvents, scheduleSummaryRefresh} = chatEvents;
 
-async function createSession(workspaceId) {
+function setAvailableUpdate(latest) {
+  const button = $('#settings');
+  button.toggleAttribute('data-update-available', !!latest);
+  button.ariaDescription = latest ? t('update.available', {version:latest}) : null;
+}
+
+void chatFetch('/api/updates', {cache:'no-store'})
+  .then(response => expectApiJson(response))
+  .then(value => { if (value.newer) setAvailableUpdate(value.latest); })
+  .catch(() => {});
+
+async function createSession(workspaceId, copyFrom = null) {
   const response = await chatFetch('/api/new', {
-    method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({workspaceId}),
+    method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({workspaceId, ...(copyFrom ? {copyFrom} : {})}),
   });
   return expectApiJson(response, {fallback:'session.createFailed', validate:apiAcknowledged});
 }
@@ -360,7 +424,14 @@ mountGlobalSearch({
   historyView.startSnapshot();
 
   try { await loadState(); } catch (error) { stateLoadFailed(error); }
-  try { await Promise.allSettled([modelsReady, view.id && loadModels(), accountReady, refreshSessions()]); }
+  const sidebarReady = async () => {
+    let revision;
+    do {
+      revision = appData.revision('dirs');
+      await refreshSessions();
+    } while (revision !== appData.revision('dirs'));
+  };
+  try { await Promise.allSettled([modelsReady, view.id && loadModels(), accountReady, sidebarReady()]); }
   finally { document.body.classList.remove('app-booting'); }
 })();
 

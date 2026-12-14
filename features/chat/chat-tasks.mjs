@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { t } from '../../core/i18n.mjs';
 
-export function createChatTasks({publish = (_record, _event) => {}, onError = _error => {}} = {}) {
+export function createChatTasks({publish = (_record, _event) => {}, onError = _error => {}, onIdle = _record => {}} = {}) {
   const states = new WeakMap();
   const permits = new WeakMap();
 
@@ -74,6 +74,7 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
       if (value.lease !== lease) return;
       value.lease = null;
       publishRun(record);
+      if (!busy(record)) onIdle(record);
     };
     permits.set(release, {record, lease});
     publishRun(record);
@@ -175,6 +176,7 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
       clearSteering(record, true);
     } else return;
     publishRun(record);
+    if (event.type === 'agent_settled' && !busy(record)) onIdle(record);
   }
 
   async function stop(record) {

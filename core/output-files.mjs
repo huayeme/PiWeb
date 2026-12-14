@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { t } from './i18n.mjs';
-const MAX_LOCAL_FILE_BYTES = 52428800;
+export const MAX_IMAGE_PREVIEW_BYTES = 50 * 1024 * 1024;
 
 const outputMime = file => ({".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".pdf":"application/pdf",".txt":"text/plain; charset=utf-8"})[path.extname(file).toLowerCase()] || "application/octet-stream";
 
@@ -14,7 +14,6 @@ export async function openOutputFile(target, { cwd }) {
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new Error(t('file.notRegular'));
-    if (stat.size > MAX_LOCAL_FILE_BYTES) throw new Error(t('file.tooLarge'));
     if (!stat.size) throw new Error(t('file.empty'));
     return { handle, name: path.basename(file), size: stat.size, mimeType: outputMime(file) };
   } catch (error) {

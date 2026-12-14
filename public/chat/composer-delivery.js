@@ -22,7 +22,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
         return;
       }
       if (!session.loading()) paintOutgoing(item);
-      if (item.state === 'handled') {
+      if (item.state === 'handled' || item.state === 'queued') {
         forget(item);
         if (current(item) && !session.loading()) messages.showEmpty();
       }
@@ -39,9 +39,10 @@ export function createComposerDelivery({stream, messages, session, request, stor
   }
   function paintOutgoing(item) {
     if (!current(item) || item.steer) return;
+    if (item.queue && ['sending', 'received'].includes(item.state)) return;
     const preview = session.preview();
     if (preview && preview.leafId !== item.branchLeafId) return;
-    if (item.state === 'handled') { item.el?.remove(); return; }
+    if (item.state === 'handled' || item.state === 'queued') { item.el?.remove(); return; }
     if (!item.el?.isConnected) {
       stream.querySelector('.empty')?.remove();
       item.el = addUser(item.text, item.images, item.timestamp, null);
@@ -60,7 +61,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
     if (item.state === 'failed' && item.error) status.append(' · ', formatUserError(item.error));
     if (item.state === 'failed' && !item.missingImages) {
       const retry = PiUI.components.button(t('common.retry'), {onClick:() => {
-        if (!busy() && !session.streaming()) void deliverOutgoing(item);
+        if (!busy() && (!session.streaming() || item.queue)) void deliverOutgoing(item);
       }});
       status.append(retry);
     }
@@ -75,7 +76,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
   async function deliverOutgoing(item) {
     if (session.archived() || session.loading() || session.switching() || !current(item)) return;
     const sent = await outbox.deliver(item);
-    if (sent && item.branchLeafId) await onBranchSent(item);
+    if (sent && (item.branchLeafId || item.editEntryId) && !item.queue) await onBranchSent(item);
     return sent;
   }
   function receiveDelivery(delivery, sessionId) {
@@ -103,10 +104,15 @@ export function createComposerDelivery({stream, messages, session, request, stor
     }
   }
 
-  function receiveUser(message) {
+  function receiveUser(message, paint = true) {
     const item = outbox.get(message.requestId, session.id(), session.workspaceId());
     const previous = item?.el;
     if (item?.steer) steerChanged({...item, state:'accepted'});
+    if (!paint) {
+      previous?.remove();
+      if (item) { forget(item); onChanged(); }
+      return;
+    }
     if (message.entryId && stream.querySelector(`.user[data-entry-id="${CSS.escape(message.entryId)}"]`)) {
       previous?.remove();
       if (item) { forget(item); onChanged(); }

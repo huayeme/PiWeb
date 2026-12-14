@@ -1,136 +1,127 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
-import { renameSyncWithRetry } from '../../core/json-store.mjs';
-import { t } from '../../core/i18n.mjs';
-import { PiPromptRules } from '../../shared/prompt-rules.js';
+import {createHash} from 'node:crypto';
+import {readJsonFile, writeJsonFileAtomic} from '../../core/json-store.mjs';
+import {t} from '../../core/i18n.mjs';
+import {PiPromptRules} from '../../shared/prompt-rules.js';
 
-const projectNames = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'];
+const defaults = () => ({content:'', enabled:true, append:'', selections:{}});
 const fail = (key, status = 400, values) => Object.assign(new Error(t(key, values)), {status});
 const samePath = (a, b) => path.relative(a, b) === '';
+const contentParts = parts => parts.filter(part => part?.trim()).join('\n\n');
 
-function fileInfo(file) {
-  try { return fs.lstatSync(file); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
+function readNative(file) {
+  try { return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return ''; }
 }
 
-function readLocalFile(file) {
-  const before = fileInfo(file);
-  if (!before) return {exists:false, content:'', mode:undefined};
-  if (!before.isFile() || before.isSymbolicLink()) throw fail('prompt.notEditable');
-  const descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
-  try {
-    const stat = fs.fstatSync(descriptor);
-    const current = fileInfo(file);
-    if (!current?.isFile() || current.dev !== stat.dev || current.ino !== stat.ino ||
-        before.dev !== stat.dev || before.ino !== stat.ino) throw fail('prompt.conflict', 409);
-    return {exists:true, content:fs.readFileSync(descriptor, 'utf8'), mode:stat.mode};
-  } finally { fs.closeSync(descriptor); }
-}
+export function createPromptSettings({file, agentDir, workspaceId, nativeSources}) {
+  const saved = () => readJsonFile(file, () => ({}));
 
-function editableFile(editPath) {
-  const file = readLocalFile(editPath);
-  const revision = createHash('sha256').update(JSON.stringify([editPath, file.exists, file.content, file.mode])).digest('hex');
-  return {...file, editPath, revision};
-}
+  function layers(cwd, data, override = {}) {
+    const id = workspaceId(cwd);
+    if (!id) throw fail('prompt.invalidWorkspace', 404);
+    const native = nativeSources(cwd);
+    const system = {...defaults(), ...data.system, ...override.system};
+    const project = {...defaults(), ...data.projects?.[id], ...override.project};
+    const groups = {system:{...system, sources:[]}, project:{...project, sources:[]}};
 
-function writePromptFile(snapshot, before, content) {
-  const temporary = path.join(path.dirname(before.editPath), '.piweb-prompt-' + randomUUID() + '.tmp');
-  const descriptor = fs.openSync(temporary, 'wx', before.mode ?? 0o600);
-  try {
-    try {
-      fs.writeFileSync(descriptor, content, 'utf8');
-      if (process.platform !== 'win32' && before.mode !== undefined) fs.fchmodSync(descriptor, before.mode);
-    } finally { fs.closeSync(descriptor); }
-    if (snapshot().revision !== before.revision) throw fail('prompt.conflict', 409);
-    if (before.exists) renameSyncWithRetry(temporary, before.editPath);
-    else {
-      try { fs.linkSync(temporary, before.editPath); }
-      catch (error) { if (error.code === 'EEXIST') throw fail('prompt.conflict', 409); throw error; }
+    function add(target, filePath, type, scope, defaultEnabled, content = undefined) {
+      if (!filePath) return;
+      const group = groups[target];
+      const preference = Object.hasOwn(group.selections, filePath) ? group.selections[filePath] : null;
+      group.sources.push({path:filePath, type, scope, content:content ?? readNative(filePath), preference, defaultEnabled,
+        enabled:preference ?? defaultEnabled});
     }
-  } finally { fs.rmSync(temporary, {force:true}); }
-}
 
-function promptInput(input, allowReset = false) {
-  const reset = allowReset && input?.action === 'reset';
-  if (typeof input?.revision !== 'string' || (reset ? Object.keys(input).length !== 2 :
-    (input.action !== 'save' || typeof input.content !== 'string' || Object.keys(input).length !== 3))) {
-    throw fail('prompt.invalidPayload');
-  }
-  if (!reset && input.content.length > PiPromptRules.maxLength) throw fail('prompt.tooLong', 400, {max:PiPromptRules.maxLength});
-  return reset;
-}
-
-export function createSystemPromptSettings(agentDir) {
-  function snapshot() {
-    const stat = fileInfo(agentDir);
-    if (!stat?.isDirectory() || !samePath(agentDir, fs.realpathSync(agentDir))) throw fail('prompt.notEditable');
-    return editableFile(path.join(agentDir, 'SYSTEM.md'));
-  }
-  function read() {
-    const {mode:_, ...result} = snapshot();
-    return result;
-  }
-  function save(input) {
-    const reset = promptInput(input, true);
-    const before = snapshot();
-    if (before.revision !== input.revision) throw fail('prompt.conflict', 409);
-    if (reset) {
-      if (before.exists) fs.unlinkSync(before.editPath);
-    } else writePromptFile(snapshot, before, input.content);
-    return {ok:true, ...read()};
-  }
-  return Object.freeze({read, save});
-}
-
-function validateDirectory(cwd, agentDir) {
-  const stat = fileInfo(cwd);
-  if (!stat?.isDirectory() || !samePath(cwd, fs.realpathSync(cwd)) || samePath(cwd, agentDir)) {
-    throw fail('prompt.invalidWorkspace', 404);
-  }
-}
-
-function checkProjectCandidates(cwd) {
-  // Use Pi's candidate order so an unused lower-priority link does not block a valid file.
-  for (const name of projectNames) {
-    const file = path.join(cwd, name);
-    const stat = fileInfo(file);
-    if (stat?.isSymbolicLink()) throw fail('prompt.notEditable');
-    if (!stat?.isFile()) continue;
-    try { fs.accessSync(file, fs.constants.R_OK); return; }
-    catch (error) { if (!['EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error; }
-  }
-}
-
-export function createPromptSettings({context, agentDir}) {
-  function snapshot(cwd) {
-    validateDirectory(cwd, agentDir);
-    checkProjectCandidates(cwd);
-    const loaded = context(cwd);
-    const selected = loaded.find(entry => samePath(path.dirname(entry.path), cwd));
-    const editPath = selected?.path ?? path.join(cwd, 'AGENTS.md');
-    if (!projectNames.includes(path.basename(editPath))) throw fail('prompt.notEditable');
-    validateDirectory(cwd, agentDir);
-    const file = editableFile(editPath);
-    const sources = loaded.map(entry => {
-      const dir = path.dirname(entry.path);
-      return {path:entry.path, scope:samePath(dir, cwd) ? 'project' : samePath(dir, agentDir) ? 'agent' : 'parent'};
-    });
-    return {...file, sources};
+    for (const type of ['system', 'append']) {
+      const globalPath = native.global?.[type];
+      const projectPath = native.effective?.[type];
+      const projectSource = projectPath && projectPath !== globalPath ? projectPath : null;
+      add('project', projectSource, type, 'project', true);
+      const projectEnabled = projectSource && groups.project.sources.at(-1).enabled;
+      add('system', globalPath, type, 'agent', !projectEnabled);
+    }
+    for (const entry of native.context) {
+      const directory = path.dirname(entry.path);
+      const scope = samePath(directory, agentDir) ? 'agent' : samePath(directory, cwd) ? 'project' : 'parent';
+      add(scope === 'agent' ? 'system' : 'project', entry.path, 'context', scope,
+        scope !== 'parent' || native.readParentAgents, entry.content);
+    }
+    return groups;
   }
 
-  function read(cwd) {
-    const {mode, ...result} = snapshot(cwd);
-    return result;
+  function composition(groups, rolePrompt = '') {
+    const {system, project} = groups;
+    const native = type => [...project.sources, ...system.sources].filter(source => source.type === type && source.enabled);
+    const bases = native('system');
+    const contextFiles = [...system.sources, ...project.sources].filter(source => source.type === 'context' && source.enabled)
+      .map(({path:sourcePath, content}) => ({path:sourcePath, content}));
+    const additions = [
+      ...['system', 'project'].flatMap(scope => {
+        const layer = groups[scope];
+        return [{scope, type:'own', content:layer.enabled ? layer.content : ''},
+          {scope, type:'addition', content:layer.append}];
+      }),
+      {scope:'role', type:'addition', content:rolePrompt},
+    ].filter(section => section.content.trim());
+    const appendSections = [...bases.slice(1), ...native('append'), ...additions].filter(section => section.content.trim());
+    return {customPrompt:bases[0]?.content, appendSystemPrompt:contentParts(appendSections.map(section => section.content)),
+      addedPrompt:contentParts(additions.map(section => section.content)), contextFiles,
+      preview:{base:bases[0] ?? null, append:appendSections, contextFiles}};
   }
 
-  function save(cwd, input) {
-    promptInput(input);
-    const before = snapshot(cwd);
-    if (before.revision !== input.revision) throw fail('prompt.conflict', 409);
-    writePromptFile(() => snapshot(cwd), before, input.content);
-    return {ok:true, ...read(cwd)};
+  function snapshot(cwd, scope, data, override = undefined, rolePrompt = '') {
+    const groups = layers(cwd, data, override);
+    const {sources, selections, ...values} = groups[scope];
+    const revision = createHash('sha256').update(JSON.stringify([values, selections])).digest('hex');
+    return {...values, sources, revision, exists:!!(values.content || values.append || Object.keys(selections).length || !values.enabled),
+      editPath:file, ...(override ? {preview:composition(groups, rolePrompt).preview} : {})};
   }
 
-  return Object.freeze({read, save});
+  function editor(scope) {
+    return {
+      read:cwd => snapshot(cwd, scope, saved()),
+      save(cwd, input, rolePrompt = '') {
+        const data = saved();
+        const before = snapshot(cwd, scope, data);
+        const action = input?.action;
+        const fields = action === 'reset' ? ['action', 'revision'] : ['action', 'revision', 'content', 'append', 'enabled', 'selections'];
+        if (!['save', 'reset', 'preview'].includes(action) || typeof input.revision !== 'string' ||
+            Object.keys(input).some(key => !fields.includes(key))) throw fail('prompt.invalidPayload');
+        if (input.revision !== before.revision) throw fail('prompt.conflict', 409);
+
+        const id = workspaceId(cwd);
+        const current = {...defaults(), ...(scope === 'system' ? data.system : data.projects?.[id])};
+        const next = action === 'reset' ? defaults() : {...current};
+        if (action !== 'reset') {
+          const {content, append = current.append, enabled = current.enabled, selections = []} = input;
+          if (typeof content !== 'string' || typeof append !== 'string' || typeof enabled !== 'boolean' || !Array.isArray(selections)) {
+            throw fail('prompt.invalidPayload');
+          }
+          if (Math.max(content.length, append.length) > PiPromptRules.maxLength) {
+            throw fail('prompt.tooLong', 400, {max:PiPromptRules.maxLength});
+          }
+          const paths = new Set(before.sources.map(source => source.path));
+          const choices = new Map(Object.entries(current.selections));
+          for (const selection of selections) {
+            if (!paths.has(selection?.path) || (selection.enabled !== null && typeof selection.enabled !== 'boolean')) {
+              throw fail('prompt.invalidPayload');
+            }
+            if (selection.enabled === null) choices.delete(selection.path);
+            else choices.set(selection.path, selection.enabled);
+          }
+          Object.assign(next, {content, append, enabled, selections:Object.fromEntries(choices)});
+        }
+        if (action === 'preview') return {ok:true, ...snapshot(cwd, scope, data, {[scope]:next}, rolePrompt)};
+        if (scope === 'system') data.system = next;
+        else (data.projects ??= {})[id] = next;
+        writeJsonFileAtomic(file, data, {indent:2});
+        return {ok:true, ...snapshot(cwd, scope, data)};
+      },
+    };
+  }
+
+  return {system:editor('system'), project:editor('project'),
+    resolve:(cwd, rolePrompt = '') => composition(layers(cwd, saved()), rolePrompt)};
 }

@@ -90,6 +90,7 @@ function aiStatus(event) {
   return null;
 }
 
+/** @param {string|HTMLImageElement} source */
 function viewImage(source) {
   const viewer = element('div', 'chat-image-viewer');
   viewer.setAttribute('role', 'dialog');
@@ -97,8 +98,12 @@ function viewImage(source) {
   viewer.setAttribute('aria-label', t('ui.imageAlt'));
   viewer.tabIndex = -1;
   const image = document.createElement('img');
-  image.src = source;
-  image.alt = t('ui.imageAlt');
+  const candidates = typeof source === 'string' ? [] :
+    [...source.closest('.msg')?.querySelectorAll('img.output-image, .atts .att img') ?? []]
+      .filter(item => item instanceof HTMLImageElement);
+  /** @type {Array<string|HTMLImageElement>} */
+  const items = candidates.length ? candidates : [source];
+  let index = Math.max(0, items.indexOf(source));
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'ghost';
@@ -107,6 +112,46 @@ function viewImage(source) {
   let lifecycle = null;
   close.onclick = () => lifecycle.close();
   viewer.append(image, close);
+  function navButton(key, icon, direction) {
+    const button = element('button', 'image-viewer-nav');
+    button.type = 'button';
+    button.ariaLabel = t(key);
+    button.innerHTML = icon;
+    button.onclick = () => show(index + direction);
+    return button;
+  }
+  const previous = navButton('ui.previousImage', ICON.chevronLeft, -1);
+  const next = navButton('ui.nextImage', ICON.chevronRight, 1);
+  function show(position) {
+    if (position < 0 || position >= items.length) return;
+    index = position;
+    const item = items[index];
+    image.src = typeof item === 'string' ? item : item.currentSrc || item.src;
+    image.alt = typeof item === 'string' ? t('ui.imageAlt') : item.alt || t('ui.imageAlt');
+    previous.disabled = index === 0;
+    next.disabled = index === items.length - 1;
+  }
+  if (items.length > 1) {
+    previous.classList.add('image-viewer-prev');
+    viewer.append(previous, next);
+    viewer.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      show(index + (event.key === 'ArrowLeft' ? -1 : 1));
+    });
+    let touch;
+    image.addEventListener('touchstart', event => { touch = event.touches.length === 1 ? event.touches[0] : null; }, {passive:true});
+    image.addEventListener('touchend', event => {
+      if (!touch || event.touches.length) return;
+      const end = event.changedTouches[0];
+      const horizontal = end.clientX - touch.clientX;
+      if (Math.abs(horizontal) >= 45 && Math.abs(horizontal) > Math.abs(end.clientY - touch.clientY)) {
+        show(index + (horizontal < 0 ? 1 : -1));
+      }
+      touch = null;
+    }, {passive:true});
+  }
+  show(index);
   lifecycle = showOverlay(viewer, { focus: close, onEscape: () => lifecycle.close(), dismissOnBackdrop: true });
 }
 
@@ -137,8 +182,9 @@ function initialize() {
   document.addEventListener('click', event => {
     const image = event.target instanceof Element && event.target.closest('img.output-image');
     if (!(image instanceof HTMLImageElement)) return;
+    if (image.complete && !image.naturalWidth && image.closest('a[download]')) return;
     event.preventDefault();
-    viewImage(image.currentSrc || image.src);
+    viewImage(image);
   });
   installSelectListeners();
 }

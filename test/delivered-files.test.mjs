@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { outputFileChunks } from '../core/output-files.mjs';
 import { createSessionRegistry } from '../features/chat/session-registry.mjs';
 
-test('downloads declared files without starting an agent, retaining workspace, session and size checks', async t => {
+test('downloads declared files without starting an agent, retaining workspace and session checks', async t => {
   const root = await mkdtemp(join(tmpdir(), 'piweb-delivery-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cwd = join(root, 'workspace');
@@ -50,5 +50,9 @@ test('downloads declared files without starting an agent, retaining workspace, s
   }
   await assert.rejects(download(targets[0], 'other-session'), { statusCode: 404 });
   await assert.rejects(download('./large.bin'), { statusCode: 403 });
-  await assert.rejects(download('large.bin'), /50 MiB/);
+  const oversized = await download('large.bin');
+  try {
+    assert.equal(oversized.size, 50 * 1024 * 1024 + 1);
+    assert.equal((await outputFileChunks(oversized).next()).value.length, 64 * 1024);
+  } finally { await oversized.handle.close(); }
 });

@@ -46,7 +46,7 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
     return defaultSessionPromise;
   }
 
-  async function resolve({method, panel, requested, cwd}, selectionChange) {
+  async function resolve({method, panel, requested, cwd, blank}, selectionChange) {
     if (!panel && !selection.current && !requested && (cwd === undefined || cwd === getCurrentCwd())) {
       await ensureDefaultSession();
       if (!selection.current) return null;
@@ -70,7 +70,8 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
       }
       const selected = !panel && selection.current;
       const record = selected && (cwd === undefined || selected.session.sessionManager.getCwd() === cwd)
-        ? selected : await directory.latest(cwd ?? getCurrentCwd());
+        ? selected : blank && panel ? await directory.create(cwd ?? getCurrentCwd(), null, {blank:true})
+          : await directory.latest(cwd ?? getCurrentCwd());
       if (!record || !directory.allows(record.session.sessionManager.getCwd())) return null;
       if (await pool.ready(record, method) && isCurrent(record)) return record;
     }
@@ -79,7 +80,7 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
 
   async function runRequest(context, handler) {
     const {panel, switchView} = context;
-    if (!switchView) return runBoundRequest(context, handler);
+    if (!switchView && !(context.blank && panel && !panelBinding(panel))) return runBoundRequest(context, handler);
     const pending = panelMutations.get(panel);
     const change = Promise.resolve(pending).catch(() => {}).then(() => runBoundRequest(context, handler, change));
     panelMutations.set(panel, change);
@@ -87,13 +88,13 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
     finally { if (panelMutations.get(panel) === change) panelMutations.delete(panel); }
   }
 
-  async function runBoundRequest({method, panel, requested, cwd}, handler, selectionChange = null) {
+  async function runBoundRequest({method, panel, requested, cwd, blank = false}, handler, selectionChange = null) {
     if (pool.stopping) return false;
     const original = panel && panelBinding(panel);
     if (method === 'POST' && original && requested && original.sessionId !== requested) return false;
     let record;
     do {
-      record = await resolve({method, panel, requested, cwd}, selectionChange);
+      record = await resolve({method, panel, requested, cwd, blank}, selectionChange);
       if (!record || pool.stopping) return false;
     } while (!pool.canUse(record, method));
     // A stale tab must not mutate a background session after switching away.
@@ -114,11 +115,12 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
 
   function bindRequestPanel() {
     const context = sessionContext.getStore();
-    if (!context) return;
+    if (!context) return false;
     const firstBinding = context.panel && !panelBinding(context.panel);
     bindPanel(context.panel, context.slot, {onlyIfAbsent:true});
     if (firstBinding) context.binding = panelBinding(context.panel);
     if (firstBinding && isSessionDraft(context.slot.session.sessionManager)) directory.save(context.slot);
+    return !!firstBinding;
   }
 
   async function readPanelSelection(panel) {

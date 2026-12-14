@@ -1,4 +1,5 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
+import { formatUserError } from '../../shared/error-format.js';
 import { t } from '../../shared/i18n.js';
 import { createComposerDrafts, steeringText } from './composer-drafts.js';
 import { createComposerDelivery } from './composer-delivery.js';
@@ -28,7 +29,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   });
   let activeDraft = null, pendingDraftFocus = null;
   const matchesDraft = target => !!activeDraft && !!target &&
-    target.sessionId === activeDraft.sessionId && target.workspaceId === activeDraft.workspaceId;
+    target.sessionId === activeDraft.sessionId && target.workspaceId === activeDraft.workspaceId &&
+    !!target.editing === !!activeDraft.editing;
   const currentDraft = () => drafts.read(activeDraft);
   const updateText = () => {
     const detached = drafts.updateText(activeDraft, input.value);
@@ -101,12 +103,14 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   function switchComposerSession(sessionId, workspaceId) {
     const target = {sessionId, workspaceId};
-    if (matchesDraft(target)) return false;
+    if (activeDraft?.sessionId === sessionId && activeDraft.workspaceId === workspaceId) return false;
+    cancelEdit();
     cancelVoice();
     closeMentions();
     emoji.close();
     drafts.flush();
     activeDraft = target;
+    setQueue();
     renderDraft();
     if (drafts.warnIncomplete(target)) setStatus('warning', t('draft.incomplete'));
     if (matchesDraft(pendingDraftFocus)) {
@@ -128,6 +132,11 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   const composer = $(".composer");
   const steerBtn = $("#steer");
+  const stopBtn = $("#stopReply");
+  const queueDisplay = $("#queueDisplay");
+  const queueStatus = $("#queueStatus");
+  const resumeQueueBtn = /** @type {HTMLButtonElement} */ ($("#resumeQueue"));
+  let runningSendMode = 'queue', queueState, resumingQueue = false;
   const steerRecovery = $("#steerRecovery");
   const commands = createComposerCommands({
     input,
@@ -196,12 +205,19 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   function updateSteerButton() {
+    const running = session.streaming() && !session.archived();
     const live = !session.preview() && session.canSteer() && !!session.runId();
     const busy = delivery.busy();
     const draft = currentDraft();
-    steerBtn.hidden = !live;
-    steerBtn.disabled = !live || !draft.text.trim() || busy || !!draft.steerId;
-    steerBtn.title = busy ? t('msg.sending') : t('chat.steer');
+    const canSupplement = live && !!draft.text.trim() && !busy && !draft.steerId;
+    steerBtn.hidden = !running;
+    if (stopBtn) stopBtn.hidden = !running;
+    const primary = runningSendMode === 'steer' ? 'chat.steer' : 'chat.queueSend';
+    const secondary = runningSendMode === 'steer' ? 'chat.queueSend' : 'chat.steer';
+    sendBtn.textContent = t(running ? primary : 'chat.send');
+    steerBtn.textContent = t(secondary);
+    steerBtn.disabled = runningSendMode === 'steer' ? busy : !canSupplement;
+    steerBtn.title = busy ? t('msg.sending') : t(secondary);
     steerRecovery.hidden = !canResolveSteer(activeDraft);
   }
 
@@ -229,12 +245,28 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     delivery.track(item);
     commands.close();
     closeMentions();
-    await delivery.send(item);
+    if (await delivery.send(item) && matchesDraft(target)) cancelVoice();
     updateSteerButton();
   }
 
-  async function send() {
-    if (session.streaming() || !canSubmit()) return false;
+  let preparingSend = false;
+  async function send(queued = false) {
+    if ((!queued && session.streaming()) || !canSubmit()) return false;
+    if (preparingSend) return false;
+    const target = activeDraft;
+    if (target.editing && queued) return setStatus('notice', t('chat.queueInvalid'));
+    const before = currentDraft();
+    if (before.attachments.some(item => item.state === 'deferred')) {
+      preparingSend = true;
+      try { await attachments.uploadDeferred(target, before.attachments); }
+      finally { preparingSend = false; }
+      if (!matchesDraft(target) || !canSubmit() || (!queued && session.streaming())) return false;
+      const after = currentDraft();
+      if (after.text !== before.text || after.quote !== before.quote || after.mentions !== before.mentions ||
+          after.attachments.length !== before.attachments.length) {
+        return setStatus('notice', t('att.draftChanged'));
+      }
+    }
     const draft = currentDraft();
     const {text:raw, quote:messageQuote, mentions:pendingMentions, attachments:items} = draft;
     let text = raw.trim();
@@ -247,8 +279,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
     let extension = false;
     if (text.startsWith("/")) {
+      if (queued) return setStatus('notice', t('chat.queueInvalid'));
       const route = commands.route(text);
-      if (route !== 'send' && (messageQuote || items.length || pendingMentions.length)) {
+      if (route !== 'send' && (target.editing || messageQuote || items.length || pendingMentions.length)) {
         return setStatus('notice', t('cmd.noAttachments'));
       }
       extension = route === "server";
@@ -262,7 +295,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       }
     }
     const quoteImages = messageQuote?.images || [];
-    if (!extension && !session.model()) { setStatus('error', t('error.noModel')); return; }
+    if (!extension && !queued && !session.model()) { setStatus('error', t('error.noModel')); return; }
     if (pendingMentions.length) {
       const prefix = pendingMentions.map(item => item.markdown).join(' ');
       text = text ? `${prefix} ${text}` : prefix;
@@ -272,14 +305,16 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     if (files.length) text = [text, ...files].filter(Boolean).join('\n');
     const images = [...quoteImages, ...items.filter(item => item.kind === 'image')]
       .map(({data, mimeType}) => ({data, mimeType}));
-    const target = activeDraft;
     const preview = session.preview();
     const item = {id:randomId(), text, images, extension,
-      ...(preview ? {branchLeafId:preview.leafId, serverEpoch:preview.serverEpoch} : {}),
-      ...target, timestamp:Date.now(), state:'sending'};
-    delivery.track(item, () => drafts.discard(target));
+      ...(files.length ? {files} : {}),
+      ...(queued ? {queue:true, runId:session.runId() ?? undefined} : {}),
+      ...(target.editing ? {editEntryId:target.entryId, serverEpoch:session.serverEpoch()} :
+        preview ? {branchLeafId:preview.leafId, serverEpoch:preview.serverEpoch} : {}),
+      sessionId:target.sessionId, workspaceId:target.workspaceId, timestamp:Date.now(), state:'sending'};
+    delivery.track(item, () => { if (target.editing) cancelEdit(); else drafts.discard(target); });
     renderDraft();
-    await delivery.send(item);
+    if (await delivery.send(item) && session.id() === target.sessionId && session.workspaceId() === target.workspaceId) cancelVoice();
     updateSteerButton();
     return true;
   }
@@ -298,8 +333,58 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       if (sameReply()) { markStopped(); setStatus('notice', t('chat.stopped')); }
     } catch (error) { if (sameReply()) setStatus('error', error.message); }
   }
-  sendBtn.onclick = () => (session.streaming() ? stopReply() : send());
-  steerBtn.onclick = () => steer();
+  const sendPrimary = () => session.streaming() ? runningSendMode === 'steer' ? steer() : send(true) : send();
+  sendBtn.onclick = () => void sendPrimary();
+  steerBtn.onclick = () => void (runningSendMode === 'steer' ? send(true) : steer());
+  if (stopBtn) stopBtn.onclick = () => void stopReply();
+
+  function setQueue(value = null) {
+    queueState = value;
+    if (!queueDisplay || !resumeQueueBtn) return;
+    queueDisplay.hidden = !value?.count || session.archived();
+    queueStatus.textContent = !value?.count ? '' : t(value.paused ? 'chat.queuePaused' : 'chat.queueCount', {count:value.count});
+    if (value?.error) queueStatus.textContent += ' · ' + formatUserError(value.error);
+    resumeQueueBtn.hidden = !value?.paused;
+    resumeQueueBtn.disabled = resumingQueue;
+  }
+  if (resumeQueueBtn) resumeQueueBtn.onclick = async () => {
+    if (!available() || resumingQueue) return;
+    const target = activeDraft;
+    resumingQueue = true;
+    setQueue(queueState);
+    try {
+      const response = await request('/api/queue/resume', {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({sessionId:target.sessionId}),
+      });
+      const result = await expectApiJson(response, {validate:apiAcknowledged});
+      if (matchesDraft(target)) setQueue(result.queue);
+    } catch (error) {
+      if (matchesDraft(target)) setStatus('error', error.message);
+    } finally {
+      resumingQueue = false;
+      setQueue(queueState);
+    }
+  };
+
+  function cancelEdit() {
+    if (!activeDraft?.editing) return;
+    const {sessionId, workspaceId} = activeDraft;
+    drafts.discard(activeDraft);
+    activeDraft = {sessionId, workspaceId};
+    $('#editingPrompt').hidden = true;
+    renderDraft();
+  }
+  if ($('#cancelPromptEdit')) $('#cancelPromptEdit').onclick = () => { cancelEdit(); input.focus(); };
+
+  function editPrompt({entryId, text, quote, images}) {
+    if (!available() || session.streaming() || !entryId) return;
+    if (activeDraft.editing) cancelEdit();
+    activeDraft = {...activeDraft, editing:true, entryId};
+    drafts.update(activeDraft, {text, quote, attachments:readyImages(images)});
+    $('#editingPrompt').hidden = false;
+    renderDraft();
+    input.focus();
+  }
   function resolveCurrentSteer(discardText) {
     if (session.loading() || session.switching()) return;
     if (resolveUncertainSteer(activeDraft, discardText) && !session.archived()) input.focus();
@@ -310,10 +395,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     if (composingInput(e) || (e.key === "Enter" && enterCreatesNewline())) return;
     if (!session.streaming() && commands.handleKeydown(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
-      if (session.streaming() && !session.canSteer()) return;
       e.preventDefault();
-      if (session.streaming()) void steer();
-      else void send();
+      void sendPrimary();
     }
   });
   input.addEventListener("input", () => {
@@ -450,8 +533,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   function setStreaming(value) {
-    sendBtn.textContent = value ? t('chat.stop') : t('chat.send');
-    sendBtn.classList.toggle('stop', value);
     if (value) { commands.close(); closeMentions(); }
     updateSteerButton();
   }
@@ -467,10 +548,17 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       return true;
     },
     setStreaming, switchSession: switchComposerSession,
+    setQueue,
+    editPrompt,
+    updateRunningSendMode(value) {
+      runningSendMode = value === 'steer' ? 'steer' : 'queue';
+      updateSteerButton();
+    },
     updateInputDeviceSetting: inputKeyboard.update,
     updateImageAutoResize: attachments.updateImageAutoResize,
-    receiveUser(message) {
-      delivery.receiveUser(message);
+    updateUploadMode: attachments.updateUploadMode,
+    receiveUser(message, paint = true) {
+      delivery.receiveUser(message, paint);
       reconcileSteer(message.requestId, 'accepted');
     },
     receiveDelivery(receipt, sessionId) {
@@ -494,6 +582,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     },
     listDrafts:workspaceId => [...delivery.pending(workspaceId), ...drafts.list(workspaceId)],
     clearDrafts() {
+      cancelEdit();
       cancelVoice();
       activeDraft = pendingDraftFocus = null;
       drafts.clear();

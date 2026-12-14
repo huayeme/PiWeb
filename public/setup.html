@@ -43,7 +43,36 @@
           <label for="login-password" data-i18n="site.password"></label>
           <input class="txt" id="login-password" name="password" type="password" autocomplete="current-password" placeholder=" " required>
         </div>
+        <div class="field">
+          <label for="login-duration" data-i18n="site.loginDuration"></label>
+          <select class="sel" id="login-duration">
+            <option value="browser" data-i18n="site.loginBrowser"></option>
+            <option value="7" data-i18n="site.login7Days"></option>
+            <option value="30" data-i18n="site.login30Days"></option>
+            <option value="90" data-i18n="site.login90Days" selected></option>
+            <option value="365" data-i18n="site.login365Days"></option>
+          </select>
+        </div>
         <button class="ui-button ui-primary" type="submit" data-i18n="site.login"></button>
+        <button id="site-forgot" class="ui-button" type="button" data-i18n="site.forgot"></button>
+      </form>
+      <form id="site-recover" class="panel" method="post" hidden>
+        <div class="field">
+          <label for="recovery-code" data-i18n="site.recoveryCode"></label>
+          <input class="txt" id="recovery-code" autocomplete="one-time-code" spellcheck="false" required>
+        </div>
+        <div class="field" data-password-field>
+          <label for="recovery-password" data-i18n="site.newPassword"></label>
+          <input class="txt" id="recovery-password" type="password" autocomplete="new-password" placeholder=" " required>
+        </div>
+        <div class="field" data-password-field>
+          <label for="recovery-confirm" data-i18n="site.confirmPassword"></label>
+          <input class="txt" id="recovery-confirm" type="password" autocomplete="new-password" placeholder=" " required>
+        </div>
+        <div class="onboard-step-actions">
+          <button id="site-recovery-cancel" class="ui-button" type="button" data-i18n="site.backToLogin"></button>
+          <button class="ui-button ui-primary" type="submit" data-i18n="site.resetPassword"></button>
+        </div>
       </form>
       <form id="site-model" class="panel" method="post" hidden>
         <div class="field">

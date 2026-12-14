@@ -122,9 +122,33 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
   const recentMenu = ui.element('div', 'session-menu');
   recentMenu.setAttribute('popover', 'auto');
   anchorMenu(recentTrigger, recentMenu);
+  const importFile = ui.element('input');
+  importFile.type = 'file';
+  importFile.accept = '.jsonl,application/x-ndjson';
+  importFile.hidden = true;
+  let importWorkspace = null;
+  function chooseImport() {
+    if (!workspace) return;
+    importWorkspace = workspace.id;
+    importFile.click();
+  }
+  importFile.onchange = async () => {
+    const file = importFile.files[0], workspaceId = importWorkspace;
+    importFile.value = '';
+    if (!file || !workspaceId) return;
+    try {
+      const response = await request('/api/session-import?' + new URLSearchParams({workspace:workspaceId}), {
+        method:'POST', headers:{'content-type':'application/x-ndjson'}, body:file,
+      });
+      await expectApiJson(response, {validate:apiAcknowledged});
+      await refreshSessions();
+      status('notice', t('session.imported'));
+    } catch (error) { status('error', error.message); }
+  };
   for (const [id, label, icon, action] of [
     ['historyManage', t('sidebar.historyManage'), ui.icons.history, openHistory],
     ['batchArchive', t('sidebar.batchArchive'), ui.icons.archive, batchArchive],
+    ['sessionImport', t('session.import'), ui.icons.file, chooseImport],
   ]) {
     const button = ui.components.button('', {onClick:() => {
       recentMenu.hidePopover();
@@ -137,7 +161,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
     button.append(ui.element('span', '', label));
     recentMenu.append(button);
   }
-  recentHeader.append(ui.element('h2', 'sidebar-section-title', t('sidebar.recent')), recentTrigger, recentMenu);
+  recentHeader.append(ui.element('h2', 'sidebar-section-title', t('sidebar.recent')), recentTrigger, recentMenu, importFile);
 
   const head = ui.element('div', 'workspace-identity');
   const name = ui.element('span', 'name');

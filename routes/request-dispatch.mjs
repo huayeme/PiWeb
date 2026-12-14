@@ -12,7 +12,7 @@ const secureCookies = value => (Array.isArray(value) ? value : [value])
 export function createRequestDispatcher({
   independentRequest, globalRequest, updateRequest, beginWork, site, serveStatic, cookies, serverLog, health, json,
   paths, runtimeRegistry, startedAt, sessionApi, sessionService, providerAuth, assertResourcesAvailable = (_cwd) => {},
-  applyPendingSettings = () => {},
+  applyPendingSettings = _turnBoundary => {}, recordWorkspaceVisit = _cwd => {}, runtimeStatus = undefined,
 }) {
   const routeGroups = [
     ['independentRoutes', (req, res, url) => independentRequest(req, res, url, site)],
@@ -87,6 +87,7 @@ export function createRequestDispatcher({
           const uploads = await inspectUploads(paths.uploadsDir);
           const subsystems = runtimeRegistry.snapshot();
           return json(res, {
+            ...await runtimeStatus?.read(),
             uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
             memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal },
             ...subsystems,
@@ -114,22 +115,25 @@ export function createRequestDispatcher({
 
         // Reading an existing result must not start a Pi session or bind a browser tab.
         if (route === '/api/file' || route === '/api/session-export') return await chatHandler(req, res, url);
-        applyPendingSettings();
-        if (['/api/models', '/api/prompt', '/api/model', '/api/retry'].includes(route) ||
-            (req.method === 'POST' && route === '/api/session-settings')) await providerAuth.syncModels();
         const panel = panelOf(req);
         const requested = req.headers['x-session-id'];
+        const turnBoundary = (route === '/api/prompt' || route === '/api/retry') &&
+          (sessionService.turnBoundary?.(panel, requested) ?? false);
+        applyPendingSettings(turnBoundary);
+        if (['/api/models', '/api/prompt', '/api/model', '/api/retry'].includes(route) ||
+            (req.method === 'POST' && route === '/api/session-settings')) await providerAuth.syncModels();
         const cwd = sessionService.workspaceFor({panel, workspaceId:url.searchParams.get('workspace')});
         assertResourcesAvailable(cwd);
         const sessionStarted = performance.now();
         const handled = await sessionService.runRequest({
-          method:req.method, panel, requested, cwd, switchView:req.method === 'POST' && switchRoutes.has(route),
+          method:req.method, panel, requested, cwd, blank:req.headers['x-chat-entry'] === 'blank',
+          switchView:req.method === 'POST' && switchRoutes.has(route),
         }, async () => {
           sessionMs = performance.now() - sessionStarted;
           if (req.method === 'POST' && sessionApi.archivedWritePaths.has(url.pathname) && await sessionService.requestArchived()) {
             return json(res, { error: t('error.archivedReadOnlyUnarchive') }, 403);
           }
-          sessionService.bindRequestPanel();
+          if (sessionService.bindRequestPanel()) recordWorkspaceVisit(cwd);
           return chatHandler(req, res, url);
       });
       if (!handled) return json(res, { error: t('error.sessionExpired') }, 409);

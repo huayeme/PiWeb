@@ -16,6 +16,7 @@ export function createMessageSteps({
   const { resultParts } = PiMessageContent;
   const { icons: ICON, escape: esc } = PiUI;
   const showThinking = () => document.documentElement.dataset.showThinking !== 'false';
+  const expandThinking = () => document.documentElement.dataset.expandThinking === 'true';
   const expandTools = () => document.documentElement.dataset.toolPanelDefault === 'expanded';
   const toggledSteps = new WeakSet();
   const forcedGroups = new WeakSet();
@@ -57,7 +58,9 @@ export function createMessageSteps({
     } else {
       const wasGroup = group.dataset.mode === 'group';
       group.dataset.mode = 'group';
-      if (!wasGroup && !toggledSteps.has(group) && !forcedGroups.has(group)) group.open = expandTools();
+      if (!wasGroup && !toggledSteps.has(group) && !forcedGroups.has(group)) {
+        group.open = expandTools() || (expandThinking() && visible.some(item => item.classList.contains('thinking')));
+      }
     }
     group.dataset.running = running ? 'true' : 'false';
     const statusEl = group.querySelector(':scope > .step-group-summary .step-group-status');
@@ -98,7 +101,10 @@ export function createMessageSteps({
     const expanded = expandTools();
     for (const group of stream.querySelectorAll('details.step-group')) {
       syncStepGroup(group);
-      if (group.dataset.mode === 'group' && !toggledSteps.has(group) && !forcedGroups.has(group)) group.open = expanded;
+      if (group.dataset.mode === 'group' && !toggledSteps.has(group) && !forcedGroups.has(group)) {
+        group.open = expanded || (showThinking() && expandThinking() && !!group.querySelector('details.thinking'));
+      }
+      for (const item of group.querySelectorAll('details.thinking')) if (!toggledSteps.has(item)) item.open = expandThinking();
       for (const item of group.querySelectorAll(':scope > .step-group-items > details.tool-call')) {
         if (!toggledSteps.has(item) && item.dataset.toolName !== 'image') item.open = expanded;
       }
@@ -107,7 +113,7 @@ export function createMessageSteps({
 
   new MutationObserver(() => syncAllStepGroups()).observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-show-thinking', 'data-tool-panel-default'],
+    attributeFilter: ['data-show-thinking', 'data-tool-panel-default', 'data-expand-thinking'],
   });
 
   function addToolCall(call) {
@@ -146,8 +152,10 @@ export function createMessageSteps({
       const group = ensureStepGroup(b);
       b.think = document.createElement('details');
       b.think.className = 'thinking';
+      b.think.open = expandThinking();
       b.think.dataset.stepStatus = isStreaming() ? 'running' : 'done';
       b.think.innerHTML = `<summary><span class="step-item-chevron" aria-hidden="true">${ICON.chevronRight}</span><span class="badge badge-think">${esc(t('chat.thinking'))}</span></summary><div class="think-body"></div>`;
+      b.think.querySelector('summary').addEventListener('click', () => toggledSteps.add(b.think));
       group.querySelector(':scope > .step-group-items').appendChild(b.think);
       syncStepGroup(group);
       b.el.hidden = false;

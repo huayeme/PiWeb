@@ -207,6 +207,18 @@ export function createRuntimePool({
     return null;
   }
 
+  function maintainHistory(id, cwd, {remove, blocked}, operation) {
+    return withSession(id, cwd, async record => {
+      if (blocked() || (record && (record.requests || tasks.busy(record)))) return false;
+      if (remove && record) {
+        detach(record, false);
+        try { await retireSession(record.session, 'quit'); }
+        finally { record.phase = 'closed'; }
+      }
+      return operation();
+    });
+  }
+
   function canUse(record, method) {
     if (stopping || !isCurrent(record) || transitionFor(record.session.sessionId)) return false;
     const cwd = record.session.sessionManager.getCwd();
@@ -285,7 +297,7 @@ export function createRuntimePool({
     find:id => liveSessions.get(id), isCurrent, assertCurrent,
     status, runningSessions, outputDrafts, hasActiveRequests, hasBusySessions, hasBusyProvider, quiesceResources, canUse, ready, beginRequest, finishRequest,
     reserve, isPreparing:id => preparations.has(id), preparingSessionIds:() => [...preparations.keys()],
-    open, withSession, invalidate, reloadSession:record => staleSessions.add(record),
+    open, withSession, maintainHistory, invalidate, reloadSession:record => staleSessions.add(record),
     hasPendingSettings:record => staleSessions.has(record), stopIdleResources,
     ...lifecycle, shutdown,
   };

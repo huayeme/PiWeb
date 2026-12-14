@@ -12,9 +12,16 @@ import { createLogger, setTraceEnabled } from './core/logger.mjs';
 import { createModuleHealth } from './core/module-health.mjs';
 import { createPiAdapter } from './core/pi-adapter.mjs';
 import { createPiResources } from './features/workspace/pi-resources.mjs';
-import { createPromptSettings, createSystemPromptSettings } from './features/settings/prompt-settings.mjs';
+import { createPromptSettings } from './features/settings/prompt-settings.mjs';
 import { createMemoryLimit, readActiveMemoryLimit } from './features/settings/memory-limit.mjs';
 import { createAgentSessionService } from './core/agent-session-service.mjs';
+import { createSessionUnread } from './features/chat/session-unread.mjs';
+import { createSessionImport } from './features/chat/session-import.mjs';
+import { createMaintenanceSettings } from './features/settings/maintenance-settings.mjs';
+import { createVoiceSettings } from './features/voice/voice-settings.mjs';
+import { createRuntimeStatus } from './core/runtime-status.mjs';
+import { createBackups } from './features/settings/backups.mjs';
+import { effectiveRolePrompt, readSessionPreferences } from './core/session-preferences.mjs';
 import { readJson } from './core/request-json.mjs';
 import { createRuntimeRegistry } from './core/runtime-registry.mjs';
 import { createStaticFileHandler } from './core/static-files.mjs';
@@ -53,12 +60,14 @@ try {
 }
 
 const { host: HOST, port: PORT, paths, cookies } = instanceConfig;
+const backups = createBackups({paths, version:APP_VERSION});
 let releaseInstanceLock = () => {};
 try {
   releaseInstanceLock = acquireInstanceLock(paths.dataDir, {
     host:HOST, port:PORT, appDir:DIR, appVersion:APP_VERSION, rootDir:instanceConfig.rootDir,
   });
   verifyInstanceSchema(paths.dataDir, {appVersion:APP_VERSION});
+  await backups.applyPending();
 } catch (error) {
   console.error(`[PiWeb] Startup failed: ${error.message}`);
   releaseInstanceLock();
@@ -81,6 +90,8 @@ catch (error) { health.record('piKernel', error); }
 const json = sendJson;
 const serverEpoch = crypto.randomUUID();
 const startedAt = Date.now();
+const runtimeStatus = createRuntimeStatus({paths, version:APP_VERSION, startedAt,
+  onError:error => health.recordTransient('runtimeStatus', error)});
 const MAX_LOG_ENTRIES = 100;
 const log = [];
 const pushLog = entry => {
@@ -95,11 +106,13 @@ const sessionArchive = createSessionArchive(paths.sessionArchiveFile, {
 const sessionStars = createSessionArchive(paths.sessionStarsFile, {
   onError: error => health.recordTransient('sessionStars', error),
 });
+const unread = createSessionUnread(path.join(paths.configDir, 'session-unread.json'));
+const maintenance = createMaintenanceSettings(path.join(paths.configDir, 'maintenance.json'));
 const runtimeRegistry = createRuntimeRegistry();
 const serverLog = createLogger('http');
 const isArchivedSession = async id => (await sessionArchive.list()).has(id);
 
-let sessionRegistry, updates;
+let sessionRegistry, updates, supervised = false;
 const send = payload => sessionRegistry.deliver(payload);
 const broadcast = payload => sessionRegistry.broadcast(payload);
 
@@ -108,6 +121,7 @@ const workspaces = createWorkspaceService({
   defaultWorkspace: paths.workspaceDir,
   getPanelCwd: panel => sessionRegistry.application.readPanelContext(panel).cwd,
   onDirectoriesChanged: () => sessionIndex.remapWorkspaces(),
+  onListChanged:() => broadcast({kind:'workspace-list'}),
   beforeRemove(cwd) {
     agentSessions.resources.assertAvailable(cwd);
     if (sessionRegistry.hasBusySessions(cwd) || sessionRegistry.hasActiveRequests(cwd)) {
@@ -143,8 +157,8 @@ const settingsManager = createSettingsManager({
   piFile: paths.settingsFile,
   localFile: paths.localSettingsFile,
   queueFile: path.join(paths.configDir, 'queued-pi-settings.json'),
-  canApply: () => {
-    if (sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests()) return false;
+  canApply: (turnBoundary = false) => {
+    if (!turnBoundary && (sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests())) return false;
     try { agentSessions.resources.assertAvailable(undefined); }
     catch (error) { if (error.status === 409) return false; throw error; }
     return true;
@@ -160,14 +174,18 @@ const settingsManager = createSettingsManager({
   pi,
 });
 
+const prompts = createPromptSettings({
+  file:path.join(paths.configDir, 'prompts.json'), agentDir:paths.agentDir,
+  workspaceId:workspaces.workspaceIdFor, nativeSources:cwd => agentSessions.nativePromptSources(cwd),
+});
 const agentSessions = createAgentSessionService({
   pi, health, workspaces, paths, settings:settingsManager, createPiResources,
   getRegistry:() => sessionRegistry,
-  getModelRuntime:() => providerAuth.sessionRuntime(),
+  getModelRuntime:() => providerAuth.sessionRuntime(), resolvePrompts:prompts.resolve,
 });
 
-function applyPendingSettings() {
-  try { settingsManager.applyPending(); }
+function applyPendingSettings(turnBoundary = false) {
+  try { settingsManager.applyPending(turnBoundary); }
   catch (error) { health.recordTransient('settings', error); }
 }
 
@@ -185,6 +203,9 @@ const providerAuth = createProviderAuthService({
 });
 
 sessionRegistry = createSessionRegistry({
+  unread,
+  resolvePrompts:prompts.resolve,
+  applyPendingSettings,
   commandsQuery: { fallbackCwd: workspaces.defaultCwd },
   reloadResources: agentSessions.reloadResources,
   serverEpoch,
@@ -222,6 +243,9 @@ sessionRegistry = createSessionRegistry({
 });
 
 const sessionService = createSessionService({
+  unread,
+  historyPolicy:() => maintenance.read().history,
+  markSessionFile:sessionIndex.markFile,
   runtime:sessionRegistry.application,
   sessionIndex,
   sessionArchive,
@@ -248,6 +272,7 @@ const independentRequest = await createIndependentRequestHandler({
   configDirectory: paths.configDir,
   onAppearanceChanged: () => broadcast({kind:'appearance'}),
   voiceCacheDir: paths.voiceCacheDir,
+  voiceSettings:createVoiceSettings({file:path.join(paths.configDir, 'voice-settings.json'), getModelRuntime:providerAuth.runtime}),
   memoryLimit:createMemoryLimit(instanceConfig.rootDir,
     readActiveMemoryLimit('piweb-' + rootServiceId(instanceConfig.rootDir) + '.service')),
   readJson,
@@ -258,6 +283,7 @@ const independentRequest = await createIndependentRequestHandler({
 try {
   const active = readActiveRelease(instanceConfig.rootDir);
   const mode = active && sameFilesystemPath(active.dir, instanceConfig.appDir) ? active.backend : 'unmanaged';
+  supervised = mode === 'managed' || mode === 'systemd';
   updates = await createUpdates({
     version: APP_VERSION,
     mode,
@@ -275,11 +301,36 @@ try {
 const updateRequest = createUpdateRequestHandler({ updates, json, readJson, log: serverLog });
 
 const globalRequest = createGlobalRequestHandler({
+  maintenance,
+  backups,
+  restartAfterRestore(res) {
+    if (!supervised) return false;
+    res.once('finish', () => {
+      const restart = () => {
+        const voice = independentRequest.voiceRuntimeInfo();
+        if (sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests() || voice?.busy || voice?.preparing) {
+          setTimeout(restart, 500).unref();
+        } else void activeShutdown?.(75, 'restore');
+      };
+      restart();
+    });
+    return true;
+  },
+  importSession:createSessionImport({directory:paths.sessionsDir, markFile:sessionIndex.markFile}),
+  currentRolePrompt(req, cwd) {
+    const panel = req.headers['x-chat-panel'];
+    const requested = req.headers['x-session-id'];
+    if (!panel || !requested) return '';
+    const bound = sessionRegistry.application.readPanelContext(panel);
+    if (bound.cwd !== cwd || bound.sessionId !== requested) return '';
+    const history = sessionRegistry.application.readSearchHistory(bound.sessionId, cwd);
+    return history ? effectiveRolePrompt(readSessionPreferences({getEntries:() => history.entries})) : '';
+  },
   json,
   readJson,
   piResources:agentSessions.resources,
-  projectPrompts:createPromptSettings({context:agentSessions.projectContext, agentDir:paths.agentDir}),
-  systemPrompts:createSystemPromptSettings(paths.agentDir),
+  projectPrompts:prompts.project,
+  systemPrompts:prompts.system,
   projectPreferences:agentSessions.projectPreferences,
   workspaces,
   providerAuth,
@@ -330,6 +381,7 @@ async function bootstrap() {
     independentRequest, globalRequest, updateRequest, beginWork: updates?.beginWork, site, serveStatic, cookies, serverLog, health, json,
     paths, runtimeRegistry, startedAt, sessionApi, sessionService, providerAuth,
     assertResourcesAvailable:agentSessions.resources.assertAvailable, applyPendingSettings,
+    recordWorkspaceVisit:workspaces.recordVisit, runtimeStatus,
   });
 
   const server = http.createServer((req, res) => {
@@ -349,12 +401,13 @@ async function bootstrap() {
     console.error('[PiWeb] listen failed:', error.message);
   });
 
-  let idleSweep, uploadSweep, resourceSweep;
+  let idleSweep, uploadSweep, resourceSweep, historySweep, firstUpdateCheck, updateSweep, backupSweep;
   runtimeRegistry.register('sessions', { metrics: () => sessionRegistry.metrics(), shutdown: () => sessionRegistry.shutdown() });
   runtimeRegistry.register('sessionIndex', { shutdown: () => sessionIndex.close() });
   runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
 
   server.listen(PORT, HOST, () => {
+    runtimeStatus.event('start');
     const address = server.address();
     if (address && typeof address !== 'string') listeningPort = address.port;
     idleSweep = setInterval(async () => {
@@ -362,10 +415,20 @@ async function bootstrap() {
       catch (error) { health.recordTransient('sessionRegistry', error); }
     }, 30_000);
     idleSweep.unref();
-    const cleanUploads = () => sweepUploads(paths.uploadsDir).catch(error => health.recordTransient('uploadsCleanup', error));
+    const cleanUploads = async () => {
+      try {
+        const {days, maxGb} = maintenance.read().uploads;
+        await sweepUploads(paths.uploadsDir, {maxAgeMs:days * 86_400_000, maxBytes:maxGb * 1_000_000_000,
+          protects:sessionRegistry.protectsUpload});
+      } catch (error) { health.recordTransient('uploadsCleanup', error); }
+    };
     void cleanUploads();
     uploadSweep = setInterval(cleanUploads, 60 * 60_000);
     uploadSweep.unref();
+    const cleanHistory = () => sessionService.sweepHistory().catch(error => health.recordTransient('sessionCleanup', error));
+    void cleanHistory();
+    historySweep = setInterval(cleanHistory, 60 * 60_000);
+    historySweep.unref();
     const sweepResources = () => {
       applyPendingSettings();
       sessionRegistry.stopIdleResources();
@@ -373,11 +436,24 @@ async function bootstrap() {
     sweepResources();
     resourceSweep = setInterval(sweepResources, 500);
     resourceSweep.unref();
+    if (updates) {
+      const checkRelease = async () => {
+        try {
+          const {latest, newer} = await updates.check();
+          broadcast({kind:'update-available', latest:newer ? latest : null});
+        } catch (error) { health.recordTransient('updates', error); }
+      };
+      firstUpdateCheck = setTimeout(checkRelease, 60_000).unref();
+      updateSweep = setInterval(checkRelease, 6 * 60 * 60_000).unref();
+    }
+    const sweepBackups = () => backups.sweep().catch(error => health.recordTransient('backups', error));
+    void sweepBackups();
+    backupSweep = setInterval(sweepBackups, 60 * 60_000).unref();
     console.log(`[PiWeb] http://${HOST}:${listeningPort} (v${APP_VERSION}, root: ${instanceConfig.rootDir})`);
   });
 
   let shuttingDown = false;
-  const shutdown = async (code = 0) => {
+  const shutdown = async (code = 0, reason = code ? 'error' : 'shutdown') => {
     if (shuttingDown) return;
     shuttingDown = true;
     const forceExit = setTimeout(() => {
@@ -387,7 +463,12 @@ async function bootstrap() {
     forceExit.unref();
     clearInterval(idleSweep);
     clearInterval(uploadSweep);
+    clearInterval(historySweep);
     clearInterval(resourceSweep);
+    clearTimeout(firstUpdateCheck);
+    clearInterval(updateSweep);
+    clearInterval(backupSweep);
+    runtimeStatus.event('stop', reason);
     try { await runtimeRegistry.shutdownAll(); } catch {}
     try { if ('close' in signet && typeof signet.close === 'function') signet.close(); } catch {}
     try { server.closeIdleConnections?.(); } catch {}

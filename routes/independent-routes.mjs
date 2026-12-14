@@ -4,8 +4,8 @@ import { moduleFailure } from '../core/module-health.mjs';
 import { t } from '../core/i18n.mjs';
 
 
-/** @param {{configDirectory: string, voiceCacheDir: string, memoryLimit?: ReturnType<typeof import('../features/settings/memory-limit.mjs').createMemoryLimit>, onAppearanceChanged?: () => void, json: Function, readJson: Function, health: any}} options */
-export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, memoryLimit, onAppearanceChanged = () => {}, json, readJson, health }) {
+/** @param {{configDirectory: string, voiceCacheDir: string, voiceSettings?: ReturnType<typeof import('../features/voice/voice-settings.mjs').createVoiceSettings>, memoryLimit?: ReturnType<typeof import('../features/settings/memory-limit.mjs').createMemoryLimit>, onAppearanceChanged?: () => void, json: Function, readJson: Function, health: any}} options */
+export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, voiceSettings, memoryLimit, onAppearanceChanged = () => {}, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {
     const namespace = await health.load(module, here(specifier));
@@ -18,7 +18,7 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   const voiceModule = await health.load("voice", here('../features/voice/voice.mjs'));
   let voiceService = voiceModule;
   if (typeof voiceModule?.createVoiceService === 'function') {
-    try { voiceService = voiceModule.createVoiceService({ cacheDir: voiceCacheDir }); }
+    try { voiceService = voiceModule.createVoiceService({ cacheDir:voiceCacheDir, settings:voiceSettings }); }
     catch (error) { health.record("voice", error); voiceService = health.stub("voice"); }
   }
   const voiceStatus = health.pick("voice", voiceService, 'voiceStatus');
@@ -40,6 +40,11 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
   };
 
   async function handle(req, res, url, site) {
+    if (voiceSettings && url.pathname === '/api/settings/voice') {
+      if (req.method === 'GET') return json(res, voiceSettings.view());
+      if (req.method === 'POST') return json(res, await voiceSettings.save(await readJson(req)));
+      return json(res, {error:t('site.methodNotAllowed')}, 405, {allow:'GET, POST'});
+    }
     if (memoryLimit && url.pathname === '/api/settings/memory-limit') {
       if (req.method === 'GET') return json(res, memoryLimit.state());
       if (req.method === 'POST') return json(res, memoryLimit.save(await readJson(req, {limit:512})));
@@ -110,20 +115,22 @@ export async function createIndependentRequestHandler({ configDirectory, voiceCa
     }
     if (req.method === 'POST' && url.pathname === '/api/voice/transcribe') {
       return use("voice", res, async () => {
+        const seconds = voiceSettings?.read().seconds ?? voiceRules.maxSeconds;
+        const limit = voiceRules.wavHeaderBytes + seconds * voiceRules.bytesPerSecond;
         const tooLong = () => {
           req.resume();
-          return json(res, { error: t('voice.tooLong', {minutes:voiceRules.maxSeconds / 60}) }, 413);
+          return json(res, { error: t('voice.tooLong', {minutes:seconds / 60}) }, 413);
         };
-        if (Number(req.headers['content-length']) > voiceRules.maxWavBytes) return tooLong();
+        if (Number(req.headers['content-length']) > limit) return tooLong();
         const chunks = [];
         let size = 0;
         for await (const chunk of req.iterator({destroyOnReturn:false})) {
           size += chunk.length;
-          if (size > voiceRules.maxWavBytes) return tooLong();
+          if (size > limit) return tooLong();
           chunks.push(chunk);
         }
         if (!req.complete || res.destroyed) return;
-        return json(res, startVoiceJob(site.getUser(req)?.id, Buffer.concat(chunks, size)), 202);
+        return json(res, startVoiceJob(site.getUser(req)?.id, Buffer.concat(chunks, size), req.headers['x-voice-revision']), 202);
       });
     }
     return false;

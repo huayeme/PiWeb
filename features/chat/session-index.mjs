@@ -15,6 +15,7 @@ export function createSessionIndex(directory, cacheFile = null, {
   let pending = null, restored, snapshot, watcher, closed = false;
   let fullScan = true, nextScanAt = 0, remap = true, diskDirty = false, saving = null, nextSaveAt = 0;
   const MESSAGE = Buffer.from('"type":"message"'), INFO = Buffer.from('"type":"session_info"'), USER = Buffer.from('"role":"user"');
+  const ASSISTANT = Buffer.from('"role":"assistant"');
 
   const resolveCwd = (cwd, fallback = defaultWorkspace) => {
     const target = typeof cwd === 'string' && cwd ? cwd : fallback;
@@ -30,7 +31,7 @@ export function createSessionIndex(directory, cacheFile = null, {
 
   const tagged = (line, tag, limit = 48) => line.subarray(0, Math.min(limit, line.length)).indexOf(tag) !== -1;
   async function summarize(file, stats) {
-    let header = null, name, firstMessage = '', messageCount = 0, carry = null;
+    let header = null, name, firstMessage, messageCount = 0, carry = null, lastConversationAt = 0;
     const input = createReadStream(file);
     try {
       for await (const chunk of input) {
@@ -52,9 +53,14 @@ export function createSessionIndex(directory, cacheFile = null, {
           }
           if (!tagged(line, MESSAGE)) continue;
           messageCount++;
-          if (!firstMessage && tagged(line, USER, 400)) {
+          if (tagged(line, USER, 400) || tagged(line, ASSISTANT, 400)) {
             try {
-              const content = JSON.parse(line.toString()).message?.content;
+              const entry = JSON.parse(line.toString());
+              if (!['user', 'assistant'].includes(entry.message?.role)) continue;
+              const date = typeof entry.message.timestamp === 'number' ? entry.message.timestamp : Date.parse(entry.timestamp);
+              if (Number.isFinite(date)) lastConversationAt = Math.max(lastConversationAt, date);
+              if (firstMessage !== undefined || entry.message.role !== 'user') continue;
+              const {content} = entry.message;
               firstMessage = (typeof content === 'string' ? content :
                 (Array.isArray(content) ? content.filter(c=>c.type==='text').map(c=>c.text).join(' ') : '')).slice(0,120);
             } catch {}
@@ -65,7 +71,7 @@ export function createSessionIndex(directory, cacheFile = null, {
     } finally { input.destroy(); }
     if (!header) return null;
     return {path:file,id:header.id,cwd:typeof header.cwd==='string'?header.cwd:'',name,
-      firstMessage:firstMessage || '',messageCount,
+      firstMessage:firstMessage ?? '',messageCount,lastConversationAt,
       modified:new Date(stats.mtimeMs)};
   }
 
@@ -73,7 +79,7 @@ export function createSessionIndex(directory, cacheFile = null, {
     if (!cacheFile) return;
     try {
       const saved = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
-      if (saved?.version !== 2 || !saved.files) return;
+      if (saved?.version !== 3 || !saved.files) return;
       for (const [name, entry] of Object.entries(saved.files)) {
         if (!entry?.signature || !entry.info) continue;
         cache.set(name, {signature: entry.signature, info: {...entry.info, modified: new Date(entry.info.modified)}});
@@ -84,7 +90,7 @@ export function createSessionIndex(directory, cacheFile = null, {
   }
   async function save() {
     const files = Object.fromEntries([...cache].filter(([,entry])=>entry.info).map(([name,entry])=>[name,{signature:entry.signature,info:entry.info}]));
-    await writeJsonFileAtomicAsync(cacheFile, {version:2, files});
+    await writeJsonFileAtomicAsync(cacheFile, {version:3, files});
   }
 
   function startWatcher() {

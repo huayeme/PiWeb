@@ -250,13 +250,15 @@ const sessions = createPort(instance => ({
     assertModelAvailable(instance);
     return instance.compact(instructions);
   },
-  inheritPreferences(port) {
+  inheritPreferences(port, {copyModel = false} = {}) {
     const source = instance.sessionManager;
     const target = managers.unwrap(port);
     writeSessionPreferences(target, readSessionPreferences(source));
     const model = instance.model;
-    if (model?.id && model.id !== 'unknown') target.appendModelChange(model.provider, model.id);
-    target.appendCustomEntry(explicitModelEntry, selectedModel(source));
+    const available = model?.id && model.id !== 'unknown';
+    if (available) target.appendModelChange(model.provider, model.id);
+    target.appendCustomEntry(explicitModelEntry, selectedModel(source) ??
+      (copyModel && available ? {provider:model.provider, id:model.id} : null));
     target.appendThinkingLevelChange(instance.thinkingLevel);
     draftThinking.set(target, instance.thinkingLevel);
   },

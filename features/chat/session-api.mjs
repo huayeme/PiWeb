@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { t } from '../../core/i18n.mjs';
-import { outputFileChunks } from '../../core/output-files.mjs';
+import { MAX_IMAGE_PREVIEW_BYTES, outputFileChunks } from '../../core/output-files.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 
 const panelOf = req => req.headers['x-chat-panel'];
@@ -79,7 +79,8 @@ export function createSessionApi({service, readJson, json}) {
 
   async function state(_req, res, url) {
     const {searchParams} = url;
-    const input = Object.fromEntries(['rounds', 'before', 'after', 'from', 'entryId', 'viewLeafId'].map(key => [key, searchParams.get(key)]));
+    const input = Object.fromEntries(['rounds', 'before', 'after', 'from', 'entryId', 'viewLeafId', 'readingTarget', 'readingIndex']
+      .map(key => [key, searchParams.get(key)]));
     return json(res, await service.readState(searchParams.get('sessionId'), input));
   }
 
@@ -134,7 +135,8 @@ export function createSessionApi({service, readJson, json}) {
 
   async function sessionSettings(req, res, url) {
     const id = url.searchParams.get('sessionId');
-    const result = req.method === 'POST' ? await service.saveSessionSettings(id, await readJson(req)) : service.readSessionSettings(id);
+    const result = req.method === 'POST' ? await service.saveSessionSettings(id, await readJson(req)) :
+      service.readSessionSettings(id, url.searchParams.get('preview') === '1');
     return json(res, result);
   }
 
@@ -156,8 +158,10 @@ export function createSessionApi({service, readJson, json}) {
         'content-length':file.size,
         'cache-control':'no-store',
         'x-content-type-options':'nosniff',
-        'content-disposition':`attachment; filename="${file.fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.name)
-          .replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase())}`,
+        'content-disposition':file.printable ? 'inline' :
+          `attachment; filename="${file.fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.name)
+            .replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase())}`,
+        ...(file.printable ? {'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'"} : {}),
       });
       if (file.data) return res.end(file.data);
       try { await pipeline(outputFileChunks(file), res); }
@@ -187,6 +191,7 @@ export function createSessionApi({service, readJson, json}) {
     try {
       if (res.destroyed) return;
       const inline = url.searchParams.get('inline') === '1' && /^image\/(png|jpeg|gif|webp)$/.test(file.mimeType);
+      if (inline && file.size > MAX_IMAGE_PREVIEW_BYTES) return json(res, {error:t('file.tooLarge')}, 413);
       res.writeHead(200, {
         'content-type':file.mimeType,
         'content-length':file.size,
@@ -210,9 +215,20 @@ export function createSessionApi({service, readJson, json}) {
     return json(res, {ok:true});
   }
 
+  async function resumeQueue(req, res) {
+    const {sessionId} = await readJson(req);
+    return json(res, {ok:true, queue:await service.resumeQueue(sessionId)});
+  }
+
+  async function markRead(req, res, url) {
+    const {sessionId, marker} = await readJson(req);
+    return json(res, service.readSessionResult(scopeOf(req, url), sessionId, marker));
+  }
+
   async function startSession(req, res) {
-    const {workspaceId} = await readJson(req);
-    return json(res, await service.startSession(workspaceId));
+    const {workspaceId, copyFrom = null} = await readJson(req);
+    if (copyFrom !== null && typeof copyFrom !== 'string') return json(res, {error:t('session.settingsInvalid')}, 400);
+    return json(res, await service.startSession(workspaceId, copyFrom));
   }
 
   function eventStream(req, res, url, site) {
@@ -262,6 +278,7 @@ export function createSessionApi({service, readJson, json}) {
     ['POST /api/upload', upload],
     ['POST /api/abort', abortReply],
     ['POST /api/new', startSession],
+    ['POST /api/queue/resume', resumeQueue],
   ]);
 
   const chatMethods = new Map();
@@ -274,6 +291,6 @@ export function createSessionApi({service, readJson, json}) {
   const allowedChatMethods = pathname => [...(chatMethods.get(pathname) || [])].join(', ');
   const archivedWritePaths = new Set(['/api/fork', '/api/model', '/api/thinking', '/api/upload', '/api/session-settings', '/api/session-compact']);
 
-  return {dirs, searchSessions, selection, starSession, renameSession, archiveSession, archiveBatch,
+  return {dirs, searchSessions, selection, starSession, renameSession, archiveSession, archiveBatch, markRead,
     eventStream, chatRoutes, chatPaths, allowedChatMethods, archivedWritePaths};
 }

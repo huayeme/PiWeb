@@ -17,12 +17,6 @@ const resourceName = resourcePath => {
   const stem = path.basename(resourcePath, path.extname(resourcePath));
   return /^(?:index|skill)$/i.test(stem) ? path.basename(path.dirname(resourcePath)) : stem;
 };
-function readPromptFile(file) {
-  if (!file) return;
-  try { return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-}
-
 function ownPath(file) {
   try { return path.relative(file, fs.realpathSync(file)) === ''; }
   catch { return false; }
@@ -245,18 +239,16 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
             for (const listener of listeners) listener();
           });
           pi.on('before_agent_start', event => {
-            const {contextFiles, sessionPrompt} = beforeAgentStart();
+            const {contextFiles, customPrompt, appendSystemPrompt, addedPrompt} = beforeAgentStart();
             const current = event.systemPromptOptions;
             if (current.customPrompt === loader.getSystemPrompt()) {
-              current.customPrompt = readPromptFile(loader.discoverSystemPromptFile());
+              current.customPrompt = customPrompt;
             }
-            if (current.appendSystemPrompt === loader.getAppendSystemPrompt().join('\n\n')) {
-              current.appendSystemPrompt = readPromptFile(loader.discoverAppendSystemPromptFile()) || '';
-            }
-            if (sessionPrompt?.trim()) {
-              const key = current.forceSystemPrompt === undefined ? 'appendSystemPrompt' : 'forceSystemPrompt';
-              current[key] = [current[key], sessionPrompt].filter(Boolean).join('\n\n');
-            }
+            if (current.forceSystemPrompt !== undefined) {
+              current.forceSystemPrompt = [current.forceSystemPrompt, addedPrompt].filter(Boolean).join('\n\n');
+            } else if (current.appendSystemPrompt === loader.getAppendSystemPrompt().join('\n\n')) {
+              current.appendSystemPrompt = appendSystemPrompt;
+            } else if (addedPrompt) current.appendSystemPrompt = [current.appendSystemPrompt, addedPrompt].filter(Boolean).join('\n\n');
             const baseContext = loader.getAgentsFiles().agentsFiles;
             if (current.contextFiles.length === baseContext.length &&
                 current.contextFiles.every((file, index) => {

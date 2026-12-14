@@ -130,6 +130,9 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 #sessions .sess .s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .session-more,.session-busy,.session-row>.session-archive-action{position:absolute;inset-block-start:50%;inset-inline-end:var(--sidebar-action-inset,var(--space-2));transform:translateY(-50%);width:var(--control-height);height:var(--control-height);color:var(--dim)}
 .session-busy{display:grid;place-items:center;pointer-events:none}
+.session-unread{display:inline-block;flex:none;width:.4rem;height:.4rem;margin-inline-end:var(--space-2);border-radius:var(--radius-circle);background:var(--blue);vertical-align:middle}
+#settings[data-update-available]{position:relative}
+#settings[data-update-available]::after{content:"";position:absolute;inset-block-start:var(--space-2);inset-inline-end:var(--space-2);width:.4rem;height:.4rem;border-radius:var(--radius-circle);background:var(--blue)}
 .session-busy::after{content:"";width:.6875rem;height:.6875rem;border:1px solid var(--line);border-top-color:currentColor;border-right-color:currentColor;border-radius:var(--radius-circle);animation:session-spin .8s linear infinite}
 @keyframes session-spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.session-busy::after{animation:none}}
@@ -201,6 +204,9 @@ html[data-style="bare"] .msg.assistant .body{flex-grow:1;background:none;border:
 html[data-style="bare"] .msg.user .meta{margin-right:0;justify-content:flex-end}
 html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .msg .meta .stats{-webkit-user-select:text;user-select:text;flex:1 1 auto;min-width:0;line-height:1.5;overflow-wrap:normal;font-variant-numeric:tabular-nums}
+.message-timing{display:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+html[data-show-message-timing="true"] .message-timing{display:inline-flex}
+@media (max-width:480px){.timing-time:has(+.timing-duration:not(:empty)){display:none}}
 .pop.meta-time{padding:var(--space-4) var(--space-5)}
 .meta-time .stats{white-space:nowrap;color:var(--dim);font-variant-numeric:tabular-nums}
 .msg .meta .copy{flex:0 0 auto;width:var(--action-size);height:var(--action-size);margin-left:0;padding:0;display:grid;place-items:center;touch-action:manipulation;border-radius:var(--radius-control);color:var(--dim);transition:background .18s var(--ease),color .18s var(--ease)}

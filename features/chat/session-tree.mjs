@@ -148,5 +148,12 @@ export function createSessionTree({tasks, host, archived, emit}) {
     emit(record, {kind:'reset', reason:'tree-navigation'});
   }
 
-  return {read, navigate, prepareRetry, selectPromptBranch};
+  function editParent(record, entryId) {
+    const manager = record.session.sessionManager;
+    const entry = validEntryId(entryId) ? manager.getEntry(entryId) : null;
+    if (!entry || roleOf(entry) !== 'user') throw failure('tree.invalidNode', 404);
+    return entry.parentId;
+  }
+
+  return {read, navigate, prepareRetry, selectPromptBranch, editParent};
 }

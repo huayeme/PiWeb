@@ -12,7 +12,7 @@ function projectMessage(entry, query, entryId) {
   const text = (typeof content === 'string' ? content : Array.isArray(content)
     ? content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join(' ')
     : '').replace(/\s+/gu, ' ').trim();
-  const firstText = role === 'user' ? text.slice(0, titleLength) : '';
+  const firstText = role === 'user' ? text.slice(0, titleLength) : undefined;
   const index = text.toLowerCase().indexOf(query);
   if (index < 0) return {firstText};
   const start = Math.max(0, index - 36), end = index + query.length + 64;
@@ -21,15 +21,15 @@ function projectMessage(entry, query, entryId) {
 }
 
 function searchEntries(entries, query, signal) {
-  let firstText = '', match = null;
+  let firstText, match = null;
   for (const entry of entries) {
     signal?.throwIfAborted();
     const item = projectMessage(entry, query, entry.id ?? null);
-    firstText ||= item.firstText ?? '';
+    firstText ??= item.firstText;
     match ||= item.match ?? null;
-    if (firstText && match) break;
+    if (firstText !== undefined && match) break;
   }
-  return {firstText, match};
+  return {firstText:firstText ?? '', match};
 }
 
 export function createSessionSearch({readHistory, resolveDirectory, defaultWorkspace}) {
@@ -47,7 +47,7 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
     const lines = createInterface({input, crlfDelay:Infinity});
     try {
       const branches = new Map();
-      let header, leaf, name, firstText = '', match = null;
+      let header, leaf, name, firstText, match = null;
       for await (const line of lines) {
         signal?.throwIfAborted();
         let entry;
@@ -66,12 +66,12 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
         if ((header.version ?? 1) < 2) {
           // Pi assigns entry IDs when opening legacy linear transcripts.
           const item = projectMessage(entry, query, null);
-          firstText ||= item.firstText ?? '';
+          firstText ??= item.firstText;
           match ||= item.match ?? null;
         } else if (typeof entry.id === 'string') {
           const item = projectMessage(entry, match ? '' : query, entry.id);
           const parent = branches.get(entry.parentId);
-          leaf = parent || item.firstText || '';
+          leaf = parent ?? item.firstText;
           match ||= item.match ?? null;
           branches.set(entry.id, leaf);
         } else {
@@ -81,7 +81,7 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
       }
       signal?.throwIfAborted();
       if (!header) return null;
-      return {name, firstText:leaf ?? firstText, match};
+      return {name, firstText:leaf ?? firstText ?? '', match};
     } catch (error) {
       if (unavailable.has(error.code)) return null;
       throw error;

@@ -15,9 +15,11 @@ function planPrompt(body) {
   return {text, images, extension:false};
 }
 
-export function createSessionRoutes({tasks, host, archived, emit, onError = _error => {}, onChanged = _record => {}, rememberFailure, tree = null}) {
+export function createSessionRoutes({tasks, host, archived, emit, onError = _error => {}, onChanged = _record => {}, rememberFailure,
+  tree = null, acceptSession = _record => {}, queue = undefined}) {
   const receipts = createPromptReceipts({emit, onError, onChanged, rememberFailure});
   const admissions = new Map();
+  const executingFiles = new Map();
 
   function assertSelected(record) {
     host.assertLive(record);
@@ -103,8 +105,57 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       receipts.settle(record, delivery, error?.message || String(error));
       emit(record, {kind:'error', message:error?.message || String(error)});
     } finally {
+      executingFiles.delete(record.session.sessionId);
       release();
     }
+  }
+
+  function verifyModel(record, prompt) {
+    const unavailable = prompt.extension ? null : record.session.unavailableModel;
+    if (unavailable) fail(t('model.explicitUnavailable', {model:`${unavailable.provider}/${unavailable.id}`}));
+    if (!prompt.extension && !configuredModel(record.session)) fail(t('error.noModel'));
+  }
+
+  function prepareExecution(record, prompt, requestId) {
+    const release = tasks.beginPrompt(record, prompt);
+    if (prompt.files?.length) executingFiles.set(record.session.sessionId, prompt.files);
+    acceptSession(record);
+    const delivery = receipts.begin(record, requestId);
+    return () => execute(record, release, prompt, delivery);
+  }
+
+  async function startQueued(record, {prompt, requestId}, shouldStart) {
+    host.assertLive(record);
+    if (await archived(record.session.sessionId)) fail(t('error.archivedNoSend'), 403);
+    if (!shouldStart()) return null;
+    host.assertLive(record);
+    if (tasks.busy(record)) return null;
+    verifyModel(record, prompt);
+    if (prompt.branchLeafId != null) tree.selectPromptBranch(record, prompt.branchLeafId, true);
+    return prepareExecution(record, prompt, requestId);
+  }
+
+  async function enqueue(record, body, ack) {
+    const {requestId, runId, sessionId} = body;
+    if (!queue || !validId(requestId) || sessionId !== record.session.sessionId ||
+        (runId != null && !validId(runId)) || body.extension || body.steer) {
+      fail(t('chat.queueInvalid'), 400);
+    }
+    assertSelected(record);
+    if (await archived(sessionId)) fail(t('error.archivedNoSend'), 403);
+    assertSelected(record);
+    const existing = receipts.find(record, requestId);
+    if (existing?.steer || admissions.has(`${sessionId}:${requestId}`)) fail(t('error.steerRequestConflict'));
+    if (existing && existing.status !== 'failed') {
+      ack({ok:true, requestId, status:existing.status});
+      return;
+    }
+    const prompt = planPrompt(body);
+    prompt.files = attachments(body);
+    if (prompt.text.trimStart().startsWith('/')) fail(t('chat.queueInvalid'), 400);
+    if (body.branchLeafId != null) prompt.branchLeafId = body.branchLeafId;
+    queue.insert(record, requestId, prompt, runId);
+    ack({ok:true, requestId, status:'queued', queue:queue.view(record)});
   }
 
   async function send(record, load, _panel, ack, {retry = false} = {}) {
@@ -113,16 +164,28 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     const body = await load();
     const sessionId = record.session.sessionId;
     if (!body || typeof body !== 'object') fail(t('error.emptyMessage'), 400);
+    const edit = body.editEntryId != null;
+    if (edit && (retry || body.steer || body.queue || body.extension || body.branchLeafId != null || body.sessionId !== sessionId)) {
+      fail(t('tree.changed'));
+    }
     if (body.retryEntryId != null || (body.branchLeafId != null &&
         (retry || body.steer === true || body.sessionId !== sessionId || typeof body.serverEpoch !== 'string'))) {
       fail(t('error.legacyPromptRoute'), 400);
     }
     if (body.sessionId != null && body.sessionId !== sessionId) fail(t('error.sessionChangedNotSent'));
+    if (body.queue === true) {
+      if (retry) fail(t('chat.queueInvalid'), 400);
+      return enqueue(record, body, ack);
+    }
     if (retry && (body.sessionId !== sessionId || !validId(body.requestId) || body.steer != null)) fail(t('error.sendFailed'), 400);
     if (body.steer === true) return sendSteer(record, body, arrivalRunId, ack);
     if (body.runId != null || (body.steer != null && body.steer !== false)) fail(t('error.steerInvalid'), 400);
     if (body.requestId != null && !validId(body.requestId)) fail(t('error.sendFailed'), 400);
     const requestId = body.requestId ?? null;
+    if (requestId && queue?.find(record, requestId)) {
+      ack({ok:true, requestId, status:'queued', queue:queue.view(record)});
+      return;
+    }
     const key = requestId ? `${sessionId}:${requestId}` : null;
     if (key && admissions.has(key)) {
       const pending = admissions.get(key);
@@ -147,6 +210,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       if (tasks.cancelled(record, preflight)) fail(t('chat.stopped'));
       if (!host.isSelected(record)) fail(t('error.sessionChangedNotSent'));
       const prompt = retry ? tree.prepareRetry(record, body) : planPrompt(body);
+      prompt.files = attachments(body, prompt.text);
       const command = !retry && /^\/([^\s/]+)(?:\s|$)/.exec(prompt.text)?.[1];
       if (command && PiChatRules.webCommands.includes(command)) fail(t('cmd.useMenu'), 400);
       if (command && record.session.hasExtensionCommand?.(prompt.text) && (prompt.images.length || !body.extension)) {
@@ -156,16 +220,14 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
         if (!record.session.hasExtensionCommand?.(prompt.text)) fail(t('error.unknownCommand'), 400);
         prompt.extension = true;
       }
-      const unavailable = prompt.extension ? null : record.session.unavailableModel;
-      if (unavailable) fail(t('model.explicitUnavailable', {model:`${unavailable.provider}/${unavailable.id}`}));
-      if (!prompt.extension && !configuredModel(record.session)) fail(t('error.noModel'));
-      if (retry || body.branchLeafId != null) tree.selectPromptBranch(record,
+      verifyModel(record, prompt);
+      if (edit) tree.selectPromptBranch(record, tree.editParent(record, body.editEntryId), false);
+      else if (retry || body.branchLeafId != null) tree.selectPromptBranch(record,
         retry ? prompt.parentId : body.branchLeafId, !retry);
       preflight();
-      const release = tasks.beginPrompt(record, prompt);
-      const delivery = receipts.begin(record, requestId);
+      const run = prepareExecution(record, prompt, requestId);
       // A lost HTTP acknowledgement leaves the same operation running and discoverable.
-      queueMicrotask(() => { void execute(record, release, prompt, delivery).catch(onError); });
+      queueMicrotask(() => { void run().catch(onError); });
       admission?.resolve(undefined);
       ack({ok:true, requestId, status:'received'});
     } catch (error) {
@@ -182,5 +244,14 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     receipts.userPersisted(record, entry);
   }
 
-  return Object.freeze({send, userPersisted, snapshot:receipts.snapshot});
+  function snapshot(record) {
+    const value = receipts.snapshot(record);
+    return {...value, deliveries:[...value.deliveries, ...(queue?.receipts(record) ?? [])]};
+  }
+  function attachments(body, text = '') {
+    return Array.isArray(body.files) ? body.files.filter(file => typeof file === 'string') :
+      text.split('\n').filter(line => /(?:^|[\\/])\d{13}-[a-f\d]{6}-[^\\/]+$/u.test(line));
+  }
+  return Object.freeze({send, userPersisted, snapshot, startQueued,
+    protects:file => [...executingFiles.values()].some(files => files.includes(file))});
 }

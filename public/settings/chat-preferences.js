@@ -257,6 +257,8 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   style.querySelector('.ui-segmented').id = 'styleSeg';
   const display = [theme, style,
     preference(t('settings.showThinking.label'), 'showThinking', null, site),
+    preference(t('chat.expandThinking'), 'expandThinking', null, site),
+    preference(t('chat.showMessageTiming'), 'showMessageTiming', null, site),
     preference(t('settings.toolPanelDefault.label'), 'toolPanelDefault', [
       ['collapsed', t('settings.toolPanelDefault.labels.collapsed')],
       ['expanded', t('settings.toolPanelDefault.labels.expanded')],
@@ -267,7 +269,11 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   ]);
   const input = [
     preference(t('settings.detectInputDevice.label'), 'detectInputDevice', null, site),
+    preference(t('chat.runningSendMode'), 'runningSendMode', [
+      ['queue', t('chat.queueSend')], ['steer', t('chat.steer')],
+    ], site),
     preference(t('settings.showVoice'), 'showVoice'),
+    preference(t('chat.completionSound'), 'completionSound', null, site),
   ];
   const image = preference(t('settings.images.autoResize.label'), 'imageAutoResize', null, site);
   image.append(imagePending);

@@ -18,7 +18,8 @@ test('chat preferences are scoped and initial model setup preserves native Pi se
   const settings = createSettingsManager({piFile, localFile, pi:createPiAdapter()});
   assert.deepEqual(settings.viewPreferences(), {
     showThinking:false, toolPanelDefault:'collapsed', detectInputDevice:true,
-    readParentAgents:false, defaultThinkingLevel:'high', imageAutoResize:true,
+    readParentAgents:false, defaultThinkingLevel:'high', imageAutoResize:true, runningSendMode:'queue', completionSound:false,
+    expandThinking:false, showMessageTiming:false,
   });
   const model = {defaultProvider:'fixture', defaultModel:'chosen'};
   assert.equal(settings.defaultModel(), null);

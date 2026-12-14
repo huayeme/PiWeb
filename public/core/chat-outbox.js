@@ -8,11 +8,14 @@ import { apiAcknowledged, apiNetworkError, expectApiJson, readApiJson } from './
  * @property {string} text
  * @property {Array<{data:string, mimeType?:string}>} images
  * @property {number} timestamp
- * @property {'sending'|'received'|'accepted'|'handled'|'failed'|'unknown'} state
+ * @property {'sending'|'received'|'accepted'|'handled'|'failed'|'unknown'|'queued'} state
  * @property {boolean} [extension]
  * @property {boolean} [steer]
+ * @property {boolean} [queue]
+ * @property {string[]} [files]
  * @property {string} [runId]
  * @property {string} [branchLeafId]
+ * @property {string} [editEntryId]
  * @property {string} [serverEpoch]
  * @property {string} [error]
  * @property {number} [missingImages]
@@ -21,7 +24,7 @@ import { apiAcknowledged, apiNetworkError, expectApiJson, readApiJson } from './
 
 const keyFor = (id, sessionId, workspaceId) => JSON.stringify([workspaceId, sessionId, id]);
 const sessionKey = (sessionId, workspaceId) => keyFor(null, sessionId, workspaceId);
-const terminal = new Set(['accepted', 'handled', 'failed', 'unknown']);
+const terminal = new Set(['accepted', 'handled', 'failed', 'unknown', 'queued']);
 
 export const PiChatOutbox = {
   create({request, changed = (/** @type {OutboxItem} */ _item) => {}, timeout = () => AbortSignal.timeout(120000), storageKey = null, storage = null, storageWarning = (/** @type {boolean} */ _textSaved) => {}}) {
@@ -135,6 +138,9 @@ export const PiChatOutbox = {
       const body = item.steer
         ? {message:item.text, steer:true, runId:item.runId, sessionId, requestId:id}
         : {message:item.text, images:item.images, extension:item.extension, sessionId, requestId:id,
+          ...(item.queue ? {queue:true, runId:item.runId} : {}),
+          ...(item.files?.length ? {files:item.files} : {}),
+          ...(item.editEntryId ? {editEntryId:item.editEntryId, serverEpoch:item.serverEpoch} : {}),
           ...(item.branchLeafId ? {branchLeafId:item.branchLeafId, serverEpoch:item.serverEpoch} : {})};
       try {
         const response = await request('/api/prompt', {

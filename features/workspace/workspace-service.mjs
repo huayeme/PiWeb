@@ -14,7 +14,7 @@ import {
 } from './workspace-directories.mjs';
 
 export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd, readJson, json, onDirectoriesChanged = () => {},
-  beforeRemove = (_cwd) => {}, onRemoved = (_cwd) => {} }) {
+  onListChanged = () => {}, beforeRemove = (_cwd) => {}, onRemoved = (_cwd) => {} }) {
   defaultWorkspace = canonicalizePath(defaultWorkspace);
   let state = loadWorkspaceDirectories(dirsFile, defaultWorkspace);
 
@@ -27,6 +27,12 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
 
   const dirs = () => state.dirs;
   const labels = () => state.labels;
+  const details = cwd => ({starred:state.settings[cwd]?.starred === true, lastUsed:state.settings[cwd]?.lastUsed ?? 0});
+  function recordVisit(cwd) {
+    if (!state.dirs.includes(cwd)) return;
+    update(next => { (next.settings[cwd] ??= {}).lastUsed = Date.now(); });
+    onListChanged();
+  }
   const resolveDirectory = cwd => canonicalizePath(cwd);
   const workspaceIdFor = cwd => state.dirs.includes(cwd) ? state.ids[cwd] : undefined;
   const directoryForId = id => typeof id === 'string' ? state.dirs.find(dir => state.ids[dir] === id) : undefined;
@@ -121,6 +127,16 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     json(res, { ok: true });
   }
 
+  async function starDir(req, res) {
+    const {workspaceId, starred} = await readJson(req);
+    const cwd = directoryForId(workspaceId);
+    if (!cwd) throw unavailableWorkspace();
+    if (typeof starred !== 'boolean') return json(res, {error:t('workspace.invalidStar')}, 400);
+    update(next => { (next.settings[cwd] ??= {}).starred = starred; });
+    onListChanged();
+    return json(res, {ok:true, starred});
+  }
+
   async function removeDir(req, res, activeWorkspace = () => getPanelCwd(undefined)) {
     const {workspaceId} = await readJson(req) ?? {};
     const cwd = directoryForId(workspaceId);
@@ -133,12 +149,15 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     update(next => { next.dirs = next.dirs.filter(dir => dir !== cwd); });
     onDirectoriesChanged();
     onRemoved(cwd);
+    onListChanged();
     return json(res, {ok:true});
   }
 
   return {
     dirs,
     labels,
+    details,
+    recordVisit,
     resolveDirectory,
     workspaceIdFor,
     directoryForId,
@@ -155,6 +174,7 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
     browseDirs,
     addDir,
     renameDir,
+    starDir,
     removeDir,
   };
 }

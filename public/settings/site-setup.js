@@ -11,7 +11,9 @@ import { PiUI } from '../core/ui-common.js';
     if (!(input instanceof HTMLInputElement)) throw new Error(id);
     return input;
   };
-  const forms = { install: $('site-install'), login: $('site-login'), model: $('site-model') };
+  const formById = id => /** @type {HTMLFormElement} */ ($(id));
+  const forms = {install:formById('site-install'), login:formById('site-login'),
+    recover:formById('site-recover'), model:formById('site-model')};
   const retry = $('site-retry'), status = $('site-status');
   const providerSlot = $('model-provider'), modelSlot = $('model-id');
   const save = /** @type {HTMLButtonElement} */ ($('site-model-save')), skip = $('site-model-skip');
@@ -102,7 +104,11 @@ import { PiUI } from '../core/ui-common.js';
       if (me.setupRequired) return show('install', 'site.install', 'site.installHint');
       if (!me.user) return show('login', 'site.title');
       const setup = await request('/api/site/setup');
-      if (setup.complete) { location.replace('/' + PiWorkspaceLink.search(location.search)); return; }
+      if (setup.complete) {
+        const {workspaceId, sessionId} = PiWorkspaceLink.read(new URL(location.href));
+        location.replace(PiWorkspaceLink.path(workspaceId, sessionId) ?? '/' + PiWorkspaceLink.search(location.href));
+        return;
+      }
       providers = setup.providers || [];
       renderSelects();
       show('model', 'site.configure', providers.length ? 'site.configureHint' : 'site.noProviders');
@@ -114,6 +120,8 @@ import { PiUI } from '../core/ui-common.js';
     if (error.status === 429) return t('site.rateLimited', { seconds: error.retryAfter || '60' });
     if (error.status === 401 && step === 'install') return t('site.codeInvalid');
     if (error.status === 401 && step === 'login') return t('site.badPassword');
+    if (error.status === 401 && step === 'recover') return t('site.recoveryInvalid');
+    if (error.status === 400 && step === 'recover') return t('site.passwordRules');
     if (error.status === 400 && step === 'install') return t('site.passwordRules');
     if (error.status === 400 && step === 'model') return t('site.modelInvalid');
     if (error.status === 422 && step === 'model') return t('site.modelFailed');
@@ -122,6 +130,7 @@ import { PiUI } from '../core/ui-common.js';
   function errorFields(step, status) {
     if (step === 'install') return status === 401 ? ['install-code'] : status === 400 ? ['install-password', 'install-confirm'] : [];
     if (step === 'login') return status === 401 ? ['login-password'] : [];
+    if (step === 'recover') return status === 401 ? ['recovery-code'] : status === 400 ? ['recovery-password', 'recovery-confirm'] : [];
     if (step === 'model') return [400, 422].includes(status) ? ['model-key'] : [];
     return [];
   }
@@ -158,7 +167,19 @@ import { PiUI } from '../core/ui-common.js';
   }
   forms.login.onsubmit = event => {
     event.preventDefault();
-    void submit('login', '/api/login', { password: inputById('login-password').value });
+    const choice = /** @type {HTMLSelectElement} */ ($('login-duration')).value;
+    void submit('login', '/api/login', {password:inputById('login-password').value, duration:choice === 'browser' ? choice : Number(choice)});
+  };
+  $('site-forgot').onclick = () => { forms.login.reset(); message(); show('recover', 'site.resetPassword', 'site.recoveryHint'); };
+  $('site-recovery-cancel').onclick = () => { forms.recover.reset(); message(); show('login', 'site.title'); };
+  forms.recover.onsubmit = event => {
+    event.preventDefault();
+    const password = inputById('recovery-password').value;
+    if (password !== inputById('recovery-confirm').value) {
+      message(t('site.passwordMismatch'), true, ['recovery-confirm']);
+      return;
+    }
+    void submit('recover', '/api/recover', {code:inputById('recovery-code').value.trim(), password});
   };
   forms.model.onsubmit = event => {
     event.preventDefault();

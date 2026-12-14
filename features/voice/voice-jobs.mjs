@@ -30,7 +30,7 @@ export function createVoiceJobs({ validate, recognize, resultTtlMs = 5 * 60_000,
     setImmediate(async () => {
       try {
         controller.signal.throwIfAborted();
-        const text = await recognize(job.audio, percent => publish(job, { phase:'running', percent }), controller.signal);
+        const text = await recognize(job.audio, percent => publish(job, { phase:'running', percent }), controller.signal, job.settings);
         controller.signal.throwIfAborted();
         publish(job, { phase:'succeeded', text });
       } catch (error) {
@@ -50,12 +50,12 @@ export function createVoiceJobs({ validate, recognize, resultTtlMs = 5 * 60_000,
 
   return {
     get busy() { return active !== null || queue.length > 0; },
-    start(owner, audio) {
+    start(owner, audio, settings = undefined) {
       if (owner == null) throw Object.assign(new Error(t('site.signInRequired')), { status:401 });
       if (active && queue.length >= maxQueued) throw Object.assign(new Error(t('voice.queueFull')), { status:409 });
-      validate(audio);
+      validate(audio, settings);
       const jobId = randomUUID();
-      const job = { id:jobId, owner, audio, state:{ phase:'queued' }, listeners:new Set() };
+      const job = { id:jobId, owner, audio, settings, state:{ phase:'queued' }, listeners:new Set() };
       jobs.set(jobId, job);
       queue.push(job);
       startNext();

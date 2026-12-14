@@ -117,7 +117,18 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     stream.appendChild(el);
     const { meta, stats } = usage.addMeta(el, () => body.textContent.trim());
     addForkButton(el, meta, stats, entryId);
-    stats.textContent = fmtTime(ts || Date.now());
+    usage.renderStats({stats, time:ts || Date.now()});
+    if (actions.editPrompt) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'copy edit-prompt';
+      edit.title = edit.ariaLabel = t('chat.editPrompt');
+      edit.innerHTML = ICON.file;
+      edit.disabled = !entryId || session.archived();
+      edit.onclick = () => actions.editPrompt({entryId:el.dataset.entryId, text:quoted.text,
+        images:ownImages, quote:quoted.quote ? {text:quoted.quote.text, images:images.slice(0, quoted.imageCount)} : null});
+      meta.insertBefore(edit, stats);
+    }
     turn = null;
     updateStreamingCursor();
     scroll();
@@ -127,6 +138,8 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   function setForkTarget(el, entryId, standalone = false) {
     el.dataset.entryId = entryId || '';
     el.toggleAttribute('data-standalone', standalone);
+    const edit = /** @type {HTMLButtonElement|null} */ (el.querySelector('.edit-prompt'));
+    if (edit) edit.disabled = !entryId || standalone || session.archived();
     for (const action of el.querySelectorAll('.fork')) {
       action.disabled = session.archived() || !entryId || standalone;
     }

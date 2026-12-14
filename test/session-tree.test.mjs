@@ -142,6 +142,21 @@ test('sending from a read-only preview targets its exact leaf and rejects a stal
   await f.settled.promise;
 });
 
+test('editing a historical question keeps its original path within the same session', async () => {
+  const f = fixture();
+  const sessionId = f.manager.getSessionId();
+  await assert.rejects(f.prompt({editEntryId:f.answer, message:'This targets an answer'}), status(404));
+  await f.prompt({editEntryId:f.user, message:'Revised question', images:[image]});
+  assert.deepEqual(f.navigated, [f.prior]);
+  assert.equal(f.launched[0].text, 'Revised question');
+  assert.deepEqual(f.launched[0].options.images, [image]);
+  f.finish.resolve();
+  await f.settled.promise;
+  assert.equal(f.manager.getSessionId(), sessionId);
+  assert.equal(previewBranch(f.manager, f.answer).at(-2).message.content[0].text, 'Question');
+  assert.equal(f.manager.getBranch().findLast(entry => entry.message?.role === 'user').message.content[0].text, 'Revised question');
+});
+
 test('native navigation persists the selected leaf and keeps the model and thinking level on reopen', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'piweb-session-tree-'));
   t.after(() => rm(dir, {recursive:true, force:true}));

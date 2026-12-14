@@ -323,7 +323,7 @@ export function statusService({ rootDir = THIS_DIR, env = process.env, systemctl
 
 function usage() {
   console.log([
-    'Usage: node deploy.mjs [--status | --restart | --stop | --uninstall | --check-package]',
+    'Usage: node deploy.mjs [--status | --restart | --stop | --uninstall | --check-package | --recovery-code]',
     'Edit piweb.config.json to configure this installation.',
   ].join('\n'));
 }
@@ -335,6 +335,12 @@ if (isEntrypoint(import.meta.url)) {
     const rootDir = resolveAppRoot(THIS_DIR);
     if (action === '--help' || action === '-h') { usage(); return; }
     if (action === '--check-package') { checkPackage(THIS_DIR); return; }
+    if (action === '--recovery-code') {
+      const {generateRecoveryCode} = await import('node-signet');
+      const {paths} = loadInstanceConfig(rootDir);
+      console.log(generateRecoveryCode(paths.siteAuthDb));
+      return;
+    }
     if (action === '--status') { statusService({ rootDir }); return; }
     if (action === '--stop') { await stopService({ rootDir }); return; }
     if (action === '--restart') { await restartService({ rootDir }); return; }

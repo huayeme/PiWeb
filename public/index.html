@@ -89,6 +89,14 @@
           <button type="button" id="total" aria-expanded="false" aria-controls="usageDetails" hidden></button>
         </div>
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
+        <div class="queue-display" id="queueDisplay" hidden aria-live="polite">
+          <span id="queueStatus"></span>
+          <button type="button" class="ui-button" id="resumeQueue" hidden data-i18n="chat.resumeQueue">恢复队列</button>
+        </div>
+        <div class="queue-display" id="editingPrompt" hidden>
+          <span data-i18n="chat.editingPrompt">正在编辑历史提问</span>
+          <button type="button" class="ui-button" id="cancelPromptEdit" data-i18n="ui.cancel">取消</button>
+        </div>
         <div class="steer-recovery" id="steerRecovery" hidden>
           <span role="status" data-i18n="chat.steerUnknown"></span>
           <button type="button" id="keepSteerDraft" class="ui-button" data-i18n="chat.keepSteerDraft"></button>
@@ -140,6 +148,7 @@
               <div class="composer-actions">
                 <button type="button" id="steer" hidden disabled data-i18n="chat.steer">补充指令</button>
                 <button id="send" disabled data-i18n="chat.send">发送</button>
+                <button type="button" id="stopReply" hidden data-i18n="chat.stop">停止</button>
               </div>
             </div>
           </div>

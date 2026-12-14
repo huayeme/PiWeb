@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { PiVoiceRules as rules, voiceJobId } from '../shared/voice-rules.js';
 import { createIndependentRequestHandler } from '../routes/independent-routes.mjs';
 import { createVoiceJobs } from '../features/voice/voice-jobs.mjs';
+import { createVoiceSettings } from '../features/voice/voice-settings.mjs';
 import { t } from '../shared/i18n.js';
 
 async function listen(ctx, voice) {
@@ -37,7 +41,39 @@ function send(port, bytes, headers) {
   });
 }
 
-test('five-minute upload is accepted asynchronously; overflow returns JSON before creating a job', {timeout:10000}, async ctx => {
+test('online voice sends multipart audio and scopes reused model credentials to their origin', async ctx => {
+  const directory = await mkdtemp(join(tmpdir(), 'piweb-voice-settings-'));
+  ctx.after(() => rm(directory, {recursive:true, force:true}));
+  const received = [];
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    received.push({url:req.url, authorization:req.headers.authorization, body:Buffer.concat(chunks).toString()});
+    if (req.url === '/redirect') return res.writeHead(307, {Location:'/other'}).end();
+    res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({text:'已识别'}));
+  }).listen(0, '127.0.0.1');
+  ctx.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const settings = createVoiceSettings({file:join(directory, 'voice.json'), getModelRuntime:async () => ({
+    async getAvailable() { return [{provider:'fixture', id:'chat', api:'openai-completions', baseUrl:origin + '/v1'}]; },
+    async getAuth() { return {auth:{apiKey:'fixture-key'}}; },
+  })});
+  const input = {mode:'online', seconds:600, model:'transcriber', account:'fixture/chat', revision:settings.read().revision};
+  await assert.rejects(settings.save({...input, endpoint:'http://localhost:' + server.address().port}), {status:400});
+  await settings.save({...input, endpoint:origin + '/transcribe'});
+  assert.equal(await settings.recognize(settings.read(), Buffer.from('fixture audio'), AbortSignal.timeout(5000)), '已识别');
+  assert.equal(received[0].authorization, 'Bearer fixture-key');
+  assert.match(received[0].body, /name="file"; filename="recording.wav"/);
+  assert.match(received[0].body, /transcriber/);
+  assert.match(received[0].body, /fixture audio/);
+  await settings.save({...input, revision:settings.read().revision, endpoint:origin + '/redirect'});
+  await assert.rejects(settings.recognize(settings.read(), Buffer.from('fixture audio'), AbortSignal.timeout(5000)));
+  assert.deepEqual(received.map(item => item.url), ['/transcribe', '/redirect']);
+  assert.equal(settings.view().key, undefined);
+});
+
+test('ten-minute upload is accepted asynchronously; overflow returns JSON before creating a job', {timeout:10000}, async ctx => {
   const received = [];
   const id = '12345678-1234-1234-1234-123456789abc';
   const port = await listen(ctx, {startVoiceJob(owner, audio) {
@@ -47,7 +83,7 @@ test('five-minute upload is accepted asynchronously; overflow returns JSON befor
   }});
   const limit = rules.maxWavBytes;
   assert.deepEqual(await send(port, limit, {'Content-Length':limit}), [202, {jobId:id}]);
-  const tooLong = [413, {error:t('voice.tooLong', {minutes:5})}];
+  const tooLong = [413, {error:t('voice.tooLong', {minutes:10})}];
   assert.deepEqual(await send(port, limit + 1, {'Content-Length':limit + 1}), tooLong);
   assert.deepEqual(await send(port, limit + 1, {'Transfer-Encoding':'chunked'}), tooLong);
   assert.deepEqual(received, [limit]);

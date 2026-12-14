@@ -53,8 +53,13 @@ export function createUpdateSettings({ui, request}) {
       void watch(state.job);
       return true;
     }
+    const available = state.newer && state.latest;
+    install.hidden = !(available && state.canUpdate && state.canInstall);
+    target = install.hidden ? null : state.latest;
     if (state.job?.phase === 'failed') say('update.failed');
     else if (state.job?.phase === 'succeeded' && state.version === state.job.version) say('update.success');
+    else if (available) say(state.canInstall ? 'update.available' :
+      state.unavailableReason === 'missingGh' ? 'update.missingGhAvailable' : 'update.manualAvailable', {version:state.latest});
     else if (!state.canInstall) say(unavailable(state));
     else notice.hidden = true;
     return false;

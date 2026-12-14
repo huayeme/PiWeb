@@ -53,3 +53,6 @@ html[data-style="bare"] :is(.msg,.ui-result) .code-block{border:1px solid var(--
 .mention-chip .ui-icon{flex:none;width:var(--space-7);height:var(--space-7);color:var(--dim);pointer-events:none}
 .mention-chip .ui-icon svg{width:100%;height:100%}
 .mention-chip-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-navigator:not([hidden]){display:flex;justify-content:flex-end;gap:var(--space-2);padding:var(--space-2) var(--space-6)}
+.reading-index-list{display:grid;gap:var(--space-2);padding-inline-start:var(--space-8)}
+.reading-index-list .ui-button{max-width:100%;white-space:normal;text-align:start}

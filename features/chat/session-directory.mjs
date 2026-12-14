@@ -5,16 +5,19 @@ import { visibleCustom } from './transcript.mjs';
 
 export function createSessionDirectory({pool, allows, files, draftStore, now, onRecoveryError, onTranscriptChanged}) {
   const dormant = new Map();
+  const blankManagers = new WeakSet();
   const openingWorkspaces = new Map();
   const permitted = (cwd, workspace) => allows(cwd) && (workspace === undefined || cwd === workspace);
 
   function saveManager(manager) {
+    if (blankManagers.has(manager)) return;
     try { draftStore?.save(manager); }
     catch (error) { onRecoveryError(error); }
   }
 
   function retain(record, preserve) {
     const manager = record.session.sessionManager;
+    if (blankManagers.has(manager) && !preserve) return;
     if (!preserve && !isSessionDraft(manager)) return;
     dormant.set(record.session.sessionId, {
       manager, cwd:manager.getCwd(), expiresAt:now() + 24 * 60 * 60_000,
@@ -67,9 +70,11 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
     return {name:manager.getSessionName?.(), entries:manager.getEntries(), active:manager.getBranch()};
   }
 
-  async function create(cwd, select = null) {
+  async function create(cwd, select = null, {blank = false, source = null} = {}) {
     if (pool.stopping || !allows(cwd)) return null;
     const manager = files.create(cwd);
+    if (blank) blankManagers.add(manager);
+    source?.inheritPreferences(manager, {copyModel:true});
     const id = manager.getSessionId();
     const reservation = pool.reserve(id);
     try {
@@ -144,6 +149,8 @@ export function createSessionDirectory({pool, allows, files, draftStore, now, on
   return {
     allows, create, open, inspect, readSearchHistory, latest, rename, retain, prune,
     save: record => saveManager(record.session.sessionManager),
+    isBlank:manager => blankManagers.has(manager),
+    accept(record) { blankManagers.delete(record.session.sessionManager); },
     resume, drafts, clear:() => dormant.clear(),
   };
 }

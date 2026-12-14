@@ -12,6 +12,8 @@ export function steeringText({text, quote, mentions, attachments}) {
 // Unsent input belongs to this tab. Only a submitted prompt moves into the outbox.
 export function createComposerDrafts({key, storage = /** @type {Storage} */ (null), warn = () => {}}) {
   const drafts = new Map();
+  const edits = new Map();
+  const records = target => target?.editing ? edits : drafts;
   let closed = false, dirty = false, warned = false, revision = 0, timer;
   try {
     storage ??= globalThis.sessionStorage;
@@ -63,16 +65,17 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
   }
 
   function read(target) {
-    return target && drafts.get(keyFor(target)) || emptyDraft;
+    return target && records(target).get(keyFor(target)) || emptyDraft;
   }
 
   function update(target, patch) {
     const key = target && keyFor(target);
     if (closed || !key) return false;
     const row = {...read(target), ...patch, id:target.sessionId, workspaceId:target.workspaceId, modified:Date.now(), revision:++revision};
-    if (hasContent(row)) drafts.set(key, row);
-    else if (!drafts.delete(key)) return false;
-    schedule();
+    const targetRecords = records(target);
+    if (hasContent(row)) targetRecords.set(key, row);
+    else if (!targetRecords.delete(key)) return false;
+    if (targetRecords === drafts) schedule();
     return true;
   }
 
@@ -90,11 +93,14 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
 
   function discard(target) {
     const key = target && keyFor(target);
-    const row = drafts.get(key);
-    if (!drafts.delete(key)) return;
+    const targetRecords = records(target);
+    const row = targetRecords.get(key);
+    if (!targetRecords.delete(key)) return;
     for (const item of row.attachments) item.controller?.abort();
-    dirty = true;
-    flush();
+    if (targetRecords === drafts) {
+      dirty = true;
+      flush();
+    }
   }
 
   function canRecover(source, steerId = null) {
@@ -174,6 +180,7 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
         for (const item of row.attachments) item.controller?.abort();
       }
       drafts.clear();
+      edits.clear();
       try { storage.removeItem(key); } catch {}
     },
   };

@@ -280,6 +280,8 @@ body > .modal-back,body > .sheet-back,body > .chat-image-viewer{left:var(--view-
 .chat-image-viewer button{position:absolute;right:var(--space-6);top:var(--space-6);background:var(--card);color:var(--fg);border-radius:var(--radius-circle);width:var(--action-size);height:var(--action-size);padding:0;display:grid;place-items:center}
 .chat-image-viewer:focus{outline:none;box-shadow:none}
 .chat-image-viewer button:focus-visible{outline:none;box-shadow:var(--ring)}
+.chat-image-viewer .image-viewer-nav{inset-block-start:50%;transform:translateY(-50%)}
+.chat-image-viewer .image-viewer-prev{inset-inline-start:var(--space-6);inset-inline-end:auto}
 
 .toast-host{--toast-top:calc(var(--app-header-height,3.125rem) + var(--space-6));position:fixed;left:var(--view-left,0px);width:var(--view-width,100%);top:calc(var(--view-top,0px) + var(--toast-top) + env(safe-area-inset-top));z-index:1000;display:flex;flex-direction:column;align-items:center;gap:var(--space-4);pointer-events:none}
 .toast-host[popover]{margin:0;padding:0;border:0;right:auto;bottom:auto;background:none;overflow:visible}

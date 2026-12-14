@@ -32,10 +32,10 @@ const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"
 const chatImports = new Map([
   ['session-registry', [
     'transcript', 'session-fork', 'session-tree', 'session-routes', 'state-query', 'session-models',
-    'session-actions', 'reply-timing', 'chat-tasks', 'session-events', 'session-command-operations',
+    'session-actions', 'reply-timing', 'chat-tasks', 'session-events', 'session-command-operations', 'session-queue',
     'session-attachments', 'session-files', 'runtime-pool', 'session-directory', 'panel-bindings', 'panel-requests', 'session-export',
   ]],
-  ['session-service', ['slash-commands', '../workspace/workspace-files']],
+  ['session-service', ['slash-commands', 'session-unread', '../workspace/workspace-files']],
   ['session-drafts', ['prompt-receipts', 'session-files']],
   ['session-command-operations', ['session-commands', 'session-models']],
   ['session-routes', ['session-models', 'prompt-receipts']],

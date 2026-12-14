@@ -13,7 +13,7 @@ export function createChatEvents({
   applySelectedModel, loadModels, loadCommands, chatPaintHidden, applyThinkingLevel, handleAuth, switching, recoverSelection,
   refreshAgentSettings = () => {}, refreshViewPreferences = () => {},
   refreshSharedPreferences = () => {}, refreshAppearance = () => {}, showPending = _pending => {},
-  updateTree = _event => {},
+  updateTree = _event => {}, completed = _event => {}, updateAvailable = _latest => {},
 }) {
   const reload = reason => historyView.load({reason}).catch(historyView.failed);
   let summaryTimer = null;
@@ -51,6 +51,8 @@ export function createChatEvents({
     if (kind === 'view-settings') { void refreshSharedPreferences(); return; }
     if (kind === 'appearance') { void refreshAppearance(); return; }
     if (kind === 'pending-settings') { showPending(event.pending); return; }
+    if (kind === 'update-available') { updateAvailable(event.latest); return; }
+    if (kind === 'session-read' || kind === 'workspace-list') { scheduleSummaryRefresh(); return; }
     if (kind === 'star') {
       appData.invalidate(['dirs']);
       void refreshSessions(); void refreshHistory(); return;
@@ -90,6 +92,7 @@ export function createChatEvents({
     const disposition = historyView.acceptEvent(event);
     if (disposition === 'resync') { appData.invalidate(['state']); void reload('sse-reconnect'); return; }
     if (disposition === 'foreign' && summaryKinds.has(kind)) scheduleSummaryRefresh();
+    if ((disposition === 'foreign' || disposition === 'accepted') && kind === 'done' && event.unread) completed(event);
     if (disposition !== 'accepted') return;
 
     if (Object.hasOwn(event, 'treeLeafId') || kind === 'archive' || kind === 'streaming') updateTree(event);
@@ -114,13 +117,17 @@ export function createChatEvents({
       scheduleSummaryRefresh();
     } else if (kind === 'event') {
       if (transcriptKinds.has(event.event?.type)) historyView.invalidateSnapshot();
-      if (!historyView.preview) messages.handleEvent(event.event);
+      if (!historyView.preview && !historyView.readingOlder) messages.handleEvent(event.event);
     } else if (kind === 'prompt-delivery') {
       historyView.invalidateSnapshot();
       composer.receiveDelivery(event.delivery, sessionId);
-    } else if (kind === 'user') {
+    } else if (kind === 'queue') {
       historyView.invalidateSnapshot();
-      if (!historyView.preview) composer.receiveUser(event.message);
+      composer.setQueue?.(event.queue);
+    } else if (kind === 'user') {
+      view.formalize?.();
+      historyView.invalidateSnapshot();
+      if (!historyView.preview) composer.receiveUser(event.message, !historyView.readingOlder);
       scheduleSummaryRefresh();
     } else if (kind === 'streaming') {
       setStreaming(event.value, event.runId, event.canSteer);

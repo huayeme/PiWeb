@@ -68,7 +68,7 @@ export function createComposerAttachments({
   request,
   setStatus,
 }) {
-  let autoResize = true;
+  let autoResize = true, uploadMode = 'select';
   function render() {
     const target = activeTarget();
     const items = drafts.read(target).attachments;
@@ -153,11 +153,13 @@ export function createComposerAttachments({
     if (!canAdd(target) || !files.length) return;
     const items = files.map(file => {
       const kind = file.type.startsWith('image/') ? 'image' : 'file';
-      return {kind, name:file.name || t(kind === 'image' ? 'att.image' : 'att.file'), file, state:'preparing'};
+      const state = kind === 'file' && uploadMode === 'send' ? 'deferred' : 'preparing';
+      return {kind, name:file.name || t(kind === 'image' ? 'att.image' : 'att.file'), file, state};
     });
     const attachments = [...drafts.read(target).attachments, ...items];
     if (drafts.update(target, {attachments})) {
-      for (const item of items) void prepare(target, item);
+      for (const item of items) if (item.state !== 'deferred') void prepare(target, item);
+      if (items.some(item => item.state === 'deferred')) render();
     }
   }
 
@@ -203,5 +205,9 @@ export function createComposerAttachments({
     composer.classList.remove('drop');
     addFiles([...event.dataTransfer.files]);
   });
-  return Object.freeze({render, updateImageAutoResize: value => { autoResize = value !== false; }});
+  return Object.freeze({
+    render, updateImageAutoResize:value => { autoResize = value !== false; },
+    updateUploadMode:value => { uploadMode = value === 'send' ? 'send' : 'select'; },
+    uploadDeferred:(target, items) => Promise.all(items.filter(item => item.state === 'deferred').map(item => prepare(target, item))),
+  });
 }

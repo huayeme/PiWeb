@@ -32,6 +32,8 @@
 .workspace-picker .workspace-picker-more:not([hidden]){margin:var(--space-6) 0 0}
 .workspace-picker-row .workspace-picker-hide,.workspace-picker-row .workspace-picker-current{margin-inline-end:0}
 .workspace-picker-row .workspace-picker-current{color:var(--dim);pointer-events:none}
+.workspace-picker-actions{display:flex;align-items:center;gap:var(--space-2)}
+.workspace-picker-star[aria-pressed="true"]{color:var(--blue)}
 
 :is(.workspace-settings-dialog,.prompt-editor) .prompt-edit-pane{display:grid;gap:var(--space-6)}
 .prompt-edit-pane>.settings-scope-note{margin:0}
@@ -47,6 +49,11 @@
 .prompt-editor-skeleton .ui-skeleton-bar:last-child{width:54%}
 .prompt-sources{padding-top:var(--space-3)}
 .prompt-sources-title{margin:0 0 var(--space-4);font-size:var(--fs-body);font-weight:600;line-height:var(--lh)}
+.prompt-source-row{display:grid;gap:var(--space-2);margin-block:var(--space-2)}
+.prompt-source-row select{justify-self:start}
+.prompt-source{min-width:0;overflow-wrap:anywhere}
+.prompt-source-content{max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.prompt-preview{min-width:0}
 .prompt-sources .set-desc:empty{display:none}
 .prompt-sources .set-note{user-select:text}
 .prompt-sources .workspace-prompt-sources{margin:0}

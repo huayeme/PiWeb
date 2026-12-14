@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { t as i18n } from '../shared/i18n.js';
+import { generateRecoveryCode } from 'node-signet';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const password = 'PiWebFixture!23';
@@ -117,6 +118,8 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
   t.after(() => originalProject === null ? rm(projectFile, {force:true}) : writeFile(projectFile, originalProject));
 
   const readState = () => json('/api/state');
+  const roleAddition = 'Role addition saved during the prior request';
+  let withRoleAddition;
   const send = () => request(route('/api/prompt'), {headers,
     data:{sessionId, message:'Download fixture', requestId:randomUUID()}});
   await checkLocalReply(waitForModel('/v1/chat/completions'), send, readState, async body => {
@@ -126,6 +129,9 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
     assert.equal(prompt.split(changes.prompt).length, 2);
     assert.deepEqual((body.tools ?? []).map(tool => tool.function?.name), ['write']);
     assert.equal((await readState()).streaming, true);
+    withRoleAddition = await json(settings, {revision:saved.revision, changes:{promptAppend:roleAddition}});
+    assert.equal(withRoleAddition.values.promptAppend, roleAddition);
+    assert.equal(prompt.includes(roleAddition), false);
     await json(compact, {}, 409);
     assert.ok((await json('/api/command', {text:'/compact'})).error);
     assert.equal((await readState()).streaming, true);
@@ -133,6 +139,7 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
   await checkLocalReply(waitForModel('/v1/chat/completions'), () => request(route('/api/prompt'), {headers,
     data:{sessionId, images:[{data:testImage(8), mimeType:'image/png'}], requestId:randomUUID()}}), readState, async body => {
     assert.ok(body.messages.at(-1).content.some(part => part.type === 'image_url'));
+    assert.ok(JSON.stringify(body.messages.filter(message => message.role === 'system' || message.role === 'developer')).includes(roleAddition));
   });
   const after = await readState();
   assert.equal(after.assistant.name, changes.name);
@@ -145,7 +152,7 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
   const fork = await json('/api/fork', {sessionId, entryId:after.messages.find(message => message.role === 'user').entryId});
   headers['x-session-id'] = fork.sessionId;
   const forkPrefs = await json(`/api/session-settings?sessionId=${fork.sessionId}`);
-  assert.deepEqual(forkPrefs.values, saved.values);
+  assert.deepEqual(forkPrefs.values, withRoleAddition.values);
   assert.equal((await readState()).messages.length, 0);
   await json('/api/session/archive', {id:sessionId, archived:true});
   const archivedHeaders = {'x-chat-panel':'session-management-archived','x-session-id':sessionId};
@@ -172,14 +179,27 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
     }
     if (format === 'jsonl') assert.equal(JSON.parse(body.split('\n')[0]).type, 'session');
   }
+  const printable = await request(route(`/api/session-export?sessionId=${sessionId}&format=pdf`), {headers});
+  assert.equal(printable.status, 200);
+  assert.equal(printable.headers.get('content-disposition'), 'inline');
+  assert.match(printable.headers.get('content-security-policy'), /default-src 'none'/);
+  const printBody = await printable.text();
+  assert.match(printBody, /Download fixture/);
+  assert.match(printBody, /window\.print\(\)/);
   const wrongScope = await request(route(`/api/session-export?sessionId=${sessionId}&format=md`, bId), {headers});
   assert.ok([404,409].includes(wrongScope.status));
+  const copied = await json('/api/new', {workspaceId:aId, copyFrom:fork.sessionId});
+  headers['x-session-id'] = copied.sessionId;
+  const copiedSettings = await json(`/api/session-settings?sessionId=${copied.sessionId}`);
+  assert.deepEqual(copiedSettings.values, forkPrefs.values);
+  assert.deepEqual((await readState()).messages, []);
   const forkAgain = await json('/api/new', {workspaceId:aId});
   headers['x-session-id'] = forkAgain.sessionId;
   const fresh = await json(`/api/session-settings?sessionId=${forkAgain.sessionId}`);
   assert.equal(fresh.values.name, '');
   assert.equal(fresh.values.prompt, '');
   assert.equal(fresh.values.toolMode, 'inherit');
+  assert.ok(!(await json('/api/dirs')).dirs.flatMap(workspace => workspace.sessions).some(row => row.id === copied.sessionId));
   return {sessionId:fork.sessionId, values:forkPrefs.values};
 }
 
@@ -352,8 +372,9 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   assert.deepEqual(loaded.prompts, {system:projectSystem,append:projectAppend});
   assert.ok(loaded.issues.some(issue => issue.path === brokenExtension && issue.type === 'error' &&
     issue.message.includes('resource diagnostic fixture')));
-  const globalPrompt = await json('/api/settings/system-prompt', bId, target);
-  assert.deepEqual(globalPrompt.sources, loaded.prompts);
+  const projectPrompt = await json('/api/workspace/project-prompt', bId, target);
+  assert.deepEqual(projectPrompt.sources.filter(source => source.type !== 'context').map(source => source.path),
+    [projectSystem, projectAppend]);
   await Promise.all([rm(brokenExtension), rm(projectSystem), rm(projectAppend)]);
   const user = (await readA()).skills.find(row => row.name === skill);
   const project = (await readB()).extensions.find(row => row.scope === 'project' && row.path === projectExtension);
@@ -563,26 +584,26 @@ async function checkProjectPromptRoutes(t, request, {dir, aId, waitForModel}) {
   await expectJson(editor, {headers:other}, 409);
   await expectJson('/api/workspace/project-prompt', {}, 404);
   const original = await expectJson(editor);
-  assert.equal(original.editPath, projectFile);
-  assert.equal(original.content, 'Initial project fixture rule');
+  assert.equal(original.content, '');
+  assert.equal(original.sources.find(source => source.path === projectFile).content, 'Initial project fixture rule');
 
   const update = {action:'save', revision:original.revision, content:projectText};
   await expectJson(editor, {data:update, csrf:false}, 403);
   await expectJson(editor, {data:{...update, path:parentFile}}, 400);
   await writeFile(projectFile, 'External editor update');
-  await expectJson(editor, {data:update}, 409);
-  assert.equal(await readFile(projectFile, 'utf8'), 'External editor update');
   const latest = await expectJson(editor);
+  assert.equal(latest.sources.find(source => source.path === projectFile).content, 'External editor update');
   const saved = await expectJson(editor, {data:{...update,revision:latest.revision}});
   assert.equal(saved.content, projectText);
-  assert.equal(await readFile(projectFile, 'utf8'), projectText);
+  await expectJson(editor, {data:update}, 409);
+  assert.equal(await readFile(projectFile, 'utf8'), 'External editor update');
   assert.equal(existsSync(join(workspace, 'AGENTS.md')), false);
 
   await expectJson('/api/settings', {data:{readParentAgents:false}});
   assert.deepEqual(await expectJson(preferences), {
     readParentAgents:false, readParentAgentsDefault:false, readParentAgentsOverride:null,
   });
-  assert.equal((await expectJson(editor)).sources.some(item => item.path === parentFile), false);
+  assert.equal((await expectJson(editor)).sources.find(item => item.path === parentFile).enabled, false);
   await expectJson(preferences, {data:{readParentAgents:'on'}}, 400);
   await expectJson(preferences, {data:{readParentAgents:true},headers:other}, 409);
   await expectJson(preferences, {data:{readParentAgents:true}});
@@ -610,19 +631,72 @@ async function checkProjectPromptRoutes(t, request, {dir, aId, waitForModel}) {
     readParentAgents:false, readParentAgentsDefault:false, readParentAgentsOverride:null,
   });
   await checkReply(false, false);
-  const reset = {action:'save', content:'', revision:(await expectJson(editor)).revision};
+  const reset = {action:'reset', revision:(await expectJson(editor)).revision};
   await writeFile(projectFile, 'External replacement before reset');
-  await expectJson(editor, {data:reset}, 409);
+  const cleared = await expectJson(editor, {data:reset});
+  assert.equal(cleared.exists, false);
   assert.equal(await readFile(projectFile, 'utf8'), 'External replacement before reset');
-  const cleared = await expectJson(editor, {data:{...reset, revision:(await expectJson(editor)).revision}});
-  assert.equal(cleared.editPath, projectFile);
-  assert.equal(cleared.exists, true);
-  assert.equal(await readFile(projectFile, 'utf8'), '');
   assert.equal(await readFile(parentFile, 'utf8'), parentText);
   assert.equal((await expectJson(statePath)).sessionId, state.sessionId);
 }
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+async function checkSessionQueue(request, {aId, waitForModel}) {
+  const phone = {'x-chat-panel':'queue-phone'};
+  const desktop = {'x-chat-panel':'queue-desktop'};
+  async function json(path, headers, data) {
+    const response = await request(workspaceRequest(path, aId), {headers, data});
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    return result;
+  }
+  async function waitState(predicate) {
+    const until = Date.now() + 5000;
+    do {
+      const state = await json('/api/state', phone);
+      if (predicate(state)) return state;
+      await delay(20);
+    } while (Date.now() < until);
+    assert.fail('Expected the queued conversation to reach the requested state.');
+  }
+  await json('/api/state', desktop);
+  const {sessionId} = await json('/api/new', desktop, {workspaceId:aId});
+  for (const headers of [desktop, phone]) headers['x-session-id'] = sessionId;
+  await json('/api/state', phone);
+  const first = waitForModel('/v1/chat/completions');
+  try {
+    await json('/api/prompt', desktop, {sessionId, requestId:randomUUID(), message:'First queue run'});
+    await Promise.race([first.request, delay(5000, null, {ref:false}).then(() => assert.fail('First queue run did not start'))]);
+    const {runId} = await json('/api/state', desktop);
+    const one = {queue:true, sessionId, runId, requestId:randomUUID(), message:'Queued first with image',
+      images:[{data:testImage(8), mimeType:'image/png'}]};
+    assert.equal((await json('/api/prompt', phone, one)).status, 'queued');
+    assert.equal((await json('/api/prompt', phone, one)).queue.count, 1);
+    assert.equal((await json('/api/prompt', desktop, {queue:true, sessionId, runId,
+      requestId:randomUUID(), message:'Queued second'})).queue.count, 2);
+    await json('/api/abort', {...desktop, 'x-run-id':runId}, {});
+    const state = await waitState(state => !state.streaming && state.queue.paused);
+    assert.equal(state.queue.count, 2);
+    assert.equal(state.promptDeliveries.filter(item => item.status === 'queued').length, 2);
+  } finally { first.finish(); }
+  const settingsPath = '/api/session-settings?sessionId=' + sessionId;
+  const {revision} = await json(settingsPath, phone);
+  await json(settingsPath, phone, {revision, changes:{promptAppend:'Use this new role when queued messages begin'}});
+  const next = waitForModel('/v1/chat/completions');
+  try {
+    assert.equal((await json('/api/queue/resume', phone, {sessionId})).queue.paused, false);
+    const body = await Promise.race([next.request, delay(5000, null, {ref:false}).then(() => assert.fail('Queue did not resume'))]);
+    assert.match(JSON.stringify(body.messages), /Use this new role when queued messages begin/);
+    assert.match(JSON.stringify(body.messages.at(-1)), /Queued first with image/);
+    assert.ok(body.messages.at(-1).content.some(part => part.type === 'image_url'));
+  } finally { next.finish(); }
+  const finished = await waitState(state => !state.streaming && !state.queue.count &&
+    state.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Queued second')));
+  assert.deepEqual(finished.messages.filter(message => message.role === 'user')
+    .map(message => JSON.stringify(message.content).match(/First queue run|Queued first with image|Queued second/)?.[0]),
+    ['First queue run', 'Queued first with image', 'Queued second']);
+}
 
 async function checkTreeRoutes(request, {aId, bId, waitForModel}) {
   const panel = 'tree-regeneration';
@@ -919,8 +993,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
   };
   const ready = async (page, dir, workspaceId) => {
     await page.bringToFront();
-    await page.waitForFunction(({dir, workspaceId}) => new URL(location.href).searchParams.get('workspace') === workspaceId && !!window.chatSessionId &&
-      document.querySelector('#workspace-info .dir-path')?.title === dir && !document.querySelector('#send').disabled, {dir,workspaceId});
+    await page.waitForFunction(({dir, workspaceId}) => {
+      const url = new URL(location.href);
+      return (url.searchParams.get('workspace') === workspaceId || url.pathname === '/' + workspaceId + '/' + window.chatSessionId) &&
+        !!window.chatSessionId && document.querySelector('#workspace-info .dir-path')?.title === dir && !document.querySelector('#send').disabled;
+    }, {dir,workspaceId});
     assert.ok(!decodeURIComponent(page.url()).includes(dir));
     return page.evaluate(() => window.chatSessionId);
   };
@@ -1339,7 +1416,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     await notice.getByText(i18n('workspace.popupRetry'), {exact:true}).waitFor();
     const [tab] = await Promise.all([context.waitForEvent('page'), fallback.click()]);
     await tab.waitForURL(url => url.searchParams.has('workspace'));
-    assert.deepEqual(attempts, [tab.url(), tab.url()]);
+    const target = new URL(tab.url());
+    target.searchParams.set('new', '1');
+    assert.ok(attempts.every(url => {
+      const actual = new URL(url);
+      return actual.origin === target.origin && actual.searchParams.get('workspace') === target.searchParams.get('workspace') &&
+        actual.searchParams.get('new') === '1';
+    }));
     assert.ok(!await picker.isVisible());
     await tab.close();
 
@@ -1353,7 +1436,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     assert.ok(await historyPicker.getByRole('form').getByRole('button', {name:'打开', exact:true}).isVisible());
     const [historyTab] = await Promise.all([context.waitForEvent('page'), historyRow.click()]);
     await historyTab.waitForURL(url => url.searchParams.has('workspace'));
-    assert.deepEqual(attempts.slice(2), [historyTab.url(), historyTab.url()]);
+    assert.equal(attempts.length, 4);
+    assert.ok(attempts.slice(2).every(url => new URL(url).searchParams.get('new') === '1' &&
+      new URL(url).searchParams.get('workspace') === new URL(historyTab.url()).searchParams.get('workspace')));
     await historyTab.close();
   });
 
@@ -1371,6 +1456,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
   await send(right, rightDraft, bId, rightId);
   await send(left, leftDraft, aId, leftId);
   for (const [page, dir, workspace, id, own, foreign] of [[left,a,aId,leftId,leftDraft,rightDraft], [right,b,bId,rightId,rightDraft,leftDraft]]) {
+    await page.waitForURL(url => url.pathname === '/' + workspace + '/' + id);
     await page.reload();
     assert.equal(await ready(page, dir, workspace), id);
     await page.locator('.msg.user').getByText(own, {exact:true}).waitFor();
@@ -1478,7 +1564,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
   await rename(b, b + '-moved');
   await right.reload();
   await right.locator('.empty').getByText(/此标签页的工作区不可用/).waitFor();
-  assert.equal(new URL(right.url()).searchParams.get('workspace'), bId);
+  assert.equal(new URL(right.url()).pathname, '/' + bId + '/' + rightId);
   assert.equal(await right.locator('#send').isDisabled(), true);
   assert.equal(await ready(left, a, aId), leftId);
 
@@ -1668,7 +1754,7 @@ for (const skip of [false, true]) {
     const { values } = await settingsResponse.json();
     assert.deepEqual(values, {
       detectInputDevice:true, showThinking:true, toolPanelDefault:'collapsed', readParentAgents:true,
-      defaultThinkingLevel:null, imageAutoResize:true,
+      defaultThinkingLevel:null, imageAutoResize:true, runningSendMode:'queue', completionSound:false, expandThinking:false, showMessageTiming:false,
     });
     await t.test('advanced settings, system prompt and workspace history use authenticated settings routes', async () => {
       const advanced = '/api/settings/advanced';
@@ -1688,7 +1774,8 @@ for (const skip of [false, true]) {
       const {revision} = await (await request(route)).json();
       const created = await request(route, {data:{action:'save', revision, content:'Fixture prompt'}});
       assert.equal(created.status, 200);
-      assert.equal(await readFile(join(agent, 'SYSTEM.md'), 'utf8'), 'Fixture prompt');
+      assert.equal((await (await request(route)).json()).content, 'Fixture prompt');
+      assert.equal(existsSync(join(agent, 'SYSTEM.md')), false);
       assert.equal((await request(route, {data:{action:'reset', revision}})).status, 409);
       const resetPrompt = await request(route, {data:{action:'reset', revision:(await created.json()).revision}});
       assert.equal(resetPrompt.status, 200);
@@ -1766,6 +1853,8 @@ for (const skip of [false, true]) {
         t => checkConversationPreferences(t, request, {agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
       await t.test('tree regeneration also works without an earlier receipt and is visible in both bound panels', {timeout:20000},
         () => checkTreeRoutes(request, {...workspaces, waitForModel}));
+      await t.test('message queue pauses across tabs and resumes in order with current settings',
+        () => checkSessionQueue(request, {...workspaces, waitForModel}));
     }
     await other('/api/me');
     const proxied = await other('/api/login', { data: { password }, headers: { 'x-forwarded-proto': 'https' } });
@@ -1802,15 +1891,36 @@ for (const skip of [false, true]) {
       assert.equal(registry.ids[join(dir, 'workspace')], aId);
       assert.equal(registry.ids[join(dir, '工作区 B + &')], bId);
       const emptyAfterRestart = await afterRestart(workspaceRequest('/api/state', bId), {headers:{'x-chat-panel':'empty-bookmark','x-session-id':emptySessionId}});
-      assert.equal(emptyAfterRestart.status, 200);
-      const draft = await emptyAfterRestart.json();
-      assert.equal(draft.sessionId, emptySessionId, 'the draft identity survives a restart for local outbox recovery');
-      assert.deepEqual(draft.messages, []);
+      assert.equal(emptyAfterRestart.status, 409, 'an unused conversation has no server recovery record');
       const directoryList = await (await afterRestart(workspaceRequest('/api/dirs', bId))).json();
       assert.ok(directoryList.dirs.every(dir => dir.sessions.every(row => row.id !== emptySessionId)));
       const state = await (await afterRestart(workspaceRequest('/api/state', bId), {headers:{'x-chat-panel':'bookmark','x-session-id':sessionId}})).json();
       assert.equal(state.workspaceId, bId);
       assert.equal(state.sessionId, sessionId);
     }
+    await t.test('login durations and single-use password recovery preserve authentication boundaries', async () => {
+      const headers = { 'x-forwarded-proto':'https' };
+      const browserLogin = browser(restarted.backend);
+      await browserLogin('/api/me');
+      for (const [duration, seconds] of [[undefined, 90 * 86400], ['browser', null], [7, 7 * 86400], [365, 365 * 86400]]) {
+        const response = await browserLogin('/api/login', {headers, data:{password:newPassword, duration}});
+        assert.equal(response.status, 200);
+        const cookie = response.headers.getSetCookie().find(value => value.includes('HttpOnly'));
+        assert.ok(cookie);
+        if (seconds === null) assert.doesNotMatch(cookie, /Max-Age=/i);
+        else assert.match(cookie, new RegExp('Max-Age=' + seconds));
+      }
+      const db = join(dir, 'config', 'site-auth', 'signet.db');
+      const replaced = generateRecoveryCode(db);
+      const code = generateRecoveryCode(db);
+      const resetPassword = 'RecoveredFixture!28';
+      const recover = data => browserLogin('/api/recover', {headers, data:{password:resetPassword, ...data}});
+      assert.equal((await browserLogin('/api/recover', {headers, csrf:false, data:{password:resetPassword, code}})).status, 403);
+      assert.equal((await recover({code:replaced})).status, 401);
+      assert.equal((await recover({code})).status, 200);
+      assert.equal((await afterRestart('/api/site/access')).status, 401);
+      assert.equal((await recover({code})).status, 401);
+      assert.equal((await browserLogin('/api/site/access')).status, 204);
+    });
   });
 }

@@ -274,8 +274,11 @@ export async function createUpdates({
 
   const state = async () => {
     const cap = await capability();
+    const newer = Boolean(cached && isNewer(cached.version, version));
     return {
       version,
+      ...(Number.isFinite(checkedAt) ? {latest:cached?.version ?? null, newer,
+        canUpdate:newer && Boolean(cached?.files), url:cached?.url ?? null} : {}),
       mode: normalizedMode,
       canInstall: cap.canInstall,
       unavailableReason: cap.unavailableReason,
@@ -287,15 +290,8 @@ export async function createUpdates({
     state,
     beginWork,
     async check() {
-      const release = await latest();
-      const newer = Boolean(release && isNewer(release.version, version));
-      return {
-        ...await state(),
-        latest: release?.version ?? null,
-        newer,
-        canUpdate: newer && Boolean(release?.files),
-        url: release?.url ?? null,
-      };
+      await latest();
+      return state();
     },
     async install(target) {
       if (!isNewer(target, version)) throw error(409, 'updateVersionChanged');

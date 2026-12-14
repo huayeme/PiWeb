@@ -1,11 +1,12 @@
+import { PiWorkspaceLink } from '../../shared/workspace-link.js';
+
 export function createChatSelection(href) {
   const initial = new URL(href);
   const storageKey = 'pi-chat-selection';
-  const initialWorkspace = initial.searchParams.get('workspace');
-  const initialSession = initial.searchParams.get('session');
+  const {workspaceId:initialWorkspace, sessionId:initialSession} = PiWorkspaceLink.read(initial);
   let restored;
   try { restored = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch {}
-  if (restored?.workspaceId !== initialWorkspace) restored = null;
+  if (initial.searchParams.get('new') === '1' || restored?.workspaceId !== initialWorkspace) restored = null;
 
   let id = null;
   let workspaceId = initialWorkspace;
@@ -41,20 +42,19 @@ export function createChatSelection(href) {
       pending = selection;
       version++;
       remember(pending.sessionId, pending.workspaceId);
-      try {
-        const page = new URL(location.href);
-        if (pending.workspaceId) page.searchParams.set('workspace', pending.workspaceId);
-        if (page.searchParams.has('session') && page.searchParams.get('session') !== pending.sessionId) {
-          page.searchParams.set('session', pending.sessionId);
-        }
-        if (page.href !== location.href) history.replaceState(history.state, '', page);
-      } catch {}
     },
-    observe(snapshot) {
+    observe(snapshot, formal = false) {
       const page = new URL(location.href);
-      if (snapshot.workspaceId) page.searchParams.set('workspace', snapshot.workspaceId);
-      if (page.searchParams.has('session') && page.searchParams.get('session') !== snapshot.sessionId) page.searchParams.delete('session');
+      const sessionPath = formal && PiWorkspaceLink.path(snapshot.workspaceId, snapshot.sessionId);
+      page.pathname = sessionPath || '/';
+      page.searchParams.delete('session');
+      page.searchParams.delete('new');
+      if (sessionPath) page.searchParams.delete('workspace');
+      else if (snapshot.workspaceId) page.searchParams.set('workspace', snapshot.workspaceId);
       if (page.href !== location.href) history.replaceState(history.state, '', page);
+    },
+    formalize() {
+      if (id && workspaceId && !pending) this.observe({sessionId:id, workspaceId}, true);
     },
     select(snapshot) {
       if (snapshot.sessionId !== id || snapshot.workspaceId !== workspaceId) version++;

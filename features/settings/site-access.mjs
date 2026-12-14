@@ -118,7 +118,7 @@ export function createSiteAccess({ signet, readAppearance = null, setupFile, rea
         catch {}
       }
       if (await signet.handle(req, res)) {
-        if (req.method === 'POST' && res.statusCode === 200 && ['/api/logout', '/api/logout-all', '/api/password'].includes(pathname)) {
+        if (req.method === 'POST' && res.statusCode === 200 && ['/api/logout', '/api/logout-all', '/api/password', '/api/recover'].includes(pathname)) {
           for (const stream of streams) {
             if (!signet.getUser(stream.req)) stream.res.end();
           }

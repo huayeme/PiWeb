@@ -6,7 +6,7 @@ import { t } from '../../core/i18n.mjs';
 import { advancedFields, validAdvancedValue } from './settings-schema.mjs';
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const viewSwitches = new Set(['showThinking', 'detectInputDevice', 'readParentAgents']);
+const viewSwitches = new Set(['showThinking', 'detectInputDevice', 'readParentAgents', 'completionSound', 'expandThinking', 'showMessageTiming']);
 const invalidPreference = () => Object.assign(new Error(t('settings.error.invalidPreference')), {status:400});
 const settingsError = (key, status = 400, values = undefined) => Object.assign(new Error(t(key, values)), {status});
 const advanced = new Map(advancedFields.map(spec => [spec.key, spec]));
@@ -57,7 +57,7 @@ function read(file) {
 }
 
 export function createSettingsManager({ piFile, localFile, pi, queueFile = undefined,
-  canApply = () => true, onApplied = (_keys) => {}, onPending = (_state) => {} }) {
+  canApply = (_turnBoundary = false) => true, onApplied = (_keys) => {}, onPending = (_state) => {} }) {
   const readLocal = () => read(localFile);
   const writePi = value => writeJsonFileAtomic(piFile, value, {indent:2});
   const piKeys = new Set(resetGroups.get('all').filter(key => !viewDefaults.includes(key)));
@@ -123,7 +123,7 @@ export function createSettingsManager({ piFile, localFile, pi, queueFile = undef
     });
   }
 
-  function applyPending() {
+  function applyPending(turnBoundary = false) {
     if (!queueFile) return;
     const queue = readQueue();
     if (!Object.keys(queue).length) {
@@ -131,7 +131,7 @@ export function createSettingsManager({ piFile, localFile, pi, queueFile = undef
       emitPending({keys:[], conflicts:[], failed:false});
       return;
     }
-    if (!canApply()) { emitPending(pendingState(read(piFile), queue)); return; }
+    if (!canApply(turnBoundary)) { emitPending(pendingState(read(piFile), queue)); return; }
     const original = originalPi();
     const disk = original === null ? {} : JSON.parse(original);
     if (!isObject(disk)) throw settingsError('settings.error.invalidFile', 500);
@@ -213,13 +213,18 @@ export function createSettingsManager({ piFile, localFile, pi, queueFile = undef
   }
 
   function viewPreferences() {
-    const {showThinking, toolPanelDefault, detectInputDevice, readParentAgents} = readLocal();
+    const {showThinking, toolPanelDefault, detectInputDevice, readParentAgents, runningSendMode, completionSound,
+      expandThinking, showMessageTiming} = readLocal();
     const {defaultThinkingLevel, images} = proposedPi();
     return {
       showThinking: showThinking !== false,
       toolPanelDefault: toolPanelDefault === 'expanded' ? 'expanded' : 'collapsed',
       detectInputDevice: detectInputDevice !== false,
       readParentAgents: readParentAgents !== false,
+      runningSendMode:runningSendMode === 'steer' ? 'steer' : 'queue',
+      completionSound:completionSound === true,
+      expandThinking:expandThinking === true,
+      showMessageTiming:showMessageTiming === true,
       defaultThinkingLevel: pi.thinkingLevels().includes(defaultThinkingLevel) ? defaultThinkingLevel : null,
       imageAutoResize: images?.autoResize !== false,
     };
@@ -229,6 +234,10 @@ export function createSettingsManager({ piFile, localFile, pi, queueFile = undef
     const keys = Object.keys(patch ?? {});
     if (keys.length !== 1) throw invalidPreference();
     const [key] = keys, value = patch[key];
+    if (key === 'runningSendMode' && ['queue', 'steer'].includes(value)) {
+      writeJsonFileAtomic(localFile, {...readLocal(), runningSendMode:value}, {indent:2});
+      return false;
+    }
     if (viewSwitches.has(key) || key === 'toolPanelDefault') {
       if (key === 'toolPanelDefault' ? !['collapsed', 'expanded'].includes(value) : typeof value !== 'boolean') {
         throw invalidPreference();

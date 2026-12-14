@@ -4,6 +4,7 @@ import {readSessionPreferences, validSessionPreferences, writeSessionPreferences
 import {PiPromptRules} from '../../shared/prompt-rules.js';
 
 const failure = (message, status = 400) => Object.assign(new Error(message), {status});
+const roleFields = ['prompt', 'promptEnabled', 'promptAppend'];
 
 function settingsSnapshot(session) {
   const preferences = readSessionPreferences(session.sessionManager);
@@ -15,7 +16,8 @@ function settingsSnapshot(session) {
     availableTools:session.getSessionTools?.() ?? [], activeTools:session.getEffectiveToolNames?.() ?? []};
 }
 
-export function createSessionActions({tasks, assertCurrent, assertSelected, sendFor, archived, discover, matchModel, reloadSession}) {
+export function createSessionActions({tasks, assertCurrent, assertSelected, sendFor, archived, discover, matchModel, reloadSession,
+  resolvePrompts = undefined, saveDraft = _record => {}}) {
   function begin(record, kind) {
     assertSelected(record);
     try { return tasks.begin(record, kind); }
@@ -77,10 +79,11 @@ export function createSessionActions({tasks, assertCurrent, assertSelected, send
     } finally { release(); }
   }
 
-  function readSettings(record, sessionId) {
+  function readSettings(record, sessionId, preview = false) {
     assertSelected(record);
     if (record.session.sessionId !== sessionId) throw failure(t('error.sessionChangedRefresh'), 409);
-    return settingsSnapshot(record.session);
+    const snapshot = settingsSnapshot(record.session);
+    return preview && resolvePrompts ? {...snapshot, promptPreview:resolvePrompts(record.session.sessionManager.getCwd()).preview} : snapshot;
   }
 
   async function saveSettings(record, sessionId, input) {
@@ -97,6 +100,15 @@ export function createSessionActions({tasks, assertCurrent, assertSelected, send
       throw failure(t('session.settingsInvalid'));
     }
     if (revision !== input.revision) throw failure(t('session.settingsConflict'), 409);
+    if (Object.keys(changes).every(key => roleFields.includes(key))) {
+      if (await archived(sessionId)) throw failure(t('error.archivedReadOnlyUnarchive'), 403);
+      if (readSettings(record, sessionId).revision !== revision) throw failure(t('session.settingsConflict'), 409);
+      if (roleFields.some(key => updated[key] !== values[key])) {
+        writeSessionPreferences(record.session.sessionManager, updated);
+        saveDraft(record);
+      }
+      return settingsSnapshot(record.session);
+    }
     const kind = 'session-settings';
     const release = begin(record, kind);
     const {session} = record;
@@ -121,7 +133,7 @@ export function createSessionActions({tasks, assertCurrent, assertSelected, send
         if (result.invalid) throw failure(t('chat.thinkingUnavailable'));
       }
       check(assertCurrent);
-      if (toolsChanged || ['name','avatar','prompt'].some(key => updated[key] !== values[key])) {
+      if (toolsChanged || ['name','avatar', ...roleFields].some(key => updated[key] !== values[key])) {
         writeSessionPreferences(session.sessionManager, {...updated, name:updated.name.trim()});
         if (toolsChanged) reloadSession(record);
         sendFor(record, {kind:'reset'});

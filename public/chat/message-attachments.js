@@ -12,7 +12,7 @@ export function attachmentStrip(list, onRemove, {content = (_item, _cell, render
       const img = document.createElement('img');
       img.src = im.url || `data:${im.mimeType || 'image/png'};base64,${im.data}`;
       img.alt = im.name || t('chat.imageAlt');
-      img.onclick = event => { event.preventDefault(); event.stopPropagation(); PiUI.viewImage(img.src); };
+      img.onclick = event => { event.preventDefault(); event.stopPropagation(); PiUI.viewImage(img); };
       cell.appendChild(img);
     });
     if (onRemove) {
