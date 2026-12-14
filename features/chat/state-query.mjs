@@ -6,10 +6,23 @@ import {readSessionPreferences} from '../../core/session-preferences.mjs';
 import {isSessionDraft} from './session-files.mjs';
 import {previewBranch} from './session-tree.mjs';
 import {t} from '../../core/i18n.mjs';
+import {PiMessageContent} from '../../shared/message-content.js';
 
 const serialize = m => ({role:m.role, content:m.content, timestamp:m.timestamp, standalone:m.standalone===true,
   stopReason:m.stopReason, errorMessage:m.errorMessage, usage:m.usage || null,
   durationMs:m.durationMs ?? null, replyStartedAt:m.replyStartedAt, replyEndedAt:m.replyEndedAt});
+
+function branchUsage(entries) {
+  const total = PiMessageContent.emptyUsage();
+  for (const entry of entries) {
+    if (entry.type === 'message' && ['assistant', 'toolResult'].includes(entry.message.role)) {
+      PiMessageContent.addUsage(total, entry.message.usage);
+    } else if (['usage', 'compaction', 'branch_summary'].includes(entry.type)) {
+      PiMessageContent.addUsage(total, entry.usage);
+    }
+  }
+  return total;
+}
 
 export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessionEntryToContextMessages, readQueue = _record => undefined,
   readUnread = _id => undefined, promptSnapshot = _record => ({entryRequests:new Map(), deliveries:[]})}) {
@@ -59,7 +72,7 @@ export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessi
     const toolResults = calls && !calls.size ? [] : entries.flatMap(entry => entry.type === 'message' && entry.message.role === 'toolResult' &&
       (!calls || calls.has(entry.message.toolCallId)) ? sessionEntryToContextMessages(entry)
         .map(({toolCallId, content, isError}) => ({entryId:entry.id, toolCallId, content, isError})) : []);
-    if (!preview && !before && record.liveToolResults?.size) {
+    if (!preview && !before && !page.history?.after && record.liveToolResults?.size) {
       const savedCalls = new Set(toolResults.map(result => result.toolCallId));
       for (const result of record.liveToolResults.values()) {
         if ((!calls || calls.has(result.toolCallId)) && !savedCalls.has(result.toolCallId)) toolResults.push(result);
@@ -81,12 +94,7 @@ export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessi
       ...(preview ? {preview:true, viewLeafId:entries.at(-1)?.id, previewAnchorId:anchorId, previewEntryId:entryId} : {}),
       toolResults, messages,
       ...(!before && !after && deliveries.length ? {promptDeliveries:deliveries} : {}),
-      ...(page.history ? {history:page.history, historyUsage:before || after ? undefined : entries.flatMap(entry => {
-        const usage = entry.type === 'message' && ['assistant', 'toolResult'].includes(entry.message.role)
-          ? entry.message.usage
-          : ['usage','compaction','branch_summary'].includes(entry.type) ? entry.usage : null;
-        return usage ? [usage] : [];
-      })} : {}),
+      ...(page.history ? {history:page.history, historyUsage:before || after ? undefined : branchUsage(entries)} : {}),
     };
   };
 }

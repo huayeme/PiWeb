@@ -25,13 +25,39 @@ test('latest and older pages project only the requested conversation turns', asy
   const latest = await f.read({rounds:'8'});
   assert.deepEqual(f.projected, entries.slice(-16).map(entry => entry.id));
   assert.deepEqual(latest.history, {hasMore:true,before:'u192',rounds:8});
-  assert.equal(latest.historyUsage.length, 200);
+  assert.deepEqual(latest.historyUsage, {
+    input:0, output:0, cacheRead:0, cacheWrite:0, total:20100, cost:0, calls:200, priced:0,
+  });
   const older = await f.read({rounds:'4', before:latest.history.before});
   assert.deepEqual(f.projected, entries.slice(-24,-16).map(entry => entry.id));
   assert.equal(older.historyUsage, undefined);
   assert.deepEqual(older.messages.map(row => row.entryId), f.projected);
-  const restored = await f.read({rounds:'8', from:'a185'});
-  assert.deepEqual(restored.messages.map(row => row.entryId), entries.slice(-30).map(entry => entry.id));
+});
+
+test('restoring an early reading position loads one page and can move in both directions', async () => {
+  const entries = Array.from({length:500}, (_, i) => [
+    message(`u${i}`, 'user'),
+    message(`a${i}`, 'assistant', {usage:{input:4, output:2, cost:{total:0.01}}}),
+  ]).flat();
+  const f = fixture(entries);
+  const ids = page => page.messages.map(row => row.entryId);
+  const expected = (start, end) => entries.slice(start * 2, end * 2).map(entry => entry.id);
+  const first = await f.read({rounds:'8', from:'u0'});
+  assert.deepEqual(ids(first), expected(0, 8));
+  assert.deepEqual(f.projected, expected(0, 8));
+  assert.deepEqual(first.history, {hasMore:false, before:'u0', after:'u8', rounds:8});
+  assert.equal(first.historyUsage.calls, 500);
+  assert.equal(first.historyUsage.priced, 500);
+  assert.equal(first.historyUsage.total, 3000);
+  const middle = await f.read({rounds:'8', from:'a20'});
+  assert.deepEqual(ids(middle), expected(16, 24));
+  assert.deepEqual(ids(await f.read({rounds:'8', before:middle.history.before})), expected(8, 16));
+  assert.deepEqual(ids(await f.read({rounds:'8', after:middle.history.after})), expected(24, 32));
+  for (const from of ['a499', 'missing-entry']) {
+    const latest = await f.read({rounds:'8', from});
+    assert.deepEqual(ids(latest), expected(492, 500));
+    assert.equal(latest.history.after, undefined);
+  }
 });
 
 test('paged rows still match tool results by call ID and exclude off-page bodies', async () => {

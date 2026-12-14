@@ -28,7 +28,7 @@ export function fmtTime(ts) {
 }
 
 export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
-  const { usageTotals } = PiMessageContent;
+  const { emptyUsage, addUsage:accumulateUsage } = PiMessageContent;
   const { icons: ICON } = PiUI;
   const COPY_ICON = ICON.copy;
   const DONE_ICON = ICON.done;
@@ -118,8 +118,7 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     return { meta, stats };
   }
 
-  const emptyTotal = () => ({ input:0, output:0, cacheRead:0, cacheWrite:0, total:0, cost:0, calls:0, priced:0 });
-  let total = emptyTotal();
+  let total = emptyUsage();
   let details = null, messageDetails = null;
   const hasCost = () => total.calls === total.priced;
 
@@ -212,24 +211,14 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
 
   function bumpTotal(u) {
     if (!u) return;
-    const usage = usageTotals(u);
-    total.input += usage.input;
-    total.output += usage.output;
-    total.cacheRead += usage.cacheRead;
-    total.cacheWrite += usage.cacheWrite;
-    total.total += usage.total;
-    total.calls++;
-    if (Number.isFinite(u.cost?.total)) {
-      total.cost += u.cost.total;
-      total.priced++;
-    }
+    accumulateUsage(total, u);
     renderTotal();
   }
 
   function resetTotal() {
     closeDetails();
     closeMessageDetails();
-    total = emptyTotal();
+    total = emptyUsage();
     renderTotal();
   }
 

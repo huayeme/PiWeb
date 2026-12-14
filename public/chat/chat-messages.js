@@ -468,10 +468,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     assistant = {name:snapshot.assistant?.name || '', avatar:snapshot.assistant?.avatar || ''};
     tools.clear();
     paintHistory(snapshot);
-    if (snapshot.historyUsage) {
-      usage.resetTotal();
-      for (const item of snapshot.historyUsage) usage.bumpTotal(item);
-    }
+    if (snapshot.historyUsage) usage.restoreTotal(snapshot.historyUsage);
   }
 
   function prependHistory(page) {

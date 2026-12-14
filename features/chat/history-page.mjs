@@ -20,22 +20,20 @@ export function historyPage(entries, {rounds: count, before, after, from, around
   if (after) {
     start = afterIndex;
     end = starts.filter(index => index > start)[rounds - 1] ?? entries.length;
-  } else if (!before && around != null) {
-    const target = entries.findIndex(entry => entry.id === around);
-    if (target >= 0) {
-      const round = starts.findLastIndex(index => index <= target);
-      start = starts[Math.max(0, round - Math.floor(rounds / 2))] ?? 0;
-      if (round < 0) start = 0;
-      end = starts.filter(index => index > start)[rounds - 1] ?? entries.length;
+  } else if (!before && (around != null || from != null)) {
+    const target = entries.findIndex(entry => entry.id === (around ?? from));
+    // Restoring a position already in the latest page can keep that page.
+    if (target >= 0 && (around != null || target < start)) {
+      const targetRound = starts.findLastIndex(index => index <= target);
+      const firstRound = Math.max(0, targetRound - Math.floor(rounds / 2));
+      start = targetRound < 0 ? 0 : starts[firstRound];
+      end = starts[firstRound + rounds] ?? entries.length;
     }
-  } else if (!before && from != null) {
-    const restored = entries.findIndex(entry => entry.id === from);
-    if (restored >= 0 && restored < start) start = starts.findLast(index => index <= restored) ?? 0;
   }
   const page = entries.slice(start, end);
   return {
     entries: page,
     history: {hasMore: start > 0, before: page[0]?.id || null, rounds,
-      ...((around || after) && end < entries.length && entries[end]?.id ? {after:entries[end].id} : {})},
+      ...(!before && end < entries.length && entries[end]?.id ? {after:entries[end].id} : {})},
   };
 }

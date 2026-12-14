@@ -14,7 +14,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   const historySync = PiChatHistorySync.create();
   let loadingState = true, initialSnapshotStarted = false, preview = null;
 
-  const atBottom = () => chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+  const atBottom = () => !historyPaging?.after && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
   let stick = true, raf = null;
   let restoringScroll = false, pendingPositionRestore = null, leavingPage = false;
   let scrollIntentUntil = 0;
@@ -26,6 +26,13 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) markScrollIntent();
   });
   const scrollKey = id => "pi-chat-position:" + id;
+  function readPosition(id) {
+    if (!id) return null;
+    try {
+      const position = JSON.parse(sessionStorage.getItem(scrollKey(id)) || 'null');
+      return position?.version === 2 ? position : null;
+    } catch { return null; }
+  }
   function savePosition() {
     if (!session.id() || preview || leavingPage || pendingPositionRestore || restoringScroll || loadingState || !chat.clientHeight || chatPaintHidden()) return;
     const messages = [...stream.querySelectorAll('.msg')];
@@ -33,7 +40,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     const anchor = messages[index];
     try {
       sessionStorage.setItem(scrollKey(session.id()), JSON.stringify({
-        version:2, top:chat.scrollTop, bottom:stick, index, entryId:anchor?.dataset.entryId,
+        version:2, top:chat.scrollTop, bottom:stick && !historyPaging?.after, index, entryId:anchor?.dataset.entryId,
         offset:anchor ? chat.scrollTop-anchor.offsetTop : 0,
       }));
     } catch { /* Scroll restoration must never block switching conversations. */ }
@@ -69,11 +76,13 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     try {
       expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection ?? requestedPreview;
       if (!historySync.current(version)) return;
-      const branchChanged = reason === 'tree-navigation';
-      const anchor = reason === 'view-mutation' || branchChanged || preview || requestedPreview || readingTarget ? null : historyStart;
       const params = new URLSearchParams({rounds:String(PiChatRules.history.rounds)});
       if (readingTarget) params.set('readingTarget', readingTarget);
-      if (anchor) params.set('from', anchor);
+      const positionSessionId = expected?.sessionId ?? viewActions.requestedSessionId();
+      if (reason !== 'tree-navigation' && !requestedPreview && !clearPreview && !readingTarget) {
+        savedPosition = readPosition(positionSessionId);
+        if (savedPosition?.entryId && !savedPosition.bottom) params.set('from', savedPosition.entryId);
+      }
       if (expected?.sessionId) {
         params.set('sessionId', expected.sessionId);
         if (expected.workspaceId) params.set('workspace', expected.workspaceId);
@@ -86,17 +95,9 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       s = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
       if (!historySync.current(version)) return;
       if (expected?.sessionId && s.sessionId !== expected.sessionId) throw new Error(t('chat.sessionChanged'));
-      try { savedPosition = JSON.parse(sessionStorage.getItem(scrollKey(s.sessionId)) || 'null'); } catch {}
-
-      if (savedPosition?.version !== 2 || branchChanged || requestedPreview || clearPreview || readingTarget) savedPosition = null;
-
-      if (savedPosition && !savedPosition.bottom && savedPosition.entryId && !s.messages.some(m => m.entryId === savedPosition.entryId)) {
-        params.set('from', savedPosition.entryId);
-        params.set('sessionId', s.sessionId);
-        const restored = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
-        if (!historySync.current(version)) return;
-        if (restored.sessionId !== s.sessionId) throw new Error(t('chat.sessionChanged'));
-        s = restored;
+      if (s.sessionId !== positionSessionId ||
+          (params.has('from') && !s.messages.some(message => message.entryId === savedPosition.entryId))) {
+        savedPosition = null;
       }
     }
     catch (e) {
@@ -141,7 +142,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     returnButton.hidden = !preview;
     document.body.classList.toggle('tree-browsing', !!preview);
     viewActions.observeSnapshot(s);
-    historyStart = s.messages[0]?.entryId || null;
     historyPaging = s.history || null;
     reading = s.reading ?? null;
     serverEpoch = s.serverEpoch;
@@ -213,7 +213,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     return session.id() === sessionId && !!state?.preview;
   }
 
-  let historyStart = null, historyPaging = null, olderLoading = false, olderLoadToken = 0, serverEpoch = null;
+  let historyPaging = null, olderLoading = false, olderLoadToken = 0, serverEpoch = null;
   let reading = null;
   const navigator = PiUI.element('div', 'history-navigator');
   navigator.hidden = true;
@@ -325,7 +325,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
           historyPaging = {...historyPaging, after:page.history?.after};
         } else {
           messages.prependHistory(page);
-          historyStart = page.messages[0]?.entryId || historyStart;
           historyPaging = page.history && {...page.history, after:historyPaging?.after};
         }
         updateHistoryMore();

@@ -2531,6 +2531,7 @@ async function checkChatPaging(t, viewport) {
     .replace(/<link\b[^>]*href="\/vendor\/[^>]+>\s*/g, '');
   const message = (role, entryId, text) => ({role, entryId, timestamp:Date.now(), content:[{type:'text',text}]});
   const older = message('user','older','Earlier message');
+  const olderAnswer = message('assistant','older-answer',Array(72).fill('An earlier line of conversation history.').join('\n'));
   const first = message('user','first',Array(72).fill('A line of conversation history that can wrap on a narrow screen.').join('\n'));
   const answer = message('assistant','answer','**Saved answer** with $x^2$');
   const base = {sessionId:'chat',workspaceId:'workspace',model:'fixture-model',modelProvider:'fixture',streaming:false,serverEpoch:'fixture'};
@@ -2546,11 +2547,11 @@ async function checkChatPaging(t, viewport) {
           entries:[older, first, snapshot.messages.find(item => item.entryId === 'new')].map(item => ({id:item.entryId, text:item.content[0].text.split('\n')[0]})),
         }}});
       }
-      if (url.searchParams.get('readingTarget') === older.entryId) {
-        return route.fulfill({json:{...snapshot, messages:[older], history:{hasMore:false, before:older.entryId, after:first.entryId}}});
+      if (url.searchParams.get('readingTarget') === older.entryId || url.searchParams.get('from') === older.entryId) {
+        return route.fulfill({json:{...snapshot, messages:[older,olderAnswer],
+          history:{hasMore:false, before:older.entryId, after:first.entryId}}});
       }
-      if (url.searchParams.has('before')) return route.fulfill({json:{...base,messages:[older]}});
-      if (url.searchParams.get('from') === 'older') return route.fulfill({json:{...snapshot,messages:[older,...snapshot.messages],history:{hasMore:false,before:'older'}}});
+      if (url.searchParams.has('before')) return route.fulfill({json:{...base,messages:[older,olderAnswer]}});
       return route.fulfill({json:snapshot});
     }
     if (path === '/api/prompt') {
@@ -2577,7 +2578,7 @@ async function checkChatPaging(t, viewport) {
   assert.deepEqual(await page.evaluate(() => Object.getOwnPropertyNames(window).filter(name => name === 't' || /^Pi[A-Z]/.test(name))), []);
   await page.getByRole('button', {name:'加载更早的消息',exact:true}).click();
   await page.getByText('Earlier message', {exact:true}).waitFor();
-  assert.deepEqual((await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId))), ['older','first','answer']);
+  assert.deepEqual(await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId)), ['older','older-answer','first','answer']);
   const anchor = await page.locator('#chat').evaluate(chat => {
     const row = chat.querySelector('[data-entry-id="older"]');
     chat.dispatchEvent(new KeyboardEvent('keydown', {key:'Home'}));
@@ -2587,14 +2588,28 @@ async function checkChatPaging(t, viewport) {
   });
   assert.equal(anchor.entryId, 'older');
   assert.equal(anchor.bottom, false);
-  const restore = page.waitForRequest(request => new URL(request.url()).searchParams.get('from') === 'older', {timeout:30000});
+  const stateRequests = [];
+  const trackState = request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/state') stateRequests.push(url.searchParams);
+  };
+  page.on('request', trackState);
   await page.reload({waitUntil:'domcontentloaded',timeout:30000});
-  await restore;
   await page.waitForFunction(offset => {
     const chat = document.querySelector('#chat'), row = chat?.querySelector('[data-entry-id="older"]');
     return row && Math.abs(chat.scrollTop - row.offsetTop - offset) <= 2;
   }, anchor.offset);
-  assert.deepEqual(await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId)), ['older','first','answer']);
+  page.off('request', trackState);
+  assert.deepEqual(stateRequests.map(params => params.get('from')), ['older']);
+  assert.deepEqual(await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId)), ['older','older-answer']);
+  await page.getByRole('button', {name:'加载较新的消息',exact:true}).click();
+  await page.locator('.msg[data-entry-id=answer]').waitFor();
+  assert.deepEqual(await rows.evaluateAll(elements => elements.map(el => el.dataset.entryId)), ['older','older-answer','first','answer']);
+  await page.locator('#chat').evaluate(chat => {
+    chat.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown'}));
+    chat.scrollTop = chat.querySelector('[data-entry-id="first"]').offsetTop + 5;
+    chat.dispatchEvent(new Event('scroll'));
+  });
 
   await page.locator('#input').fill('New question');
   const sending = page.waitForRequest(request => new URL(request.url()).pathname === '/api/prompt');
@@ -2625,7 +2640,7 @@ async function checkChatPaging(t, viewport) {
     assert.equal(await branch.isEnabled(), true);
   }
   assert.equal(await page.locator('#stream .msg.user .body').filter({hasText:'New question'}).count(), 1);
-  assert.equal(await rows.count(), 5);
+  assert.equal(await rows.count(), 6);
   assert.equal(await page.locator('#send').evaluate(button => button.classList.contains('stop')), false);
 
   const refresh = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/state');
@@ -2641,7 +2656,7 @@ async function checkChatPaging(t, viewport) {
   await response;
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await page.locator('.msg[data-entry-id=reply]').getAttribute('data-unchanged-probe'), 'keep');
-  assert.equal(await rows.count(), 5);
+  assert.equal(await rows.count(), 4);
 
   snapshot = {...snapshot, reading:{count:3, first:older.entryId}};
   await page.evaluate(() => window.fixtureEvents.reconnect());
@@ -2654,7 +2669,7 @@ async function checkChatPaging(t, viewport) {
   const stopped = {...message('assistant','stopped',''), content:[], stopReason:'aborted',
     usage:{input:120,output:0,totalTokens:120,cost:{total:0}}};
   snapshot = {...snapshot, sequence:8, messages:[...snapshot.messages, message('user','last-user','Another question'), stopped],
-    historyUsage:[stopped.usage]};
+    historyUsage:{input:120,output:0,cacheRead:0,cacheWrite:0,total:120,cost:0,calls:1,priced:1}};
   await page.evaluate(stopped => window.fixtureEvents.receive({sessionId:'chat', sequence:8, kind:'event',
     event:{type:'message_end', entryId:stopped.entryId, message:stopped}}), stopped);
   assert.notEqual(await page.locator('#total').textContent(), savedUsage);
@@ -2669,8 +2684,7 @@ async function checkChatPaging(t, viewport) {
   await page.evaluate(() => window.fixtureEvents.reconnect());
   await page.locator('.composer').waitFor({state:'hidden'});
   const archivedIds = await rows.evaluateAll(elements => elements.map(element => element.dataset.entryId));
-  // Restoring a reading position can keep the older page when the composer disappears.
-  assert.deepEqual(archivedIds.at(0) === 'older' ? archivedIds.slice(1) : archivedIds, ['first','answer','new','reply','last-user','stopped']);
+  assert.deepEqual(archivedIds, ['first','answer','new','reply','last-user','stopped']);
   assert.deepEqual(errors, []);
 }
 

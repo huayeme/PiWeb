@@ -122,6 +122,7 @@ const composer = createChatComposer({stream, input, sendBtn, session:sessionView
 const historyView = createChatHistory({chat, stream, sendBtn, session:sessionView, appData, chatPanelId, messages,
   viewActions:{observeSnapshot, selectSnapshot, afterMessages, status:setStatus, refreshSessions,
     pendingSelection:() => view.pending, awaitServerSelection:view.awaitServerSelection,
+    requestedSessionId:() => view.requestScope().sessionId,
     readPanelSelection:operations.readPanelSelection, receiveEvent:event => chatEvents.receive(event)},
 });
 const {load:loadState, failed:stateLoadFailed} = historyView;

@@ -35,6 +35,21 @@ export const PiMessageContent = (() => {
   });
   const inputTokens = u => u.input || 0;
   const usageTotals = u => ({ input: inputTokens(u), output: u.output || 0, cacheRead: u.cacheRead || 0, cacheWrite: u.cacheWrite || 0, total: u.totalTokens ?? (inputTokens(u) + (u.cacheRead || 0) + (u.cacheWrite || 0) + (u.output || 0)), cost: u.cost?.total || 0 });
+  const emptyUsage = () => ({input:0, output:0, cacheRead:0, cacheWrite:0, total:0, cost:0, calls:0, priced:0});
+  function addUsage(total, source) {
+    if (!source) return;
+    const usage = usageTotals(source);
+    total.input += usage.input;
+    total.output += usage.output;
+    total.cacheRead += usage.cacheRead;
+    total.cacheWrite += usage.cacheWrite;
+    total.total += usage.total;
+    total.calls++;
+    if (Number.isFinite(source.cost?.total)) {
+      total.cost += source.cost.total;
+      total.priced++;
+    }
+  }
 
   const summarizeTurn = messages => {
     const parts = [], usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 }, calls = new Map();
@@ -80,5 +95,6 @@ export const PiMessageContent = (() => {
     }
     flush(); return output.join('');
   };
-  return { markdownBlocks, markdownLinks, localFileReferences, assistantParts, resultParts, inputTokens, usageTotals, summarizeTurn };
+  return { markdownBlocks, markdownLinks, localFileReferences, assistantParts, resultParts, inputTokens, usageTotals, summarizeTurn,
+    emptyUsage, addUsage };
 })();
