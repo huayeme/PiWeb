@@ -16,7 +16,7 @@ export function settingsTargets(page, {includeHidden = false} = {}) {
     const parentSection = node.parentElement.closest('.set-sec');
     const group = parentSection?.dataset.settingLabel || nodeText(parentSection?.querySelector(sectionHeading));
     const description = [...node.querySelectorAll(section
-      ? ':scope > .set-sec-head > .sn,:scope > .set-note'
+      ? ':scope > .set-note'
       : ':scope > .set-desc')].filter(item => !item.hasAttribute('role')).map(nodeText).join(' ');
     const options = [...node.querySelectorAll('select option,[role=radiogroup] :is(label,button)')].map(nodeText).join(' ');
     const labels = section ? '' : [...node.querySelectorAll('[aria-label],button')].map(control =>

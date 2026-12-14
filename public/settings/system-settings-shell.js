@@ -37,15 +37,14 @@ export function createSystemSettingsShell({ui, sections, onClose, onCategoryChan
   layout.append(sidebar, body);
   head.after(layout);
   const content = element('div', 'ui-preferences settings-content');
-  const scope = element('p', 'set-note settings-scope-note', t('settings.scope.global'));
-  const pending = element('p', 'set-note settings-scope-note');
+  const pending = element('p', 'set-note settings-pending-note');
   pending.setAttribute('role', 'status');
   pending.hidden = true;
   const searchHeading = element('h2', 'settings-heading', t('settings.searchResults'));
   searchHeading.hidden = true;
   const empty = element('div', 'ui-empty', t('settings.noMatch'));
   empty.hidden = true;
-  content.append(scope, pending, searchHeading);
+  content.append(pending, searchHeading);
   body.append(content);
   let dismiss, detail = false, querying = false, reported;
   const entries = settingsPages.map(({id, title:key, icon, startsGroup}) => {
@@ -92,7 +91,7 @@ export function createSystemSettingsShell({ui, sections, onClose, onCategoryChan
       if (entry === current) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
       page.hidden = !term && selected !== entry;
-      for (const {section, rows, title:key, scope} of groups) {
+      for (const {section, rows, title:key} of groups) {
         const label = key ? t(key) : '';
         const groupHit = term && [label, name].some(value => value.toLocaleLowerCase().includes(term));
         const records = term && !groupHit ? settingsTargets(section, {includeHidden:true}) : [];
@@ -107,7 +106,7 @@ export function createSystemSettingsShell({ui, sections, onClose, onCategoryChan
         }
         const secHead = section.querySelector('.set-sec-head');
         const secTitle = secHead.querySelector('.st');
-        secHead.hidden = !term && !label && !scope;
+        secHead.hidden = !term && !label;
         secTitle.hidden = !term && !label;
         secTitle.textContent = term && label ? t('settings.searchPath', {category:name, group:label}) : term ? name : label;
         section.hidden = !shown;

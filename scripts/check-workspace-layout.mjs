@@ -323,7 +323,10 @@ test('deployed fonts render chat, input and settings while chat style survives a
   });
   const messages = [
     ['user','这是一条中文消息'],
-    ['assistant','中文回复和 Latin 字符\n\n**中文粗体**\n\n`codeSample`'],
+    ['assistant',[
+      '中文回复和 Latin 字符', '**中文粗体**', '`codeSample`',
+      '# 一级标题', '## 二级标题', '### 三级标题',
+    ].join('\n\n')],
   ].map(([role,text],i) => ({
     role, entryId:String(i), timestamp:Date.now(), content:[{type:'text',text}],
   }));
@@ -394,6 +397,13 @@ test('deployed fonts render chat, input and settings while chat style survives a
   assert.deepEqual(await typography(message), {size:'15px',weight:'400'});
   assert.deepEqual(await typography(message.locator('b')), {size:'15px',weight:'700'});
   assert.deepEqual(await typography(input), {size:'15px',weight:'400'});
+  const headingSizes = ['20px','17px','15px'];
+  const checkHeadingSizes = async () => {
+    for (const [index, size] of headingSizes.entries()) {
+      assert.deepEqual(await typography(message.locator('h' + (index + 1))), {size,weight:'600'});
+    }
+  };
+  await checkHeadingSizes();
 
   const trigger = page.locator('#settings');
   const settings = page.getByRole('dialog',{name:'设置',exact:true});
@@ -402,11 +412,6 @@ test('deployed fonts render chat, input and settings while chat style survives a
     await trigger.click();
     const category = settings.getByRole('button',{name:'常规与外观',exact:true});
     assert.deepEqual(await typography(category), {size:'13px',weight:'400'});
-    if (page.viewportSize().width < 761) {
-      await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
-      assert.deepEqual(await typography(category), {size:'14.625px',weight:'400'});
-      await page.evaluate(() => { document.documentElement.dataset.textSize = 'standard'; });
-    }
     await category.click();
     return settings.getByRole('radiogroup',{name:'聊天样式',exact:true});
   };
@@ -420,6 +425,23 @@ test('deployed fonts render chat, input and settings while chat style survives a
   assert.ok((await fontsFor('.settings-sheet .settings-nav-item[aria-current="page"] .settings-nav-label'))
     .some(font => font.isCustomFont && font.postScriptName === 'HarmonyOS_Sans_SC'));
   assert.deepEqual(await typography(settings.locator('.sheet-title')), {size:'17px',weight:'600'});
+  const sizeSetting = settings.locator('[data-setting-key="textSize"]');
+  const sizeButton = sizeSetting.getByRole('button',{name:'聊天文字大小',exact:true});
+  await sizeButton.click();
+  await page.getByRole('option',{name:'较大',exact:true}).click();
+  await page.waitForFunction(() => document.documentElement.dataset.textSize === 'large');
+  assert.equal(appearance.read().textSize, 'large');
+  assert.deepEqual(await typography(settings.getByRole('button',{name:'常规与外观',exact:true})), {size:'13px',weight:'400'});
+  assert.deepEqual(await typography(settings.locator('.sheet-title')), {size:'17px',weight:'600'});
+  assert.deepEqual(await typography(sizeSetting.locator('.set-label')), {size:'14px',weight:'400'});
+  assert.deepEqual(await typography(page.locator('#sidebarAccountName')), {size:'13px',weight:'500'});
+  assert.deepEqual(await typography(message), {size:'16.875px',weight:'400'});
+  assert.deepEqual(await typography(message.locator('b')), {size:'16.875px',weight:'700'});
+  assert.deepEqual(await typography(input), {size:'16.875px',weight:'400'});
+  await checkHeadingSizes();
+  await sizeButton.click();
+  await page.getByRole('option',{name:'标准',exact:true}).click();
+  await page.waitForFunction(() => document.documentElement.dataset.textSize === 'standard');
   for (const file of [
     'inter-latin-wght-normal.woff2', 'jetbrains-mono-latin-wght-normal.woff2',
     'HarmonyOS_Sans_SC_Regular.woff2', 'HarmonyOS_Sans_SC_Medium.woff2', 'HarmonyOS_Sans_SC_Bold.woff2',
@@ -768,9 +790,12 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await editor.fill('我的冲突编辑');
     const inheritance = settings.locator('.workspace-prompt-inheritance');
     await activate(inheritance.getByRole('button', {name:'读取上级目录说明',exact:true}));
-    await activate(page.getByRole('option', {name:'关闭',exact:true}));
-    await inheritance.getByText('当前为关闭，全局默认为开启。', {exact:true}).waitFor();
+    const inheritanceOptions = page.getByRole('listbox');
+    await inheritanceOptions.getByRole('option', {name:'默认（开启）',exact:true}).waitFor();
+    await activate(inheritanceOptions.getByRole('option', {name:'关闭',exact:true}));
     await inheritance.locator('select[aria-label="/fixture/AGENTS.md"] option[value="inherit"]').filter({hasText:'默认（关闭）'}).waitFor({state:'attached'});
+    assert.equal(await inheritance.locator('select[aria-label="读取上级目录说明"]').inputValue(), 'off');
+    assert.doesNotMatch(await settings.textContent(), /仅用于当前工作区|从下一轮任务起生效|全局默认为/);
     assert.equal(await editor.inputValue(), '我的冲突编辑');
     await activate(save);
     await settings.getByRole('alert').filter({hasText:'提示词设置在编辑期间已修改'}).waitFor();
@@ -786,7 +811,7 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await settings.locator('.prompt-preview').getByText('解决冲突后保存', {exact:true}).waitFor();
     await settings.getByText('预览包含尚未保存的修改。', {exact:true}).waitFor();
     await activate(save);
-    await settings.getByText('项目提示词已保存，从下一轮任务起生效。', {exact:true}).waitFor();
+    await settings.getByText('项目提示词已保存。', {exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
       pathname:'/api/workspace/project-prompt', queryWorkspace:workspaceId,
       payload:{action:'save', revision:'fixture-prompt-external', content:'解决冲突后保存', enabled:true, append:'', selections:[]},
@@ -920,6 +945,9 @@ test('system settings categories, writes and focus work across viewports and the
     const sheetBody = settings.locator(':scope > .settings-layout > .sheet-body');
     await nav.waitFor();
     await assertFits(settings, width);
+    await settings.locator('[data-setting-key="modelThinkingLevels"]').waitFor({state:'attached'});
+    assert.doesNotMatch(await settings.textContent(),
+      /这些设置用于此实例|Pi(?:Web)? · 全局|工作区可单独覆盖|保存后更新网页|下次发送时读取|等待此实例空闲后应用/);
     assert.deepEqual(await nav.getByRole('button').allTextContents(),
       ['常规与外观','账户','模型与服务商','Agent 能力','站点与安全','高级']);
     assert.deepEqual(await settings.evaluate(el => {
@@ -950,8 +978,14 @@ test('system settings categories, writes and focus work across viewports and the
       assert.equal(await sheetBody.evaluate(el => getComputedStyle(el).padding), '20px 24px');
       return item;
     };
+    const rowStacks = key => settings.locator(`[data-setting-key="${key}"]`).evaluate(row => {
+      const label = row.querySelector('.settings-row-copy, .set-label').getBoundingClientRect();
+      const control = row.querySelector('.set-head > .set-ctl').getBoundingClientRect();
+      return control.top >= label.bottom;
+    });
 
     const accounts = await openCategory('模型与服务商');
+    assert.equal(await rowStacks('cacheWarming'), mobile, 'cache controls leave room for the label and fee warning');
     await settings.getByText(provider, {exact:true}).waitFor();
     const model = settings.getByRole('button', {name:'默认模型',exact:true});
     await model.click();
@@ -993,6 +1027,7 @@ test('system settings categories, writes and focus work across viewports and the
     }
 
     const appearance = await openCategory('常规与外观');
+    assert.equal(await rowStacks('showThinking'), false, 'a short switch stays next to its label');
     const themePicker = settings.getByRole('radiogroup', {name:'主题',exact:true});
     assert.equal(await themePicker.evaluate(el => el.getBoundingClientRect().height), 36);
     const nextTheme = theme === 'light' ? 'dark' : 'light';
@@ -1046,6 +1081,8 @@ test('system settings categories, writes and focus work across viewports and the
     assert.deepEqual(await page.evaluate(() => window.advancedWrite), {patch:{extensions:['extra/example.js']},base:{extensions:42}});
     await settingsSearch.press('Escape');
     await openCategory('高级');
+    assert.equal(await rowStacks('httpIdleTimeoutMs'), mobile, 'a wide timeout field can move below its label');
+    assert.equal(await rowStacks('websocketConnectTimeoutMs'), mobile, 'the WebSocket timeout label keeps room to read');
     await settings.getByRole('button', {name:'恢复默认设置', exact:true}).click();
     await page.getByRole('dialog', {name:'恢复默认设置', exact:true}).getByRole('button', {name:'恢复默认设置'}).click();
     await page.getByText('已恢复所选设置的默认值。', {exact:true}).waitFor();
@@ -1076,13 +1113,13 @@ test('system settings categories, writes and focus work across viewports and the
     ]);
     await prompt.fill('Latest prompt');
     await promptEditor.getByRole('button', {name:'保存提示词', exact:true}).click();
-    await page.getByText('系统提示词已保存，从下一轮任务起生效。').waitFor();
+    await page.getByText('系统提示词已保存。', {exact:true}).waitFor();
     await promptEditor.waitFor({state:'hidden'});
     await settings.locator('[data-settings-group="prompts"] .ui-button').first().click();
     await promptEditor.getByRole('button', {name:'重置 PiWeb 系统提示词'}).click();
     await page.getByRole('dialog', {name:'重置 PiWeb 系统提示词', exact:true})
       .getByRole('button', {name:'重置 PiWeb 系统提示词'}).click();
-    await page.getByText('已重置 PiWeb 系统提示词，从下一轮任务起生效。').waitFor();
+    await page.getByText('系统提示词已重置。', {exact:true}).waitFor();
     assert.equal(await prompt.inputValue(), '');
     await promptEditor.getByRole('button', {name:'关闭',exact:true}).click();
     if (mobile) await back.click();

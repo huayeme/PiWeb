@@ -23,7 +23,7 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .composer:hover:not(:focus-within){border-color:var(--line-strong)}
 .composer:focus-within{border-color:var(--focus-border);box-shadow:var(--shadow-surface),var(--ring)}
 .composer.drop{border-color:var(--focus-border);border-style:dashed;box-shadow:var(--shadow-surface),var(--ring)}
-#input{width:100%;min-height:24px;max-height:var(--input-max-height,200px);padding:var(--space-2) var(--space-2) 0 0;border:0;outline:0;resize:none;background:none;color:var(--fg);font:max(var(--fs),var(--input-fs))/1.55 var(--font)}
+#input{width:100%;min-height:24px;max-height:var(--input-max-height,200px);padding:var(--space-2) var(--space-2) 0 0;border:0;outline:0;resize:none;background:none;color:var(--fg);font:max(var(--message-text-size,var(--fs)),var(--input-fs))/1.55 var(--font)}
 .sheet-back:has(>.voice-dialog){padding:var(--space-6)}
 .ui-dialog.voice-dialog{width:min(100%,22rem);height:auto;border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-modal)}
 .voice-dialog .sheet-head{border-bottom:0;padding:var(--space-6) var(--space-8) var(--space-2)}
@@ -150,7 +150,6 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 @media(max-width:560px){
  .composer{--composer-send-height:30px}
  #send,#steer,#stopReply{padding:0 var(--space-7);font-size:var(--control-fs)}
- #input{font-size:max(var(--fs),var(--input-fs))}
 }
 @container composerlayout (max-width:340px){
  .composer .bar,.composer .bar .right,.composer-actions{gap:var(--space-2)}
@@ -178,4 +177,4 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
  #thinkingLevel .thinking-level-icon{display:block}
  #thinkingLevelName{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
-@container chatpanel (max-width:560px){#model .name{max-width:96px}#input{font-size:var(--input-fs-mobile)}}
+@container chatpanel (max-width:560px){#model .name{max-width:96px}#input{font-size:max(var(--message-text-size,var(--fs)),var(--input-fs-mobile))}}

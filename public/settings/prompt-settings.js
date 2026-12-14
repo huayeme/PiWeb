@@ -4,7 +4,6 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { createPromptControls } from './prompt-controls.js';
 
 const inheritanceValue = data => data.readParentAgentsOverride === null ? 'inherit' : data.readParentAgentsOverride ? 'on' : 'off';
-const onOff = value => t(value ? 'workspace.promptOn' : 'workspace.promptOff');
 
 export function createProjectPromptSettings({ui, request, workspaceId, workspaceDirectory, isActive, signal}) {
   const c = ui.components;
@@ -24,7 +23,6 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   editor.spellcheck = false;
   editor.dataset.settingKey = 'AGENTS.md';
   editor.dataset.settingLabel = t('workspace.projectPrompt');
-  editor.dataset.settingDescription = t('prompt.projectScope');
   editor.dataset.settingSearchable = '';
   editor.hidden = editor.disabled = true;
   const sourceRow = (label, control) => c.field(label, {control, inline:true}).item;
@@ -52,8 +50,6 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
 
   const sourcesPane = ui.element('section', 'prompt-sources workspace-prompt-inheritance');
   sourcesPane.hidden = true;
-  const sourceStatus = ui.element('p', 'set-desc');
-  sourceStatus.setAttribute('role', 'status');
   const preferenceError = ui.element('p', 'set-err');
   preferenceError.setAttribute('role', 'alert');
   preferenceError.hidden = true;
@@ -72,14 +68,12 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   const preferenceField = c.field(t('settings.readParentAgents.label'), {inline:true, control:override});
   preferenceField.item.dataset.settingKey = 'readParentAgents';
   ui.enhanceSelect(override);
-  preferenceField.item.append(sourceStatus);
   const sourceGroup = c.group(
     sourceRow(t('prompt.workspace'), ui.element('span', 'set-note', workspaceDirectory)),
     sourceRow(t('prompt.editPath'), editPath), preferenceField.item, preferenceError, preferenceRetry, controls.sources,
   );
   sourcesPane.append(ui.element('h3', 'prompt-sources-title', t('prompt.currentSource')), sourceGroup);
-  pane.append(editorHead, ui.element('p', 'set-note settings-scope-note', t('prompt.projectScope')),
-    feedback, loadError, retry, loading, editor, sourcesPane, controls.preview);
+  pane.append(editorHead, feedback, loadError, retry, loading, editor, sourcesPane, controls.preview);
   sourcesPane.prepend(controls.enabledField, controls.additionalField);
   form.append(pane);
 
@@ -97,10 +91,8 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
 
   function setPreferences(value) {
     preferences = value;
+    override.options[0].text = t(value.readParentAgentsDefault ? 'prompt.inheritOn' : 'prompt.inheritOff');
     override.value = inheritanceValue(value);
-    sourceStatus.textContent = t('workspace.promptEffective', {
-      value:onOff(value.readParentAgents), global:onOff(value.readParentAgentsDefault),
-    });
   }
 
   const validPrompt = value => typeof value?.content === 'string' && typeof value.editPath === 'string' &&
@@ -178,7 +170,6 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     const controller = reads;
     loadingPreferences = true;
     preferenceError.hidden = preferenceRetry.hidden = true;
-    sourceStatus.textContent = t('common.loading');
     syncControls();
     try {
       const value = await expectApiJson(await request(preferencesRoute, {
@@ -189,7 +180,6 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
       if (isActive() && reads === controller) {
         preferenceError.textContent = error.message;
         preferenceError.hidden = preferenceRetry.hidden = false;
-        sourceStatus.textContent = '';
       }
     } finally {
       if (reads === controller) {

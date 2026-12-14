@@ -69,13 +69,11 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     group(field(t('resources.nativeTools'), {control:rawTools}).item), toolbar(resetTools, applyTools));
   const toolsBody = element('div', 'agent-tools-body');
   toolsBody.append(toolFeedback, toolRows, toolPending, nativeTools);
-  const toolsRow = field(t('settings.defaultTools.label'), {control:toolsBody,
-    description:t('settings.defaultTools.desc')}).item;
+  const toolsRow = field(t('settings.defaultTools.label'), {control:toolsBody}).item;
   toolsRow.dataset.settingKey = 'defaultTools';
   toolsRow.classList.add('agent-tools-row');
   const title = t('resources.category');
-  const sections = [element('p', 'set-note settings-scope-note', t(project ? 'settings.scope.workspace' : 'settings.scope.piGlobal')),
-    controls, loaded, pending, feedback, inventory, packages, details, diagnostics];
+  const sections = [controls, loaded, pending, feedback, inventory, packages, details, diagnostics];
   const view = project ? null : ui.components.modal({title, className:'resource-dialog', onClose:() => {
     if (!writing) view.dialog.close();
   }});

@@ -45,7 +45,6 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   general.append(c.group(nameField.item, pathField.item, c.field(t('workspace.fieldChats'), {
     control:ui.element('span', '', String((workspace.sessions || []).length)), inline:true,
   }).item));
-  const generalNote = ui.element('p', 'set-note settings-scope-note', t('settings.scope.workspace'));
 
   const trustDetails = ui.element('div', 'workspace-trust-summary');
   trustDetails.setAttribute('role', 'status');
@@ -103,7 +102,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     fallback: () => trigger?.isConnected ? trigger : document.querySelector('.workspace-settings-trigger')
       ?? document.querySelector('#nav'),
     categories: [
-      { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.settings, sections:[generalNote, general] },
+      { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.settings, sections:[general] },
       { id:'prompt', name:t('workspace.projectPrompt'), icon:ui.icons.file, sections:project.sections },
       { id:'resources', name:t('resources.category'), icon:ui.icons.settings,
         sections:resources.sections },

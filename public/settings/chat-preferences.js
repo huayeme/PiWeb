@@ -11,18 +11,11 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   const picker = select({ label: modelLabel, options: [{ value: '', text: t('common.loading') }] });
   picker.disabled = true;
   const model = field(modelLabel, { inline: true, control: picker });
-  model.item.classList.add('settings-model-row');
+  model.item.classList.add('settings-model-row', 'settings-inline-row');
   model.item.dataset.settingKey = 'defaultModel';
   model.label.tabIndex = -1;
-  model.item.classList.add('settings-inline-row');
   model.item.dataset.settingAliases = t('settings.defaultModel');
-  const hint = element('div', 'set-note', t('settings.scope.pi') + ' · ' + t('settings.apply.pi'));
-  hint.id = 'settings-default-model-hint';
-  const copy = element('div', 'settings-row-copy');
-  copy.append(model.label, hint);
-  model.head.prepend(copy);
   const modelButton = enhanceSelect(picker);
-  modelButton.setAttribute('aria-describedby', hint.id);
   const feedback = element('div', 'settings-model-feedback');
   const modelPending = element('p', 'set-note');
   modelPending.setAttribute('role', 'status');
@@ -182,19 +175,10 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     input.disabled = true;
     if (switchButton) switchButton.disabled = true;
     if (segment) segment.setValue(options[0][0]);
-    const { item, head, label:labelNode } = field(label, { inline: true, control });
+    const { item } = field(label, { inline: true, control });
     item.dataset.settingKey = key;
     const focusControl = toggle ? switchButton ?? input : segment ?? enhanceSelect(input);
-    if (store === site) {
-      const pi = ['imageAutoResize', 'defaultThinkingLevel'].includes(key);
-      const owner = t(pi ? 'settings.scope.pi' : 'settings.scope.piweb');
-      const inherited = key === 'readParentAgents' ? t('settings.scope.workspaceOverride', {owner}) : owner;
-      const timing = t(pi ? 'settings.apply.pi' : key === 'readParentAgents' ? 'settings.apply.nextTurn' : 'settings.apply.immediate');
-      const copy = element('div', 'settings-row-copy');
-      copy.append(labelNode, element('div', 'set-note', inherited + ' · ' + timing));
-      head.prepend(copy);
-      item.classList.add('settings-inline-row');
-    }
+    if (store === site) item.classList.add('settings-inline-row');
 
     void store.ready().then(values => {
       if (!values || !item.isConnected) return;

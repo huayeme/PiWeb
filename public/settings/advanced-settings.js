@@ -81,7 +81,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
   const resetStatus = ui.element('p', 'set-desc settings-reset-status');
   resetStatus.setAttribute('role', 'status');
   const resetList = ui.element('ul', 'settings-reset-list');
-  resetRow.append(ui.element('p', 'set-desc', t('settings.advanced.resetNote')), resetStatus, resetList, pending, discard);
+  resetRow.append(resetStatus, resetList, pending, discard);
   sections.get('reset').rows.append(resetRow);
   ui.enhanceSelect(scope);
   scope.addEventListener('change', sync);
@@ -169,6 +169,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
           placeholder:spec.type === 'timeout' ? t('settings.advanced.timeoutInput') : defaultLabel});
         input.setAttribute('form', form.id);
         if (input instanceof HTMLTextAreaElement) {
+          input.classList.add('mono');
           input.rows = spec.type === 'json' ? 4 : 3;
           input.spellcheck = false;
         }
@@ -219,10 +220,11 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
         const inline = !!choices || !!stepped || spec.type === 'timeout';
         const {item, head, label:labelNode, control:controls} = c.field(label, {control, inline});
         if (inline) item.classList.add('settings-inline-row');
-        const copy = ui.element('div', 'settings-row-copy');
-        copy.append(labelNode, ui.element('div', 'set-note', t(key === 'cacheWarming' ? 'settings.scope.piGlobal' : 'settings.scope.pi') + ' · ' + t('settings.apply.pi')));
-        if (!multilineGuide && description) copy.append(ui.element('div', 'set-desc', description));
-        head.prepend(copy);
+        if (!multilineGuide && description) {
+          const copy = ui.element('div', 'settings-row-copy');
+          copy.append(labelNode, ui.element('div', 'set-desc', description));
+          head.prepend(copy);
+        }
         item.dataset.settingDescription = description;
         if (key === 'extensions') item.dataset.settingAliases = t('settings.extensions.pathAlias');
         if (example) item.dataset.settingExample = example;

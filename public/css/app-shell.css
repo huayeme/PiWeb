@@ -1,5 +1,4 @@
 html,body{height:100%}
-html[data-text-size="large"]{font-size:112.5%}
 body{
   --app-header-height:50px;
   position:fixed;inset:var(--app-top,0px) 0 auto;margin:0;display:flex;flex-direction:column;height:var(--app-height,100dvh);overflow:hidden;
@@ -154,6 +153,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .session-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 #chat-pane{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;padding-bottom:env(safe-area-inset-bottom);container-type:inline-size;container-name:chatpanel}
+html[data-text-size="large"] #chat-pane{--message-text-size:calc(var(--fs) * 1.125)}
 #chat{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-behavior:auto;padding:var(--space-12) 0 30px;-webkit-mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,var(--fg) 22px,var(--fg) calc(100% - 30px),transparent 100%)}
 #chat::-webkit-scrollbar{display:none}
 .msg{display:flex;flex-direction:column;margin-bottom:var(--space-12);animation:fade .34s var(--ease) both}
@@ -172,7 +172,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .msg .who.avatar-ready > :not(img.avatar-picture){display:none}
 .msg.assistant .who.avatar-ready::before{display:none}
 .msg .body{min-width:0;flex:0 1 auto;word-wrap:break-word;overflow-wrap:anywhere}
-.msg.assistant .body{--content-gap:var(--space-6);display:flex;flex-direction:column;gap:var(--content-gap);min-width:0;max-width:100%;padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-surface);font-size:var(--fs);line-height:var(--lh)}
+.msg.assistant .body{--content-gap:var(--space-6);display:flex;flex-direction:column;gap:var(--content-gap);min-width:0;max-width:100%;padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-surface);font-size:var(--message-text-size,var(--fs));line-height:var(--lh)}
 .msg.assistant .body > *{margin-block:0}
 .msg.assistant .part{display:flow-root}
 .msg.custom .part{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -181,7 +181,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .msg.assistant .part > :last-child{margin-bottom:0}
 .msg p{margin:0 0 var(--space-6)}
 .msg p:last-child{margin-bottom:0}
-.msg.user .body{padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--user-bubble);color:var(--user-fg);font-size:var(--fs);line-height:var(--lh);white-space:pre-wrap}
+.msg.user .body{padding:var(--pad) var(--space-8);border-radius:var(--radius-bubble);background:var(--user-bubble);color:var(--user-fg);font-size:var(--message-text-size,var(--fs));line-height:var(--lh);white-space:pre-wrap}
 .msg.user .who{background:var(--fill);color:var(--dim)}
 .msg.user .who svg{width:56%;height:56%;display:block;overflow:visible}
 .msg.assistant .who{margin-top:calc(1px + var(--pad) + var(--text-line)/2 - var(--avatar)/2);background:var(--blue);color:var(--on-accent)}

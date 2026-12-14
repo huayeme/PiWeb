@@ -58,14 +58,14 @@ export function createSessionManagement({ui, request, session, dataScope, select
       return;
     }
     if (settings?.open) return;
-    settings = openSessionSettings({ui, request, params, trigger, current, streaming:session.streaming, title:row.title, status, refresh});
+    settings = openSessionSettings({ui, request, params, trigger, current, streaming:session.streaming, status, refresh});
     settings.addEventListener('close', () => { settings = null; }, {once:true});
   }
 
   return {download, action, selectionChanged() { settings?.closeIfStale(); }};
 }
 
-function openSessionSettings({ui, request, params, trigger, current, streaming, title, status, refresh}) {
+function openSessionSettings({ui, request, params, trigger, current, streaming, status, refresh}) {
   const c = ui.components;
   const endpoint = '/api/session-settings?' + params;
   const validate = data => data.sessionId === params.get('sessionId') && typeof data.revision === 'string' &&
@@ -81,7 +81,6 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
   const prompt = /** @type {HTMLTextAreaElement} */ (c.input({multiline:true, label:t('session.instructions')}));
   prompt.rows = 4;
   prompt.maxLength = PiPromptRules.maxLength;
-  prompt.title = t('session.instructionsHint');
   const promptEnabled = ui.element('input');
   promptEnabled.type = 'checkbox';
   const promptAppend = c.input({multiline:true, label:t('prompt.addition')});
@@ -122,7 +121,7 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
   configuration.append(c.group(field('session.model', model), field('session.thinking', thinking),
     tools.item, field('prompt.enabled', promptEnabled), field('session.rolePrompt', prompt, false),
     field('prompt.addition', promptAppend, false), preview, previewPanel));
-  form.append(ui.element('p', 'set-note settings-scope-note', t('session.settingsFor', {title})), profile, configuration);
+  form.append(profile, configuration);
   const error = ui.element('span', 'foot-note');
   error.setAttribute('role', 'status');
   body.append(form);

@@ -318,11 +318,10 @@ const components = Object.freeze({
     input.form?.addEventListener('reset', () => show(false));
     return wrap;
   },
-  section(title, { note = '' } = {}) {
+  section(title) {
     const section = element('section', 'set-sec');
     const head = element('div', 'set-sec-head');
     head.append(element('h3', 'st', title));
-    if (note) head.append(element('span', 'sn', note));
     section.append(head);
     return section;
   },

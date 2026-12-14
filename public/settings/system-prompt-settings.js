@@ -49,8 +49,7 @@ export function createSystemPromptSettings({ui, request}) {
   const preview = c.button(t('prompt.preview'), {onClick:() => void write('preview')});
   const head = ui.element('div', 'prompt-editor-head');
   head.append(ui.element('h2', 'settings-heading', t('prompt.content')), c.toolbar(reset, preview, save));
-  section.append(head, ui.element('p', 'set-note settings-scope-note', t('prompt.systemScope')), feedback,
-    failure, loading, input, sourcesPane, controls.preview);
+  section.append(head, feedback, failure, loading, input, sourcesPane, controls.preview);
   form.append(section);
   view.body.append(form);
   const edit = c.button(t('prompt.editSystem'), {onClick:() => open()});
