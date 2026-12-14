@@ -348,6 +348,20 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   const readProject = () => json('/api/workspace/resources', bId, target);
   const postA = (data, status) => json(environment, aId, source, {data}, status);
   const postB = (data, status) => json(environment, bId, target, {data}, status);
+  async function postBWhenIdle(data) {
+    // Saving the preceding settings can leave a runtime reload in progress.
+    const deadline = Date.now() + 2_000;
+    for (;;) {
+      const response = await request(workspaceRequest(environment, bId), {headers:target, data});
+      const body = await response.text();
+      if (response.status === 409 && JSON.parse(body).error === i18n('settings.error.busy') && Date.now() < deadline) {
+        await delay(50);
+        continue;
+      }
+      assert.equal(response.status, 200, body);
+      return JSON.parse(body);
+    }
+  }
   const postProject = (data, status) => json('/api/workspace/resources', bId, target, {data}, status);
   const globalAgent = (data = undefined) => json(environment + '?owner=global', aId, source, {data});
   const commands = async (id, headers) => (await json('/api/commands', id, headers)).commands.map(item => item.name);
@@ -460,13 +474,13 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   assert.equal((await readB()).packages.find(item => item.source === packageSource).uninstall, true);
   const removal = {action:'remove-package',scope:'project',source:packageSource,uninstall:true};
   await json(environment, bId, source, {data:removal}, 409);
-  await postB({...removal,uninstall:false}, 409);
-  assert.equal((await postB(removal)).ok, true);
+  assert.equal((await postB({...removal,uninstall:false}, 409)).error, i18n('settings.error.conflict'));
+  assert.equal((await postBWhenIdle(removal)).ok, true);
   assert.equal(existsSync(installed), false);
   assert.deepEqual(JSON.parse(await readFile(projectConfig, 'utf8')), {packages:[], compaction:{enabled:false}});
   await rm(projectConfig);
   assert.ok(project.removeId);
-  const moved = await postB({action:'backup-resource',id:project.removeId});
+  const moved = await postBWhenIdle({action:'backup-resource',id:project.removeId});
   assert.equal(existsSync(projectExtension), false);
   assert.match(await readFile(moved.backup, 'utf8'), new RegExp(extension));
   assert.equal((await readB()).extensions.some(row => row.path === projectExtension), false);
