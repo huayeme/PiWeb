@@ -103,6 +103,7 @@ test('history cleanup preserves recent, damaged and newly appended imported tran
       async maintainHistory(id, _cwd, _remove, operation) {
         if (id === changed) {
           await fs.appendFile(file(changed), JSON.stringify(entries[1]) + '\n');
+          await fs.utimes(file(changed), new Date(old), new Date(old));
           index.markFile(file(changed));
         }
         return operation();

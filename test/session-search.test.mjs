@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createSessionSearch, searchText } from '../features/chat/session-search.mjs';
+import { createStateQuery } from '../features/chat/state-query.mjs';
 
 const message = (id, parentId, role, content) => ({type:'message',id,parentId,message:{role,content}});
 
@@ -50,9 +51,22 @@ test('search reads every transcript branch with original visible message IDs', a
 
 test('search keeps legacy linear sessions searchable without migrating files or inventing entry IDs', async t => {
   const {row, search, write} = await fixture(t, []);
-  await write([message('pre-migration', null, 'user', 'A searchable legacy message')], 1);
+  await write([message('pre-migration', null, 'user', 'First question'),
+    message('old-tool', 'pre-migration', 'toolResult', 'tool output'),
+    message('old-answer', 'old-tool', 'assistant', 'A searchable legacy message')], 1);
   const original = await readFile(row.path, 'utf8');
-  assert.deepEqual((await search(row, 'searchable')).match, {snippet:'A searchable legacy message',entryId:null});
+  const {match} = await search(row, 'searchable');
+  assert.deepEqual(match, {snippet:'A searchable legacy message',entryId:null,messageOrdinal:1});
+  const entries = [message('question', null, 'user', 'First question'),
+    message('tool', 'question', 'toolResult', 'tool output'),
+    message('answer', 'tool', 'assistant', 'A searchable legacy message')];
+  const read = createStateQuery({archived:() => false, sessionEntryToContextMessages:entry => [entry.message]});
+  const state = await read({session:{sessionId:row.id, sessionManager:{
+    getCwd:() => row.cwd, getEntries:() => entries, getBranch:() => entries,
+    getEntry:id => entries.find(entry => entry.id === id), getLeafId:() => 'answer',
+  }}}, {messageOrdinal:match.messageOrdinal});
+  assert.equal(state.previewAnchorId, 'answer');
+  assert.equal(state.previewEntryId, 'answer');
   assert.equal(await readFile(row.path, 'utf8'), original);
   assert.equal(await search({...row,path:join(row.cwd,'missing.jsonl')}, 'searchable'), null);
   const abort = new AbortController();

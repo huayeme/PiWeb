@@ -208,7 +208,7 @@ function setArchivedView(archived) {
   messages.updateArchived();
   $("#model").disabled = view.archived;
   $('#thinkingLevel').disabled = view.archived || messages.streaming;
-  if (view.archived) { composer.cancelVoice(); composer.closeCmds(); composer.closeEmoji(); closeMenu(); }
+  if (view.archived) { composer.suspendVoice(); composer.closeCmds(); composer.closeEmoji(); closeMenu(); }
 }
 
 function reportModuleFault(fault) {
@@ -400,7 +400,7 @@ mountGlobalSearch({
   async openSession(session) {
     if (session.workspaceId !== view.workspaceId || operations.switching) return;
     if (session.id !== view.id && !await workspaceUI.openSession(session)) return;
-    if (!session.entryId || session.id !== view.id || session.workspaceId !== view.workspaceId) return;
+    if ((!session.entryId && session.messageOrdinal == null) || session.id !== view.id || session.workspaceId !== view.workspaceId) return;
     try {
       const found = await historyView.revealEntry(session, true);
       if (!found && session.id === view.id) setStatus('notice', t('search.messageUnavailable'));

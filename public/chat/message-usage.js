@@ -235,7 +235,13 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
 
   function addUsage(b, msg) {
     if (msg?.timestamp) b.time = msg.timestamp;
-    if (msg?.stopReason === 'aborted') b.stopped = true;
+    if (msg?.stopReason === 'aborted') {
+      b.stopped = true;
+      if (b.el.hidden) {
+        b.body.append(PiUI.element('span', 'reply-timer', t('chat.stoppedMarker')));
+        b.el.hidden = false;
+      }
+    }
     if (Number.isFinite(msg?.replyStartedAt) && Number.isFinite(msg?.replyEndedAt)) {
       b.replyStartedAt = msg.replyStartedAt;
       b.replyEndedAt = msg.replyEndedAt;

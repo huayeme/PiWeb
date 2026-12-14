@@ -135,6 +135,16 @@ export const PiVoiceInput = {
       retained.clear();
     }
 
+    function releaseOnSend() {
+      const id = session.id();
+      const recording = (active ?? retained.get(id))?.recording;
+      return () => {
+        if (!recording) return;
+        if (active?.recording === recording) cancel();
+        else if (retained.get(id)?.recording === recording) retained.delete(id);
+      };
+    }
+
     const timeout = (job, ms) => {
       const deadline = AbortSignal.timeout(ms);
       return AbortSignal.any ? AbortSignal.any([job.controller.signal, deadline]) : deadline;
@@ -391,8 +401,8 @@ export const PiVoiceInput = {
       }
       if (active?.readyForRetry) { showRetained(active); return; }
       if (active) return;
-      /** @type {{sessionId:string, controller:AbortController, stream?:MediaStream, recorder?:MediaRecorder, seconds?:number, destination?:string, revision?:string, readyForRetry?:boolean, heldInBackground?:boolean, elapsed?:number}} */
-      const job = active = {sessionId:session.id(), controller:new AbortController()};
+      /** @type {{sessionId:string, recording:symbol, controller:AbortController, stream?:MediaStream, recorder?:MediaRecorder, seconds?:number, destination?:string, revision?:string, readyForRetry?:boolean, heldInBackground?:boolean, elapsed?:number}} */
+      const job = active = {sessionId:session.id(), recording:Symbol(), controller:new AbortController()};
       show(t('voice.starting'));
       try {
         if (!navigator.mediaDevices?.getUserMedia || !MediaRecorder) throw requestError('voice.needSecureContext');
@@ -421,6 +431,6 @@ export const PiVoiceInput = {
       active.recorder.stop();
     });
     browser.addEventListener('pagehide', clear);
-    return {cancel, switchSession, clear};
+    return {cancel, switchSession, clear, releaseOnSend};
   },
 };

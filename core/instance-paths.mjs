@@ -37,6 +37,8 @@ export function sameFilesystemPath(left, right) {
   return canonicalizePath(left) === canonicalizePath(right);
 }
 
+export const fileStatSignature = stat => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+
 export function isEntrypoint(moduleUrl, entry = process.argv[1]) {
   return Boolean(entry && sameFilesystemPath(entry, fileURLToPath(moduleUrl)));
 }

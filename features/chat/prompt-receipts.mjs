@@ -14,6 +14,14 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
   const recent = new Map();
   const keyFor = (record, id) => `${record.session.sessionId}:${id}`;
 
+  function remember(receipt) {
+    const key = `${receipt.sessionId}:${receipt.requestId}`;
+    recent.delete(key);
+    recent.set(key, receipt);
+    if (recent.size > recentLimit) recent.delete(recent.keys().next().value);
+    return receipt;
+  }
+
   function find(record, id) {
     if (!id) return null;
     const pending = active.get(record);
@@ -33,10 +41,7 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
       ...(delivery.steer ? {steer:true, runId:delivery.runId} : {})};
     Object.assign(delivery, receipt);
     if (receipt.requestId) {
-      const key = keyFor(record, receipt.requestId);
-      recent.delete(key);
-      recent.set(key, receipt);
-      if (recent.size > recentLimit) recent.delete(recent.keys().next().value);
+      remember(receipt);
       const persisted = status === 'accepted' || status === 'handled' ||
         (status === 'failed' && (delivery.steer || rememberFailure(record)));
       if (persisted) {
@@ -145,5 +150,6 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
   }
 
   return {find, begin, preflight, beginSteer, queuedSteer, finishSteer, userPersisted, settle, snapshot,
-    discardQueued: (record, requestId) => publish(record, {requestId}, 'handled')};
+    // Cancellation only changes the in-memory queue, whose lifetime is the service process.
+    discardQueued: (sessionId, requestId) => remember({sessionId, requestId, status:'handled'})};
 }

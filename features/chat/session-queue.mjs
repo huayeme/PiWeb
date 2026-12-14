@@ -126,17 +126,17 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
       queue.paused = true;
       update(id, queue);
     },
-    discardBlocked(record, requestId) {
-      const id = key(record), queue = queues.get(id);
+    discardBlocked(id, requestId, discarded) {
+      const queue = queues.get(id);
       if (!queue?.paused || !queue.error || queue.running || typeof requestId !== 'string' ||
           queue.items[0]?.requestId !== requestId) throw fail('chat.queueChanged');
       removeHead(id, queue);
       queue.error = null;
       update(id, queue);
-      return view(record);
+      emit(id, queue.cwd, {kind:'prompt-delivery', delivery:discarded(id, requestId)});
+      return state(id);
     },
-    resume(record) {
-      const id = key(record);
+    resume(id) {
       const queue = queues.get(id);
       if (queue) {
         queue.paused = false;
@@ -144,7 +144,7 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
         update(id, queue);
         schedule(id);
       }
-      return view(record);
+      return state(id);
     },
     idle:record => schedule(key(record)),
     close() {

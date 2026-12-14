@@ -79,7 +79,7 @@ export function createSessionApi({service, readJson, json}) {
 
   async function state(_req, res, url) {
     const {searchParams} = url;
-    const input = Object.fromEntries(['rounds', 'before', 'after', 'from', 'entryId', 'viewLeafId', 'readingTarget', 'readingIndex']
+    const input = Object.fromEntries(['rounds', 'before', 'after', 'from', 'entryId', 'messageOrdinal', 'viewLeafId', 'readingTarget', 'readingIndex']
       .map(key => [key, searchParams.get(key)]));
     return json(res, await service.readState(searchParams.get('sessionId'), input));
   }
@@ -213,15 +213,12 @@ export function createSessionApi({service, readJson, json}) {
     return json(res, {ok:true});
   }
 
-  async function resumeQueue(req, res) {
-    const {sessionId} = await readJson(req);
-    return json(res, {ok:true, queue:await service.changeQueue(sessionId)});
-  }
-
-  async function discardBlockedQueueItem(req, res) {
+  async function changeQueue(req, res, url, discard = false) {
     const {sessionId, requestId} = await readJson(req);
-    if (typeof requestId !== 'string') return json(res, {error:t('chat.queueChanged')}, 400);
-    return json(res, {ok:true, queue:await service.changeQueue(sessionId, requestId)});
+    if (discard && typeof requestId !== 'string') return json(res, {error:t('chat.queueChanged')}, 400);
+    const expected = req.headers['x-session-id'];
+    if (expected && expected !== sessionId) return json(res, {error:t('error.sessionChangedRefresh')}, 409);
+    return json(res, {ok:true, queue:await service.changeQueue(scopeOf(req, url), sessionId, discard ? requestId : null)});
   }
 
   async function markRead(req, res, url) {
@@ -282,8 +279,8 @@ export function createSessionApi({service, readJson, json}) {
     ['POST /api/upload', upload],
     ['POST /api/abort', abortReply],
     ['POST /api/new', startSession],
-    ['POST /api/queue/resume', resumeQueue],
-    ['POST /api/queue/discard-blocked', discardBlockedQueueItem],
+    ['POST /api/queue/resume', (req, res, url) => changeQueue(req, res, url)],
+    ['POST /api/queue/discard-blocked', (req, res, url) => changeQueue(req, res, url, true)],
   ]);
 
   const chatMethods = new Map();

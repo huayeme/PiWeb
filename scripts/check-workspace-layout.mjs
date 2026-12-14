@@ -2650,8 +2650,19 @@ async function checkChatPaging(t, viewport) {
   await page.getByRole('dialog', {name:'提问目录'}).getByRole('button', {name:'Earlier message', exact:true}).click();
   await page.locator('.msg[data-entry-id=answer]').waitFor({state:'detached'});
   assert.equal(await page.locator('#input').inputValue(), 'Keep this draft while reading');
+  const savedUsage = await page.locator('#total').textContent();
+  const stopped = {...message('assistant','stopped',''), content:[], stopReason:'aborted',
+    usage:{input:120,output:0,totalTokens:120,cost:{total:0}}};
+  snapshot = {...snapshot, sequence:8, messages:[...snapshot.messages, message('user','last-user','Another question'), stopped],
+    historyUsage:[stopped.usage]};
+  await page.evaluate(stopped => window.fixtureEvents.receive({sessionId:'chat', sequence:8, kind:'event',
+    event:{type:'message_end', entryId:stopped.entryId, message:stopped}}), stopped);
+  assert.notEqual(await page.locator('#total').textContent(), savedUsage);
+  assert.equal(await page.locator('.msg[data-entry-id=stopped]').count(), 0);
   await page.getByRole('button', {name:'回到底部', exact:true}).click();
-  await page.locator('.msg[data-entry-id=reply]').waitFor();
+  const stoppedReply = page.locator('.msg[data-entry-id=stopped]');
+  await stoppedReply.waitFor();
+  assert.match(await stoppedReply.locator('.body').textContent(), /已中止|已停止/);
   assert.equal(await page.locator('#input').inputValue(), 'Keep this draft while reading');
 
   snapshot = {...snapshot, archived:true};
@@ -2659,7 +2670,7 @@ async function checkChatPaging(t, viewport) {
   await page.locator('.composer').waitFor({state:'hidden'});
   const archivedIds = await rows.evaluateAll(elements => elements.map(element => element.dataset.entryId));
   // Restoring a reading position can keep the older page when the composer disappears.
-  assert.deepEqual(archivedIds.at(0) === 'older' ? archivedIds.slice(1) : archivedIds, ['first','answer','new','reply']);
+  assert.deepEqual(archivedIds.at(0) === 'older' ? archivedIds.slice(1) : archivedIds, ['first','answer','new','reply','last-user','stopped']);
   assert.deepEqual(errors, []);
 }
 

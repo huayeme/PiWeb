@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createSessionArchive } from '../features/chat/session-archive.mjs';
 import { createSessionService } from '../features/chat/session-service.mjs';
+import { fileStatSignature } from '../core/instance-paths.mjs';
 
 test('batch archive preserves the latest and starred sessions and only adds confirmed, idle sessions', async t => {
   const base = await mkdtemp(join(tmpdir(), 'piweb-batch-'));
@@ -80,7 +81,8 @@ test('history retention uses the conversation date and protects starred, busy an
   for (const id of ['expired', 'starred', 'busy', 'active', 'recent']) {
     const path = join(base, id + '.jsonl');
     await writeFile(path, id);
-    rows.push({id, path, cwd, lastConversationAt:id === 'recent' ? now : old, modified:new Date((await stat(path)).mtimeMs)});
+    const info = await stat(path);
+    rows.push({id, path, cwd, lastConversationAt:id === 'recent' ? now : old, modified:info.mtime, signature:fileStatSignature(info)});
     if (id !== 'active') await archive.set(id, true);
   }
   await stars.set('starred', true);

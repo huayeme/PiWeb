@@ -74,6 +74,9 @@ test('global title search uses the same title as the sidebar after changing path
   const revised = await service.searchSessions({}, 'Revised question', signal);
   assert.deepEqual(revised.titles, []);
   assert.equal(revised.messages[0].title, 'First question');
+  row.name = 'A'.repeat(70) + ' search the full title';
+  const named = await service.searchSessions({}, 'search the full title', signal);
+  assert.deepEqual(named.titles.map(({id, title}) => [id, title]), [[row.id, 'A'.repeat(60)]]);
 });
 test('draft model and thinking can be reloaded outside the history index within the owning workspace', t => {
   const directory = mkdtempSync(path.join(tmpdir(), 'piweb-draft-'));

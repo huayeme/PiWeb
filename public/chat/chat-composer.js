@@ -167,7 +167,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   });
 
   const voiceUI = PiVoiceInput.create({input, request, session});
-  function cancelVoice(){voiceUI.cancel();}
+  function suspendVoice(){voiceUI.switchSession(session.id());}
 
   const delivery = createComposerDelivery({
     request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus,
@@ -243,10 +243,10 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const target = activeDraft;
     const item = {id:randomId(), text, images:[], steer:true, runId, ...target, timestamp:Date.now(), state:'sending'};
     if (!drafts.beginSteer(target, item.id)) return;
-    delivery.track(item);
+    delivery.track(item, undefined, voiceUI.releaseOnSend());
     commands.close();
     closeMentions();
-    if (await delivery.send(item) && matchesDraft(target)) cancelVoice();
+    await delivery.send(item);
     updateSteerButton();
   }
 
@@ -313,9 +313,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       ...(target.editing ? {editEntryId:target.entryId, serverEpoch:session.serverEpoch()} :
         preview ? {branchLeafId:preview.leafId, serverEpoch:preview.serverEpoch} : {}),
       sessionId:target.sessionId, workspaceId:target.workspaceId, timestamp:Date.now(), state:'sending'};
-    delivery.track(item, () => { if (target.editing) cancelEdit(); else drafts.discard(target); });
+    delivery.track(item, () => { if (target.editing) cancelEdit(); else drafts.discard(target); }, voiceUI.releaseOnSend());
     renderDraft();
-    if (await delivery.send(item) && session.id() === target.sessionId && session.workspaceId() === target.workspaceId) cancelVoice();
+    await delivery.send(item);
     updateSteerButton();
     return true;
   }
@@ -552,7 +552,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   return Object.freeze({
-    closeCmds: commands.close, closeEmoji:emoji.close, cancelVoice, loadCommands: commands.load, updateSteerButton,
+    closeCmds: commands.close, closeEmoji:emoji.close, suspendVoice, loadCommands: commands.load, updateSteerButton,
     seedDraft, recoverableDrafts:recovery.choices, recoverDraft,
     seedCurrentDraft(target, draft) {
       if (!matchesDraft(target) || !seedDraft(target, draft)) return false;

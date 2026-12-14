@@ -47,7 +47,7 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
     const lines = createInterface({input, crlfDelay:Infinity});
     try {
       const branches = new Map();
-      let header, leaf, name, firstText, match = null;
+      let header, leaf, name, firstText, match = null, messageOrdinal = 0;
       for await (const line of lines) {
         signal?.throwIfAborted();
         let entry;
@@ -64,10 +64,12 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
         if (entry.type === 'session') continue;
         if (entry.type === 'session_info') name = typeof entry.name === 'string' ? entry.name.trim() || undefined : undefined;
         if ((header.version ?? 1) < 2) {
-          // Pi assigns entry IDs when opening legacy linear transcripts.
+          if (entry.type !== 'message' || !['user', 'assistant'].includes(entry.message?.role)) continue;
+          // The record's position survives Pi assigning new entry IDs on open.
           const item = projectMessage(entry, query, null);
           firstText ??= item.firstText;
-          match ||= item.match ?? null;
+          if (!match && item.match) match = {...item.match, messageOrdinal};
+          messageOrdinal++;
         } else if (typeof entry.id === 'string') {
           const item = projectMessage(entry, match ? '' : query, entry.id);
           const parent = branches.get(entry.parentId);

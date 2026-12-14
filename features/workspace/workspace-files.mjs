@@ -7,7 +7,7 @@ export async function workspaceFiles(cwd, query = '') {
   const root = await fs.realpath(cwd);
   const within = file => {
     const rel = path.relative(root, file);
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
   };
   const normalizedQuery = String(query || '').replaceAll('\\', '/');
   if (normalizedQuery.includes('\0') || path.isAbsolute(query) || normalizedQuery.startsWith('/')) throw new Error(t('mention.onlyCurrentWorkspace'));

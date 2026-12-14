@@ -20,12 +20,13 @@ test('downloads declared files without starting an agent, retaining workspace an
   const large = join(cwd, 'large.bin');
   await writeFile(large, '');
   await truncate(large, 50 * 1024 * 1024 + 1);
+  await writeFile(join(cwd, 'empty.txt'), '');
   const links = paths => [{ type: 'text', text: paths.map(path => `[file](${path})`).join('\n') }];
   const manager = {
     getCwd: () => cwd,
     getSessionId: () => 'session',
     getEntries: () => [
-      { type: 'message', message: { role: 'assistant', content: links([...targets, 'large.bin']) } },
+      { type: 'message', message: { role: 'assistant', content: links([...targets, 'large.bin', 'empty.txt']) } },
       { type: 'message', message: { role: 'user', content: links(['./large.bin']) } },
     ],
   };
@@ -55,4 +56,9 @@ test('downloads declared files without starting an agent, retaining workspace an
     assert.equal(oversized.size, 50 * 1024 * 1024 + 1);
     assert.equal((await outputFileChunks(oversized).next()).value.length, 64 * 1024);
   } finally { await oversized.handle.close(); }
+  const empty = await download('empty.txt');
+  try {
+    assert.equal(empty.size, 0);
+    assert.equal((await outputFileChunks(empty).next()).done, true);
+  } finally { await empty.handle.close(); }
 });

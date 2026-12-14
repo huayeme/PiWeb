@@ -6,6 +6,12 @@ import { PiUI } from '../core/ui-common.js';
 export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus,
   steerChanged, retainsSteer, onChanged, onBranchSent}) {
   const {addUser} = messages;
+  const sentActions = new WeakMap();
+  const confirmSent = item => {
+    const onSent = sentActions.get(item);
+    sentActions.delete(item);
+    onSent?.();
+  };
   const current = item => item.sessionId === session.id() && item.workspaceId === session.workspaceId();
   const forget = item => outbox.forget(item.id, item.sessionId, item.workspaceId);
   const busy = () => outbox.busy(session.id(), session.workspaceId());
@@ -13,6 +19,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
     request, storageKey,
     storageWarning:textSaved => setStatus('warning', t(textSaved ? 'msg.outboxImagesMemoryOnly' : 'msg.outboxMemoryOnly')),
     changed:item => {
+      if (item.state === 'accepted') confirmSent(item);
       if (item.steer) {
         steerChanged(item);
         if (item.state === 'unknown' && !retainsSteer(item)) {
@@ -91,6 +98,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
     for (const item of outbox.values()) {
       if (!current(item)) continue;
       if (ids.has(item.id) || item.state === 'accepted') {
+        confirmSent(item);
         if (item.steer) steerChanged({...item, state:'accepted'});
         forget(item);
       } else if (item.steer && (item.state === 'handled' || item.state === 'failed')) {
@@ -107,6 +115,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
   function receiveUser(message, paint = true) {
     const item = outbox.get(message.requestId, session.id(), session.workspaceId());
     const previous = item?.el;
+    if (item) confirmSent(item);
     if (item?.steer) steerChanged({...item, state:'accepted'});
     if (!paint) {
       previous?.remove();
@@ -134,7 +143,11 @@ export function createComposerDelivery({stream, messages, session, request, stor
     recover:outbox.recover,
     clear:() => outbox.clear(),
     busy,
-    track(item, releaseDraft) { outbox.track(item, releaseDraft); paintOutgoing(item); },
+    track(item, releaseDraft, onSent = undefined) {
+      if (onSent) sentActions.set(item, onSent);
+      outbox.track(item, releaseDraft);
+      paintOutgoing(item);
+    },
     send:deliverOutgoing,
     reconcile:reconcileOutgoing,
     receiveDelivery,

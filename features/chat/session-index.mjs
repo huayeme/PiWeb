@@ -3,8 +3,8 @@ import { createReadStream, watch } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { writeJsonFileAtomicAsync } from '../../core/json-store.mjs';
+import {fileStatSignature} from '../../core/instance-paths.mjs';
 
-const stamp = s => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 const cacheVersion = 4;
 
 export function createSessionIndex(directory, cacheFile = null, {
@@ -121,8 +121,8 @@ export function createSessionIndex(directory, cacheFile = null, {
     const workspaceFor = workspaceLookup();
     const entries = [...cache.values()].filter(entry => entry.info)
       .sort((left,right) => right.info.modified - left.info.modified);
-    for (const {info} of entries) {
-      const item = Object.freeze({...info, cwd:workspaceFor(info.cwd)});
+    for (const {info, signature} of entries) {
+      const item = Object.freeze({...info, signature, cwd:workspaceFor(info.cwd)});
       all.push(item);
       if (!ids.has(info.id)) ids.set(info.id, item);
       if (!workspaces.has(item.cwd)) workspaces.set(item.cwd, []);
@@ -158,10 +158,10 @@ export function createSessionIndex(directory, cacheFile = null, {
       while (cursor < names.length) {
         const name = names[cursor++], file = path.join(directory,name);
         try {
-          const stats = await fs.stat(file), signature = stamp(stats), saved = cache.get(name);
+          const stats = await fs.stat(file), signature = fileStatSignature(stats), saved = cache.get(name);
           if (saved?.signature === signature && Object.hasOwn(saved, 'info')) continue;
           const info = await summarize(file,stats);
-          if (stamp(await fs.stat(file)) === signature) {
+          if (fileStatSignature(await fs.stat(file)) === signature) {
             cache.set(name,{signature,info});
             if (info || saved?.info) diskDirty = true;
           } else dirtyFiles.add(name);
@@ -238,7 +238,7 @@ export function createSessionIndex(directory, cacheFile = null, {
     return null;
   }
   async function readHeader(name, file, stats) {
-    const signature = stamp(stats), saved = cache.get(name);
+    const signature = fileStatSignature(stats), saved = cache.get(name);
     if (saved?.signature === signature) {
       if (saved.info) return { id: saved.info.id, cwd: saved.info.cwd };
       if (saved.header) return saved.header;

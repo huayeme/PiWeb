@@ -14,7 +14,6 @@ export async function openOutputFile(target, { cwd }) {
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new Error(t('file.notRegular'));
-    if (!stat.size) throw new Error(t('file.empty'));
     return { handle, name: path.basename(file), size: stat.size, mimeType: outputMime(file) };
   } catch (error) {
     await handle.close();

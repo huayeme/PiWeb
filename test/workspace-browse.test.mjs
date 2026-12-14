@@ -8,6 +8,15 @@ import { createWorkspaceService } from '../features/workspace/workspace-service.
 import { createSessionIndex } from '../features/chat/session-index.mjs';
 import { createSessionFiles } from '../features/chat/session-files.mjs';
 import { createSessionRegistry } from '../features/chat/session-registry.mjs';
+import { workspaceFiles } from '../features/workspace/workspace-files.mjs';
+
+test('workspace mentions include local names starting with two dots and still reject parent navigation', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-mention-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  fs.writeFileSync(path.join(root, '..draft.txt'), 'draft');
+  assert.deepEqual((await workspaceFiles(root, '..draft')).entries.map(entry => entry.name), ['..draft.txt']);
+  await assert.rejects(workspaceFiles(root, '../'));
+});
 
 test('browseWorkspaceDirectories lists subdirectories and filters by partial name', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'piweb-browse-'));

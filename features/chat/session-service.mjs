@@ -5,6 +5,7 @@ import { t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
 import { createSlashCommandRunner } from './slash-commands.mjs';
+import { fileStatSignature } from '../../core/instance-paths.mjs';
 
 const failure = (key, status) => Object.assign(new Error(t(key)), {status});
 const wrongWorkspace = () => failure('workspace.wrongTab', 409);
@@ -149,7 +150,9 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
       for (const [index, result] of results.entries()) {
         if (!result && !batch[index].draft) continue;
         const session = {...batch[index]};
-        if (titles.length < searchLimit && searchText(session.title).includes(query)) titles.push(session);
+        const row = listed.get(session.id);
+        if (titles.length < searchLimit && [session.title, row?.name || row?.firstMessage || '']
+          .some(title => searchText(title).includes(query))) titles.push(session);
         if (messages.length < searchLimit && result?.match) messages.push({...session, ...result.match});
       }
     }
@@ -208,7 +211,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
         await runtime.maintainHistory(row.id, row.cwd, remove, async () => {
           if (JSON.stringify(historyPolicy()) !== JSON.stringify(policy)) return false;
           const stat = await fs.lstat(row.path).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-          if (!stat?.isFile() || stat.nlink !== 1 || Math.trunc(stat.mtimeMs) !== row.modified.getTime()) return false;
+          if (!stat?.isFile() || stat.nlink !== 1 || fileStatSignature(stat) !== row.signature) return false;
           if (remove) {
             await fs.unlink(row.path);
             markSessionFile(row.path);
@@ -343,7 +346,7 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     }, ack), abort:runtime.abortRequest, upload:runtime.uploadInput,
     openDeliveredFile, openSessionExport, readModels:runtime.readModels, readCommands:runtime.readCommands,
     readSessionSettings:runtime.readSessionSettings, saveSessionSettings:runtime.saveSessionSettings, compactSession:runtime.compactSession,
-    changeQueue:runtime.changeQueue,
+    changeQueue:(scope, sessionId, blockedId = null) => runtime.changeQueue(scope.panel, workspaceFor(scope), sessionId, blockedId),
     runRequest:runtime.runRequest, requestArchived:runtime.requestArchived, bindRequestPanel:runtime.bindRequestPanel,
     turnBoundary(panel, requested) {
       const id = requested || runtime.currentSessionId(panel);

@@ -93,6 +93,7 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
   }
   return {
     input, uploads, signals, sources, detail, hint, action, discard, foot, dialog, waitForRequest, cancel:controls.cancel,
+    releaseOnSend:controls.releaseOnSend,
     close:() => onClose(), microphoneRequests:() => microphoneRequests, trackStops:() => trackStops,
     elapse(seconds) { time = seconds * 1000; tick?.(); },
     background() { document.hidden = true; document.dispatchEvent(new Event('visibilitychange')); document.hidden = false; },
@@ -114,6 +115,19 @@ test('voice appends to the latest draft without replacing selected text', async 
   assert.equal(await voice.finish('语音文字'), 1);
   assert.equal(voice.input.value, '原有草稿，等待时补打的字\n语音文字');
   assert.deepEqual([voice.input.selectionStart, voice.input.selectionEnd], [0, 4]);
+});
+
+test('a recording is available for retry until the send is confirmed', async () => {
+  const voice = await recording('');
+  await voice.finish('识别文字');
+  const confirmSend = voice.releaseOnSend();
+  await voice.open();
+  assert.equal(voice.action.textContent, t('voice.retry'));
+  assert.equal(voice.microphoneRequests(), 1);
+  confirmSend();
+  await voice.open();
+  assert.equal(voice.microphoneRequests(), 2);
+  voice.cancel();
 });
 
 for (const draft of ['', '草稿\n']) {

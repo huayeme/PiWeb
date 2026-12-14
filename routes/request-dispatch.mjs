@@ -5,6 +5,7 @@ import { inspectUploads } from '../core/uploads-cleanup.mjs';
 import { dispatchRouteGroups } from './dispatch-route-groups.mjs';
 
 const switchRoutes = new Set(['/api/new', '/api/dir', '/api/session', '/api/fork', '/api/tree', '/api/retry']);
+const detachedSessionRoutes = new Set(['/api/file', '/api/session-export', '/api/queue/resume', '/api/queue/discard-blocked']);
 export const panelOf = req => req.headers['x-chat-panel'];
 const secureCookies = value => (Array.isArray(value) ? value : [value])
   .map(cookie => (/;\s*secure\s*(?:;|$)/i.test(cookie) ? cookie : cookie + '; Secure'));
@@ -113,8 +114,8 @@ export function createRequestDispatcher({
           return json(res, { error: t('site.methodNotAllowed') }, 405, allow ? { allow } : {});
         }
 
-        // Reading an existing result must not start a Pi session or bind a browser tab.
-        if (route === '/api/file' || route === '/api/session-export') return await chatHandler(req, res, url);
+        // Results and waiting queue entries can be managed without opening the Pi runtime.
+        if (detachedSessionRoutes.has(route)) return await chatHandler(req, res, url);
         const panel = panelOf(req);
         const requested = req.headers['x-session-id'];
         const turnBoundary = (route === '/api/prompt' || route === '/api/retry') &&

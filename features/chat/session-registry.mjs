@@ -146,13 +146,20 @@ export function createSessionRegistry({
     await tasks.stop(record);
   }
 
-  async function changeQueue(sessionId, blockedId = null) {
-    const record = slot();
-    assertSelected(record);
-    if (record.session.sessionId !== sessionId) throw Object.assign(new Error(t('error.sessionChangedRefresh')), {status:409});
+  async function changeQueue(panel, cwd, sessionId, blockedId = null) {
+    const binding = panels.binding(panel);
+    const selected = () => {
+      const current = panels.read(panel);
+      if (!sessionId || pool.stopping || !allowsWorkspace(cwd) || panels.binding(panel) !== binding ||
+          current.sessionId !== sessionId || current.cwd !== cwd) {
+        throw Object.assign(new Error(t('error.sessionChangedRefresh')), {status:409});
+      }
+    };
+    selected();
     if (await isArchived(sessionId)) throw Object.assign(new Error(t('error.archivedReadOnlyUnarchive')), {status:403});
-    assertSelected(record);
-    return blockedId === null ? queue.resume(record) : sessionRoutes.discardQueued(record, blockedId);
+    selected();
+    panels.touch(panel);
+    return blockedId === null ? queue.resume(sessionId) : sessionRoutes.discardQueued(sessionId, blockedId);
   }
 
   async function renameSession(id, cwd, name, validate = undefined) {
@@ -296,7 +303,7 @@ export function createSessionRegistry({
 
   function metrics() {
     return {
-      liveSessions:pool.size, maxLiveSessions, busySessions:pool.busyCount,
+      liveSessions:pool.size, maxLiveSessions, busySessions:pool.busyCount, runningSessions:pool.runningSessions().length,
       panels:panels.records.size, sseClients:events.clientCount(),
     };
   }

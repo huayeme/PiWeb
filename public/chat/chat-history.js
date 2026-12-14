@@ -79,7 +79,8 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
         if (expected.workspaceId) params.set('workspace', expected.workspaceId);
       }
       if (requestedPreview) {
-        params.set('entryId', requestedPreview.entryId);
+        if (requestedPreview.entryId) params.set('entryId', requestedPreview.entryId);
+        else if (requestedPreview.messageOrdinal != null) params.set('messageOrdinal', String(requestedPreview.messageOrdinal));
         if (!reveal && preview?.leafId) params.set('viewLeafId', preview.leafId);
       }
       s = await appData.read('state', {scope:chatPanelId, url:'/api/state?' + params});
@@ -135,7 +136,8 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
       if (selection) retryStateSoon();
       return s;
     }
-    preview = s.preview && requestedPreview ? {...requestedPreview, leafId:s.viewLeafId, serverEpoch:s.serverEpoch} : null;
+    preview = s.preview && requestedPreview ? {...requestedPreview, entryId:s.previewEntryId || requestedPreview.entryId,
+      leafId:s.viewLeafId, serverEpoch:s.serverEpoch} : null;
     returnButton.hidden = !preview;
     document.body.classList.toggle('tree-browsing', !!preview);
     viewActions.observeSnapshot(s);
@@ -161,7 +163,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     sendBtn.disabled = false;
     const events = historySync.drain(version);
     for (const event of events) viewActions.receiveEvent(event);
-    const revealed = requestedPreview && (findEntry(requestedPreview.entryId) || (s.previewAnchorId && findEntry(s.previewAnchorId)));
+    const revealed = preview && (findEntry(preview.entryId) || (s.previewAnchorId && findEntry(s.previewAnchorId)));
     if (revealed) {
       for (let group = revealed.closest('details'); group; group = group.parentElement?.closest('details')) group.open = true;
       if (reveal) {
@@ -205,9 +207,9 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     return stream.querySelector(`[data-search-entry-id="${id}"],.msg[data-entry-id="${id}"]`);
   }
 
-  async function revealEntry({id:sessionId, workspaceId, entryId}, focus = false) {
+  async function revealEntry({id:sessionId, workspaceId, entryId, messageOrdinal}, focus = false) {
     if (session.id() !== sessionId || session.workspaceId() !== workspaceId || viewActions.pendingSelection()) return false;
-    const state = await loadState({reason:'tree-preview', reveal:{sessionId, workspaceId, entryId, focus}});
+    const state = await loadState({reason:'tree-preview', reveal:{sessionId, workspaceId, entryId, messageOrdinal, focus}});
     return session.id() === sessionId && !!state?.preview;
   }
 

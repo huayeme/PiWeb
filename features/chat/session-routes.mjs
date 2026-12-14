@@ -125,7 +125,6 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
   function prepareExecution(record, prompt, requestId, restoreUnsentEdit = undefined, queued = false) {
     const release = tasks.beginPrompt(record, prompt);
     if (prompt.files?.length) executingFiles.set(record.session.sessionId, prompt.files);
-    acceptSession(record);
     const delivery = receipts.begin(record, requestId);
     return () => execute(record, release, prompt, delivery, restoreUnsentEdit, queued);
   }
@@ -263,6 +262,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
   }
 
   function userPersisted(record, entry) {
+    acceptSession(record);
     tasks.userPersisted(record, entry);
     receipts.userPersisted(record, entry);
   }
@@ -276,10 +276,6 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       text.split('\n').filter(line => /(?:^|[\\/])\d{13}-[a-f\d]{6}-[^\\/]+$/u.test(line));
   }
   return Object.freeze({send, userPersisted, snapshot, startQueued,
-    discardQueued(record, requestId) {
-      const state = queue.discardBlocked(record, requestId);
-      receipts.discardQueued(record, requestId);
-      return state;
-    },
+    discardQueued:(sessionId, requestId) => queue.discardBlocked(sessionId, requestId, receipts.discardQueued),
     protects:file => [...executingFiles.values()].some(files => files.includes(file))});
 }

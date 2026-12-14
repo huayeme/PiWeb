@@ -5,6 +5,7 @@ import {configuredModel, sessionUsage} from './session-models.mjs';
 import {readSessionPreferences} from '../../core/session-preferences.mjs';
 import {isSessionDraft} from './session-files.mjs';
 import {previewBranch} from './session-tree.mjs';
+import {t} from '../../core/i18n.mjs';
 
 const serialize = m => ({role:m.role, content:m.content, timestamp:m.timestamp, standalone:m.standalone===true,
   stopReason:m.stopReason, errorMessage:m.errorMessage, usage:m.usage || null,
@@ -13,12 +14,21 @@ const serialize = m => ({role:m.role, content:m.content, timestamp:m.timestamp, 
 export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessionEntryToContextMessages, readQueue = _record => undefined,
   readUnread = _id => undefined, promptSnapshot = _record => ({entryRequests:new Map(), deliveries:[]})}) {
   return async function read(record, input = {}) {
-    const {rounds, before, after, from, entryId, viewLeafId, readingTarget, readingIndex} = input;
+    const {rounds, before, after, from, messageOrdinal, viewLeafId, readingTarget, readingIndex} = input;
     const agent = record.session;
     const manager = agent.sessionManager;
 
     const isArchived = await archived(agent.sessionId);
 
+    let {entryId} = input;
+    if (!entryId && messageOrdinal != null) {
+      const index = Number(messageOrdinal);
+      if (String(messageOrdinal).trim() && Number.isSafeInteger(index) && index >= 0) {
+        entryId = manager.getEntries().filter(entry => entry.type === 'message' &&
+          ['user', 'assistant'].includes(entry.message?.role))[index]?.id;
+      }
+      if (!entryId) throw Object.assign(new Error(t('tree.invalidNode')), {status:404});
+    }
     const preview = Boolean(entryId);
     const entries = preview ? previewBranch(manager, entryId, viewLeafId || null) : manager.getBranch();
     const visible = visibleEntries(entries);
@@ -68,7 +78,7 @@ export function createStateQuery({archived, workspaceIdFor = _cwd => null, sessi
       workspaceId:workspaceIdFor(manager.getCwd()),
       streaming:record.streaming, runId:record.runId ?? null, canSteer:!!record.canSteer, sequence:record.sequence,
       treeLeafId:manager.getLeafId?.() ?? null,
-      ...(preview ? {preview:true, viewLeafId:entries.at(-1)?.id, previewAnchorId:anchorId} : {}),
+      ...(preview ? {preview:true, viewLeafId:entries.at(-1)?.id, previewAnchorId:anchorId, previewEntryId:entryId} : {}),
       toolResults, messages,
       ...(!before && !after && deliveries.length ? {promptDeliveries:deliveries} : {}),
       ...(page.history ? {history:page.history, historyUsage:before || after ? undefined : entries.flatMap(entry => {

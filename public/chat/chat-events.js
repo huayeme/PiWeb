@@ -117,7 +117,10 @@ export function createChatEvents({
       scheduleSummaryRefresh();
     } else if (kind === 'event') {
       if (transcriptKinds.has(event.event?.type)) historyView.invalidateSnapshot();
-      if (!historyView.preview && !historyView.readingOlder) messages.handleEvent(event.event);
+      if (!historyView.preview) {
+        if (historyView.readingOlder) messages.updateUsage(event.event, true);
+        else messages.handleEvent(event.event);
+      }
     } else if (kind === 'prompt-delivery') {
       historyView.invalidateSnapshot();
       composer.receiveDelivery(event.delivery, sessionId);

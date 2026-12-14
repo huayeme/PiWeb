@@ -316,12 +316,18 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     schedule();
   }
 
-  function handleEvent(e) {
-    if (e.type === 'message_end' && e.message?.role === 'custom') return addCustom(e.message);
+  function updateUsage(e, includeAssistant = false) {
     if (e.type === 'entry_appended' && ['usage','compaction','branch_summary'].includes(e.entry?.type)) {
       usage.bumpTotal(e.entry.usage);
     }
-    if (e.type === 'message_end' && e.message?.role === 'toolResult') usage.bumpTotal(e.message.usage);
+    if (e.type === 'message_end' && (e.message?.role === 'toolResult' || (includeAssistant && e.message?.role === 'assistant'))) {
+      usage.bumpTotal(e.message.usage);
+    }
+  }
+
+  function handleEvent(e) {
+    if (e.type === 'message_end' && e.message?.role === 'custom') return addCustom(e.message);
+    updateUsage(e);
     const activity = PiUI.aiStatus(e);
     if (activity) actions.activity(activity);
     if (e.type === 'agent_start' && turn) { turn.replyStartedAt = Date.now(); turn.replyEndedAt = null; }
@@ -525,7 +531,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   }
 
   return Object.freeze({
-    addUser, captureReplyStop, handleEvent, replaceHistory, prependHistory, appendHistory,
+    addUser, captureReplyStop, handleEvent, updateUsage, replaceHistory, prependHistory, appendHistory,
     setStreaming, showEmpty, showLoadError, systemError, updateArchived,
     get streaming() { return streaming; },
   });

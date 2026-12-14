@@ -6,7 +6,8 @@ import {createSessionRegistry} from '../features/chat/session-registry.mjs';
 
 const cwd = '/fixture', grace = 10 * 60_000;
 
-function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFind, allowsWorkspace, modelsQuery, stateQuery, archived = async () => false} = {}) {
+function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFind, allowsWorkspace, modelsQuery, stateQuery, draftStore,
+  archived = async () => false} = {}) {
   let time = 0, created = 0;
   const disposed = [], closed = [], shutdowns = [], errors = [], aborts = [], managers = new Map(), agents = new Map();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
@@ -21,7 +22,7 @@ function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFin
       },
       open:({id}) => managers.get(id),
     },
-    archived, modelsQuery, stateQuery, commandModels:{match:() => null}, onRecoveryError:error => errors.push(error),
+    archived, modelsQuery, stateQuery, draftStore, commandModels:{match:() => null}, onRecoveryError:error => errors.push(error),
     async buildSession(manager) {
       const id = manager.getSessionId();
       await beforeBuild?.(id);
@@ -81,6 +82,62 @@ test('repeated blank chats are evicted while the current tab keeps its in-memory
   assert.equal(f.disposed.length, 31);
   assert.deepEqual(f.errors, []);
   await f.registry.shutdown();
+});
+
+test('a named blank chat is not saved when its first prompt fails before delivery', async () => {
+  const saved = [], observed = Promise.withResolvers();
+  const f = fixture({
+    draftStore:{save:manager => saved.push(manager.getSessionId()), list:() => []},
+    initializeAgent(agent) { agent.prompt = async () => { throw new Error('Input rejected'); }; },
+  });
+  try {
+    const panel = 'blank-rejected';
+    await f.sessions.runRequest({panel, method:'GET', cwd, blank:true}, f.sessions.bindRequestPanel);
+    const sessionId = f.sessions.currentSessionId(panel);
+    const detach = f.sessions.subscribe({write(line) {
+      const event = JSON.parse(line.slice(6));
+      if (event.delivery?.status === 'failed') observed.resolve();
+    }}, panel);
+    try {
+      await f.sessions.renameSession(sessionId, cwd, 'Name typed before first send');
+      await f.request(panel, sessionId,
+        () => f.sessions.promptRequest(() => ({sessionId, requestId:'first-attempt-id', message:'First prompt'}), () => {}), 'POST');
+      await observed.promise;
+      assert.deepEqual(saved, []);
+    } finally { detach(); }
+  } finally { await f.registry.shutdown(); }
+});
+
+test('a bound panel can discard a queued message while its session runtime cannot open', async () => {
+  const panel = 'queue-recovery', id = 'A';
+  let failBuild = false;
+  const f = fixture({beforeBuild() { if (failBuild) throw new Error('Fixture failed to reopen'); }});
+  const blocked = Promise.withResolvers();
+  try {
+    await f.add(id);
+    await f.request(panel, id, () => {}, 'GET');
+    const off = f.sessions.subscribe({write(line) {
+      const event = JSON.parse(line.slice(6));
+      if (event.queue?.blockedId) blocked.resolve(event.queue);
+    }}, panel);
+    try {
+      const send = (message, queue = false) => f.request(panel, id,
+        () => f.sessions.promptRequest(() => ({sessionId:id, requestId:queue ? 'waiting-prompt-id' : 'running-prompt-id', message, queue}), () => {}),
+        'POST');
+      await send('Running');
+      await f.started.promise;
+      await send('Waiting', true);
+      failBuild = true;
+      f.registry.invalidate(cwd);
+      f.finish.resolve();
+      const {blockedId} = await blocked.promise;
+      await assert.rejects(f.sessions.changeQueue('another-panel', cwd, id, blockedId), {status:409});
+      assert.deepEqual(await f.sessions.changeQueue(panel, cwd, id, blockedId), {count:0, paused:false, error:null});
+    } finally { off(); }
+  } finally {
+    f.finish.resolve();
+    await f.registry.shutdown();
+  }
 });
 test('startup extension output is discoverable before and after runtime reclamation', async () => {
   const f = fixture({canReopen:canReopenSession});

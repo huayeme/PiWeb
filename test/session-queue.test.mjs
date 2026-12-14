@@ -38,7 +38,7 @@ function fixture() {
         for (let entry = getEntry(id); entry; entry = getEntry(entry.parentId)) branch.unshift(entry);
         return branch;
       },
-      appendCustomEntry() {},
+      appendCustomEntry(customType, data) { append({type:'custom', customType, data}); },
     },
     selectPromptBranch(id) {
       leafId = id;
@@ -84,7 +84,7 @@ test('queued sends continue their own preview branch in order, including after m
   await f.send({...from, message:'second'});
   await f.waitFor(state => state.blockedId === first.requestId);
   f.reject(false);
-  f.queue.resume(f.record);
+  f.queue.resume(f.sessionId);
   await f.waitFor(state => !state.count && !f.tasks.busy(f.record));
   assert.deepEqual(f.submitted.map(item => item.text), ['first', 'other branch', 'second']);
   const manager = f.record.session.sessionManager;
@@ -116,9 +116,12 @@ test('a failed session load publishes a blocked queue without replaying or losin
   assert.deepEqual(f.submitted, []);
   assert.deepEqual(f.routes.snapshot(f.record).deliveries, [first, second].map(({requestId}) => ({requestId, status:'queued'})));
 
+  assert.deepEqual(f.routes.discardQueued(f.sessionId, first.requestId), {count:1, paused:true, error:null});
+  assert.equal(f.queueEvents.at(-1).event.delivery.status, 'handled');
+  f.queue.resume(f.sessionId);
+  await f.waitFor(state => state.blockedId === second.requestId);
   f.failOpen(null);
-  f.routes.discardQueued(f.record, first.requestId);
-  f.queue.resume(f.record);
+  f.queue.resume(f.sessionId);
   await f.waitFor(state => !state.count && !f.tasks.busy(f.record));
   assert.deepEqual(f.submitted.map(item => item.text), ['second']);
 });
@@ -136,7 +139,7 @@ test('a file-only Unix message stays in the queue on a definite failure and can 
   assert.deepEqual(f.routes.snapshot(f.record).deliveries, [{requestId, status:'queued'}]);
   assert.deepEqual(f.submitted, []);
   f.reject(false);
-  f.queue.resume(f.record);
+  f.queue.resume(f.sessionId);
   await f.waitFor(state => !state.count && f.saved.some(event => event.delivery?.status === 'accepted'));
   assert.deepEqual(f.submitted, [{text:file, images:undefined}]);
   assert.deepEqual(f.errors, []);
@@ -147,12 +150,12 @@ test('discarding the matching blocked head leaves the next message paused and pr
   t.after(() => f.queue.close());
   const blocked = await f.send({message:'stale target', branchLeafId:'old-leaf', serverEpoch:'current'});
   await f.waitFor(state => state.paused);
-  await f.send({message:'next item'});
-  assert.throws(() => f.routes.discardQueued(f.record, randomUUID()), {status:409});
-  assert.deepEqual(f.routes.discardQueued(f.record, blocked.requestId), {count:1, paused:true, error:null});
+  await f.send({message:'next item', branchLeafId:'current-leaf', serverEpoch:'current'});
+  assert.throws(() => f.routes.discardQueued(f.sessionId, randomUUID()), {status:409});
+  assert.deepEqual(f.routes.discardQueued(f.sessionId, blocked.requestId), {count:1, paused:true, error:null});
   assert.deepEqual(f.submitted, []);
   assert.equal(f.routes.snapshot(f.record).deliveries.find(receipt => receipt.requestId === blocked.requestId).status, 'handled');
-  f.queue.resume(f.record);
+  f.queue.resume(f.sessionId);
   await f.waitFor(() => f.submitted.length === 1);
   assert.equal(f.submitted[0].text, 'next item');
   assert.deepEqual(f.errors, []);
