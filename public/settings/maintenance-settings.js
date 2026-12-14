@@ -13,6 +13,11 @@ export function createMaintenanceSettings({ui, request}) {
     return input;
   };
   const flag = () => { const input = ui.element('input'); input.type = 'checkbox'; return input; };
+  const retentionPresets = [7, 30, 90, 180];
+  const retention = c.select({label:t('maintenance.days'), options:[
+    ...retentionPresets.map(days => ({value:String(days), text:t('maintenance.daysPreset', {days})})),
+    {value:'custom', text:t('maintenance.customDays')},
+  ]});
   const history = {
     policy:select('maintenance.historyPolicy', [['keep','maintenance.keep'], ['archive','maintenance.archive'], ['delete','maintenance.delete']]),
     days:number('maintenance.days'), protectStarred:flag(), archivedOnly:flag(),
@@ -30,18 +35,24 @@ export function createMaintenanceSettings({ui, request}) {
     const controls = Object.entries(fields).map(([key, control]) => {
       const labels = {policy:'maintenance.historyPolicy', mode:'maintenance.uploadMode', days:'maintenance.days',
         protectStarred:'maintenance.protectStarred', archivedOnly:'maintenance.archivedOnly', maxGb:'maintenance.capacity'};
-      return c.field(t(labels[key]), {control, inline:true}).item;
+      return c.field(t(name === 'history' && key === 'days' ? 'maintenance.customDays' : labels[key]), {control, inline:true}).item;
     });
+    const presetRow = name === 'history' ? c.field(t('maintenance.days'), {control:retention, inline:true}).item : null;
     form.append(...controls, c.toolbar(button), notice);
+    if (presetRow) controls[1].before(presetRow);
     let saved = null, saving = false;
     const values = () => Object.fromEntries(Object.entries(fields).map(([key, input]) => [key,
-      input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked :
+      name === 'history' && key === 'days' && retention.value !== 'custom' ? Number(retention.value) :
+        input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked :
         input instanceof HTMLInputElement && input.type === 'number' ? input.valueAsNumber : input.value]));
 
     function sync() {
-      if (name === 'history') {
-        controls[1].hidden = controls[2].hidden = history.policy.value === 'keep';
+      if (presetRow) {
+        const forever = history.policy.value === 'keep';
+        presetRow.hidden = controls[2].hidden = forever;
+        controls[1].hidden = forever || retention.value !== 'custom';
         controls[3].hidden = history.policy.value !== 'delete';
+        retention.disabled = saving || !saved;
       }
       for (const control of Object.values(fields)) control.disabled = saving || !saved;
       const current = values();
@@ -50,6 +61,7 @@ export function createMaintenanceSettings({ui, request}) {
     }
     function set(data) {
       saved = data;
+      if (presetRow) retention.value = retentionPresets.includes(data.days) ? String(data.days) : 'custom';
       for (const [key, control] of Object.entries(fields)) {
         if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = data[key];
         else control.value = String(data[key]);

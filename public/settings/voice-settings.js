@@ -51,6 +51,7 @@ export function createVoiceSettings({ui, request}) {
     account.value = value.account;
     key.value = '';
     key.placeholder = value.hasKey ? t('voice.keySaved') : '';
+    if (value.mode === 'online' && value.requiresConfiguration) feedback.textContent = t('voice.restoreSettings');
     sync();
   }
 

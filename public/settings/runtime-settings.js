@@ -32,9 +32,11 @@ export function createRuntimeSettings({ui, request}) {
         row('runtime.sessionStorage', size(value.storage?.sessions)), row('runtime.uploadStorage', size(value.storage?.uploads)),
         row('runtime.voiceStorage', size(value.storage?.voice)), row('runtime.sampled', datetime(value.storage?.sampledAt)),
       );
-      const stopReasons = {shutdown:'runtime.normalStop', error:'runtime.errorStop', restore:'runtime.restoreStop'};
-      const serviceEvents = (value.events ?? []).map(event => ({at:event.at, label:event.kind === 'start' ? 'runtime.started' : 'runtime.stopped',
-        detail:t(stopReasons[event.reason] ?? 'runtime.unknown')}));
+      const reasons = {shutdown:'runtime.normalStop', error:'runtime.errorStop', restore:'runtime.restoreStop',
+        manual:'runtime.manualRestart', upgrade:'runtime.upgradeRestart'};
+      const labels = {start:'runtime.started', stop:'runtime.stopped', interrupted:'runtime.interrupted'};
+      const serviceEvents = (value.events ?? []).map(event => ({at:event.at, label:labels[event.kind] ?? 'runtime.unknown',
+        detail:t(event.kind === 'interrupted' ? 'runtime.interruptedDetail' : reasons[event.reason] ?? 'runtime.unknown')}));
       for (const item of value.modules?.recentErrors ?? []) {
         serviceEvents.push({at:item.at ?? item.time, label:'runtime.error', detail:item.message ?? item.module});
       }

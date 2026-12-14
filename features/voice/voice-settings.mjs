@@ -50,7 +50,11 @@ export function createVoiceSettings({file, getModelRuntime}) {
         if (!model.trim()) throw invalid('voice.invalidSettings');
         if (account) await accountKey(account, url.origin, AbortSignal.timeout(15000));
         if (!account && !key && current.key && current.endpoint !== url.href) throw invalid('voice.reenterKey');
+        if (!account && !key && !current.key && current.requiresKey) throw invalid('voice.restoreSettings');
         Object.assign(next, {endpoint:url.href, model:model.trim(), account, key:account ? '' : key || current.key});
+        delete next.requiresConfiguration;
+        delete next.requiresEndpoint;
+        delete next.requiresKey;
       }
       assertRevision();
       writeJsonFileAtomic(file, next);

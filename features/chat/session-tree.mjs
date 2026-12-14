@@ -148,12 +148,18 @@ export function createSessionTree({tasks, host, archived, emit}) {
     emit(record, {kind:'reset', reason:'tree-navigation'});
   }
 
-  function editParent(record, entryId) {
+  function prepareEdit(record, entryId) {
     const manager = record.session.sessionManager;
     const entry = validEntryId(entryId) ? manager.getEntry(entryId) : null;
     if (!entry || roleOf(entry) !== 'user') throw failure('tree.invalidNode', 404);
-    return entry.parentId;
+    const originalLeaf = manager.getLeafId();
+    const originalCount = manager.getEntryCount?.() ?? manager.getEntries().length;
+    selectPromptBranch(record, entry.parentId, false);
+    return () => {
+      const submitted = manager.getEntries().slice(originalCount).some(item => roleOf(item) === 'user');
+      if (!submitted) selectPromptBranch(record, originalLeaf, false);
+    };
   }
 
-  return {read, navigate, prepareRetry, selectPromptBranch, editParent};
+  return {read, navigate, prepareRetry, selectPromptBranch, prepareEdit};
 }

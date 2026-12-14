@@ -15,10 +15,6 @@ export function createSessionManagement({ui, request, session, dataScope, select
   async function download({sessionId, format}, workspaceId) {
     try {
       const params = paramsFor(sessionId, workspaceId, {format});
-      if (format === 'pdf') {
-        window.open('/api/session-export?' + params, '_blank', 'noopener');
-        return;
-      }
       const response = await request('/api/session-export?' + params, {cache:'no-store'});
       if (!response.ok) await expectApiJson(response, {fallback:'session.exportFailed'});
       const disposition = response.headers.get('content-disposition') || '';

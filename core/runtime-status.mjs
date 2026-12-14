@@ -1,8 +1,21 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import {createSyncJsonStore} from './json-store.mjs';
+import {createSyncJsonStore, readJsonFile, writeJsonFileAtomic} from './json-store.mjs';
 import {inspectUploads} from './uploads-cleanup.mjs';
 
-export function createRuntimeStatus({paths, version, startedAt, onError}) {
+const intentFile = paths => path.join(paths.runDir, 'runtime-restart.json');
+
+export function markRuntimeRestart(paths, reason, target = null) {
+  const file = intentFile(paths);
+  const intent = {reason, target, at:Date.now()};
+  writeJsonFileAtomic(file, intent);
+  return () => {
+    const current = readJsonFile(file, null);
+    if (current?.at === intent.at && current.reason === reason) fs.rmSync(file, {force:true});
+  };
+}
+
+export function createRuntimeStatus({paths, version, startedAt, appDir = '', onError}) {
   const eventStore = createSyncJsonStore({file:path.join(paths.configDir, 'runtime-events.json'), fallback:() => []});
   let sampled, pending;
   const storage = async () => {
@@ -14,7 +27,25 @@ export function createRuntimeStatus({paths, version, startedAt, onError}) {
   };
   return {
     event(kind, reason = null) {
-      try { eventStore.write([...eventStore.read().slice(-29), {kind, reason, at:Date.now(), version}]); }
+      try {
+        const history = eventStore.read();
+        const at = Date.now();
+        if (kind === 'start') {
+          const file = intentFile(paths);
+          const intent = readJsonFile(file, null);
+          const previous = history.at(-1);
+          if (previous?.kind === 'start') {
+            history.push({kind:'interrupted', reason:null, at, version:previous.version});
+          }
+          if (intent && (!previous || intent.at >= previous.at || previous.kind === 'stop') &&
+              intent.at <= at && at - intent.at <= 10 * 60_000 &&
+              (!intent.target || path.relative(appDir, intent.target) === '') && ['manual','upgrade'].includes(intent.reason)) {
+            reason = intent.reason;
+          } else if (previous?.kind === 'stop' && previous.reason === 'restore') reason = 'restore';
+          eventStore.write([...history.slice(-29), {kind, reason, at, version}]);
+          if (intent) fs.rmSync(file, {force:true});
+        } else eventStore.write([...history.slice(-29), {kind, reason, at, version}]);
+      }
       catch (error) { onError(error); }
     },
     async read() {

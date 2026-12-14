@@ -28,6 +28,21 @@ test('backup stages, validates and restores chat data without touching accounts 
     dirs:[before.workspaceDir, missing], ids:{[before.workspaceDir]:workspaceId, [missing]:externalId},
     labels:{[missing]:'Existing label'}, settings:{[missing]:{starred:true}},
   }));
+  const providerId = 'piweb-custom-d64a78e5-d3a9-43b2-a876-a00a2ceb679a';
+  const freshProvider = 'piweb-custom-ad4a78e5-d3a9-43b2-a876-a00a2ceb679a';
+  const definition = {name:'Portable model', api:'openai-completions', baseUrl:'https://fixture.example/v1', models:[{id:'chat', contextWindow:4096}]};
+  await fs.writeFile(before.modelsFile, JSON.stringify({providers:{
+    [providerId]:{...definition, apiKey:'source-private-key', headers:{Authorization:'private custom header'}},
+    [freshProvider]:{...definition, apiKey:'source-fresh-key'},
+  }}));
+  await fs.writeFile(after.modelsFile, JSON.stringify({providers:{
+    [providerId]:{...definition, apiKey:'target-existing-key'}, native:{apiKey:'target-native-key'},
+  }}));
+  await fs.writeFile(before.settingsFile, JSON.stringify({retry:{enabled:true, maxRetries:5}, defaultModel:'chat', defaultProvider:providerId,
+    shellCommandPrefix:'private shell configuration'}));
+  await fs.writeFile(after.settingsFile, JSON.stringify({shellCommandPrefix:'local shell configuration'}));
+  await fs.writeFile(join(before.configDir, 'voice-settings.json'), JSON.stringify({mode:'online', seconds:720, model:'asr',
+    endpoint:'https://fixture.example/asr?token=source-query-secret', key:'source-voice-key'}));
   await fs.writeFile(join(before.configDir, 'prompts.json'), JSON.stringify({system:{content:'user instructions'}}));
   const header = JSON.stringify({type:'session', version:3, id:'original', cwd:before.workspaceDir});
   const conversation = JSON.stringify({type:'message', id:'first', parentId:null, message:{role:'user', content:'A'.repeat(160_000)}});
@@ -44,6 +59,9 @@ test('backup stages, validates and restores chat data without touching accounts 
   assert.doesNotMatch(bundle.toString(), /site-auth|auth\.json|document\.txt/);
   await assert.rejects(target.stage(Readable.from([bundle.subarray(0, -15)])), {status:400});
   const staged = await target.stage(Readable.from(pieces));
+  const stagedRoot = join(after.tmpDir, 'backup-restore', staged.id);
+  assert.doesNotMatch(await fs.readFile(join(stagedRoot, 'agent', 'models.json'), 'utf8'), /source-private-key|source-fresh-key|Authorization/);
+  assert.doesNotMatch(await fs.readFile(join(stagedRoot, 'config', 'voice-settings.json'), 'utf8'), /source-voice-key|source-query-secret/);
   assert.ok(staged.files.find(file => file.name === 'config/prompts.json').conflict);
   assert.deepEqual(staged.missingDirectories, [missing]);
   assert.equal(JSON.parse(await fs.readFile(join(after.configDir, 'prompts.json'), 'utf8')).system.content, 'before restore');
@@ -66,6 +84,18 @@ test('backup stages, validates and restores chat data without touching accounts 
   assert.equal(await fs.readFile(join(replacement, 'readme.txt'), 'utf8'), 'project contents');
   assert.equal(await fs.readFile(after.siteAuthDb, 'utf8'), 'original sign-in');
   assert.equal(await fs.readFile(join(after.workspaceDir, 'document.txt'), 'utf8'), 'workspace file');
+  const restoredSettings = JSON.parse(await fs.readFile(after.settingsFile, 'utf8'));
+  assert.equal(restoredSettings.defaultProvider, providerId);
+  assert.equal(restoredSettings.retry.maxRetries, 5);
+  assert.equal(restoredSettings.shellCommandPrefix, 'local shell configuration');
+  const {providers} = JSON.parse(await fs.readFile(after.modelsFile, 'utf8'));
+  assert.equal(providers[providerId].models[0].contextWindow, 4096);
+  assert.equal(providers[providerId].apiKey, 'target-existing-key');
+  assert.equal(providers[freshProvider].apiKey, 'piweb-local');
+  assert.equal(providers.native.apiKey, 'target-native-key');
+  const voice = JSON.parse(await fs.readFile(join(after.configDir, 'voice-settings.json'), 'utf8'));
+  assert.deepEqual([voice.mode, voice.seconds, voice.endpoint, voice.model, voice.key, voice.requiresConfiguration],
+    ['online', 720, 'https://fixture.example/asr', 'asr', '', true]);
 });
 
 test('scheduled backups in a shared custom directory retain only their own copies', async t => {

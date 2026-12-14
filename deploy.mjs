@@ -15,6 +15,7 @@ import {
   resolveControlPaths,
   writeActiveRelease,
 } from './core/instance-config.mjs';
+import { markRuntimeRestart } from './core/runtime-status.mjs';
 import { isEntrypoint, WRITABLE_SUBDIRS } from './core/instance-paths.mjs';
 import { removeDirWithRetries } from './core/json-store.mjs';
 import { acquirePidLock } from './core/process-lock.mjs';
@@ -234,6 +235,9 @@ export async function deployRelease({
     const baselinePid = lockBefore?.alive ? lockBefore.pid : null;
 
     if (onRestart) await onRestart();
+    const clearRestart = baselinePid ? markRuntimeRestart(paths,
+      otaBase || (lockBefore.appVersion && lockBefore.appVersion !== pkgVersion) ? 'upgrade' : 'manual', releaseDir) : null;
+    if (clearRestart) rollback.push(clearRestart);
     await serviceBackend.activate({
       rootDir: canonicalRoot,
       releaseDir,
@@ -295,7 +299,9 @@ export async function restartService({ rootDir = THIS_DIR, env = process.env, no
   const root = resolveAppRoot(rootDir);
   const mode = resolveInstalledBackend(root, { env });
   const config = loadInstanceConfig(root);
-  return createBackend(mode, { systemctlRunner }).restart({ rootDir: root, env, config, nodeExec });
+  const clearRestart = markRuntimeRestart(config.paths, 'manual');
+  try { return await createBackend(mode, { systemctlRunner }).restart({ rootDir: root, env, config, nodeExec }); }
+  catch (error) { clearRestart(); throw error; }
 }
 
 export async function uninstallService({ rootDir = THIS_DIR, env = process.env, systemctlRunner = runSystemctl } = {}) {

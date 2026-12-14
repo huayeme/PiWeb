@@ -23,6 +23,27 @@ function endpoint(value) {
   } catch { return ''; }
 }
 
+export function portableCustomProviders(source, current = undefined) {
+  const providers = object(current?.providers) ? {...current.providers} : {};
+  if (!object(source?.providers)) return {...current, providers};
+  for (const [id, provider] of Object.entries(source.providers)) {
+    if (!isManagedProvider(id) || !object(provider) || !apis.has(provider.api)) continue;
+    const baseUrl = endpoint(provider.baseUrl);
+    if (!baseUrl || !Array.isArray(provider.models)) continue;
+    const models = provider.models.filter(object).map(model => ({
+      id:text(model.id, 256), name:text(model.name, 100) || undefined,
+      input:normalizedInput(model.input), reasoning:model.reasoning === true,
+      contextWindow:positiveInt(model.contextWindow), maxTokens:positiveInt(model.maxTokens),
+    })).filter(model => model.id);
+    const previous = providers[id];
+    const key = endpoint(previous?.baseUrl) === baseUrl && previous?.api === provider.api && typeof previous.apiKey === 'string'
+      ? previous.apiKey : localKey;
+    providers[id] = {name:text(provider.name, 100) || id, api:provider.api, baseUrl, models,
+      ...(current === undefined ? {} : {apiKey:key})};
+  }
+  return {...current, providers};
+}
+
 export function createCustomProviders(file) {
   const signatureKey = randomBytes(32);
   const revision = provider => createHmac('sha256', signatureKey).update(JSON.stringify(provider)).digest('hex');

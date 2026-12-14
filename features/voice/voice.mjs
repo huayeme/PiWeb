@@ -60,6 +60,7 @@ export function createVoiceService({cacheDir, settings} = {}) {
     const online = config?.mode === 'online';
     const publicStatus = {seconds:config?.seconds ?? rules.maxSeconds, mode:config?.mode ?? 'local',
       revision:config?.revision ?? 'local', destination:online ? new URL(config.endpoint).origin : ''};
+    if (online && config.requiresConfiguration) return {...publicStatus, ready:false, error:t('voice.restoreSettings')};
     return {...publicStatus, ...(online ? {ready:true, busy:voiceJobs.busy} : await localStatus())};
   }
 
@@ -108,6 +109,7 @@ export function createVoiceService({cacheDir, settings} = {}) {
     prepareVoice,
     startVoiceJob(owner, audio, revision) {
       const config = settings?.read();
+      if (config?.mode === 'online' && config.requiresConfiguration) throw voiceError('voice.restoreSettings', 409);
       if (config && ((revision && revision !== config.revision) || (!revision && config.mode === 'online'))) {
         throw voiceError('voice.settingsChanged', 409);
       }

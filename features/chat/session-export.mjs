@@ -1,13 +1,19 @@
-import {existsSync} from 'node:fs';
-import {mkdtemp, open, rm} from 'node:fs/promises';
+import {createWriteStream, existsSync} from 'node:fs';
+import {mkdtemp, open, readFile, rm} from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {pipeline} from 'node:stream/promises';
+import {fileURLToPath} from 'node:url';
 import {t} from '../../core/i18n.mjs';
 import {readSessionPreferences} from '../../core/session-preferences.mjs';
 import {PiChatRules} from '../../shared/chat-rules.js';
 
 const mimes = {md:'text/markdown; charset=utf-8', json:'application/json; charset=utf-8',
-  html:'text/html; charset=utf-8', jsonl:'application/x-ndjson; charset=utf-8', pdf:'text/html; charset=utf-8'};
+  html:'text/html; charset=utf-8', jsonl:'application/x-ndjson; charset=utf-8', pdf:'application/pdf'};
+const pdfFont = fileURLToPath(new URL('../../public/vendor/fonts/HarmonyOS_Sans_SC_Regular.woff2', import.meta.url));
+const loadPdfDependency = createRequire(import.meta.url);
+let pdfFontBuffer;
 
 function exportName(manager, format) {
   const firstUser = manager.getEntries().find(entry => entry.type === 'message' && entry.message.role === 'user')?.message.content;
@@ -18,26 +24,39 @@ function exportName(manager, format) {
   return `${stem || t('session.untitled')}.${format}`.toWellFormed();
 }
 
-function messageMarkdown(manager) {
+function* conversation(manager) {
   const assistant = (readSessionPreferences(manager).name || PiChatRules.aiName).replace(/[\r\n]+/g, ' ');
-  return manager.getBranch().flatMap(entry => {
-    if (entry.type !== 'message' || !['user','assistant'].includes(entry.message.role)) return [];
+  for (const entry of manager.getBranch()) {
+    if (entry.type !== 'message' || !['user','assistant'].includes(entry.message.role)) continue;
     const {role, content} = entry.message;
     const text = typeof content === 'string' ? content :
       (content ?? []).filter(part => part.type === 'text').map(part => part.text).join('\n');
-    const heading = `## ${role === 'user' ? t('chat.userName') : assistant}`;
-    return [text ? `${heading}\n\n${text}` : heading];
-  }).join('\n\n');
+    const images = Array.isArray(content) ? content.filter(part => part.type === 'image').length : 0;
+    yield {label:role === 'user' ? t('chat.userName') : assistant, text, images};
+  }
 }
 
-const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-function printable(manager, name) {
-  const title = escape(name.replace(/\.pdf$/u, ''));
-  const messages = messageMarkdown(manager).split(/\n(?=## )/u).map(section => '<pre>' + escape(section) + '</pre>').join('');
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${title}</title>
-    <style>body{font:16px/1.65 system-ui,sans-serif;color:#111;margin:2rem}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}h1{font-size:1.4em}button{font:inherit}@media print{body{margin:0}button{display:none}}</style>
-    <button type="button">${escape(t('session.printPdf'))}</button><h1>${title}</h1><main>${messages}</main>
-    <script>document.querySelector('button').onclick = () => window.print(); window.addEventListener('load', () => window.print());</script></html>`;
+async function writePdf(manager, name, target) {
+  const PDFDocument = loadPdfDependency('pdfkit');
+  // PDFKit can embed a TrueType subset of this WOFF2 font after its glyph tables are decoded.
+  pdfFontBuffer ??= readFile(pdfFont).then(loadPdfDependency('wawoff2').decompress).then(bytes => Buffer.from(bytes))
+    .catch(error => { pdfFontBuffer = undefined; throw error; });
+  const title = name.slice(0, -4);
+  const document = new PDFDocument({size:'A4', margin:48, font:await pdfFontBuffer, info:{Title:title}});
+  const writing = pipeline(document, createWriteStream(target, {flags:'wx', mode:0o600}));
+  try {
+    document.fontSize(19).text(title).moveDown(0.9);
+    for (const {label, text, images} of conversation(manager)) {
+      if (document.y > document.page.height - document.page.margins.bottom - 40) document.addPage();
+      document.fillColor('#324a68').fontSize(12).text(label).moveDown(0.25);
+      document.fillColor('#17212f').fontSize(10.5);
+      if (text) document.text(text, {lineGap:3});
+      if (images) document.text(t('session.pdfImages', {count:images}));
+      document.moveDown(1);
+    }
+    document.end();
+  } catch (error) { document.destroy(error); }
+  await writing;
 }
 
 export async function exportSession(manager, format) {
@@ -45,10 +64,10 @@ export async function exportSession(manager, format) {
   const name = exportName(manager, format);
   const fallbackName = `session-${String(manager.getSessionId()).replace(/[^a-zA-Z0-9-]/g, '')}.${format}`;
   const mime = mimes[format];
-  if (['md', 'json', 'pdf'].includes(format)) {
+  if (format === 'md' || format === 'json') {
     const data = Buffer.from(format === 'json' ? JSON.stringify(manager.getEntries(), null, 2) :
-      format === 'pdf' ? printable(manager, name) : messageMarkdown(manager));
-    return {name, fallbackName, mime, size:data.length, data, printable:format === 'pdf', cleanup:async () => {}};
+      [...conversation(manager)].map(({label, text}) => text ? `## ${label}\n\n${text}` : `## ${label}`).join('\n\n'));
+    return {name, fallbackName, mime, size:data.length, data, cleanup:async () => {}};
   }
   const file = manager.getSessionFile?.();
   if (format === 'html' && (!file || !existsSync(file))) {
@@ -62,7 +81,8 @@ export async function exportSession(manager, format) {
     finally { await rm(directory, {recursive:true, force:true}); }
   };
   try {
-    if (format === 'html') await manager.exportHtml(target);
+    if (format === 'pdf') await writePdf(manager, name, target);
+    else if (format === 'html') await manager.exportHtml(target);
     else manager.exportJsonl(target);
     handle = await open(target, 'r');
     return {name, fallbackName, mime, size:(await handle.stat()).size, handle, cleanup};

@@ -98,7 +98,7 @@ export function createBackupSettings({ui, request}) {
         })));
         const included = ui.element('details', 'prompt-source');
         const records = ui.element('ul');
-        for (const item of staged.files.filter(item => item.name.startsWith('config/'))) {
+        for (const item of staged.files.filter(item => !item.name.startsWith('sessions/'))) {
           records.append(ui.element('li', '', item.conflict ? t('backup.replacedFile', {name:item.name}) : item.name));
         }
         const conversations = staged.files.filter(item => item.name.startsWith('sessions/'));

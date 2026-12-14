@@ -179,13 +179,14 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
     }
     if (format === 'jsonl') assert.equal(JSON.parse(body.split('\n')[0]).type, 'session');
   }
-  const printable = await request(route(`/api/session-export?sessionId=${sessionId}&format=pdf`), {headers});
-  assert.equal(printable.status, 200);
-  assert.equal(printable.headers.get('content-disposition'), 'inline');
-  assert.match(printable.headers.get('content-security-policy'), /default-src 'none'/);
-  const printBody = await printable.text();
-  assert.match(printBody, /Download fixture/);
-  assert.match(printBody, /window\.print\(\)/);
+  const pdf = await request(route(`/api/session-export?sessionId=${sessionId}&format=pdf`), {headers});
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.match(pdf.headers.get('content-disposition'), /^attachment;.+\.pdf/);
+  const pdfBody = Buffer.from(await pdf.arrayBuffer());
+  assert.match(pdfBody.toString('ascii', 0, 8), /^%PDF-/);
+  assert.match(pdfBody.subarray(-16).toString('ascii'), /%%EOF/);
+  assert.ok(pdfBody.length < 1024 * 1024, 'the short PDF embeds only glyphs used by the conversation');
   const wrongScope = await request(route(`/api/session-export?sessionId=${sessionId}&format=md`, bId), {headers});
   assert.ok([404,409].includes(wrongScope.status));
   const copied = await json('/api/new', {workspaceId:aId, copyFrom:fork.sessionId});

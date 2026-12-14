@@ -5,9 +5,10 @@ import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {t} from '../../core/i18n.mjs';
-import {readJsonFile, writeJsonFileAtomic} from '../../core/json-store.mjs';
+import {readJsonFile, readJsonFileAsync, writeJsonFileAtomic} from '../../core/json-store.mjs';
 import {PiWorkspaceLink} from '../../shared/workspace-link.js';
 import {exportBackup, fileInfo, invalid, readBackup, validPath} from './backup-format.mjs';
+import {portableBackupFiles} from './backup-settings-data.mjs';
 
 const stageId = /^[0-9a-f-]{36}$/u;
 const generatedFile = /^piweb-\d{4}-\d{2}-\d{2}T[\d-]+Z-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(-[a-f0-9]{16})?\.piweb-backup$/u;
@@ -147,7 +148,7 @@ export function createBackups({paths, version}) {
     activeStages.add(id);
     try {
       const manifest = await readBackup(stream, directory);
-      for (const item of manifest.files.filter(item => item.name.startsWith('config/'))) {
+      for (const item of manifest.files.filter(item => !item.name.startsWith('sessions/'))) {
         const value = JSON.parse(await fs.readFile(path.join(directory, item.name), 'utf8'));
         const list = ['config/session-archive.json', 'config/session-stars.json'].includes(item.name);
         if (list ? !Array.isArray(value) || value.some(id => typeof id !== 'string') :
@@ -205,7 +206,7 @@ export function createBackups({paths, version}) {
       manifest = readJsonFile(path.join(directory, 'manifest.json'), null);
       names = manifest?.files.map(item => item.name) ?? [];
       if (!names.length || names.some(name => !validPath(name))) throw invalid();
-      for (const folder of ['config', 'sessions']) await safeDirectory(path.join(paths.dataDir, folder));
+      for (const folder of ['config', 'sessions', 'agent']) await safeDirectory(path.join(paths.dataDir, folder));
     } catch (error) {
       if (pending.phase === 'applying') throw error;
       await finish(error.message);
@@ -229,6 +230,13 @@ export function createBackups({paths, version}) {
         const current = await fileInfo(targetFor(name));
         if (current && !current.isFile()) throw invalid();
         targets.push({name, existed:!!current});
+        const portable = portableBackupFiles.get(name);
+        if (portable) {
+          const archived = await readJsonFileAsync(path.join(directory, name), {});
+          const existing = await readJsonFileAsync(targetFor(name), {});
+          if (!existing || typeof existing !== 'object' || Array.isArray(existing)) throw invalid();
+          writeJsonFileAtomic(path.join(prepared, name), portable(archived, existing), {indent:2});
+        }
         if (current) {
           const target = path.join(original, name);
           await fs.mkdir(path.dirname(target), {recursive:true, mode:0o700});

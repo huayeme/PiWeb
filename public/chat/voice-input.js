@@ -32,6 +32,7 @@ export const PiVoiceInput = {
     voiceBtn.setAttribute('aria-label', t('chat.voice'));
     voiceBtn.setAttribute('aria-haspopup', 'dialog');
     let active = null, view = null;
+    const retained = new Map();
 
     /** @param {string} text @param {{hint?:string, action?:()=>void, actionText?:string, timer?:boolean}} [options] */
     function show(text, {hint = '', action, actionText, timer = false} = {}) {
@@ -77,26 +78,53 @@ export const PiVoiceInput = {
       browser.clearInterval(job.timer);
       job.stream?.getTracks().forEach(track => track.stop());
       job.stream = null;
-      voiceBtn.classList.remove('on');
+      if (!active || active === job) voiceBtn.classList.remove('on');
+    }
+
+    function stopJob(job) {
+      if (!job) return;
+      if (job.remoteId) {
+        void request(`/api/voice/jobs/${encodeURIComponent(job.remoteId)}/cancel`, {method:'POST'}).catch(() => {});
+        job.remoteId = null;
+      }
+      job.resolveConsent?.(false);
+      job.controller.abort();
+      if (job.recorder?.state === 'recording') job.recorder.stop();
+      releaseCapture(job);
+    }
+
+    function closeView() {
+      if (view) {
+        view.button.onclick = null;
+        view.panel.dialog.close();
+      }
     }
 
     function cancel() {
       const job = active;
       active = null;
+      retained.delete(job?.sessionId ?? session.id());
       voiceBtn.title = t('chat.voice');
-      if (job) {
-        if (job.remoteId) {
-          void request(`/api/voice/jobs/${encodeURIComponent(job.remoteId)}/cancel`, {method:'POST'}).catch(() => {});
-        }
-        job.resolveConsent?.(false);
-        job.controller.abort();
-        releaseCapture(job);
-        if (job.recorder?.state === 'recording') job.recorder.stop();
+      stopJob(job);
+      closeView();
+    }
+
+    function switchSession(nextSessionId) {
+      const job = active;
+      active = null;
+      if (job && (job.capturePending || job.blob || job.wav)) {
+        job.detached = true;
+        job.readyForRetry = !!(job.blob || job.wav);
+        retained.set(job.sessionId, job);
       }
-      if (view) {
-        view.button.onclick = null;
-        view.panel.dialog.close();
-      }
+      stopJob(job);
+      closeView();
+      voiceBtn.title = t(retained.has(nextSessionId) ? 'voice.recordingRetained' : 'chat.voice');
+    }
+
+    function clear() {
+      cancel();
+      retained.clear();
     }
 
     const timeout = (job, ms) => {
@@ -250,6 +278,7 @@ export const PiVoiceInput = {
       const readStatus = () => voiceJson(request, '/api/voice', {signal:timeout(job, rules.statusTimeoutMs)}, 'voice.statusFailed');
       let status = await readStatus();
       if (!current(job)) return false;
+      if (status.mode === 'online' && !status.ready && status.error) throw new VoiceRequestError(status.error);
       const applySettings = () => {
         job.seconds = Number.isInteger(status?.seconds) ? status.seconds : rules.maxSeconds;
         job.destination = status?.destination || '';
@@ -285,8 +314,11 @@ export const PiVoiceInput = {
 
     function startCapture(job) {
       const {recorder} = job, chunks = [];
+      job.capturePending = true;
       recorder.ondataavailable = ({data}) => { if (data.size) chunks.push(data); };
       recorder.onerror = () => {
+        job.capturePending = false;
+        if (job.detached && retained.get(job.sessionId) === job) retained.delete(job.sessionId);
         if (!current(job)) return;
         recorder.onstop = null;
         releaseCapture(job);
@@ -294,10 +326,16 @@ export const PiVoiceInput = {
         show(t('voice.recordFailed'));
       };
       recorder.onstop = () => {
-        if (!current(job)) return;
+        job.capturePending = false;
+        if (!job.detached && !current(job)) return;
         releaseCapture(job);
         job.blob = new Blob(chunks, {type:recorder.mimeType});
         chunks.length = 0;
+        if (job.detached) {
+          job.readyForRetry = job.blob.size > 0;
+          if (!job.readyForRetry && retained.get(job.sessionId) === job) retained.delete(job.sessionId);
+          return;
+        }
         if (job.heldInBackground) {
           job.readyForRetry = true;
           show(t('voice.backgroundSaved', {duration:clockLabel(job.elapsed)}), {
@@ -336,8 +374,15 @@ export const PiVoiceInput = {
     }
 
     voiceBtn.onclick = async () => {
+      if (session.archived()) return;
+      if (!active && retained.has(session.id())) {
+        const saved = retained.get(session.id());
+        if (!saved.readyForRetry) return;
+        retained.delete(session.id());
+        active = {...saved, controller:new AbortController(), detached:false, recorder:null};
+      }
       if (active?.readyForRetry) { showRetained(active); return; }
-      if (active || session.archived()) return;
+      if (active) return;
       /** @type {{sessionId:string, controller:AbortController, stream?:MediaStream, recorder?:MediaRecorder, seconds?:number, destination?:string, revision?:string, readyForRetry?:boolean, heldInBackground?:boolean, elapsed?:number}} */
       const job = active = {sessionId:session.id(), controller:new AbortController()};
       show(t('voice.starting'));
@@ -367,7 +412,7 @@ export const PiVoiceInput = {
       active.heldInBackground = true;
       active.recorder.stop();
     });
-    browser.addEventListener('pagehide', cancel);
-    return {cancel};
+    browser.addEventListener('pagehide', clear);
+    return {cancel, switchSession, clear};
   },
 };

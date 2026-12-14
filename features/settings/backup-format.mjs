@@ -3,6 +3,7 @@ import {createReadStream} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {t} from '../../core/i18n.mjs';
+import {portableBackupFiles} from './backup-settings-data.mjs';
 
 const configFiles = new Set(['directories.json', 'PiWeb.json', 'appearance.json', 'account.json', 'prompts.json', 'pi-resources.json',
   'maintenance.json', 'session-archive.json', 'session-stars.json', 'session-unread.json', 'session-drafts.json']);
@@ -10,8 +11,9 @@ const sessionFile = /^[\w][\w.-]{0,200}\.jsonl$/u;
 const format = 'piweb-backup-v1';
 const chunkSize = 48 * 1024;
 const lineLimit = 96 * 1024;
+const maxSettingsBytes = 32 * 1024 * 1024;
 const invalid = () => Object.assign(new Error(t('backup.invalid')), {status:400});
-const validPath = name => typeof name === 'string' && (name.startsWith('config/') && configFiles.has(name.slice(7)) ||
+const validPath = name => typeof name === 'string' && (portableBackupFiles.has(name) || name.startsWith('config/') && configFiles.has(name.slice(7)) ||
   name.startsWith('sessions/') && sessionFile.test(name.slice(9)));
 const row = object => JSON.stringify(object) + '\n';
 
@@ -20,15 +22,19 @@ async function fileInfo(file) {
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
+function* bufferChunks(buffer) {
+  for (let offset = 0; offset < buffer.length; offset += chunkSize) yield buffer.subarray(offset, offset + chunkSize);
+}
+
 export async function* exportBackup({paths, version}) {
   yield row({type:format, version, createdAt:new Date().toISOString(), workspaceDir:paths.workspaceDir});
   let count = 0;
-  for (const directory of [paths.configDir, paths.sessionsDir]) {
+  for (const directory of [paths.configDir, paths.sessionsDir, paths.agentDir]) {
     const info = await fileInfo(directory);
     if (info && (!info.isDirectory() || path.relative(directory, await fs.realpath(directory)) !== '')) throw invalid();
   }
   const sessions = await fs.readdir(paths.sessionsDir).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
-  const names = [...[...configFiles].map(name => 'config/' + name),
+  const names = [...[...configFiles].map(name => 'config/' + name), ...portableBackupFiles.keys(),
     ...sessions.filter(name => sessionFile.test(name)).sort().map(name => 'sessions/' + name)];
   for (const name of names) {
     const file = path.join(paths.dataDir, name);
@@ -38,15 +44,25 @@ export async function* exportBackup({paths, version}) {
     try {
       const actual = await handle.stat();
       if (actual.ino !== stat.ino || actual.dev !== stat.dev || !actual.isFile()) throw invalid();
+      const portable = portableBackupFiles.get(name);
+      let bytes = stat.size, contents;
+      if (portable) {
+        if (bytes > maxSettingsBytes) throw invalid();
+        const source = JSON.parse(await handle.readFile('utf8'));
+        if (!source || typeof source !== 'object' || Array.isArray(source)) throw invalid();
+        const buffer = Buffer.from(JSON.stringify(portable(source), null, 2) + '\n');
+        bytes = buffer.length;
+        contents = bufferChunks(buffer);
+      } else contents = createReadStream(file, {fd:handle.fd, autoClose:false, start:0, end:stat.size - 1, highWaterMark:chunkSize});
       let size = 0;
       const digest = createHash('sha256');
       yield row({type:'file', name});
-      for await (const chunk of createReadStream(file, {fd:handle.fd, autoClose:false, start:0, end:stat.size - 1, highWaterMark:chunkSize})) {
+      for await (const chunk of contents) {
         digest.update(chunk);
         size += chunk.length;
         yield row({type:'data', data:chunk.toString('base64')});
       }
-      if (size !== stat.size) throw invalid();
+      if (size !== bytes) throw invalid();
       yield row({type:'sha256', digest:digest.digest('hex'), size});
       count++;
     } finally { await handle.close(); }
@@ -96,7 +112,7 @@ export async function readBackup(stream, directory) {
         await active.handle.writeFile(bytes);
         active.digest.update(bytes);
         active.size += bytes.length;
-        if (active.name.startsWith('config/') && active.size > 32 * 1024 * 1024) throw invalid();
+        if (!active.name.startsWith('sessions/') && active.size > maxSettingsBytes) throw invalid();
       } else if (active && entry.type === 'sha256') {
         if (entry.digest !== active.digest.digest('hex') || entry.size !== active.size) throw invalid();
         await active.handle.close();

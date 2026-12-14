@@ -84,7 +84,7 @@ export function createRequestDispatcher({
         if (url.pathname === '/api/runtime') {
           if (req.method !== 'GET') return json(res, { error: t('site.methodNotAllowed') }, 405, { allow: 'GET' });
           const mem = process.memoryUsage();
-          const uploads = await inspectUploads(paths.uploadsDir);
+          const uploads = await inspectUploads(paths.uploadsDir).catch(() => null);
           const subsystems = runtimeRegistry.snapshot();
           return json(res, {
             ...await runtimeStatus?.read(),

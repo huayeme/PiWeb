@@ -14,7 +14,7 @@ const message = (role, text, images = []) => ({role, content:[{type:'text', text
 const append = (manager, role, text, images) => manager.appendMessage(message(role, text, images));
 const status = value => error => error.status === value;
 
-function fixture({material = 'Question', images = [image]} = {}) {
+function fixture({material = 'Question', images = [image], rejectPrompt = false} = {}) {
   const manager = SessionManager.inMemory();
   append(manager, 'user', 'Before');
   const prior = append(manager, 'assistant', 'Shared answer');
@@ -47,6 +47,7 @@ function fixture({material = 'Question', images = [image]} = {}) {
     },
     async prompt(text, options) {
       launched.push({text, options});
+      if (rejectPrompt) throw new Error('Rejected before accepting the edited message');
       options.preflightResult('started');
       const id = append(manager, 'user', text, options.images);
       routes.userPersisted(record, manager.getEntry(id));
@@ -155,6 +156,15 @@ test('editing a historical question keeps its original path within the same sess
   assert.equal(f.manager.getSessionId(), sessionId);
   assert.equal(previewBranch(f.manager, f.answer).at(-2).message.content[0].text, 'Question');
   assert.equal(f.manager.getBranch().findLast(entry => entry.message?.role === 'user').message.content[0].text, 'Revised question');
+});
+
+test('a rejected edit keeps the original path active and leaves the edited question unsent', async () => {
+  const f = fixture({rejectPrompt:true});
+  await f.prompt({editEntryId:f.user, message:'Rejected edit'});
+  await new Promise(setImmediate);
+  assert.equal(projectSessionTree(f.manager).currentId, f.answer);
+  assert.equal(f.manager.getEntries().filter(entry => entry.message?.role === 'user').length, 2);
+  assert.equal(f.events.some(event => event.kind === 'error' && event.message.includes('Rejected before')), true);
 });
 
 test('native navigation persists the selected leaf and keeps the model and thinking level on reopen', async t => {

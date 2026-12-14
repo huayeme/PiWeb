@@ -7,8 +7,35 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 
 import { createStaticFileHandler } from '../core/static-files.mjs';
+import { resolveInstancePaths } from '../core/instance-paths.mjs';
+import { createRuntimeStatus, markRuntimeRestart } from '../core/runtime-status.mjs';
 import { inspectUploads, sweepUploads } from '../core/uploads-cleanup.mjs';
 import { createGlobalRequestHandler } from '../routes/global-routes.mjs';
+
+test('runtime history distinguishes a requested restart, an upgrade, and a missing shutdown record', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-runtime-events-'));
+  t.after(() => fs.rm(directory, {recursive:true, force:true}));
+  const paths = resolveInstancePaths(directory);
+  const first = path.join(directory, 'first'), second = path.join(directory, 'second');
+  const runtime = (appDir, version) => createRuntimeStatus({paths, appDir, version, startedAt:Date.now(), onError:error => {throw error;}});
+  const original = runtime(first, '1.0.0');
+  original.event('start');
+  markRuntimeRestart(paths, 'manual');
+  original.event('stop', 'shutdown');
+  const restarted = runtime(first, '1.0.0');
+  restarted.event('start');
+  markRuntimeRestart(paths, 'upgrade', second);
+  restarted.event('stop', 'shutdown');
+  runtime(second, '1.1.0').event('start');
+  const recovered = runtime(second, '1.1.0');
+  recovered.event('start');
+  const history = (await recovered.read()).events;
+  assert.deepEqual(history.map(({kind, reason}) => [kind, reason]), [
+    ['start', null], ['stop', 'shutdown'], ['start', 'manual'], ['stop', 'shutdown'],
+    ['start', 'upgrade'], ['interrupted', null], ['start', null],
+  ]);
+  assert.equal(history[4].version, '1.1.0');
+});
 
 test('static file handler supports weak ETag/304, gzip compression, HEAD, and 405', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-static-'));

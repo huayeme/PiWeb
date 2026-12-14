@@ -105,7 +105,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const target = {sessionId, workspaceId};
     if (activeDraft?.sessionId === sessionId && activeDraft.workspaceId === workspaceId) return false;
     cancelEdit();
-    cancelVoice();
+    voiceUI.switchSession(sessionId);
     closeMentions();
     emoji.close();
     drafts.flush();
@@ -583,7 +583,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     listDrafts:workspaceId => [...delivery.pending(workspaceId), ...drafts.list(workspaceId)],
     clearDrafts() {
       cancelEdit();
-      cancelVoice();
+      voiceUI.clear();
       activeDraft = pendingDraftFocus = null;
       drafts.clear();
       delivery.clear();

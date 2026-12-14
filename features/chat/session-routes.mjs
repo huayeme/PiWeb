@@ -92,7 +92,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     acknowledgeSteer(ack, requestId, delivery);
   }
 
-  async function execute(record, release, {text, images, extension}, delivery) {
+  async function execute(record, release, {text, images, extension}, delivery, restoreUnsentEdit) {
     try {
       host.assertLive(record);
       await tasks.prompt(record, release, text, {
@@ -105,8 +105,12 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       receipts.settle(record, delivery, error?.message || String(error));
       emit(record, {kind:'error', message:error?.message || String(error)});
     } finally {
-      executingFiles.delete(record.session.sessionId);
-      release();
+      try { restoreUnsentEdit?.(); }
+      catch (error) { onError(error); }
+      finally {
+        executingFiles.delete(record.session.sessionId);
+        release();
+      }
     }
   }
 
@@ -116,12 +120,12 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     if (!prompt.extension && !configuredModel(record.session)) fail(t('error.noModel'));
   }
 
-  function prepareExecution(record, prompt, requestId) {
+  function prepareExecution(record, prompt, requestId, restoreUnsentEdit = undefined) {
     const release = tasks.beginPrompt(record, prompt);
     if (prompt.files?.length) executingFiles.set(record.session.sessionId, prompt.files);
     acceptSession(record);
     const delivery = receipts.begin(record, requestId);
-    return () => execute(record, release, prompt, delivery);
+    return () => execute(record, release, prompt, delivery, restoreUnsentEdit);
   }
 
   async function startQueued(record, {prompt, requestId}, shouldStart) {
@@ -221,11 +225,13 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
         prompt.extension = true;
       }
       verifyModel(record, prompt);
-      if (edit) tree.selectPromptBranch(record, tree.editParent(record, body.editEntryId), false);
-      else if (retry || body.branchLeafId != null) tree.selectPromptBranch(record,
+      const restoreUnsentEdit = edit ? tree.prepareEdit(record, body.editEntryId) : undefined;
+      if (!edit && (retry || body.branchLeafId != null)) tree.selectPromptBranch(record,
         retry ? prompt.parentId : body.branchLeafId, !retry);
       preflight();
-      const run = prepareExecution(record, prompt, requestId);
+      let run;
+      try { run = prepareExecution(record, prompt, requestId, restoreUnsentEdit); }
+      catch (error) { restoreUnsentEdit?.(); throw error; }
       // A lost HTTP acknowledgement leaves the same operation running and discoverable.
       queueMicrotask(() => { void run().catch(onError); });
       admission?.resolve(undefined);

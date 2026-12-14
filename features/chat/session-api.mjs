@@ -158,10 +158,8 @@ export function createSessionApi({service, readJson, json}) {
         'content-length':file.size,
         'cache-control':'no-store',
         'x-content-type-options':'nosniff',
-        'content-disposition':file.printable ? 'inline' :
-          `attachment; filename="${file.fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.name)
+        'content-disposition':`attachment; filename="${file.fallbackName}"; filename*=UTF-8''${encodeURIComponent(file.name)
             .replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase())}`,
-        ...(file.printable ? {'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'"} : {}),
       });
       if (file.data) return res.end(file.data);
       try { await pipeline(outputFileChunks(file), res); }

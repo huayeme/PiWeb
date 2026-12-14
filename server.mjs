@@ -90,7 +90,7 @@ catch (error) { health.record('piKernel', error); }
 const json = sendJson;
 const serverEpoch = crypto.randomUUID();
 const startedAt = Date.now();
-const runtimeStatus = createRuntimeStatus({paths, version:APP_VERSION, startedAt,
+const runtimeStatus = createRuntimeStatus({paths, version:APP_VERSION, startedAt, appDir:instanceConfig.appDir,
   onError:error => health.recordTransient('runtimeStatus', error)});
 const MAX_LOG_ENTRIES = 100;
 const log = [];

@@ -42,7 +42,11 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     navigator:{mediaDevices:{getUserMedia:async () => { microphoneRequests++; return {getTracks:() => [{stop() { trackStops++; }}]}; }}},
     MediaRecorder:class {
       start() { this.state = 'recording'; }
-      stop() { this.state = 'inactive'; stopped = this.onstop(); }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable({data:new Blob(['recording'])});
+        stopped = this.onstop?.();
+      }
     },
     AudioContext:class { async decodeAudioData() { return {duration}; } async close() {} },
     OfflineAudioContext:class {
@@ -91,7 +95,8 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     close:() => onClose(), microphoneRequests:() => microphoneRequests, trackStops:() => trackStops,
     elapse(seconds) { time = seconds * 1000; tick?.(); },
     background() { document.hidden = true; document.dispatchEvent(new Event('visibilitychange')); document.hidden = false; },
-    changeSession() { sessionId = 'another-session'; },
+    changeSession(next = 'another-session') { controls.switchSession(next); sessionId = next; },
+    open:() => button.onclick(),
     async respond(response) { transcript.resolve(response); await stopped; return inputEvents; },
     async accept() { transcript.resolve(accepted()); return connected.promise; },
     async finished() { await stopped; return inputEvents; },
@@ -200,6 +205,22 @@ test('hiding the tab stops the microphone and waits for explicit recognition of 
   await recognition;
   assert.equal(voice.uploads.length, 1);
   assert.equal(voice.input.value, '录音保留');
+});
+
+test('switching sessions keeps the unfinished recording with the original draft', async () => {
+  const voice = await recording('原来的输入', {autoStop:false});
+  voice.changeSession();
+  assert.equal(voice.dialog.open, false);
+  assert.equal(voice.trackStops(), 1);
+  assert.equal(voice.uploads.length, 0);
+  voice.changeSession('recording-session');
+  await voice.open();
+  assert.equal(voice.action.textContent, t('voice.retry'));
+  const recognition = voice.action.onclick();
+  (await voice.accept()).push({phase:'succeeded', text:'保留的音频'});
+  await recognition;
+  assert.equal(voice.input.value, '原来的输入\n保留的音频');
+  assert.equal(voice.microphoneRequests(), 1);
 });
 
 test('closing the popup during recognition ignores even a late successful response', async () => {
