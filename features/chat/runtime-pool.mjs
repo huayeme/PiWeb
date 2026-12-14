@@ -3,7 +3,7 @@ import { isSessionDraft } from './session-files.mjs';
 import { createSessionLifecycle } from './session-lifecycle.mjs';
 
 export function createRuntimePool({
-  tasks, buildSession, allowsWorkspace, onRecoveryError, canReopen, now, maxLiveSessions, idleMs,
+  tasks, buildSession, allowsWorkspace, onRecoveryError, canReopen, canDiscard = _record => false, now, maxLiveSessions, idleMs,
   chatPanels, connectedPanels, getSelected, onDetach, onRegister, subscribe, currentSequence,
 }) {
   const liveSessions = new Map();
@@ -108,7 +108,7 @@ export function createRuntimePool({
   const lifecycle = createSessionLifecycle({
     liveSessions, chatPanels, connectedPanels, getSelected, tasks, close,
     isTransitioning:id => preparations.has(id) || !!transitionFor(id),
-    canReopen, now, idleMs, maxLiveSessions,
+    canReopen, canDiscard, now, idleMs, maxLiveSessions,
     canReleaseViewed:record => {
       const manager = record.session.sessionManager;
       return !record.hasCustomOutput && typeof manager.getSessionFile === 'function' &&

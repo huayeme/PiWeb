@@ -110,11 +110,13 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     }});
   }
 
-  function settle(record, delivery, error) {
+  function settle(record, delivery, error, queued = false) {
     if (active.get(record) !== delivery) return;
     try {
       if (delivery.status !== 'received') return;
-      publish(record, delivery, error && !delivery.started ? 'failed' : 'unknown', error ? {error} : {});
+      const unsent = error && !delivery.started;
+      if (unsent && queued) return error;
+      publish(record, delivery, unsent ? 'failed' : 'unknown', error ? {error} : {});
     } finally {
       active.delete(record);
     }
@@ -142,5 +144,6 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     };
   }
 
-  return {find, begin, preflight, beginSteer, queuedSteer, finishSteer, userPersisted, settle, snapshot};
+  return {find, begin, preflight, beginSteer, queuedSteer, finishSteer, userPersisted, settle, snapshot,
+    discardQueued: (record, requestId) => publish(record, {requestId}, 'handled')};
 }

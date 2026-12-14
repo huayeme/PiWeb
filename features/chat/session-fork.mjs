@@ -24,7 +24,8 @@ function removeOwnedBranch({file, info}) {
 function forkBase(manager) {
   const saved = manager.getSessionName?.();
   if (saved) return saved.replace(/\s*（(?:分支|新对话)(?: \d+)?）$/, '');
-  const first = manager.getBranch().find(e => e.type === 'message' && e.message.role === 'user')?.message.content;
+  const first = (manager.getEntries?.() ?? manager.getBranch())
+    .find(e => e.type === 'message' && e.message.role === 'user')?.message.content;
   const text = typeof first === 'string' ? first : (first || []).filter(c => c.type === 'text').map(c => c.text).join(' ');
   return String(text || '').replace(/\s+/g, ' ').trim();
 }
@@ -39,6 +40,7 @@ function forkDraft(content) {
 export function createSessionFork({tasks, host, managers, directory, archived, existingNames,
   onError = _error => {}}) {
   const fail = (key, status) => { throw Object.assign(new Error(t(key)), {status}); };
+  const reservedNames = new Map();
 
   async function fork(record, load) {
     const assertLive = () => {
@@ -52,7 +54,7 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       tasks.assertPermit(record, release, 'fork');
       if (!host.isSelected(record)) fail('error.sessionChangedRefresh', 409);
     };
-    let branch, sessionId, releaseReservation, published = false;
+    let branch, sessionId, releaseReservation, releaseName, published = false;
     try {
       tasks.claim(record, release, 'fork');
       const input = await load();
@@ -63,18 +65,28 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
       check();
 
       const source = record.session.sessionManager;
-      const entry = source.getBranch().find(e => e.id === input.entryId);
+      const previewLeaf = input.viewLeafId;
+      if (previewLeaf != null && (typeof previewLeaf !== 'string' || !source.getEntry(previewLeaf))) fail('tree.changed', 409);
+      const entry = source.getBranch(previewLeaf ?? undefined).find(e => e.id === input.entryId);
       if (entry?.type !== 'message' || !['user','assistant'].includes(entry.message.role)) fail('branch.onlyMessage', 400);
       const isUser = entry.message.role === 'user';
       const target = isUser ? entry.parentId : entry.id;
       const content = isUser ? entry.message.content : '';
       const cwd = source.getCwd();
       const file = source.getSessionFile();
-      const base = (forkBase(source) || t('session.untitled')).slice(0, chatRules.sessionNameLength - 12);
-      const taken = new Set(existingNames ? await existingNames(cwd).catch(() => []) : []);
+      const base = forkBase(source) || t('session.untitled');
+      const taken = new Set(await existingNames?.(cwd));
       check();
-      let name = base + t('branch.nameSuffix');
-      for (let n = 2; taken.has(name); n++) name = base + t('branch.nameSuffixN', {n});
+      const reserved = reservedNames.get(cwd) ?? new Set();
+      reservedNames.set(cwd, reserved);
+      const nameWithSuffix = suffix => base.slice(0, chatRules.sessionNameLength - suffix.length).trimEnd().toWellFormed() + suffix;
+      let name = nameWithSuffix(t('branch.nameSuffix'));
+      for (let n = 2; taken.has(name) || reserved.has(name); n++) name = nameWithSuffix(t('branch.nameSuffixN', {n}));
+      reserved.add(name);
+      releaseName = () => {
+        reserved.delete(name);
+        if (!reserved.size) reservedNames.delete(cwd);
+      };
 
       const manager = target ? managers.open(file, directory, cwd) : managers.create(cwd, directory);
       const previousNames = new Set();
@@ -106,6 +118,7 @@ export function createSessionFork({tasks, host, managers, directory, archived, e
         }
       } finally {
         releaseReservation?.();
+        releaseName?.();
         release();
       }
     }

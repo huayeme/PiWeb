@@ -215,7 +215,13 @@ export function createSessionApi({service, readJson, json}) {
 
   async function resumeQueue(req, res) {
     const {sessionId} = await readJson(req);
-    return json(res, {ok:true, queue:await service.resumeQueue(sessionId)});
+    return json(res, {ok:true, queue:await service.changeQueue(sessionId)});
+  }
+
+  async function discardBlockedQueueItem(req, res) {
+    const {sessionId, requestId} = await readJson(req);
+    if (typeof requestId !== 'string') return json(res, {error:t('chat.queueChanged')}, 400);
+    return json(res, {ok:true, queue:await service.changeQueue(sessionId, requestId)});
   }
 
   async function markRead(req, res, url) {
@@ -277,6 +283,7 @@ export function createSessionApi({service, readJson, json}) {
     ['POST /api/abort', abortReply],
     ['POST /api/new', startSession],
     ['POST /api/queue/resume', resumeQueue],
+    ['POST /api/queue/discard-blocked', discardBlockedQueueItem],
   ]);
 
   const chatMethods = new Map();

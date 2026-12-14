@@ -4,7 +4,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 const viewMutations = new Set(['/api/new', '/api/session', '/api/dir', '/api/fork']);
 const branchMutations = new Set(['/api/tree', '/api/retry']);
 const chatMutations = new Set(['/api/model', '/api/thinking', '/api/command', '/api/prompt', '/api/upload', '/api/abort',
-  '/api/session-settings', '/api/session-compact', '/api/queue/resume']);
+  '/api/session-settings', '/api/session-compact', '/api/queue/resume', '/api/queue/discard-blocked']);
 const invalidations = new Map([
   ['/api/model', ['models', 'commands']],
   ['/api/thinking', ['commands']],

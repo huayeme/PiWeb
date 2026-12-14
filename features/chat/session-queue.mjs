@@ -13,7 +13,9 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
 
   function view(record) {
     const queue = queues.get(key(record));
-    return queue ? {count:queue.items.length, paused:queue.paused, error:queue.error} : {count:0, paused:false, error:null};
+    if (!queue) return {count:0, paused:false, error:null};
+    return {count:queue.items.length - Number(!!queue.running), paused:queue.paused, error:queue.error,
+      ...(queue.error && !queue.running ? {blockedId:queue.items[0]?.requestId} : {})};
   }
 
   function update(record) { emit(record, {kind:'queue', queue:view(record)}); }
@@ -41,12 +43,23 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
             return;
           }
           if (!execute) return;
-          queue.items.shift();
-          totalBytes -= item.bytes;
-          consumed = true;
-          if (!queue.items.length) queues.delete(id);
+          queue.running = true;
           update(record);
-          await execute();
+          let failure;
+          try { failure = await execute(); }
+          finally {
+            if (!closed) {
+              queue.running = false;
+              if (failure) {
+                queue.paused = true;
+                queue.error = failure;
+              } else {
+                removeHead(id, queue);
+                consumed = true;
+              }
+              update(record);
+            }
+          }
         });
       } catch (error) { onError(error); }
       finally {
@@ -60,11 +73,19 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
     return queues.get(key(record))?.items.some(item => item.requestId === id) ?? false;
   }
 
+  function removeHead(id, queue) {
+    totalBytes -= queue.items.shift().bytes;
+    if (!queue.items.length) queues.delete(id);
+  }
+
   return {
     view, find,
     pending:id => !!queues.get(id)?.items.length,
     protects:file => [...queues.values()].some(queue => queue.items.some(item => item.prompt.files?.includes(file))),
-    receipts:record => (queues.get(key(record))?.items ?? []).map(item => ({requestId:item.requestId, status:'queued'})),
+    receipts(record) {
+      const queue = queues.get(key(record));
+      return (queue?.items.slice(queue.running ? 1 : 0) ?? []).map(item => ({requestId:item.requestId, status:'queued'}));
+    },
     insert(record, requestId, prompt, runId) {
       if (closed) throw fail('chat.queueUnavailable');
       const id = key(record);
@@ -87,8 +108,16 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
       const queue = queues.get(key(record));
       if (!queue) return;
       queue.paused = true;
+      update(record);
+    },
+    discardBlocked(record, requestId) {
+      const id = key(record), queue = queues.get(id);
+      if (!queue?.paused || !queue.error || queue.running || typeof requestId !== 'string' ||
+          queue.items[0]?.requestId !== requestId) throw fail('chat.queueChanged');
+      removeHead(id, queue);
       queue.error = null;
       update(record);
+      return view(record);
     },
     resume(record) {
       const id = key(record);

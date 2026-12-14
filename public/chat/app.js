@@ -310,17 +310,19 @@ function afterMessages(s) {
 let forkBusy = false;
 
 async function forkMessage(el, fork) {
-  if (forkBusy || view.archived || operations.switching || historyView.preview) return;
+  if (forkBusy || view.archived || operations.switching) return;
   const entryId = el.dataset.entryId;
   if (!el.isConnected || !entryId) return;
   if (messages.streaming) { setStatus('notice', t('chat.stopBeforeFork')); return; }
   const isUser = el.classList.contains('user');
+  const preview = historyView.preview;
   forkBusy = true;
   fork.disabled = true;
   setStatus('notice', t('chat.forking'), { id: 'fork' });
   try {
     const response = await chatFetch('/api/fork', {
-      method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({entryId, sessionId:view.id}),
+      method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({entryId, sessionId:view.id,
+        ...(preview ? {viewLeafId:preview.leafId, serverEpoch:preview.serverEpoch} : {})}),
     });
     await expectApiJson(response, {fallback:'chat.forkFailed', validate:apiAcknowledged});
     closeNav();

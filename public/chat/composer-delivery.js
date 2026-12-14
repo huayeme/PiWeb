@@ -23,7 +23,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
       }
       if (!session.loading()) paintOutgoing(item);
       if (item.state === 'handled' || item.state === 'queued') {
-        forget(item);
+        if (item.state === 'handled') forget(item);
         if (current(item) && !session.loading()) messages.showEmpty();
       }
       if (current(item)) {
@@ -125,7 +125,8 @@ export function createComposerDelivery({stream, messages, session, request, stor
   }
 
   return {
-    pending:workspaceId => [...outbox.values()].filter(item => !item.steer && item.workspaceId === workspaceId && item.state !== 'accepted')
+    pending:workspaceId => [...outbox.values()].filter(item => !item.steer && item.workspaceId === workspaceId &&
+      !['accepted', 'queued'].includes(item.state))
       .map(item => ({id:item.sessionId, workspaceId, title:item.text.slice(0,60), modified:item.timestamp, messageCount:0, draft:true})),
     canAbandonSteer:({sessionId, workspaceId}, id) => outbox.canAbandonSteer(id, sessionId, workspaceId),
     abandonSteer:({sessionId, workspaceId}, id) => outbox.abandonSteer(id, sessionId, workspaceId),

@@ -401,6 +401,12 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     observeConnection:historySync.connection,
     acceptEvent(event) { return historySync.event(event, {loading:loadingState,currentSessionId:session.id()}); },
     invalidateSnapshot() { historySync.invalidate(); },
+    noteUserMessage(entryId) {
+      if (!preview && reading && entryId) {
+        reading = {count:reading.count + 1, first:reading.first ?? entryId};
+        updateHistoryMore();
+      }
+    },
     get restoringScroll() { return restoringScroll; },
     scroll, schedule,
   });

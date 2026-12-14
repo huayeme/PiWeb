@@ -46,6 +46,7 @@ export function createSessionRegistry({
   const pool = createRuntimePool({
     tasks, buildSession, allowsWorkspace, onRecoveryError,
     canReopen:manager => !sessions.isBlank(manager) && canReopen(manager), now, maxLiveSessions, idleMs,
+    canDiscard:record => !record.hasCustomOutput && sessions.isBlank(record.session.sessionManager) && isSessionDraft(record.session.sessionManager),
     chatPanels:panels.records, connectedPanels:events.connectedPanels, getSelected:() => selection.current,
     subscribe:subscribeAgent, currentSequence:events.currentSequence,
     onRegister(record) {
@@ -141,13 +142,13 @@ export function createSessionRegistry({
     await tasks.stop(record);
   }
 
-  async function resumeQueue(sessionId) {
+  async function changeQueue(sessionId, blockedId = null) {
     const record = slot();
     assertSelected(record);
     if (record.session.sessionId !== sessionId) throw Object.assign(new Error(t('error.sessionChangedRefresh')), {status:409});
     if (await isArchived(sessionId)) throw Object.assign(new Error(t('error.archivedReadOnlyUnarchive')), {status:403});
     assertSelected(record);
-    return queue.resume(record);
+    return blockedId === null ? queue.resume(record) : sessionRoutes.discardQueued(record, blockedId);
   }
 
   async function renameSession(id, cwd, name, validate = undefined) {
@@ -240,7 +241,10 @@ export function createSessionRegistry({
     rememberFailure:record => isSessionDraft(record.session.sessionManager),
   });
   const sessionFork = createSessionFork({tasks, host, managers, directory,
-    archived:isArchived, existingNames:existingSessionNames, onError:onRecoveryError});
+    archived:isArchived, async existingNames(cwd) {
+      const saved = await existingSessionNames?.(cwd);
+      return [...(saved ?? []), ...sessions.drafts(cwd).map(row => row.name).filter(Boolean)];
+    }, onError:onRecoveryError});
 
   async function promptRequest(load, ack) {
     await sessionRoutes.send(slot(), load, requests.panel(), ack);
@@ -301,7 +305,7 @@ export function createSessionRegistry({
     readSearchHistory:sessions.readSearchHistory,
     subscribe:events.subscribe, write:events.write, broadcastWorkspace:events.broadcastWorkspace,
     renameSession, selectSession:requests.selectSession, selectLatest:requests.selectLatest, startSession,
-    readSessionSettings, saveSessionSettings, compactSession, openSessionExport, resumeQueue,
+    readSessionSettings, saveSessionSettings, compactSession, openSessionExport, changeQueue,
     maintainHistory:(id, cwd, remove, operation) => pool.maintainHistory(id, cwd, {remove, blocked:() => queue.pending(id)}, operation),
     abortRequest, promptRequest, forkRequest, configureRequest, openDeliveredFile, uploadInput,
     readTree, navigateTree, retryRequest,

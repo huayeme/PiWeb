@@ -225,7 +225,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
     }
     sessions = sessions.map(row => {
       const local = drafts.get(row.id);
-      return local ? {...row, hasDraft:true, title:row.draft && local.title || row.title} : row;
+      return local ? {...row, hasDraft:true, title:row.draft && !row.named && local.title || row.title} : row;
     });
     const localOnly = (workspace.localDraftIds ?? []).map(id => drafts.get(id))
       .filter(item => item && !sessions.some(row => row.id === item.id))

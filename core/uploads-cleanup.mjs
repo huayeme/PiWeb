@@ -32,8 +32,9 @@ export async function sweepUploads(directory, {
       throw error;
     }
     if (!stat.isFile()) continue;
-    const limit = name.endsWith('.part') ? partMaxAgeMs : maxAgeMs;
-    if (current - stat.mtimeMs >= limit && (name.endsWith('.part') || !protects(file))) {
+    const part = /^\.upload-[\da-f-]{36}\.part$/i.test(name);
+    const limit = part ? partMaxAgeMs : maxAgeMs;
+    if (current - stat.mtimeMs >= limit && (part || !protects(file))) {
       try {
         await fs.rm(file, { force: true });
         removed++;
@@ -42,7 +43,7 @@ export async function sweepUploads(directory, {
       }
     } else {
       const uploadedAt = /^\d{13}-[a-f\d]{6}-/u.test(name) ? Number(name.slice(0, 13)) : stat.mtimeMs;
-      retained.push({file, part:name.endsWith('.part'), size:stat.size, uploadedAt});
+      retained.push({file, part, size:stat.size, uploadedAt});
     }
   }
   const regular = retained.filter(entry => !entry.part).sort((a, b) => a.uploadedAt - b.uploadedAt);

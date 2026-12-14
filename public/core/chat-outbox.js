@@ -152,7 +152,10 @@ export const PiChatOutbox = {
           validate:data => apiAcknowledged(data) && (!item.steer || data.requestId === id) &&
             (data.status === 'received' || terminal.has(data.status)),
         });
-        receive({...delivery, requestId:id}, sessionId, workspaceId);
+        // An enqueue acknowledgement can arrive after execution has already reported an outcome.
+        if (delivery.status !== 'queued' || ['sending', 'received', 'queued'].includes(item.state)) {
+          receive({...delivery, requestId:id}, sessionId, workspaceId);
+        }
         return true;
       } catch (error) {
         if (items.get(key) === item && item.state === 'sending') {
@@ -176,7 +179,7 @@ export const PiChatOutbox = {
       clear() { items.clear(); save(); },
       busy:(sessionId, workspaceId) => active.has(sessionKey(sessionId, workspaceId)) || [...items.values()].some(item =>
         item.sessionId === sessionId && item.workspaceId === workspaceId && (item.state === 'sending' || item.state === 'received')),
-      unknown(item) { if (item.state === 'received') update(item, 'unknown'); },
+      unknown(item) { if (item.state === 'received' || item.state === 'queued') update(item, 'unknown'); },
       receive,
       canAbandonSteer, abandonSteer,
       recoverable, recover,

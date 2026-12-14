@@ -103,19 +103,34 @@ test('uploads cleanup removes expired files and stale .part files while preservi
 
   await writeWithAge('old.png', 'old-bytes', 8 * 24 * 60 * 60_000);
   await writeWithAge('fresh.png', 'fresh', 2 * 60 * 60_000);
-  await writeWithAge('.upload-stale.part', 'partial', 2 * 60 * 60_000);
-  await writeWithAge('.upload-active.part', 'active', 5 * 60_000);
+  const active = '.upload-2f53a408-4213-438a-bd77-cc5f5e8ee190.part';
+  const completed = '1700000000000-abcdef-dataset.part';
+  await writeWithAge('.upload-68f65e9e-ffc6-4282-a5f6-a01775894938.part', 'partial', 2 * 60 * 60_000);
+  await writeWithAge(active, 'active', 5 * 60_000);
+  await writeWithAge(completed, 'completed', 2 * 60 * 60_000);
 
   const report = await sweepUploads(dir, { now: () => now });
   assert.equal(report.removed, 2);
-  assert.equal(report.remaining, 2);
+  assert.equal(report.remaining, 3);
 
   const remaining = (await fs.readdir(dir)).sort();
-  assert.deepEqual(remaining, ['.upload-active.part', 'fresh.png']);
+  assert.deepEqual(remaining, [active, completed, 'fresh.png']);
 
   const inspected = await inspectUploads(dir);
-  assert.equal(inspected.count, 2);
-  assert.equal(inspected.bytes, 'fresh'.length + 'active'.length);
+  assert.equal(inspected.count, 3);
+  assert.equal(inspected.bytes, 'freshactivecompleted'.length);
+});
+
+test('upload capacity counts completed .part files and preserves attachments belonging to the queue', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'piweb-upload-capacity-'));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const oldest = '1700000000000-abcdef-queued.part';
+  const next = '1700000000001-abcdef-completed.part';
+  const newest = '1700000000002-abcdef-new.txt';
+  for (const name of [oldest, next, newest]) await fs.writeFile(path.join(dir, name), 'data');
+  const result = await sweepUploads(dir, {maxBytes:8, protects:file => file === path.join(dir, oldest)});
+  assert.deepEqual(result, {removed:1, remaining:2, remainingBytes:8});
+  assert.deepEqual((await fs.readdir(dir)).sort(), [oldest, newest]);
 });
 
 test('global routes return 405 with Allow header for unsupported methods on known endpoints', async () => {

@@ -7,12 +7,13 @@ import {createSessionRegistry} from '../features/chat/session-registry.mjs';
 const cwd = '/fixture', grace = 10 * 60_000;
 
 function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFind, allowsWorkspace, modelsQuery, stateQuery, archived = async () => false} = {}) {
-  let time = 0;
+  let time = 0, created = 0;
   const disposed = [], closed = [], shutdowns = [], errors = [], aborts = [], managers = new Map(), agents = new Map();
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
   const registry = createSessionRegistry({
     now:() => time, canReopen, allowsWorkspace, getCurrentCwd:() => cwd,
     files:{
+      create:() => seed('blank-' + ++created, false),
       recent:async (_cwd, excluded) => managers.has('A') && !excluded.includes('A') ? {id:'A', cwd} : null,
       async find(id) {
         await beforeFind?.(id);
@@ -41,12 +42,12 @@ function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFin
     sessions.bindRequestPanel();
     await handler();
   });
-  function seed(id) {
+  function seed(id, saved = true) {
     const manager = {
       getSessionId:() => id, getCwd:() => cwd, getLeafId:() => null, messages:[],
       appendSessionInfo(name) { this.name = name; },
     };
-    managers.set(id, manager);
+    if (saved) managers.set(id, manager);
     return manager;
   }
   async function openSession(id) {
@@ -59,6 +60,28 @@ function fixture({canReopen, onShutdown, beforeBuild, initializeAgent, beforeFin
   return {registry, sessions, add, seed, openSession, open, request, advance, disposed, closed, errors, aborts, started, finish};
 }
 
+test('repeated blank chats are evicted while the current tab keeps its in-memory blank chat', async () => {
+  const f = fixture();
+  const panel = 'blank-tab';
+  assert.equal(await f.sessions.runRequest({panel, method:'GET', cwd, blank:true}, f.sessions.bindRequestPanel), true);
+  const disconnect = f.open(panel);
+  for (let i = 0; i < 30; i++) {
+    assert.equal(await f.sessions.runRequest({panel, method:'POST', cwd, switchView:true},
+      () => f.sessions.startSession(cwd)), true);
+  }
+  const id = f.sessions.currentSessionId(panel);
+  assert.ok(f.registry.metrics().liveSessions <= 20);
+  assert.deepEqual(f.sessions.drafts(cwd), []);
+  await f.advance(grace);
+  assert.equal(f.registry.metrics().liveSessions, 1);
+  assert.equal(f.sessions.currentSessionId(panel), id);
+  disconnect();
+  await f.advance(grace);
+  assert.equal(f.registry.metrics().liveSessions, 0);
+  assert.equal(f.disposed.length, 31);
+  assert.deepEqual(f.errors, []);
+  await f.registry.shutdown();
+});
 test('startup extension output is discoverable before and after runtime reclamation', async () => {
   const f = fixture({canReopen:canReopenSession});
   const manager = f.seed('extension');

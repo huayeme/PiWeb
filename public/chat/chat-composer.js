@@ -136,6 +136,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const queueDisplay = $("#queueDisplay");
   const queueStatus = $("#queueStatus");
   const resumeQueueBtn = /** @type {HTMLButtonElement} */ ($("#resumeQueue"));
+  const discardBlockedQueueBtn = /** @type {HTMLButtonElement} */ ($("#discardBlockedQueueItem"));
   let runningSendMode = 'queue', queueState, resumingQueue = false;
   const steerRecovery = $("#steerRecovery");
   const commands = createComposerCommands({
@@ -279,8 +280,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
     let extension = false;
     if (text.startsWith("/")) {
-      if (queued) return setStatus('notice', t('chat.queueInvalid'));
       const route = commands.route(text);
+      if (queued && route !== 'send') return setStatus('notice', t('chat.queueInvalid'));
       if (route !== 'send' && (target.editing || messageQuote || items.length || pendingMentions.length)) {
         return setStatus('notice', t('cmd.noAttachments'));
       }
@@ -346,25 +347,38 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     if (value?.error) queueStatus.textContent += ' · ' + formatUserError(value.error);
     resumeQueueBtn.hidden = !value?.paused;
     resumeQueueBtn.disabled = resumingQueue;
+    if (discardBlockedQueueBtn) {
+      discardBlockedQueueBtn.hidden = !value?.blockedId;
+      discardBlockedQueueBtn.disabled = resumingQueue;
+    }
   }
-  if (resumeQueueBtn) resumeQueueBtn.onclick = async () => {
+  async function changeQueue(discard = false) {
     if (!available() || resumingQueue) return;
     const target = activeDraft;
+    const requestId = discard ? queueState?.blockedId : null;
+    if (discard && !requestId) return;
     resumingQueue = true;
     setQueue(queueState);
     try {
-      const response = await request('/api/queue/resume', {
-        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({sessionId:target.sessionId}),
+      if (discard && !await PiUI.confirmText(t('chat.discardBlockedQueueConfirm'), {
+        title:t('chat.discardBlockedQueueItem'), okText:t('chat.remove'), danger:true,
+      })) return;
+      if (!matchesDraft(target) || (discard && requestId !== queueState?.blockedId)) return;
+      const before = queueState;
+      const response = await request(discard ? '/api/queue/discard-blocked' : '/api/queue/resume', {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({sessionId:target.sessionId, requestId}),
       });
       const result = await expectApiJson(response, {validate:apiAcknowledged});
-      if (matchesDraft(target)) setQueue(result.queue);
+      if (matchesDraft(target) && queueState === before) setQueue(result.queue);
     } catch (error) {
       if (matchesDraft(target)) setStatus('error', error.message);
     } finally {
       resumingQueue = false;
       setQueue(queueState);
     }
-  };
+  }
+  if (resumeQueueBtn) resumeQueueBtn.onclick = () => void changeQueue();
+  if (discardBlockedQueueBtn) discardBlockedQueueBtn.onclick = () => void changeQueue(true);
 
   function cancelEdit() {
     if (!activeDraft?.editing) return;

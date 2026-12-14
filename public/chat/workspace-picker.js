@@ -301,7 +301,16 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     loading.setAttribute('role', 'status');
     list.replaceChildren(loading);
     try {
-      const data = await appData.read('dirs');
+      let data;
+      while (dialog.open) {
+        const revision = appData.revision('dirs');
+        try {
+          data = await appData.read('dirs');
+          break;
+        } catch (error) {
+          if (error.name !== 'AbortError' || appData.revision('dirs') === revision) throw error;
+        }
+      }
       if (!dialog.open) return;
       const known = new Map(data.dirs.map(entry => [entry.dir, entry]));
       for (const dir of data.suggestions || []) {

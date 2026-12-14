@@ -20,14 +20,15 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
   let inputEvents = 0, sessionId = 'recording-session', stopped;
   input.addEventListener('input', () => inputEvents++);
   const button = {setAttribute() {}, classList:{add() {}, remove() {}}};
-  const detail = {setAttribute() {}}, hint = {}, action = {};
+  const detail = {setAttribute() {}}, hint = {}, action = {}, discard = {};
   const dialog = {open:false, dataset:{}, close() { this.open = false; }};
-  const foot = {append(node) { assert.equal(node, action); }};
+  const foot = {append(...nodes) { assert.deepEqual(nodes, [discard, action]); }};
   const panel = {dialog, foot, heading:{focus() {}}, body:{append() {}}, open() { dialog.open = true; }};
   let onClose;
   const ui = {
     element:() => ui.nodes.shift(), nodes:[detail, hint],
-    components:{button:() => action, modal(options) { onClose = options.onClose; return panel; }},
+    components:{button:(_label, options) => options.onClick ? Object.assign(discard, {onclick:options.onClick}) : action,
+      modal(options) { onClose = options.onClose; return panel; }},
   };
   const transcript = Promise.withResolvers(), started = Promise.withResolvers();
   const id = '12345678-1234-1234-1234-123456789abc';
@@ -91,7 +92,7 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
     await waitForRequest();
   }
   return {
-    input, uploads, signals, sources, detail, hint, action, foot, dialog, waitForRequest, cancel:controls.cancel,
+    input, uploads, signals, sources, detail, hint, action, discard, foot, dialog, waitForRequest, cancel:controls.cancel,
     close:() => onClose(), microphoneRequests:() => microphoneRequests, trackStops:() => trackStops,
     elapse(seconds) { time = seconds * 1000; tick?.(); },
     background() { document.hidden = true; document.dispatchEvent(new Event('visibilitychange')); document.hidden = false; },
@@ -185,6 +186,23 @@ test('a malformed JSON response does not expose a parser error', async () => {
   assert.equal(voice.uploads.length, 1);
 });
 
+test('closing the retry dialog keeps the recording until it is explicitly discarded', async () => {
+  const voice = await recording('');
+  await voice.respond(new Response('', {status:502}));
+  voice.close();
+  assert.equal(voice.dialog.open, false);
+  await voice.open();
+  assert.equal(voice.microphoneRequests(), 1);
+  assert.equal(voice.action.textContent, t('voice.retry'));
+  assert.equal(voice.discard.hidden, false);
+  await voice.action.onclick();
+  assert.equal(voice.uploads[0], voice.uploads[1]);
+  await voice.open();
+  voice.discard.onclick();
+  await voice.open();
+  assert.equal(voice.microphoneRequests(), 2);
+  voice.cancel();
+});
 
 test('closing the popup during recording stops the microphone without uploading', async () => {
   const voice = await recording('', {autoStop:false});
@@ -223,7 +241,7 @@ test('switching sessions keeps the unfinished recording with the original draft'
   assert.equal(voice.microphoneRequests(), 1);
 });
 
-test('closing the popup during recognition ignores even a late successful response', async () => {
+test('closing the popup during recognition ignores a late reply and retries the same recording', async () => {
   const voice = await recording('草稿');
   const source = await voice.accept();
   voice.close();
@@ -233,6 +251,13 @@ test('closing the popup during recognition ignores even a late successful respon
   assert.equal(await voice.finished(), 0);
   assert.equal(voice.input.value, '草稿');
   assert.equal(voice.dialog.open, false);
+  await voice.open();
+  assert.equal(voice.action.textContent, t('voice.retry'));
+  await voice.action.onclick();
+  assert.equal(voice.uploads.length, 2);
+  assert.equal(voice.uploads[1], voice.uploads[0]);
+  assert.equal(voice.microphoneRequests(), 1);
+  assert.equal(voice.input.value, '草稿\n重试成功');
 });
 
 

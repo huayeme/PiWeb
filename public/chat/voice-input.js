@@ -37,15 +37,16 @@ export const PiVoiceInput = {
     /** @param {string} text @param {{hint?:string, action?:()=>void, actionText?:string, timer?:boolean}} [options] */
     function show(text, {hint = '', action, actionText, timer = false} = {}) {
       if (!view) {
-        const panel = ui.components.modal({title:t('voice.dialogTitle'), className:'voice-dialog', sheet:false, footer:true, onClose:cancel});
+        const panel = ui.components.modal({title:t('voice.dialogTitle'), className:'voice-dialog', sheet:false, footer:true, onClose:dismiss});
         const detail = ui.element('p', 'voice-detail');
         const note = ui.element('p', 'set-desc');
         const button = ui.components.button('', {kind:'primary'});
+        const discard = ui.components.button(t('voice.discardRecording'), {onClick:cancel});
         panel.body.append(detail, note);
-        panel.foot.append(button);
-        view = {panel, detail, note, button};
+        panel.foot.append(discard, button);
+        view = {panel, detail, note, button, discard};
       }
-      const {panel, detail, note, button} = view;
+      const {panel, detail, note, button, discard} = view;
       const focused = document.activeElement === button;
       detail.setAttribute('aria-live', timer ? 'off' : 'polite');
       panel.dialog.dataset.recording = String(timer);
@@ -54,6 +55,7 @@ export const PiVoiceInput = {
       note.hidden = !hint;
       button.textContent = actionText || '';
       button.onclick = action || null;
+      discard.hidden = !active?.readyForRetry;
       panel.foot.hidden = !action;
       if (!panel.dialog.open) panel.open();
       else if (!action && focused) panel.heading.focus({preventScroll:true});
@@ -107,6 +109,12 @@ export const PiVoiceInput = {
       voiceBtn.title = t('chat.voice');
       stopJob(job);
       closeView();
+    }
+
+    function dismiss() {
+      if (active?.readyForRetry) closeView();
+      else if (active?.blob || active?.wav) switchSession(session.id());
+      else cancel();
     }
 
     function switchSession(nextSessionId) {

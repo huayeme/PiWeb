@@ -9,7 +9,13 @@ import { createSlashCommandRunner } from './slash-commands.mjs';
 const failure = (key, status) => Object.assign(new Error(t(key)), {status});
 const wrongWorkspace = () => failure('workspace.wrongTab', 409);
 const missingSession = () => failure('error.sessionMissing', 404);
-const sessionTitle = text => text.replace(/\s+/g, ' ').trim().slice(0, chatRules.sessionTitleLength) || t('session.untitled');
+function sessionTitle(row) {
+  const title = (row.name || row.firstMessage || '').replace(/\s+/g, ' ').trim();
+  const suffix = row.name && /（分支(?: \d+)?）$/.exec(title)?.[0] || '';
+  const limit = chatRules.sessionTitleLength;
+  if (title.length <= limit) return title || t('session.untitled');
+  return title.slice(0, limit - suffix.length).trimEnd().toWellFormed() + suffix;
+}
 const searchLimit = 6;
 
 /** @import {createSessionRegistry} from './session-registry.mjs' */
@@ -62,7 +68,8 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     const activeIds = new Set(active.map(row => row.id));
     const sessions = [...rows.values()].sort((a, b) => b.modified - a.modified).map(row => ({
       id:row.id, workspaceId:workspaceIdFor(row.cwd),
-      title:sessionTitle(row.name || row.firstMessage || ''),
+      title:sessionTitle(row),
+      named:!!row.name,
       archived:archived.has(row.id), starred:stars.has(row.id),
       unread:!!markers[row.id],
       current:row.id === selected, running:activeIds.has(row.id) || !!runtime.status(row.id)?.streaming,
@@ -142,7 +149,6 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
       for (const [index, result] of results.entries()) {
         if (!result && !batch[index].draft) continue;
         const session = {...batch[index]};
-        if (result) session.title = sessionTitle(result.name || result.firstText);
         if (titles.length < searchLimit && searchText(session.title).includes(query)) titles.push(session);
         if (messages.length < searchLimit && result?.match) messages.push({...session, ...result.match});
       }
@@ -326,14 +332,18 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     retry:(load, ack) => runtime.retryRequest(readTreeMutation(load), ack),
     pickModel, pickThinking:level => runtime.configureRequest({kind:'thinking', value:level}), runCommand, connectEvents,
     readWorkspaceFiles:query => workspaceFiles(runtime.readRequestContext().cwd, query),
-    fork:runtime.forkRequest, prompt:(load, ack) => runtime.promptRequest(async () => {
+    fork:load => runtime.forkRequest(async () => {
+      const input = await load();
+      if (input?.viewLeafId != null && input.serverEpoch !== serverEpoch) throw failure('tree.changed', 409);
+      return input;
+    }), prompt:(load, ack) => runtime.promptRequest(async () => {
       const input = await load();
       if ((input?.branchLeafId != null || input?.editEntryId != null) && input.serverEpoch !== serverEpoch) throw failure('tree.changed', 409);
       return input;
     }, ack), abort:runtime.abortRequest, upload:runtime.uploadInput,
     openDeliveredFile, openSessionExport, readModels:runtime.readModels, readCommands:runtime.readCommands,
     readSessionSettings:runtime.readSessionSettings, saveSessionSettings:runtime.saveSessionSettings, compactSession:runtime.compactSession,
-    resumeQueue:runtime.resumeQueue,
+    changeQueue:runtime.changeQueue,
     runRequest:runtime.runRequest, requestArchived:runtime.requestArchived, bindRequestPanel:runtime.bindRequestPanel,
     turnBoundary(panel, requested) {
       const id = requested || runtime.currentSessionId(panel);

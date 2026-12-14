@@ -5,6 +5,7 @@ import path from 'node:path';
 import { writeJsonFileAtomicAsync } from '../../core/json-store.mjs';
 
 const stamp = s => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+const cacheVersion = 4;
 
 export function createSessionIndex(directory, cacheFile = null, {
   onError = _error => {}, resolveWorkspace = path.resolve, defaultWorkspace = '',
@@ -14,8 +15,6 @@ export function createSessionIndex(directory, cacheFile = null, {
   const dirtyFiles = new Set();
   let pending = null, restored, snapshot, watcher, closed = false;
   let fullScan = true, nextScanAt = 0, remap = true, diskDirty = false, saving = null, nextSaveAt = 0;
-  const MESSAGE = Buffer.from('"type":"message"'), INFO = Buffer.from('"type":"session_info"'), USER = Buffer.from('"role":"user"');
-  const ASSISTANT = Buffer.from('"role":"assistant"');
 
   const resolveCwd = (cwd, fallback = defaultWorkspace) => {
     const target = typeof cwd === 'string' && cwd ? cwd : fallback;
@@ -29,49 +28,47 @@ export function createSessionIndex(directory, cacheFile = null, {
     };
   }
 
-  const tagged = (line, tag, limit = 48) => line.subarray(0, Math.min(limit, line.length)).indexOf(tag) !== -1;
   async function summarize(file, stats) {
-    let header = null, name, firstMessage, messageCount = 0, carry = null, lastConversationAt = 0;
-    const input = createReadStream(file);
+    let header = null, name, firstMessage, messageCount = 0, lastConversationAt = 0, reliable = true;
+    const input = createReadStream(file, {encoding:'utf8'});
+    const lines = createInterface({input, crlfDelay:Infinity});
     try {
-      for await (const chunk of input) {
-        const data = carry ? Buffer.concat([carry, chunk]) : chunk;
-        let pos = 0, newline;
-        while ((newline = data.indexOf(10, pos)) !== -1) {
-          const line = data.subarray(pos, newline);
-          pos = newline + 1;
-          if (!line.length) continue;
-          if (!header) {
-            let entry;
-            try { entry = JSON.parse(line.toString()); } catch { return null; }
-            if (entry?.type !== 'session' || typeof entry.id !== 'string') return null;
-            header = entry; continue;
-          }
-          if (tagged(line, INFO)) {
-            try { name = JSON.parse(line.toString()).name?.trim() || undefined; } catch {}
-            continue;
-          }
-          if (!tagged(line, MESSAGE)) continue;
-          messageCount++;
-          if (tagged(line, USER, 400) || tagged(line, ASSISTANT, 400)) {
-            try {
-              const entry = JSON.parse(line.toString());
-              if (!['user', 'assistant'].includes(entry.message?.role)) continue;
-              const date = typeof entry.message.timestamp === 'number' ? entry.message.timestamp : Date.parse(entry.timestamp);
-              if (Number.isFinite(date)) lastConversationAt = Math.max(lastConversationAt, date);
-              if (firstMessage !== undefined || entry.message.role !== 'user') continue;
-              const {content} = entry.message;
-              firstMessage = (typeof content === 'string' ? content :
-                (Array.isArray(content) ? content.filter(c=>c.type==='text').map(c=>c.text).join(' ') : '')).slice(0,120);
-            } catch {}
-          }
+      for await (const raw of lines) {
+        const line = header ? raw : raw.replace(/^\uFEFF/, '');
+        if (!line.trim()) continue;
+        let entry;
+        try { entry = JSON.parse(line); }
+        catch {
+          if (!header) return null;
+          reliable = false;
+          continue;
         }
-        carry = data.subarray(pos);
+        if (!header) {
+          if (entry?.type !== 'session' || typeof entry.id !== 'string') return null;
+          header = entry;
+          continue;
+        }
+        if (typeof entry?.type !== 'string') reliable = false;
+        if (entry?.type === 'session_info') {
+          name = typeof entry.name === 'string' ? entry.name.trim() || undefined : undefined;
+        }
+        if (entry?.type !== 'message') continue;
+        messageCount++;
+        const {role, content, timestamp} = entry.message ?? {};
+        if (typeof role !== 'string') reliable = false;
+        if (role !== 'user' && role !== 'assistant') continue;
+        const date = Number.isFinite(timestamp) ? timestamp : Date.parse(entry.timestamp);
+        if (Number.isFinite(date) && date > 0) lastConversationAt = Math.max(lastConversationAt, date);
+        else reliable = false;
+        if (firstMessage === undefined && role === 'user') {
+          firstMessage = (typeof content === 'string' ? content :
+            (Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join(' ') : '')).slice(0,120);
+        }
       }
-    } finally { input.destroy(); }
+    } finally { lines.close(); input.destroy(); }
     if (!header) return null;
     return {path:file,id:header.id,cwd:typeof header.cwd==='string'?header.cwd:'',name,
-      firstMessage:firstMessage ?? '',messageCount,lastConversationAt,
+      firstMessage:firstMessage ?? '',messageCount,lastConversationAt:reliable ? lastConversationAt : null,
       modified:new Date(stats.mtimeMs)};
   }
 
@@ -79,7 +76,7 @@ export function createSessionIndex(directory, cacheFile = null, {
     if (!cacheFile) return;
     try {
       const saved = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
-      if (saved?.version !== 3 || !saved.files) return;
+      if (saved?.version !== cacheVersion || !saved.files) return;
       for (const [name, entry] of Object.entries(saved.files)) {
         if (!entry?.signature || !entry.info) continue;
         cache.set(name, {signature: entry.signature, info: {...entry.info, modified: new Date(entry.info.modified)}});
@@ -90,7 +87,7 @@ export function createSessionIndex(directory, cacheFile = null, {
   }
   async function save() {
     const files = Object.fromEntries([...cache].filter(([,entry])=>entry.info).map(([name,entry])=>[name,{signature:entry.signature,info:entry.info}]));
-    await writeJsonFileAtomicAsync(cacheFile, {version:3, files});
+    await writeJsonFileAtomicAsync(cacheFile, {version:cacheVersion, files});
   }
 
   function startWatcher() {

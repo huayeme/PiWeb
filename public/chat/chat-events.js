@@ -127,6 +127,7 @@ export function createChatEvents({
     } else if (kind === 'user') {
       view.formalize?.();
       historyView.invalidateSnapshot();
+      historyView.noteUserMessage?.(event.message.entryId);
       if (!historyView.preview) composer.receiveUser(event.message, !historyView.readingOlder);
       scheduleSummaryRefresh();
     } else if (kind === 'streaming') {

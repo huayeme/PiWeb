@@ -54,6 +54,27 @@ test('older favourites stay reachable and title filtering searches beyond the in
   assert.deepEqual((await list('?archived=1' + localDrafts)).localDraftIds, []);
 });
 
+test('global title search uses the same title as the sidebar after changing paths', async () => {
+  const cwd = '/fixture';
+  const row = {id:'branched', cwd, modified:new Date(), messageCount:3, firstMessage:'First question'};
+  const empty = {list:async () => new Set()};
+  const service = createSessionService({
+    runtime:{currentSessionId:() => row.id, status:() => null, runningSessions:() => [], drafts:() => [], isPreparing:() => false},
+    sessionIndex:{list:async () => [row]}, sessionStars:empty, sessionArchive:empty,
+    workspaces:{dirs:() => [cwd], allows:dir => dir === cwd, workspaceIdFor:() => 'fixture',
+      workspaceFor:() => cwd, labels:() => ({}), suggest:() => []},
+    searchText:text => text.toLowerCase(),
+    searchSession:async (_row, query) => ({firstText:'Revised question',
+      match:{entryId:'branch', snippet:query === 'first question' ? 'First question' : 'Revised question'}}),
+  });
+  const signal = new AbortController().signal;
+  const first = await service.searchSessions({}, 'First question', signal);
+  assert.equal(first.titles[0].title, 'First question');
+  assert.equal(first.messages[0].title, 'First question');
+  const revised = await service.searchSessions({}, 'Revised question', signal);
+  assert.deepEqual(revised.titles, []);
+  assert.equal(revised.messages[0].title, 'First question');
+});
 test('draft model and thinking can be reloaded outside the history index within the owning workspace', t => {
   const directory = mkdtempSync(path.join(tmpdir(), 'piweb-draft-'));
   t.after(() => rmSync(directory, {recursive:true, force:true}));

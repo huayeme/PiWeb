@@ -149,7 +149,14 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
   assert.equal((await json('/api/command', {text:'/export'})).download.format, 'html');
   await json('/api/session/rename', {id:sessionId, name:'交付 / 报告'});
 
-  const fork = await json('/api/fork', {sessionId, entryId:after.messages.find(message => message.role === 'user').entryId});
+  const firstQuestion = after.messages.find(message => message.role === 'user').entryId;
+  const fork = await json('/api/fork', {sessionId, entryId:firstQuestion});
+  const sibling = {'x-chat-panel':'session-management-second-fork','x-session-id':sessionId};
+  await json('/api/state', undefined, 200, sibling);
+  const secondFork = await json('/api/fork', {sessionId, entryId:firstQuestion}, 200, sibling);
+  const forkRows = (await json('/api/dirs')).dirs.flatMap(workspace => workspace.sessions);
+  assert.equal(forkRows.find(row => row.id === fork.sessionId)?.title, '交付 / 报告（分支）');
+  assert.equal(forkRows.find(row => row.id === secondFork.sessionId)?.title, '交付 / 报告（分支 2）');
   headers['x-session-id'] = fork.sessionId;
   const forkPrefs = await json(`/api/session-settings?sessionId=${fork.sessionId}`);
   assert.deepEqual(forkPrefs.values, withRoleAddition.values);
@@ -697,6 +704,17 @@ async function checkSessionQueue(request, {aId, waitForModel}) {
   assert.deepEqual(finished.messages.filter(message => message.role === 'user')
     .map(message => JSON.stringify(message.content).match(/First queue run|Queued first with image|Queued second/)?.[0]),
     ['First queue run', 'Queued first with image', 'Queued second']);
+  const stale = await json('/api/prompt', desktop, {
+    sessionId, queue:true, requestId:randomUUID(), message:'Stale queue target',
+    serverEpoch:finished.serverEpoch, branchLeafId:finished.messages[0].entryId,
+  });
+  const blocked = await waitState(state => state.queue.blockedId === stale.requestId);
+  assert.equal(blocked.queue.paused, true);
+  const cleared = await json('/api/queue/discard-blocked', phone, {sessionId, requestId:stale.requestId});
+  assert.equal(cleared.queue.count, 0);
+  const clearedDesktop = await json('/api/state', desktop);
+  assert.equal(clearedDesktop.queue.count, 0);
+  assert.equal(clearedDesktop.promptDeliveries.find(receipt => receipt.requestId === stale.requestId)?.status, 'handled');
 }
 
 async function checkTreeRoutes(request, {aId, bId, waitForModel}) {
@@ -791,6 +809,12 @@ async function checkTreeRoutes(request, {aId, bId, waitForModel}) {
   assert.ok(!branchState.messages.some(message => message.entryId === answer));
   const stale = await json('/api/prompt', {...branchPrompt, requestId:randomUUID()}, 409);
   assert.equal(stale.rejected, true);
+  const oldPath = await json(`/api/state?sessionId=${sessionId}&entryId=${answer}&rounds=4`);
+  const forked = await json('/api/fork', {sessionId, entryId:answer, viewLeafId:oldPath.viewLeafId, serverEpoch:oldPath.serverEpoch});
+  const forkState = await json('/api/state', undefined, 200, {...headers, 'x-session-id':forked.sessionId});
+  assert.ok(forkState.messages.some(message => message.entryId === answer));
+  const unchanged = await json('/api/state', undefined, 200, watched);
+  assert.equal(unchanged.treeLeafId, branchState.treeLeafId);
 }
 
 async function checkHistoryApis(t, request, {dir, workspace, aId, bId}) {
@@ -966,7 +990,7 @@ function workspaceChromium() {
   } catch (error) { if (error.code === 'MODULE_NOT_FOUND') return null; throw error; }
 }
 
-async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
+async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, request, waitForModel}) {
   const engine = await chromium.launch();
   t.after(() => engine.close());
   const context = await engine.newContext({reducedMotion:'reduce'});
@@ -1023,6 +1047,116 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
   const leftId = await ready(left, a, aId);
   await left.goto(origin + workspaceRequest('/?session=' + leftId, aId));
   assert.equal(await ready(left, a, aId), leftId);
+  await t.test('long chat navigation updates live and a preview can create an independent fork', async () => {
+    const page = await context.newPage({viewport:{width:1000, height:640}});
+    try {
+      await page.goto(origin + workspaceRequest('/?new=1', aId));
+      const id = await ready(page, a, aId);
+      const question = 'Long chat navigation fixture. '.repeat(130).trim();
+      await input(page).fill(question);
+      await send(page, question, aId, id);
+      const navigator = page.locator('.history-navigator');
+      await navigator.getByRole('button', {name:i18n('history.questions', {count:1})}).waitFor({state:'visible'});
+      await page.locator('#treePreviewToggle').click();
+      await page.locator('.tree-message').first().click();
+      await page.locator('body.tree-browsing').waitFor();
+      const [res] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === '/api/fork'),
+        page.locator('.msg.user .fork').first().click(),
+      ]);
+      assert.equal(res.status(), 200, await res.text());
+      const fork = await res.json();
+      assert.notEqual(fork.sessionId, id);
+      await page.waitForFunction(value => window.chatSessionId === value, fork.sessionId);
+      assert.equal(await input(page).inputValue(), question);
+      const row = page.locator(`.sess[data-session-id="${fork.sessionId}"] .session-title`);
+      await row.waitFor({state:'attached'});
+      assert.match(await row.textContent(), /（分支）$/);
+    } finally { await page.close(); }
+  });
+  await t.test('two browsers recover a blocked queue and send a file-only message once', async () => {
+    const desktop = await context.newPage();
+    const mobile = await engine.newContext({storageState:await context.storageState(), viewport:{width:390, height:760},
+      isMobile:true, hasTouch:true, reducedMotion:'reduce'});
+    mobile.setDefaultTimeout(10000);
+    const phone = await mobile.newPage();
+    const path = name => workspaceRequest(name, aId);
+    const waitForQueue = (page, count, paused) => page.locator('#queueDisplay')
+      .getByText(i18n(paused ? 'chat.queuePaused' : 'chat.queueCount', {count})).waitFor();
+    const nextModelRequest = waiting => Promise.race([waiting.request, delay(8000, null, {ref:false})
+      .then(() => assert.fail('The queue test did not reach the model'))]);
+    try {
+      await desktop.goto(origin + path('/?new=1'));
+      const id = await ready(desktop, a, aId);
+      await input(desktop).fill('Queue setup');
+      await send(desktop, 'Queue setup', aId, id);
+      const link = origin + '/' + aId + '/' + id;
+      await phone.goto(link);
+      assert.equal(await ready(phone, a, aId), id);
+      const headers = {'x-chat-panel':'queue-browser-fixture','x-session-id':id};
+      const pausedModel = waitForModel('/v1/chat/completions');
+      try {
+        await desktop.bringToFront();
+        await input(desktop).fill('Keep running while arranging the queue');
+        await desktop.locator('#send').click();
+        await nextModelRequest(pausedModel);
+        const stateResponse = await request(path('/api/state'), {headers});
+        assert.equal(stateResponse.status, 200);
+        const state = await stateResponse.json();
+        const stale = await request(path('/api/prompt'), {headers, data:{
+          sessionId:id, queue:true, requestId:randomUUID(), runId:state.runId, serverEpoch:state.serverEpoch,
+          branchLeafId:state.messages[0].entryId, message:'This stale request must never run',
+        }});
+        assert.equal((await stale.json()).status, 'queued');
+
+        await phone.bringToFront();
+        await waitForQueue(phone, 1, false);
+        const [picker] = await Promise.all([phone.waitForEvent('filechooser'), phone.locator('#pickFile').tap()]);
+        const upload = phone.waitForResponse(res => new URL(res.url()).pathname === '/api/upload');
+        await picker.setFiles({name:'queued-file.txt', mimeType:'text/plain', buffer:Buffer.from('queue fixture')});
+        const uploaded = await upload;
+        assert.equal(uploaded.status(), 200, await uploaded.text());
+        await phone.locator('#atts').getByRole('status').waitFor({state:'hidden'});
+        assert.equal(await input(phone).inputValue(), '');
+        await phone.getByRole('button', {name:i18n('chat.queueSend'), exact:true}).click();
+        await waitForQueue(phone, 2, false);
+        await waitForQueue(desktop, 2, false);
+        await desktop.bringToFront();
+        await desktop.locator('#stopReply').click();
+        await waitForQueue(phone, 2, true);
+        await desktop.locator('#stopReply').waitFor({state:'hidden'});
+      } finally { pausedModel.finish(); }
+
+      await phone.reload();
+      assert.equal(await ready(phone, a, aId), id);
+      await waitForQueue(phone, 2, true);
+      await phone.locator('#resumeQueue').click();
+      await desktop.locator('#discardBlockedQueueItem').waitFor({state:'visible'});
+      const discard = phone.locator('#discardBlockedQueueItem');
+      const confirm = phone.getByRole('dialog', {name:i18n('chat.discardBlockedQueueItem')});
+      await discard.click();
+      await confirm.getByRole('button', {name:i18n('ui.cancel'), exact:true}).click();
+      await waitForQueue(phone, 2, true);
+      await discard.click();
+      await confirm.getByRole('button', {name:i18n('chat.remove'), exact:true}).click();
+      await waitForQueue(desktop, 1, true);
+      await waitForQueue(phone, 1, true);
+
+      const next = waitForModel('/v1/chat/completions');
+      try {
+        await phone.locator('#resumeQueue').click();
+        const call = await nextModelRequest(next);
+        assert.match(JSON.stringify(call.messages.at(-1)), /queued-file\.txt/);
+      } finally { next.finish(); }
+      for (const page of [desktop, phone]) {
+        await page.locator('#queueDisplay').waitFor({state:'hidden'});
+        const message = page.locator('.msg.user').filter({hasText:'queued-file.txt'});
+        await message.waitFor();
+        assert.equal(await message.count(), 1);
+        assert.equal(await page.locator('.msg.user').filter({hasText:'This stale request must never run'}).count(), 0);
+      }
+    } finally { await Promise.all([desktop.close(), mobile.close()]); }
+  });
   await t.test('display and input preferences update already-open browsers without reloading', async () => {
     const observer = await context.newPage();
     const openAppearance = async page => {
@@ -1194,9 +1328,23 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, provider) {
     } finally { await second.close(); }
     await left.reload();
     await ready(left, a, aId);
-    const reloaded = await openHistory(left);
-    await reloaded.getByText(name, {exact:true}).waitFor();
-    await reloaded.getByRole('button', {name:'关闭', exact:true}).click();
+    await left.locator('body:not(.app-booting)').waitFor();
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    await left.route(dirsRoute, async route => {
+      entered.resolve();
+      await release.promise;
+      await route.continue().catch(() => {});
+    }, {times:1});
+    try {
+      const reloaded = await openHistory(left);
+      await entered.promise;
+      const refreshed = await request('/api/dirs/star', {data:{workspaceId, starred:false}});
+      assert.equal(refreshed.status, 200);
+      await reloaded.getByText(name, {exact:true}).waitFor().catch(async error => {
+        assert.fail(`${error.message}\nPicker contents: ${await reloaded.innerText()}`);
+      });
+      await reloaded.getByRole('button', {name:'关闭', exact:true}).click();
+    } finally { release.resolve(); }
   });
   await t.test('a new phone conversation can save its assistant identity and download its transcript', async () => {
     const phone = await context.newPage();
@@ -1849,7 +1997,7 @@ for (const skip of [false, true]) {
       await mkdir(fresh);
       const chromium = workspaceChromium();
       await t.test('opening and reloading two real tabs keeps their drafts, messages and sidebars separate', {skip:!chromium},
-        t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh, provider));
+        t => checkWorkspaceTabs(t, chromium, origin, b, workspaces.bId, fresh, {provider, request, waitForModel}));
       await t.test('system defaults affect new thinking levels and Pi applies scoped image resize', {timeout:20000},
         t => checkConversationPreferences(t, request, {agent, workspace:b, aId:workspaces.aId, bId:workspaces.bId, waitForModel}));
       await t.test('tree regeneration also works without an earlier receipt and is visible in both bound panels', {timeout:20000},

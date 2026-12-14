@@ -92,7 +92,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     acknowledgeSteer(ack, requestId, delivery);
   }
 
-  async function execute(record, release, {text, images, extension}, delivery, restoreUnsentEdit) {
+  async function execute(record, release, {text, images, extension}, delivery, restoreUnsentEdit, queued) {
     try {
       host.assertLive(record);
       await tasks.prompt(record, release, text, {
@@ -102,8 +102,10 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       });
       receipts.settle(record, delivery);
     } catch (error) {
-      receipts.settle(record, delivery, error?.message || String(error));
-      emit(record, {kind:'error', message:error?.message || String(error)});
+      const message = error?.message || String(error);
+      const retry = receipts.settle(record, delivery, message, queued);
+      emit(record, {kind:'error', message});
+      return retry;
     } finally {
       try { restoreUnsentEdit?.(); }
       catch (error) { onError(error); }
@@ -120,12 +122,12 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     if (!prompt.extension && !configuredModel(record.session)) fail(t('error.noModel'));
   }
 
-  function prepareExecution(record, prompt, requestId, restoreUnsentEdit = undefined) {
+  function prepareExecution(record, prompt, requestId, restoreUnsentEdit = undefined, queued = false) {
     const release = tasks.beginPrompt(record, prompt);
     if (prompt.files?.length) executingFiles.set(record.session.sessionId, prompt.files);
     acceptSession(record);
     const delivery = receipts.begin(record, requestId);
-    return () => execute(record, release, prompt, delivery, restoreUnsentEdit);
+    return () => execute(record, release, prompt, delivery, restoreUnsentEdit, queued);
   }
 
   async function startQueued(record, {prompt, requestId}, shouldStart) {
@@ -136,7 +138,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     if (tasks.busy(record)) return null;
     verifyModel(record, prompt);
     if (prompt.branchLeafId != null) tree.selectPromptBranch(record, prompt.branchLeafId, true);
-    return prepareExecution(record, prompt, requestId);
+    return prepareExecution(record, prompt, requestId, undefined, true);
   }
 
   async function enqueue(record, body, ack) {
@@ -156,7 +158,10 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     }
     const prompt = planPrompt(body);
     prompt.files = attachments(body);
-    if (prompt.text.trimStart().startsWith('/')) fail(t('chat.queueInvalid'), 400);
+    const command = /^\/([^\s/]+)(?=\s|$)/.exec(prompt.text.trimStart())?.[1];
+    if (command && (PiChatRules.webCommands.includes(command) || record.session.hasExtensionCommand?.(prompt.text))) {
+      fail(t('chat.queueInvalid'), 400);
+    }
     if (body.branchLeafId != null) prompt.branchLeafId = body.branchLeafId;
     queue.insert(record, requestId, prompt, runId);
     ack({ok:true, requestId, status:'queued', queue:queue.view(record)});
@@ -259,5 +264,10 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       text.split('\n').filter(line => /(?:^|[\\/])\d{13}-[a-f\d]{6}-[^\\/]+$/u.test(line));
   }
   return Object.freeze({send, userPersisted, snapshot, startQueued,
+    discardQueued(record, requestId) {
+      const state = queue.discardBlocked(record, requestId);
+      receipts.discardQueued(record, requestId);
+      return state;
+    },
     protects:file => [...executingFiles.values()].some(files => files.includes(file))});
 }
