@@ -21,7 +21,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const general = c.section(t('workspace.generalCategory'));
   general.classList.add('workspace-general');
   let savedName = workspace.label;
-  const name = /** @type {HTMLInputElement} */ (c.input({label:t('workspace.name'), value:savedName}));
+  const name = c.input({label:t('workspace.name'), value:savedName});
   name.maxLength = PiChatRules.workspaceNameLength;
   const dirtyName = () => name.value.trim() !== savedName;
   const rename = c.button(t('workspace.saveName'), {type:'submit', disabled:true});
@@ -54,7 +54,6 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   trustStatus.textContent = t('workspace.trustTitle');
   const trustSource = ui.element('p', 'workspace-trust-source set-desc');
   trustDetails.append(trustStatus);
-  /** @type {Array<[boolean|null, string]>} */
   const trustChoices = [
     [true, t('resources.trust')],
     [false, t('resources.block')],

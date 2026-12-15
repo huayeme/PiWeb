@@ -139,7 +139,7 @@ export function enhanceSelect(select) {
       menu.showPopover();
     }
     menu.onkeydown = event => {
-      const items = [.../** @type {NodeListOf<HTMLButtonElement>} */ (menu.querySelectorAll('.item:not(:disabled)'))];
+      const items = [...menu.querySelectorAll('button')].filter(item => item.classList.contains('item') && !item.disabled);
       const current = items.findIndex(item => item === document.activeElement);
       const next = nextChoice(event, current, items.length);
       if (next === null) return;

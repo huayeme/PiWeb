@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from '../../core/i18n.mjs';
+import { branchTitlePatterns } from '../../shared/i18n.js';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 
 const nameKey = name => process.platform === 'win32' ? name.toLowerCase() : name;
@@ -23,7 +24,7 @@ function removeOwnedBranch({file, info}) {
 
 function forkBase(manager) {
   const saved = manager.getSessionName?.();
-  if (saved) return saved.replace(/\s*（(?:分支|新对话)(?: \d+)?）$/, '');
+  if (saved) return saved.replace(branchTitlePatterns.inheritedSuffix, '');
   const first = (manager.getEntries?.() ?? manager.getBranch())
     .find(e => e.type === 'message' && e.message.role === 'user')?.message.content;
   const text = typeof first === 'string' ? first : (first || []).filter(c => c.type === 'text').map(c => c.text).join(' ');

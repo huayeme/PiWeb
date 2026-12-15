@@ -1,34 +1,12 @@
 import { apiAcknowledged, apiNetworkError, expectApiJson, readApiJson } from './api-json.js';
 
-/**
- * @typedef {object} OutboxItem
- * @property {string} id
- * @property {string} sessionId
- * @property {string} workspaceId
- * @property {string} text
- * @property {Array<{data:string, mimeType?:string}>} images
- * @property {number} timestamp
- * @property {'sending'|'received'|'accepted'|'handled'|'failed'|'unknown'|'queued'} state
- * @property {boolean} [extension]
- * @property {boolean} [steer]
- * @property {boolean} [queue]
- * @property {string[]} [files]
- * @property {string} [runId]
- * @property {string} [branchLeafId]
- * @property {string} [editEntryId]
- * @property {string} [serverEpoch]
- * @property {string} [error]
- * @property {number} [missingImages]
- * @property {HTMLElement} [el]
- */
 
 const keyFor = (id, sessionId, workspaceId) => JSON.stringify([workspaceId, sessionId, id]);
 const sessionKey = (sessionId, workspaceId) => keyFor(null, sessionId, workspaceId);
 const terminal = new Set(['accepted', 'handled', 'failed', 'unknown', 'queued']);
 
 export const PiChatOutbox = {
-  create({request, changed = (/** @type {OutboxItem} */ _item) => {}, timeout = () => AbortSignal.timeout(120000), storageKey = null, storage = null, storageWarning = (/** @type {boolean} */ _textSaved) => {}}) {
-    /** @type {Map<string, OutboxItem>} */
+  create({request, changed = _item => {}, timeout = () => AbortSignal.timeout(120000), storageKey = null, storage = null, storageWarning = _textSaved => {}}) {
     const items = new Map();
     const active = new Map();
     let storageLimited = false;
@@ -152,7 +130,6 @@ export const PiChatOutbox = {
           validate:data => apiAcknowledged(data) && (!item.steer || data.requestId === id) &&
             (data.status === 'received' || terminal.has(data.status)),
         });
-        // An enqueue acknowledgement can arrive after execution has already reported an outcome.
         if (delivery.status !== 'queued' || ['sending', 'received', 'queued'].includes(item.state)) {
           receive({...delivery, requestId:id}, sessionId, workspaceId);
         }

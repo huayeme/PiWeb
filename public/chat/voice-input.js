@@ -28,7 +28,7 @@ const clockLabel = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60
 export const PiVoiceInput = {
   create({input, request, session, browser = globalThis, ui = PiUI}) {
     const { document, navigator, MediaRecorder, AudioContext, OfflineAudioContext } = browser;
-    const voiceBtn = /** @type {HTMLButtonElement} */ (document.querySelector('#voice'));
+    const voiceBtn = document.querySelector('#voice');
     voiceBtn.setAttribute('aria-label', t('chat.voice'));
     voiceBtn.setAttribute('aria-haspopup', 'dialog');
     const labelVoiceButton = (key = 'chat.voice') => {
@@ -39,8 +39,7 @@ export const PiVoiceInput = {
     let active = null, view = null;
     const retained = new Map();
 
-    /** @param {string} text @param {{hint?:string, action?:()=>void, actionText?:string, timer?:boolean}} [options] */
-    function show(text, {hint = '', action, actionText, timer = false} = {}) {
+    function show(text, {hint = '', action = undefined, actionText = undefined, timer = false} = {}) {
       if (!view) {
         const panel = ui.components.modal({title:t('voice.dialogTitle'), className:'voice-dialog', sheet:false, footer:true, onClose:dismiss});
         const detail = ui.element('p', 'voice-detail');
@@ -396,7 +395,7 @@ export const PiVoiceInput = {
       job.timer = browser.setInterval(tick, 1000);
     }
 
-    voiceBtn.onclick = async () => {
+    const startRecording = async () => {
       if (session.archived()) return;
       if (!active && retained.has(session.id())) {
         const saved = retained.get(session.id());
@@ -406,8 +405,7 @@ export const PiVoiceInput = {
       }
       if (active?.readyForRetry) { showRetained(active); return; }
       if (active) return;
-      /** @type {{sessionId:string, recording:symbol, controller:AbortController, stream?:MediaStream, recorder?:MediaRecorder, seconds?:number, destination?:string, revision?:string, readyForRetry?:boolean, heldInBackground?:boolean, elapsed?:number}} */
-      const job = active = {sessionId:session.id(), recording:Symbol(), controller:new AbortController()};
+      const job = active = {sessionId:session.id(), recording:Symbol(), controller:new AbortController(), destination:undefined, stream:undefined, recorder:undefined};
       show(t('voice.starting'));
       try {
         if (!navigator.mediaDevices?.getUserMedia || !MediaRecorder) throw requestError('voice.needSecureContext');
@@ -436,6 +434,7 @@ export const PiVoiceInput = {
       active.recorder.stop();
     });
     browser.addEventListener('pagehide', clear);
+    Object.assign(voiceBtn, {onclick:startRecording});
     return {cancel, switchSession, clear, releaseOnSend};
   },
 };

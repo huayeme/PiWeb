@@ -43,7 +43,6 @@
 .ui-preferences .set-head{gap:var(--space-5)}
 .ui-preferences .set-head:has(>.set-ctl){min-height:var(--control-height)}
 
-/* v0.2.1 settings navigator, shared by system and workspace. */
 .settings-sheet :is(.settings-back,.settings-detail-title){display:none}
 .settings-sheet :is(.settings-window-title,.settings-detail-title):focus{outline:none}
 .settings-layout{display:grid;grid-template-columns:minmax(0,13.25rem) minmax(0,1fr);flex:1;min-height:0}

@@ -1,4 +1,3 @@
-// Only public extension output belongs to the browser transcript. Never expose details.
 export function visibleCustom(message) {
   if (message?.role !== 'custom' || message.display !== true) return null;
   const parts = typeof message.content === 'string' ? [{type:'text', text:message.content}] : message.content;

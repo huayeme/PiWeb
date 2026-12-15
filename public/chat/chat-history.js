@@ -48,7 +48,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
         version:2, top:chat.scrollTop, bottom:stick && !historyPaging?.after, index, entryId:anchor?.dataset.entryId,
         offset:anchor ? chat.scrollTop-anchor.offsetTop : 0,
       }));
-    } catch { /* Scroll restoration must never block switching conversations. */ }
+    } catch {  }
   }
   chat.addEventListener("scroll", () => {
     if (restoringScroll || !chat.clientHeight || chatPaintHidden()) return;
@@ -184,7 +184,6 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
           if (target) target.scrollIntoView({block:'start'});
           else chat.scrollTop = 0;
         }
-        // A reconnect can start before the scroll event or the next frame.
         savePosition({restored:true});
       } else if (revealed?.isConnected) {
         stick = false;
@@ -319,8 +318,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
   new ResizeObserver(scheduleHistoryFill).observe(chat);
   new ResizeObserver(updateHistoryMore).observe(stream);
   window.addEventListener('workbenchresize', scheduleHistoryFill);
-  /** @param {number} [rounds] */
-  async function loadOlderHistory(rounds = PiChatRules.history.rounds, newer = false) {
+  async function loadOlderHistory(rounds = Number(PiChatRules.history.rounds), newer = false) {
     const cursor = newer ? historyPaging?.after : historyPaging?.hasMore && historyPaging.before;
     if (olderLoading || loadingState || viewActions.pendingSelection() || !cursor) return;
     olderLoading = true; updateHistoryMore();

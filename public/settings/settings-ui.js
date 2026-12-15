@@ -165,7 +165,7 @@ export const PiSettingsUI = {
     }
 
     trigger.onclick = () => open();
-    const logout = /** @type {HTMLButtonElement|null} */ (document.getElementById('siteLogout'));
+    const logout = document.getElementById('siteLogout');
     if (logout) logout.onclick = () => { void logoutFromSite(logout); };
     return { open, close, refreshModels: () => preferences?.refreshModels(), refreshAgent: () => agentSettings.refresh(),
       refreshPreferences: () => preferences?.refreshSite(),

@@ -59,7 +59,6 @@ const { placePanel, forgetPanel, resizeInput, refreshViewport } = createViewport
   isHidden: chatPaintHidden,
 });
 
-// Do not reuse a server binding when a link or a tab is duplicated.
 const chatPanelId = randomId();
 const view = createChatSelection(location.href);
 Object.defineProperty(window, 'chatSessionId', {get:() => view.id});

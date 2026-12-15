@@ -79,7 +79,6 @@ export function createGlobalRequestHandler({
       : workspaces.workspaceForRequest(url, panel);
     if (!url.searchParams.get('workspace')) return json(res, {error:t('workspace.unavailable')}, 404);
     const cwd = resolveWorkspace();
-    // Inventory reads are asynchronous. Recheck the tab and directory before exposing or changing its settings.
     const validate = () => {
       if (resolveWorkspace() !== cwd) throw workspaces.unavailableWorkspace();
     };

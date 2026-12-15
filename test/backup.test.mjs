@@ -1,3 +1,4 @@
+import { t as i18n } from '../shared/i18n.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -136,7 +137,7 @@ test('an interrupted restore rolls back its known files before startup', async t
   const store = createBackups({paths, version:'0.3.0'});
   await store.applyPending();
   assert.equal(store.view().pending, false);
-  assert.match(store.view().restoreError, /回退/);
+  assert.equal(store.view().restoreError, i18n('backup.interrupted'));
   assert.equal(await fs.readFile(join(paths.configDir, 'prompts.json'), 'utf8'), 'original');
 });
 

@@ -46,7 +46,7 @@ test('a transcript written by Pi reopens with its context edits and original mes
 test('session imports can exceed the ordinary attachment limit', async t => {
   const directory = await fs.mkdtemp(join(tmpdir(), 'piweb-session-large-import-'));
   t.after(() => fs.rm(directory, {recursive:true, force:true}));
-  const text = '字'.repeat(350_000);
+  const text = 'あ'.repeat(350_000);
   const source = Readable.from((function* () {
     yield Buffer.from('{"type":"session","version":3}\n');
     for (let index = 1; index <= 34; index++) {

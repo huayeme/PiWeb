@@ -130,12 +130,12 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   function setForkTarget(el, entryId, standalone = false) {
     el.dataset.entryId = entryId || '';
     el.toggleAttribute('data-standalone', standalone);
-    const edit = /** @type {HTMLButtonElement|null} */ (el.querySelector('.edit-prompt'));
+    const edit = el.querySelector('.edit-prompt');
     if (edit) edit.disabled = !entryId || standalone || session.archived();
     for (const action of el.querySelectorAll('.fork')) {
       action.disabled = session.archived() || !entryId || standalone;
     }
-    const regenerate = /** @type {HTMLButtonElement|null} */ (el.querySelector('.regenerate'));
+    const regenerate = el.querySelector('.regenerate');
     if (regenerate) {
       regenerate.hidden = !!(session.archived() || standalone);
       regenerate.disabled = streaming || !entryId || regenerate.hidden;
@@ -389,8 +389,8 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     }
     const wasStreaming = streaming;
     streaming = v;
-    for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (stream.querySelectorAll('.regenerate'))) {
-      const row = /** @type {HTMLElement|null} */ (button.closest('.msg'));
+    for (const button of  (stream.querySelectorAll('.regenerate'))) {
+      const row = button.closest('.msg');
       button.disabled = !!(v || button.hidden || !row?.dataset.entryId);
     }
     if (wasStreaming && !v && turn?.replyStartedAt) {

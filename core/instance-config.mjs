@@ -98,11 +98,6 @@ export function readActiveRelease(rootDir) {
   return null;
 }
 
-/**
- * @param {string} rootDir
- * @param {string | null} releaseRel
- * @param {{ backend?: 'systemd' | 'managed' | null, updateSymlink?: (target: string, linkPath: string) => void }} [options]
- */
 export function writeActiveRelease(rootDir, releaseRel, { backend = undefined, updateSymlink = null } = {}) {
   const root = path.resolve(rootDir);
   const selectorFile = path.join(root, 'current.json');

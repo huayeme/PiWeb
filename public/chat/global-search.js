@@ -7,7 +7,8 @@ import { nextChoice } from '../core/choice-navigation.js';
 const normalize = value => value.replace(/\s+/gu, ' ').trim().toLocaleLowerCase();
 
 export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession, settingsCatalog}) {
-  const trigger = /** @type {HTMLButtonElement} */ (document.getElementById('globalSearch'));
+  const trigger = document.getElementById('globalSearch');
+  if (!(trigger instanceof HTMLButtonElement)) throw new Error('Missing global search button');
   const label = t('search.label');
   const c = ui.components;
   const view = c.modal({title:label, className:'global-search-dialog', sheet:false, dismissOnBackdrop:true,

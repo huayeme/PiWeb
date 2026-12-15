@@ -51,8 +51,7 @@ function createSwitch(label, { legacy = false, checked = false, onChange = undef
   return {input, control, setChecked};
 }
 
-/** @param {{title:string, tip?:string, okText?:string, danger?:boolean, value?:string, notice?:boolean, cancelText?:string}} options */
-function decision({ title, tip = '', okText = t('ui.ok'), danger = false, value, notice = false, cancelText = t('ui.cancel') }) {
+function decision({ title, tip = '', okText = t('ui.ok'), danger = false, value = undefined, notice = false, cancelText = t('ui.cancel') }) {
   return new Promise(resolve => {
     const dialog = element('div', 'modal-back' + (danger ? ' danger-confirm' : ''));
     dialog.setAttribute('role', 'dialog');
@@ -105,8 +104,7 @@ function askPrompt(title, value = '') {
   return decision({ title, value });
 }
 
-/** @param {string} message @param {{title?:string, okText?:string, danger?:boolean, cancelText?:string}} [options] */
-function confirmText(message, { title = t('ui.confirmTitle'), okText = t('ui.ok'), danger = false, cancelText } = {}) {
+function confirmText(message, { title = t('ui.confirmTitle'), okText = t('ui.ok'), danger = false, cancelText = undefined } = {}) {
   return askConfirm(title, esc(message), okText, { danger, cancelText });
 }
 
@@ -120,7 +118,6 @@ function aiStatus(event) {
   return null;
 }
 
-/** @param {string|HTMLImageElement} source */
 function viewImage(source) {
   const viewer = element('div', 'chat-image-viewer');
   viewer.setAttribute('role', 'dialog');
@@ -131,7 +128,6 @@ function viewImage(source) {
   const candidates = typeof source === 'string' ? [] :
     [...source.closest('.msg')?.querySelectorAll('img.output-image, .atts .att img') ?? []]
       .filter(item => item instanceof HTMLImageElement);
-  /** @type {Array<string|HTMLImageElement>} */
   const items = candidates.length ? candidates : [source];
   let index = Math.max(0, items.indexOf(source));
   const close = document.createElement('button');
@@ -243,8 +239,7 @@ function dialogFrame({title = '', label = '', className = '', sheet = true}) {
 }
 
 const components = Object.freeze({
-  /** @param {{label?:string, options?:{text:string, value:string}[], value?:string, onChange?:(value:string)=>void}} [config] */
-  select({ label = '', options = [], value, onChange } = {}) {
+  select({ label = '', options = [], value = undefined, onChange = undefined } = {}) {
     const select = element('select', 'sel ui-toolbar-kit-select');
     select.setAttribute('aria-label', label || t('ui.select'));
     for (const item of options) {
@@ -268,15 +263,14 @@ const components = Object.freeze({
     const showFallback = () => { image.hidden = true; fallback.hidden = false; root.classList.remove('avatar-ready'); };
     image.onload = showImage;
     image.onerror = showFallback;
-    /** @param {{name?:string, glyph?:string|null, src?:string}} [next] */
-    function set(next = {}) {
-      if ('name' in next) name = next.name;
-      if ('glyph' in next) glyph = next.glyph;
+    function set({name:nextName = name, glyph:nextGlyph = glyph, src:nextSrc = undefined} = {}) {
+      name = nextName;
+      glyph = nextGlyph;
       if (glyph != null) fallback.innerHTML = glyph;
       else fallback.textContent = initial();
       image.alt = name;
-      if (next.src) {
-        if (image.getAttribute('src') !== next.src) image.src = next.src;
+      if (nextSrc) {
+        if (image.getAttribute('src') !== nextSrc) image.src = nextSrc;
         showFallback();
         if (image.complete && image.naturalWidth > 0) showImage();
       } else {
@@ -287,8 +281,7 @@ const components = Object.freeze({
     set({ src });
     return { root, set };
   },
-  /** @param {{placeholder?:string, label?:string, value?:string, onChange?:(value:string)=>void}} [config] */
-  searchField({ placeholder = t('ui.search'), label = placeholder, value = '', onChange } = {}) {
+  searchField({ placeholder = t('ui.search'), label = placeholder, value = '', onChange = undefined } = {}) {
     const root = element('div', 'ui-search-field');
     const input = element('input');
     input.type = 'search';
@@ -317,7 +310,6 @@ const components = Object.freeze({
     root.append(glyph, input, clear);
     return { root, input, clearValue };
   },
-  /** @param {string} label @param {{kind?:string, onClick?:(event:MouseEvent)=>void, disabled?:boolean, type?:'button'|'submit'|'reset', title?:string, size?:string, touch?:boolean}} [config] */
   button(label, { kind = 'secondary', onClick = undefined, disabled = false, type = 'button', title = '', size = '', touch = false } = {}) {
     const variant = kind === 'danger-solid' ? ' ui-primary primary ui-danger-solid'
       : kind === 'primary' ? ' ui-primary primary' : kind === 'danger' ? ' ui-danger danger' : kind === 'quiet' ? ' ui-quiet' : '';
@@ -363,8 +355,7 @@ const components = Object.freeze({
     if (label) input.setAttribute('aria-label', label);
     return input;
   },
-  /** @param {HTMLInputElement|HTMLTextAreaElement} input @param {{id?:string, hint?:string, example?:string, control?:HTMLElement}} [config] */
-  guidedField(input, { id, hint, example, control = input } = {}) {
+  guidedField(input, { id = undefined, hint = undefined, example = undefined, control = input } = {}) {
     if (!hint && !example) return control;
     const field = element('div', 'ui-guided-field');
     const guide = element('div', 'ui-field-guide');
@@ -409,8 +400,7 @@ const components = Object.freeze({
   },
   group(...items) { const group = element('div', 'set-group'); group.append(...items); return group; },
   toolbar(...items) { const row = element('div', 'set-acts ui-toolbar'); row.append(...items); return row; },
-  /** @param {{label?:string, options?:{text:string, value:string, disabled?:boolean, reason?:string}[], value?:string, onChange?:(value:string)=>void, disabled?:boolean, readOnly?:boolean}} [config] */
-  segmented({ label, options = [], value, onChange, disabled = false, readOnly = false } = {}) {
+  segmented({ label = undefined, options = [], value = undefined, onChange = undefined, disabled = false, readOnly = false } = {}) {
     const group = element('div', 'ui-segmented');
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', label || t('ui.options'));
@@ -461,8 +451,7 @@ const components = Object.freeze({
     paint();
     return Object.assign(group, { setDisabled, setValue(next) { current = next; paint(); } });
   },
-  /** @param {{label?:string, value?:string|number, min?:number, max?:number, step?:number, fallback?:number, onChange?:(value:number)=>void}} [config] */
-  stepper({ label, value, min, max, step = 1, fallback = 0, onChange } = {}) {
+  stepper({ label = undefined, value = undefined, min = undefined, max = undefined, step = 1, fallback = 0, onChange = undefined } = {}) {
     const box = element('div', 'step');
     const input = element('input');
     input.type = 'number';

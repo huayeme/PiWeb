@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { t as i18n } from '../shared/i18n.js';
+import { escapePattern, retiredCopy } from './fixtures/i18n.js';
 import { generateRecoveryCode } from 'node-signet';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -147,7 +148,7 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
   const command = await json('/api/command', {text:'/export jsonl'});
   assert.deepEqual(command.download, {sessionId, format:'jsonl'});
   assert.equal((await json('/api/command', {text:'/export'})).download.format, 'html');
-  await json('/api/session/rename', {id:sessionId, name:'交付 / 报告'});
+  await json('/api/session/rename', {id:sessionId, name:'Résumé / Report'});
 
   const firstQuestion = after.messages.find(message => message.role === 'user').entryId;
   const fork = await json('/api/fork', {sessionId, entryId:firstQuestion});
@@ -155,8 +156,8 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
   await json('/api/state', undefined, 200, sibling);
   const secondFork = await json('/api/fork', {sessionId, entryId:firstQuestion}, 200, sibling);
   const forkRows = (await json('/api/dirs')).dirs.flatMap(workspace => workspace.sessions);
-  assert.equal(forkRows.find(row => row.id === fork.sessionId)?.title, '交付 / 报告（分支）');
-  assert.equal(forkRows.find(row => row.id === secondFork.sessionId)?.title, '交付 / 报告（分支 2）');
+  assert.equal(forkRows.find(row => row.id === fork.sessionId)?.title, 'Résumé / Report' + i18n('branch.nameSuffix'));
+  assert.equal(forkRows.find(row => row.id === secondFork.sessionId)?.title, 'Résumé / Report' + i18n('branch.nameSuffixN', {n:2}));
   headers['x-session-id'] = fork.sessionId;
   const forkPrefs = await json(`/api/session-settings?sessionId=${fork.sessionId}`);
   assert.deepEqual(forkPrefs.values, withRoleAddition.values);
@@ -172,7 +173,7 @@ async function checkSessionManagementRoutes(t, request, {dir, aId, bId, waitForM
     const res = await request(route(endpoint), {headers});
     const body = await res.text();
     assert.equal(res.status, 200, body.slice(0, 400));
-    const encoded = encodeURIComponent(`交付 _ 报告.${format}`);
+    const encoded = encodeURIComponent(`Résumé _ Report.${format}`);
     assert.equal(res.headers.get('content-disposition'), `attachment; filename="session-${sessionId}.${format}"; filename*=UTF-8''${encoded}`);
     if (format === 'html') {
       const payload = body.match(/<script id="session-data" type="application\/json">([\w+/=]+)<\/script>/)?.[1];
@@ -227,8 +228,8 @@ async function checkCustomProviderRoutes(request, { modelsPath, agent, provider,
   };
   const original = { provider:'fixture', id:'fixture-model' };
   const inputs = {
-    name:'本地兼容服务商', baseUrl:provider + '/custom/v1/', api:'openai-completions',
-    models:[{ id:'custom-fixture-model', name:'本地测试模型', input:['text', 'image'], contextWindow:65536, maxTokens:4096 }],
+    name:'Local compatible provider', baseUrl:provider + '/custom/v1/', api:'openai-completions',
+    models:[{ id:'custom-fixture-model', name:'Local test model', input:['text', 'image'], contextWindow:65536, maxTokens:4096 }],
     apiKey:customFixtureKey,
   };
   const ready = await requestJson('/api/state', {headers});
@@ -253,7 +254,7 @@ async function checkCustomProviderRoutes(request, { modelsPath, agent, provider,
   const { providers:accountProviders } = await requestJson('/api/auth');
   assert.equal(accountProviders.some(item => item.id === entry.id), false);
 
-  const data = { ...entry, name:'自定义测试服务商', models:[...entry.models, {id:'custom-second-model', reasoning:true}] };
+  const data = { ...entry, name:'Custom test provider', models:[...entry.models, {id:'custom-second-model', reasoning:true}] };
   const { providers:[updated], pending } = await requestJson(endpoint, {data});
   assert.equal(pending, false);
   assert.notEqual(updated.revision, entry.revision);
@@ -349,7 +350,6 @@ async function checkAgentSettingsRoutes(request, {dir, agent, workspace, aId, bI
   const postA = (data, status) => json(environment, aId, source, {data}, status);
   const postB = (data, status) => json(environment, bId, target, {data}, status);
   async function postBWhenIdle(data) {
-    // Saving the preceding settings can leave a runtime reload in progress.
     const deadline = Date.now() + 2_000;
     for (;;) {
       const response = await request(workspaceRequest(environment, bId), {headers:target, data});
@@ -733,7 +733,6 @@ async function checkSessionQueue(request, {aId, waitForModel}) {
   const anchor = clearedDesktop.treeLeafId;
   const busy = waitForModel('/v1/chat/completions');
   try {
-    // Run on an earlier path so the original path is still available in preview.
     const answer = clearedDesktop.messages.find(message => message.role === 'assistant' && message.entryId);
     assert.ok(answer);
     await json('/api/retry', desktop, {sessionId, entryId:answer.entryId, requestId:randomUUID(),
@@ -1039,15 +1038,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
   };
   const openWorkspaceSettings = async page => {
     await page.locator('.workspace-settings-trigger').click();
-    return page.getByRole('dialog', {name:'工作区设置', exact:true});
+    return page.getByRole('dialog', {name:i18n('workspace.settings'), exact:true});
   };
   const openWorkspace = async (page, dir) => {
     const picker = await openWorkspacePicker(page);
-    await picker.getByRole('textbox', {name:'工作区路径'}).fill(dir);
+    await picker.getByRole('textbox', {name:i18n('workspace.pathLabel')}).fill(dir);
     const [other, response] = await Promise.all([
       context.waitForEvent('page'),
       page.waitForResponse(res => new URL(res.url()).pathname === '/api/dirs/add' && res.ok()),
-      page.getByRole('button', {name:'打开', exact:true}).click(),
+      page.getByRole('button', {name:i18n('common.open'), exact:true}).click(),
     ]);
     return {other, workspaceId:(await response.json()).workspaceId};
   };
@@ -1106,7 +1105,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       assert.equal(await input(page).inputValue(), question);
       const row = page.locator(`.sess[data-session-id="${fork.sessionId}"] .session-title`);
       await row.waitFor({state:'attached'});
-      assert.match(await row.textContent(), /（分支）$/);
+      assert.match(await row.textContent(), new RegExp(escapePattern(i18n('branch.nameSuffix')) + '$'));
     } finally { await page.close(); }
   });
   await t.test('two browsers recover a blocked queue and send a file-only message once', async () => {
@@ -1196,8 +1195,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     const observer = await context.newPage();
     const openAppearance = async page => {
       await page.locator('#settings').click();
-      const pane = page.getByRole('dialog', {name:'设置', exact:true});
-      await pane.getByRole('button', {name:'常规与外观', exact:true}).click();
+      const pane = page.getByRole('dialog', {name:i18n('settings.title'), exact:true});
+      await pane.getByRole('button', {name:i18n('settings.page.general'), exact:true}).click();
       return pane;
     };
     try {
@@ -1205,28 +1204,28 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       await ready(observer, a, aId);
       const observed = await openAppearance(observer);
       const source = await openAppearance(left);
-      const thinking = source.getByRole('switch', {name:'显示思考过程', exact:true});
+      const thinking = source.getByRole('switch', {name:i18n('settings.showThinking.label'), exact:true});
       await thinking.uncheck();
       await observer.locator('html[data-show-thinking="false"]').waitFor();
-      assert.equal(await observed.getByRole('switch', {name:'显示思考过程', exact:true}).isChecked(), false);
+      assert.equal(await observed.getByRole('switch', {name:i18n('settings.showThinking.label'), exact:true}).isChecked(), false);
       const size = source.locator('[data-setting-key="textSize"] button').first();
       await size.click();
-      await left.getByRole('option', {name:'较大', exact:true}).click();
+      await left.getByRole('option', {name:i18n('settings.large'), exact:true}).click();
       await observer.locator('html[data-text-size="large"]').waitFor();
       await size.click();
       await left.getByRole('option', {name:i18n('settings.standard'), exact:true}).click();
       await observer.locator('html[data-text-size="standard"]').waitFor();
       await thinking.check();
       await observer.locator('html[data-show-thinking="true"]').waitFor();
-      await source.getByRole('button', {name:'关闭', exact:true}).click();
+      await source.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
     } finally { await observer.close(); }
   });
   await t.test('project resources create and clear an override with the instance value retained', async () => {
     const dialog = await openWorkspaceSettings(left);
-    await dialog.getByRole('button', {name:'扩展与技能', exact:true}).click();
+    await dialog.getByRole('button', {name:i18n('settings.section.extensions'), exact:true}).click();
     const row = dialog.locator('.agent-setting-row').filter({hasText:agentFixtureSkill});
-    const enable = row.getByRole('button', {name:'启用 ' + agentFixtureSkill, exact:true});
-    const disable = row.getByRole('button', {name:'停用 ' + agentFixtureSkill, exact:true});
+    const enable = row.getByRole('button', {name:i18n('resources.enable') + ' ' + agentFixtureSkill, exact:true});
+    const disable = row.getByRole('button', {name:i18n('resources.disable') + ' ' + agentFixtureSkill, exact:true});
     await enable.waitFor();
     assert.equal(await disable.count(), 0);
     const [changed] = await Promise.all([
@@ -1238,13 +1237,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await disable.waitFor();
     const [restored] = await Promise.all([
       left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/resources' && res.request().method() === 'POST'),
-      row.getByRole('button', {name:'恢复继承设置', exact:true}).click(),
+      row.getByRole('button', {name:i18n('resources.restoreInheritance'), exact:true}).click(),
     ]);
     assert.equal(restored.status(), 200, await restored.text());
     assert.deepEqual((await restored.json()).skills.filter(item => item.name === agentFixtureSkill)
       .map(({enabled, preference}) => ({enabled, preference})), [{enabled:false, preference:null}]);
     await enable.waitFor();
-    await dialog.getByRole('button', {name:'关闭', exact:true}).click();
+    await dialog.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
   });
   await t.test('global settings search indexes live controls and focuses desktop and mobile fields', async () => {
     const memoryRoute = /\/api\/settings\/memory-limit(?:\?|$)/;
@@ -1326,7 +1325,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     const rows = preview.locator('.workspace-picker-row');
     await rows.first().waitFor();
     assert.equal(await rows.count(), 4);
-    await preview.getByRole('button', {name:/展开全部/}).click();
+    await preview.getByRole('button', {name:new RegExp(escapePattern(i18n('workspace.expandAllCount', {n:'X'}).split('X')[0]))}).click();
     assert.ok(await rows.count() > 4);
     await preview.getByRole('button', {name:i18n('workspace.collapseHistory'), exact:true}).click();
     assert.equal(await rows.count(), 4);
@@ -1352,7 +1351,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     assert.deepEqual(removed, []);
     left.off('request', record);
     assert.equal(await readFile(file, 'utf8'), 'Keep');
-    await preview.getByRole('button', {name:'关闭', exact:true}).click();
+    await preview.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
     const again = await openHistory(left);
     await again.getByText(i18n('workspace.noMatch'), {exact:true}).waitFor();
     const second = await context.newPage();
@@ -1378,7 +1377,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       await reloaded.getByText(name, {exact:true}).waitFor().catch(async error => {
         assert.fail(`${error.message}\nPicker contents: ${await reloaded.innerText()}`);
       });
-      await reloaded.getByRole('button', {name:'关闭', exact:true}).click();
+      await reloaded.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
     } finally { release.resolve(); }
   });
   await t.test('a new phone conversation can save its assistant identity and download its transcript', async () => {
@@ -1397,18 +1396,18 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
         await row.locator('.session-more').click();
       };
       await openActions();
-      await row.getByRole('button', {name:'会话设置', exact:true}).click();
-      const settings = phone.getByRole('dialog', {name:'会话设置'});
+      await row.getByRole('button', {name:i18n('session.settings'), exact:true}).click();
+      const settings = phone.getByRole('dialog', {name:i18n('session.settings')});
       assert.deepEqual(await settings.locator('form .set-sec > .set-sec-head').allTextContents(),
-        ['AI 设定','模型与思考','工具','会话指令']);
-      assert.deepEqual(await settings.locator('.sheet-foot button:visible').allTextContents(), ['取消']);
-      await settings.getByRole('textbox', {name:'助手名称'}).fill('Phone assistant');
+        [i18n('session.identity'),i18n('session.modelSection'),i18n('tree.tool'),i18n('session.promptSection')]);
+      assert.deepEqual(await settings.locator('.sheet-foot button:visible').allTextContents(), [i18n('ui.cancel')]);
+      await settings.getByRole('textbox', {name:i18n('session.assistantName')}).fill('Phone assistant');
       const warnsOnUnload = () => phone.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true})));
       assert.equal(await warnsOnUnload(), true);
       await settings.getByRole('checkbox', {name:'write', exact:true}).uncheck();
-      assert.equal(await settings.locator('select[aria-label="工具"]').evaluate(select => select.value), 'custom');
+      assert.equal(await settings.locator('select').and(settings.getByLabel(i18n('session.tools'), {exact:true})).evaluate(select => select.value), 'custom');
       await settings.locator('input[type=file]').setInputFiles({name:'avatar.png', mimeType:'image/png', buffer:Buffer.from(testImage(8), 'base64')});
-      await settings.getByRole('button', {name:'保存设置', exact:true}).click();
+      await settings.getByRole('button', {name:i18n('session.saveConfiguration'), exact:true}).click();
       await settings.waitFor({state:'hidden'});
       assert.equal(await warnsOnUnload(), false);
       if (await phone.locator('#sideToggle').isVisible()) await phone.locator('#sideToggle').click();
@@ -1457,7 +1456,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
   });
   await t.test('a directory mention highlights the full row including its browse action', async () => {
     const matcher = /\/api\/workspace-files(?:\?|$)/;
-    const entries = [{name:'目录',relative:'folder',path:`${a}/folder`,directory:true}];
+    const entries = [{name:i18n('workspace.fieldPath'),relative:'folder',path:`${a}/folder`,directory:true}];
     const composer = input(left);
     await left.route(matcher, route => route.fulfill({json:{entries}}));
     try {
@@ -1480,7 +1479,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
   await t.test('phone header and composer follow the keyboard viewport', async () => {
     const viewport = left.viewportSize();
     const composer = input(left);
-    const draft = '键盘弹起后\n继续输入';
+    const draft = 'After the keyboard opens\nContinue typing';
     const checkViewport = async (height, top, event) => {
       const layout = await left.evaluate(({height, top, event}) => {
         const view = window.visualViewport;
@@ -1530,12 +1529,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     assert.equal(styles.divider, 'none');
     assert.equal(styles.border, '0px');
     assert.equal(await picker.locator('.sheet-foot').count(), 0);
-    assert.equal(await picker.getByText('输入完整目录路径，在新标签页打开。', {exact:true}).count(), 0);
-    const form = picker.getByRole('form', {name:'打开其他工作区'});
-    const input = form.getByRole('textbox', {name:'工作区路径'});
-    const open = form.getByRole('button', {name:'打开', exact:true});
-    assert.equal(await input.getAttribute('placeholder'), '输入或选择目录路径');
-    assert.equal(await form.textContent(), '打开');
+    assert.equal(await picker.getByText(retiredCopy.workspacePicker, {exact:true}).count(), 0);
+    const form = picker.getByRole('form', {name:i18n('workspace.openOther')});
+    const input = form.getByRole('textbox', {name:i18n('workspace.pathLabel')});
+    const open = form.getByRole('button', {name:i18n('common.open'), exact:true});
+    assert.equal(await input.getAttribute('placeholder'), i18n('workspace.pathPlaceholder'));
+    assert.equal(await form.textContent(), i18n('common.open'));
     const checkAlignment = async () => {
       const field = await input.boundingBox(), button = await open.boundingBox();
       assert.ok(field && button);
@@ -1549,23 +1548,23 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     assert.ok(await picker.locator('.sheet-body').evaluate(body => body.scrollWidth <= body.clientWidth));
     await checkAlignment();
     await left.setViewportSize(viewport);
-    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+    await picker.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
 
     const settings = await openWorkspaceSettings(left);
     assert.equal(await settings.locator('.workspace-directory').textContent(), a);
-    await settings.getByRole('button', {name:'保存名称', exact:true}).waitFor();
+    await settings.getByRole('button', {name:i18n('workspace.saveName'), exact:true}).waitFor();
     const [policy] = await Promise.all([
       left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/pi-resources' && res.ok()),
-      settings.getByRole('button', {name:'扩展与技能', exact:true}).click(),
+      settings.getByRole('button', {name:i18n('settings.section.extensions'), exact:true}).click(),
     ]);
     assert.equal(new URL(policy.url()).searchParams.get('workspace'), aId);
     await settings.locator('.workspace-trust [data-trust]:not([hidden]):not(:disabled)').first().waitFor();
-    await settings.getByRole('button', {name:'关闭', exact:true}).click();
+    await settings.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
   });
 
   await t.test('workspace picker validates before opening and toasts errors without a blank tab', async () => {
     const picker = await openWorkspacePicker(left);
-    const field = picker.getByRole('textbox', {name:'工作区路径'});
+    const field = picker.getByRole('textbox', {name:i18n('workspace.pathLabel')});
     const missing = join(b, 'does-not-exist');
     const attempts = [];
     await left.exposeFunction('recordWorkspaceOpen', url => attempts.push(url));
@@ -1577,15 +1576,15 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
         return original.call(window, url, ...args);
       };
     });
-    const open = picker.getByRole('button', {name:'打开', exact:true});
+    const open = picker.getByRole('button', {name:i18n('common.open'), exact:true});
     const notice = left.locator('.toast-host .toast[data-level="error"]');
     await open.click();
-    await notice.getByText('请输入工作区路径', {exact:true}).waitFor();
+    await notice.getByText(i18n('workspace.needPath'), {exact:true}).waitFor();
     await field.fill(missing);
     await field.press('Enter');
-    const confirm = left.getByRole('dialog', {name:'新建目录'});
+    const confirm = left.getByRole('dialog', {name:i18n('workspace.createTitle')});
     await confirm.waitFor();
-    await confirm.getByRole('button', {name:'取消', exact:true}).click();
+    await confirm.getByRole('button', {name:i18n('ui.cancel'), exact:true}).click();
     await confirm.waitFor({state:'detached'});
     assert.deepEqual(attempts, []);
     assert.equal(await field.inputValue(), missing);
@@ -1595,7 +1594,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await left.evaluate(() => { window.blockWorkspacePopup = true; });
     await field.fill(b);
     await open.click();
-    const fallback = picker.getByRole('button', {name:'在新标签页打开', exact:true});
+    const fallback = picker.getByRole('button', {name:i18n('workspace.openTab'), exact:true});
     await fallback.waitFor();
     await notice.getByText(i18n('workspace.popupRetry'), {exact:true}).waitFor();
     const [tab] = await Promise.all([context.waitForEvent('page'), fallback.click()]);
@@ -1617,7 +1616,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await left.evaluate(() => { window.blockWorkspacePopup = true; });
     await historyRow.click();
     await notice.getByText(i18n('workspace.popupRetryHistory'), {exact:true}).waitFor();
-    assert.ok(await historyPicker.getByRole('form').getByRole('button', {name:'打开', exact:true}).isVisible());
+    assert.ok(await historyPicker.getByRole('form').getByRole('button', {name:i18n('common.open'), exact:true}).isVisible());
     const [historyTab] = await Promise.all([context.waitForEvent('page'), historyRow.click()]);
     await historyTab.waitForURL(url => url.searchParams.has('workspace'));
     assert.equal(attempts.length, 4);
@@ -1626,8 +1625,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await historyTab.close();
   });
 
-  const leftDraft = '草稿：只给工作区 A';
-  const rightDraft = '消息：只给工作区 B';
+  const leftDraft = 'Draft for workspace A only';
+  const rightDraft = 'Message for workspace B only';
   await input(left).fill(leftDraft);
   const {other:right, workspaceId:bId} = await openWorkspace(left, b);
   assert.match(bId, workspaceIdPattern);
@@ -1657,13 +1656,13 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await left.locator('#nav').click();
 
     const settings = await openWorkspaceSettings(left);
-    await settings.getByRole('button', {name:'保存名称', exact:true}).waitFor();
-    await settings.getByRole('button', {name:'关闭', exact:true}).click();
+    await settings.getByRole('button', {name:i18n('workspace.saveName'), exact:true}).waitFor();
+    await settings.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
 
     await right.bringToFront();
     let picker = await openWorkspacePicker(right);
     await defaultWorkspaceRow(picker).waitFor();
-    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+    await picker.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
 
     await left.bringToFront();
     await left.locator('#sideToggle').click();
@@ -1673,7 +1672,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     assert.equal(await left.locator('body.rail').count(), 0);
     picker = await openWorkspacePicker(left);
     await defaultWorkspaceRow(picker).waitFor();
-    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+    await picker.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
   });
 
   await t.test('creating a session on a phone reveals the new chat and closes the sidebar', async t => {
@@ -1692,9 +1691,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await page.locator('#newChat').tap();
     await page.waitForFunction(oldId => window.chatSessionId && window.chatSessionId !== oldId, leftId);
     const emptyChat = page.locator('#chat .empty');
-    await emptyChat.getByText('从你的想象，到世界现象。', {exact:true}).waitFor();
-    const composer = page.getByRole('textbox', {name:'消息输入', exact:true});
-    assert.equal(await composer.getAttribute('placeholder'), '今天想做点什么？');
+    await emptyChat.getByText(i18n('empty.hint'), {exact:true}).waitFor();
+    const composer = page.getByRole('textbox', {name:i18n('chat.messageInput'), exact:true});
+    assert.equal(await composer.getAttribute('placeholder'), i18n('chat.placeholder'));
     await page.locator('body.nav').waitFor({state:'detached'});
     assert.equal(await page.locator('#backdrop').evaluate(el => getComputedStyle(el).pointerEvents), 'none');
 
@@ -1711,43 +1710,43 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     page.setDefaultTimeout(5000);
     await page.goto(origin + workspaceRequest('/?session=' + leftId, aId));
     await ready(page, a, aId);
-    const settings = page.getByRole('dialog', {name:'设置', exact:true});
+    const settings = page.getByRole('dialog', {name:i18n('settings.title'), exact:true});
     const openAccounts = async () => {
       await page.locator('#nav').tap();
-      await page.getByRole('button', {name:'设置', exact:true}).tap();
-      await settings.getByRole('button', {name:'模型与服务商', exact:true}).tap();
+      await page.getByRole('button', {name:i18n('nav.settings'), exact:true}).tap();
+      await settings.getByRole('button', {name:i18n('settings.page.models'), exact:true}).tap();
     };
     await openAccounts();
-    await settings.getByRole('button', {name:'添加服务商', exact:true}).tap();
-    const add = page.getByRole('dialog', {name:'添加服务商', exact:true});
-    const name = '手机测试服务商';
+    await settings.getByRole('button', {name:i18n('custom.addProvider'), exact:true}).tap();
+    const add = page.getByRole('dialog', {name:i18n('custom.addProvider'), exact:true});
+    const name = 'Mobile test provider';
     const model = 'mobile-local-fixture';
-    await add.getByLabel('服务商名称', {exact:true}).fill(name);
-    await add.getByLabel('基础 URL', {exact:true}).fill(provider + '/custom/v1');
-    await add.getByLabel('模型 ID', {exact:true}).fill(model);
-    await add.getByRole('button', {name:'保存', exact:true}).tap();
+    await add.getByLabel(i18n('custom.name'), {exact:true}).fill(name);
+    await add.getByLabel(i18n('custom.baseUrl'), {exact:true}).fill(provider + '/custom/v1');
+    await add.getByLabel(i18n('custom.modelId'), {exact:true}).fill(model);
+    await add.getByRole('button', {name:i18n('common.save'), exact:true}).tap();
     await add.waitFor({state:'detached'});
 
-    await settings.getByRole('button', {name:'默认模型', exact:true}).tap();
+    await settings.getByRole('button', {name:i18n('settings.defaultModel.label'), exact:true}).tap();
     await settings.getByRole('option', {name:new RegExp(name + '.*' + model)}).waitFor();
     await page.keyboard.press('Escape');
-    await settings.getByRole('button', {name:'关闭', exact:true}).tap();
+    await settings.getByRole('button', {name:i18n('ui.close'), exact:true}).tap();
     await page.locator('#sideToggle').tap();
     await page.locator('#model').tap();
     await page.locator('#modelMenu').getByText(name, {exact:true}).waitFor();
     await page.keyboard.press('Escape');
 
     await openAccounts();
-    await settings.getByRole('button', {name:new RegExp(name + '.*1 个模型')}).tap();
-    const edit = page.getByRole('dialog', {name:'编辑自定义服务商', exact:true});
-    await edit.getByRole('button', {name:'删除服务商', exact:true}).tap();
-    await page.getByRole('dialog', {name:'删除服务商', exact:true}).getByRole('button', {name:'删除服务商', exact:true}).tap();
-    await settings.getByText('尚未配置自定义服务商。', {exact:true}).waitFor();
+    await settings.getByRole('button', {name:new RegExp(name + '.*' + escapePattern(i18n('custom.count', {count:1})))}).tap();
+    const edit = page.getByRole('dialog', {name:i18n('custom.editProvider'), exact:true});
+    await edit.getByRole('button', {name:i18n('custom.deleteProvider'), exact:true}).tap();
+    await page.getByRole('dialog', {name:i18n('custom.deleteProvider'), exact:true}).getByRole('button', {name:i18n('custom.deleteProvider'), exact:true}).tap();
+    await settings.getByText(i18n('custom.empty'), {exact:true}).waitFor();
   });
 
   await rename(b, b + '-moved');
   await right.reload();
-  await right.locator('.empty').getByText(/此标签页的工作区不可用/).waitFor();
+  await right.locator('.empty').getByText(i18n('workspace.unavailable')).waitFor();
   assert.equal(new URL(right.url()).pathname, '/' + bId + '/' + rightId);
   assert.equal(await right.locator('#send').isDisabled(), true);
   assert.equal(await ready(left, a, aId), leftId);
@@ -1760,30 +1759,30 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await picker.locator('.workspace-picker-open').filter({has:left.getByText(name, {exact:true})}).click({timeout:5000});
     await left.locator('.toast-host .toast[data-level="error"]').getByText(i18n('workspace.missingPath', {path:b}), {exact:true}).waitFor();
     assert.equal(context.pages().length, pages);
-    await picker.getByRole('button', {name:'关闭', exact:true}).click();
+    await picker.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
   });
 
   await t.test('sidebar and settings logout confirm and preserve the workspace link on sign-in', async () => {
     const link = new URLSearchParams({workspace:aId, session:leftId});
     await left.goto(`${origin}/?${link}`);
     assert.equal(await ready(left, a, aId), leftId);
-    const confirm = left.getByRole('dialog', {name:'退出站点？', exact:true});
-    await left.locator('.sidebar-account').getByRole('button', {name:'退出站点', exact:true}).click();
-    await confirm.getByRole('button', {name:'取消', exact:true}).click();
+    const confirm = left.getByRole('dialog', {name:i18n('site.logoutTitle'), exact:true});
+    await left.locator('.sidebar-account').getByRole('button', {name:i18n('site.logout'), exact:true}).click();
+    await confirm.getByRole('button', {name:i18n('ui.cancel'), exact:true}).click();
     assert.equal((await context.request.get(origin + '/api/site/access')).status(), 204);
-    await left.locator('.sidebar-account').getByRole('button', {name:'设置', exact:true}).click();
-    const settings = left.getByRole('dialog', {name:'设置', exact:true});
-    await settings.getByRole('button', {name:'站点与安全', exact:true}).click();
-    await settings.getByRole('button', {name:'更改站点密码', exact:true}).waitFor();
-    const logout = settings.getByRole('button', {name:'退出站点', exact:true});
+    await left.locator('.sidebar-account').getByRole('button', {name:i18n('nav.settings'), exact:true}).click();
+    const settings = left.getByRole('dialog', {name:i18n('settings.title'), exact:true});
+    await settings.getByRole('button', {name:i18n('settings.page.siteSecurity'), exact:true}).click();
+    await settings.getByRole('button', {name:i18n('site.changePassword'), exact:true}).waitFor();
+    const logout = settings.getByRole('button', {name:i18n('site.logout'), exact:true});
 
     await logout.click();
-    await confirm.getByRole('heading', {name:'退出站点？', exact:true}).waitFor();
+    await confirm.getByRole('heading', {name:i18n('site.logoutTitle'), exact:true}).waitFor();
     assert.equal(await confirm.locator('.modal-content').count(), 0);
-    await confirm.getByRole('button', {name:'取消', exact:true}).click();
+    await confirm.getByRole('button', {name:i18n('ui.cancel'), exact:true}).click();
     assert.equal((await context.request.get(origin + '/api/site/access')).status(), 204);
     await logout.click();
-    await confirm.getByRole('button', {name:'退出站点', exact:true}).click();
+    await confirm.getByRole('button', {name:i18n('site.logout'), exact:true}).click();
     await left.locator('#login-password').waitFor();
     assert.equal(left.url(), `${origin}/setup.html?${link}`);
     assert.equal((await context.request.get(origin + '/api/site/access')).status(), 401);
@@ -1997,9 +1996,9 @@ for (const skip of [false, true]) {
     assert.equal((await request('/api/appearance', {data:{theme:'invalid'}})).status, 400);
     assert.equal((await request('/api/appearance', {data:{theme:'light'}})).status, 200);
     assert.equal((await (await request('/api/appearance')).json()).theme, 'light');
-    const profile = {name:'测试者', avatar:'', hidden:true};
+    const profile = {name:'Test member', avatar:'', hidden:true};
     assert.equal((await request('/api/account', {data:profile, csrf:false})).status, 403);
-    const profileSaved = await request('/api/account', {data:{...profile, name:'  测试者  '}});
+    const profileSaved = await request('/api/account', {data:{...profile, name:'  Test member  '}});
     assert.equal(profileSaved.status, 200);
     assert.deepEqual(await profileSaved.json(), profile);
     assert.equal((await request('/api/account', {data:{...profile, avatar:'https://example.invalid/avatar.png'}})).status, 400);
@@ -2017,7 +2016,7 @@ for (const skip of [false, true]) {
     if (!skip) {
       await t.test('custom providers update live model catalogs and send a local request', {timeout:20000},
         () => checkCustomProviderRoutes(request, {modelsPath, agent, provider, waitForModel}));
-      const a = join(dir, 'workspace'), b = join(dir, '工作区 B + &');
+      const a = join(dir, 'workspace'), b = join(dir, 'Workspace B + &');
       await mkdir(b);
       await t.test('workspace requests agree on the tab scope and reject a different workspace', async () => { workspaces = await checkWorkspaceRoutes(request, a, b, dir); });
       await t.test('workspace history search and batch archive respect visible branches and tab scope',
@@ -2028,7 +2027,7 @@ for (const skip of [false, true]) {
         t => checkProjectPromptRoutes(t, request, {dir, aId:workspaces.aId, waitForModel}));
       await t.test('session settings, native compression admission and archived exports use the requested session', {timeout:25000},
         async t => { sessionManagementDraft = await checkSessionManagementRoutes(t, request, {dir, ...workspaces, waitForModel}); });
-      const fresh = join(dir, '新工作区 B + &');
+      const fresh = join(dir, 'New workspace B + &');
       await mkdir(fresh);
       const chromium = workspaceChromium();
       await t.test('opening and reloading two real tabs keeps their drafts, messages and sidebars separate', {skip:!chromium},
@@ -2073,7 +2072,7 @@ for (const skip of [false, true]) {
       }
       const registry = JSON.parse(await readFile(join(dir, 'config', 'directories.json'), 'utf8'));
       assert.equal(registry.ids[join(dir, 'workspace')], aId);
-      assert.equal(registry.ids[join(dir, '工作区 B + &')], bId);
+      assert.equal(registry.ids[join(dir, 'Workspace B + &')], bId);
       const emptyAfterRestart = await afterRestart(workspaceRequest('/api/state', bId), {headers:{'x-chat-panel':'empty-bookmark','x-session-id':emptySessionId}});
       assert.equal(emptyAfterRestart.status, 409, 'an unused conversation has no server recovery record');
       const directoryList = await (await afterRestart(workspaceRequest('/api/dirs', bId))).json();

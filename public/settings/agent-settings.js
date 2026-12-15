@@ -169,7 +169,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     const target = scope;
     const controller = new AbortController();
     reader = controller;
-    const retrying = [retry, toolRetry].includes(/** @type {HTMLButtonElement} */ (document.activeElement));
+    const retrying = [retry, toolRetry].includes(document.activeElement);
     showFeedback(t('common.loading'));
     try {
       const response = await request(route(target), { cache: 'no-store', signal: controller.signal });

@@ -70,15 +70,12 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
     if (result === 'handled') publish(record, delivery, 'handled');
     if (result === 'started' || result === 'queued') {
       delivery.started = true;
-      // This marker is flushed no later than the first user entry. A crash between
-      // that entry and its receipt must not turn an uncertain send into a fresh one.
       rememberUnknown(record, delivery);
     }
   }
 
   function beginSteer(record, requestId, runId) {
     const delivery = {requestId, runId, steer:true, status:'received'};
-    // Native input hooks may handle the request before any user entry exists.
     rememberUnknown(record, delivery);
     let pending = steering.get(record);
     if (!pending) {
@@ -150,6 +147,5 @@ export function createPromptReceipts({emit, onError, onChanged, rememberFailure 
   }
 
   return {find, begin, preflight, beginSteer, queuedSteer, finishSteer, userPersisted, settle, snapshot,
-    // Cancellation only changes the in-memory queue, whose lifetime is the service process.
     discardQueued: (sessionId, requestId) => remember({sessionId, requestId, status:'handled'})};
 }

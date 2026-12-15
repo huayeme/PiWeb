@@ -33,11 +33,11 @@
     </div>
     <div class="sidebar-controls">
       <div class="ui-skeleton new-chat-skeleton" aria-hidden="true"><span class="ui-skeleton-bar"></span></div>
-      <button type="button" id="newChat"><span data-ui-icon="plus"></span><span data-i18n="sidebar.newChat">新对话</span></button>
+      <button type="button" id="newChat"><span data-ui-icon="plus"></span><span data-i18n="sidebar.newChat">New chat</span></button>
     </div>
     <div id="sessions" data-i18n-label="sidebar.sessions"></div>
     <div class="sidebar-loading">
-        <span class="ui-skeleton-status" role="status" data-i18n="sidebar.loading">正在加载会话列表…</span>
+        <span class="ui-skeleton-status" role="status" data-i18n="sidebar.loading">Loading conversations…</span>
         <div class="ui-skeleton" aria-hidden="true">
           <span class="ui-skeleton-bar sidebar-loading-heading"></span>
           <div class="sidebar-loading-row"><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span></div>
@@ -51,7 +51,7 @@
           <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
         </div>
         <span class="sidebar-account-avatar" aria-hidden="true"></span>
-        <span id="sidebarAccountName" data-i18n="chat.userName">用户</span>
+        <span id="sidebarAccountName" data-i18n="chat.userName">User</span>
         <div class="sidebar-account-actions">
           <button type="button" class="ghost" id="settings" data-i18n-title="nav.settings" data-i18n-label="nav.settings" data-ui-icon="settings"></button>
           <button type="button" class="ghost" id="siteLogout" data-i18n-title="site.logout" data-i18n-label="site.logout" data-ui-icon="logout"></button>
@@ -63,7 +63,7 @@
   <div id="backdrop" class="workbench-drawer-backdrop" aria-hidden="true"></div>
   <section id="chat-pane" data-i18n-label="chat.pane">
     <div class="wrap chat-loading-hint">
-        <span class="ui-skeleton-status" role="status" data-i18n="chat.loading">正在加载聊天…</span>
+        <span class="ui-skeleton-status" role="status" data-i18n="chat.loading">Loading chat…</span>
         <div class="ui-skeleton chat-skeleton" aria-hidden="true">
           <div class="chat-skeleton-user"><span class="ui-skeleton-bar"></span></div>
           <div class="chat-skeleton-reply">
@@ -91,12 +91,12 @@
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
         <div class="queue-display" id="queueDisplay" hidden aria-live="polite">
           <span id="queueStatus"></span>
-          <button type="button" class="ui-button ui-compact ui-touch" id="resumeQueue" hidden data-i18n="chat.resumeQueue">恢复队列</button>
-          <button type="button" class="ui-button ui-danger ui-quiet ui-compact ui-touch" id="discardBlockedQueueItem" hidden data-i18n="chat.discardBlockedQueueItem">丢弃阻塞消息</button>
+          <button type="button" class="ui-button ui-compact ui-touch" id="resumeQueue" hidden data-i18n="chat.resumeQueue">Resume queue</button>
+          <button type="button" class="ui-button ui-danger ui-quiet ui-compact ui-touch" id="discardBlockedQueueItem" hidden data-i18n="chat.discardBlockedQueueItem">Discard blocked message</button>
         </div>
         <div class="queue-display" id="editingPrompt" hidden>
-          <span data-i18n="chat.editingPrompt">正在编辑历史提问</span>
-          <button type="button" class="ui-button ui-compact ui-touch" id="cancelPromptEdit" data-i18n="ui.cancel">取消</button>
+          <span data-i18n="chat.editingPrompt">Editing an earlier prompt</span>
+          <button type="button" class="ui-button ui-compact ui-touch" id="cancelPromptEdit" data-i18n="ui.cancel">Cancel</button>
         </div>
         <div class="steer-recovery" id="steerRecovery" hidden>
           <span role="status" data-i18n="chat.steerUnknown"></span>
@@ -145,9 +145,9 @@
               </div>
             </div>
             <div class="composer-actions">
-              <button type="button" id="steer" class="ui-button ui-compact ui-touch" hidden disabled data-i18n="chat.steer">补充指令</button>
-              <button type="button" id="send" class="ui-button ui-primary ui-compact ui-touch" disabled data-i18n="chat.send">发送</button>
-              <button type="button" id="stopReply" class="ui-button ui-danger-solid ui-compact ui-touch" hidden data-i18n="chat.stop">停止</button>
+              <button type="button" id="steer" class="ui-button ui-compact ui-touch" hidden disabled data-i18n="chat.steer">Send follow-up instruction</button>
+              <button type="button" id="send" class="ui-button ui-primary ui-compact ui-touch" disabled data-i18n="chat.send">Send</button>
+              <button type="button" id="stopReply" class="ui-button ui-danger-solid ui-compact ui-touch" hidden data-i18n="chat.stop">Stop</button>
             </div>
           </div>
         </div>

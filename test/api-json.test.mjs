@@ -17,7 +17,7 @@ test('JSON API readers turn proxy responses and malformed JSON into localized er
     await assert.rejects(readApiJson(new Response(invalid, {headers:{'Content-Type':'application/json'}})), {message:t('data.invalidResponse')});
   }
   assert.deepEqual(await readApiJson(Response.json([{id:'model'}])), [{id:'model'}]);
-  await assert.rejects(expectApiJson(Response.json({error:'请先停止回复'}, {status:409})), {message:'请先停止回复', status:409});
+  await assert.rejects(expectApiJson(Response.json({error:'Stop the reply first'}, {status:409})), {message:'Stop the reply first', status:409});
   await assert.rejects(expectApiJson(Response.json({}), {validate:apiAcknowledged}), {message:t('data.invalidResponse')});
   assert.deepEqual(await expectApiJson(Response.json({ok:true}), {validate:apiAcknowledged}), {ok:true});
 });

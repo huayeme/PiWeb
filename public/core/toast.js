@@ -133,8 +133,7 @@ export const PiToast = (() => {
     requestAnimationFrame(() => { if (!row.closing) element.classList.add('on'); });
   }
 
-  /** @param {unknown} text @param {{level?:string, duration?:number, id?:string|null}} [options] */
-  function show(text, { level = 'notice', duration, id = null } = {}) {
+  function show(text, { level = 'notice', duration = undefined, id = null } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return false;
     const value = level === 'error' || level === 'warning' ? formatUserError(raw, null) : raw;

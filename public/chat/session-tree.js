@@ -93,11 +93,11 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       </div>`;
     const list = back.querySelector('.tree-nodes');
     const listStatus = back.querySelector('.tree-no-results');
-    const rootStatus = /** @type {HTMLElement} */ (back.querySelector('.tree-root-status'));
+    const rootStatus = back.querySelector('.tree-root-status');
     const note = back.querySelector('.foot-note');
-    const proceed = /** @type {HTMLButtonElement} */ (back.querySelector('.tree-continue'));
-    const restore = /** @type {HTMLButtonElement} */ (back.querySelector('.tree-return'));
-    const viewPreview = /** @type {HTMLButtonElement} */ (back.querySelector('.tree-view-preview'));
+    const proceed = back.querySelector('.tree-continue');
+    const restore = back.querySelector('.tree-return');
+    const viewPreview = back.querySelector('.tree-view-preview');
     const search = PiUI.components.searchField({label:t('tree.search'), value:searchValue});
     back.querySelector('.tree-search').append(search.root);
     const closeButton = back.querySelector('.tree-close');
@@ -317,7 +317,7 @@ export function createSessionTree({trigger, host, session, scope, request, rando
     }
 
     function messageFor(id) {
-      return /** @type {HTMLButtonElement|null} */ (list.querySelector(`.tree-message[data-id="${CSS.escape(id)}"]`));
+      return list.querySelector(`.tree-message[data-id="${CSS.escape(id)}"]`);
     }
 
     async function refresh() {

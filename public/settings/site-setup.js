@@ -11,12 +11,14 @@ import { PiUI } from '../core/ui-common.js';
     if (!(input instanceof HTMLInputElement)) throw new Error(id);
     return input;
   };
-  const formById = id => /** @type {HTMLFormElement} */ ($(id));
+  const formById = id => [...document.forms].find(form => form.id === id);
   const forms = {install:formById('site-install'), login:formById('site-login'),
     recover:formById('site-recover'), model:formById('site-model')};
   const retry = $('site-retry'), status = $('site-status');
   const providerSlot = $('model-provider'), modelSlot = $('model-id');
-  const save = /** @type {HTMLButtonElement} */ ($('site-model-save')), skip = $('site-model-skip');
+  const saveButton = $('site-model-save');
+  if (!(saveButton instanceof HTMLButtonElement)) throw new Error('Missing site model save button');
+  const save = saveButton, skip = $('site-model-skip');
   const confirmInput = inputById('install-confirm');
   const passwordInput = inputById('install-password');
   let csrf, providers = [], stage, waiting = false;
@@ -167,7 +169,9 @@ import { PiUI } from '../core/ui-common.js';
   }
   forms.login.onsubmit = event => {
     event.preventDefault();
-    const choice = /** @type {HTMLSelectElement} */ ($('login-duration')).value;
+    const duration = $('login-duration');
+    if (!(duration instanceof HTMLSelectElement)) return;
+    const choice = duration.value;
     void submit('login', '/api/login', {password:inputById('login-password').value, duration:choice === 'browser' ? choice : Number(choice)});
   };
   $('site-forgot').onclick = () => { forms.login.reset(); message(); show('recover', 'site.resetPassword', 'site.recoveryHint'); };

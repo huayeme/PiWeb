@@ -48,7 +48,6 @@ export function createSessionActions({tasks, assertCurrent, assertSelected, send
       const model = await match(value, models);
       check();
       if (!model) return null;
-      // Once handed to Pi the change belongs to the session, including its notification.
       await session.setModel(model, {persist:false});
     }
     assertCurrent(record);

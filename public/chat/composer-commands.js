@@ -19,8 +19,8 @@ export function createComposerCommands({
   const { escape: esc } = PiUI;
   const { place: placePanel, forget: forgetPanel } = panels;
   const { status: setStatus, activity: setAIStatus, openSessions } = actions;
-  const thinkingTrigger = /** @type {HTMLButtonElement} */ (document.querySelector('#thinkingLevel'));
-  const thinkingMenu = /** @type {HTMLElement} */ (document.querySelector('#thinkingMenu'));
+  const thinkingTrigger = document.getElementById('thinkingLevel');
+  const thinkingMenu = document.getElementById('thinkingMenu');
 
   let commands = [];
   let commandScope;
@@ -203,7 +203,7 @@ export function createComposerCommands({
   });
   thinkingMenu.addEventListener('focusout', event => {
     const next = event.relatedTarget;
-    if (!next || next === thinkingTrigger || thinkingMenu.contains(/** @type {Node} */ (next))) return;
+    if (!next || next === thinkingTrigger || (next instanceof Node && thinkingMenu.contains(next))) return;
     closeThinkingMenu();
   });
 

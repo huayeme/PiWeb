@@ -114,7 +114,6 @@ export function createRequestDispatcher({
           return json(res, { error: t('site.methodNotAllowed') }, 405, allow ? { allow } : {});
         }
 
-        // Results and waiting queue entries can be managed without opening the Pi runtime.
         if (detachedSessionRoutes.has(route)) return await chatHandler(req, res, url);
         const panel = panelOf(req);
         const requested = req.headers['x-session-id'];

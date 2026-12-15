@@ -65,7 +65,6 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
         if (entry.type === 'session_info') name = typeof entry.name === 'string' ? entry.name.trim() || undefined : undefined;
         if ((header.version ?? 1) < 2) {
           if (entry.type !== 'message' || !['user', 'assistant'].includes(entry.message?.role)) continue;
-          // The record's position survives Pi assigning new entry IDs on open.
           const item = projectMessage(entry, query, null);
           firstText ??= item.firstText;
           if (!match && item.match) match = {...item.match, messageOrdinal};
@@ -77,7 +76,6 @@ export function createSessionSearch({readHistory, resolveDirectory, defaultWorks
           match ||= item.match ?? null;
           branches.set(entry.id, leaf);
         } else {
-          // The last parsed entry determines Pi's leaf, even when it has no usable ID.
           leaf = undefined;
         }
       }

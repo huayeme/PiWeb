@@ -1324,3 +1324,8 @@ export function thinkingLevelLabel(level) {
   const label = t(key);
   return label === key ? level : label;
 }
+
+export const branchTitlePatterns = Object.freeze({
+  suffix: /（分支(?: \d+)?）$/,
+  inheritedSuffix: /\s*（(?:分支|新对话)(?: \d+)?）$/,
+});

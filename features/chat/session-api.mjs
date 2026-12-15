@@ -7,13 +7,6 @@ import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 const panelOf = req => req.headers['x-chat-panel'];
 const scopeOf = (req, url) => ({panel:panelOf(req), workspaceId:url.searchParams.get('workspace')});
 
-/** @import {createSessionService} from './session-service.mjs' */
-/**
- * @param {object} ports
- * @param {ReturnType<typeof createSessionService>} ports.service
- * @param {typeof import('../../core/request-json.mjs').readJson} ports.readJson
- * @param {typeof import('../../core/http-response.mjs').sendJson} ports.json
- */
 export function createSessionApi({service, readJson, json}) {
   async function dirs(req, res, url) {
     const {searchParams} = url;

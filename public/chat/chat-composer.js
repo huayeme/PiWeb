@@ -140,8 +140,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   let preparingSend = false;
   const queueDisplay = $("#queueDisplay");
   const queueStatus = $("#queueStatus");
-  const resumeQueueBtn = /** @type {HTMLButtonElement} */ ($("#resumeQueue"));
-  const discardBlockedQueueBtn = /** @type {HTMLButtonElement} */ ($("#discardBlockedQueueItem"));
+  const resumeQueueBtn = $("#resumeQueue");
+  const discardBlockedQueueBtn = $("#discardBlockedQueueItem");
   let runningSendMode = 'queue', queueState, resumingQueue = false;
   const steerRecovery = $("#steerRecovery");
   const commands = createComposerCommands({

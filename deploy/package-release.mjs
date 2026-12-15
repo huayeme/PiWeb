@@ -139,17 +139,12 @@ export function buildWindowsCmdInvocation(command, args = []) {
   return ['/d', '/s', '/c', `"${inner}"`];
 }
 
-/**
- * @param {string} command
- * @param {string[]} args
- * @param {{ capture?: boolean, cwd?: string, env?: NodeJS.ProcessEnv, windowsVerbatimArguments?: boolean }} [options]
- */
-function runCommand(command, args, { capture = false, ...options } = {}) {
+function runCommand(command, args, {capture = false, cwd = undefined, env = undefined, windowsVerbatimArguments = undefined} = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       stdio: ['ignore', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
       windowsHide: true,
-      ...options,
+      cwd, env, windowsVerbatimArguments,
     });
     let stdout = '';
     let stderr = '';

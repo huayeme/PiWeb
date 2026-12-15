@@ -172,8 +172,7 @@ export function createComposerAttachments({
     }
   }
 
-  /** @param {HTMLButtonElement} button @param {HTMLInputElement} picker @param {(file: File) => boolean} [filter] */
-  function bindPicker(button, picker, filter = () => true) {
+  function bindPicker(button, picker, filter = _file => true) {
     let target;
     button.onclick = () => {
       target = activeTarget();
@@ -198,8 +197,9 @@ export function createComposerAttachments({
     }
     addFiles(files);
   });
-  for (const type of /** @type {const} */ (['dragenter', 'dragover'])) {
+  for (const type of ['dragenter', 'dragover']) {
     document.addEventListener(type, event => {
+      if (!(event instanceof DragEvent)) return;
       if (![...(event.dataTransfer?.types || [])].includes('Files')) return;
       event.preventDefault();
       composer.classList.add('drop');
