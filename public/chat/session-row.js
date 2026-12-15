@@ -1,65 +1,38 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
-import { placeAnchoredPanel } from '../core/viewport-layout.js';
-import { restoreFocus } from '../core/overlay.js';
-import { listRow } from '../core/list-row.js';
 
-const anchors = new WeakMap();
-let listening = false;
-let repositionFrame = 0;
-let menuNumber = 0;
-
-function anchorVisible(trigger) {
-  if (!trigger || trigger.closest('[inert]')) return false;
-  const scroll = trigger.closest('#sessions,.sheet-body');
-  if (!scroll) return true;
-  const rect = trigger.getBoundingClientRect();
-  const bounds = scroll.getBoundingClientRect();
-  return rect.bottom > bounds.top && rect.top < bounds.bottom;
-}
-
-function positionActionMenu(trigger, menu) {
-  if (anchorVisible(trigger) && placeAnchoredPanel(menu, trigger, {maxHeight:'100dvh'})) {
-    menu.removeAttribute('data-positioning');
-    return true;
+export function positionActionMenu(trigger, menu) {
+  const anchor = trigger.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const left = viewport?.offsetLeft ?? 0;
+  const top = viewport?.offsetTop ?? 0;
+  const width = viewport?.width ?? innerWidth;
+  const height = viewport?.height ?? innerHeight;
+  const gap = 6;
+  const margin = 8;
+  const below = top + height - anchor.bottom - gap - margin;
+  const above = anchor.top - top - gap - margin;
+  const openBelow = below >= 280 || below >= above;
+  const coords = {
+    left: anchor.left,
+    'view-left': left + margin,
+    'view-right': left + width - margin,
+    'view-width': Math.max(0, width - margin * 2),
+    top: openBelow ? anchor.bottom + gap : null,
+    bottom: openBelow ? null : innerHeight - anchor.top + gap,
+    space: Math.max(0, openBelow ? below : above),
+  };
+  for (const [name, value] of Object.entries(coords)) {
+    menu.style.setProperty(`--action-menu-${name}`, value === null ? 'auto' : `${value}px`);
   }
-  menu.hidePopover();
-  restoreFocus(trigger);
-  return false;
-}
-
-function scheduleMenus(event) {
-  const open = [...document.querySelectorAll('.session-menu:popover-open')];
-  if (!open.length || repositionFrame || (event.type === 'scroll' && open.includes(event.target))) return;
-  repositionFrame = requestAnimationFrame(() => {
-    repositionFrame = 0;
-    for (const menu of open) {
-      if (menu.matches(':popover-open')) positionActionMenu(anchors.get(menu), menu);
-    }
-  });
 }
 
 export function anchorMenu(trigger, menu) {
-  anchors.set(menu, trigger);
   trigger.popoverTargetElement = menu;
-  trigger.setAttribute('aria-controls', menu.id ||= `sessionActionMenu${++menuNumber}`);
   menu.addEventListener('beforetoggle', event => {
-    if (event.newState === 'open') menu.setAttribute('data-positioning', '');
+    if (event.newState === 'open') positionActionMenu(trigger, menu);
   });
-  menu.addEventListener('toggle', () => {
-    if (!menu.matches(':popover-open') || !positionActionMenu(trigger, menu)) return;
-    if (document.activeElement === trigger || document.activeElement === document.body) {
-      restoreFocus(menu.querySelector('button:not(:disabled)'));
-    }
-  });
-  if (listening) return;
-  listening = true;
-  addEventListener('resize', scheduleMenus);
-  addEventListener('workbenchresize', scheduleMenus);
-  document.addEventListener('scroll', scheduleMenus, true);
-  window.visualViewport?.addEventListener('resize', scheduleMenus);
-  window.visualViewport?.addEventListener('scroll', scheduleMenus);
 }
 
 function relativeTime(stamp) {
@@ -80,37 +53,36 @@ export function createSessionRowBuilder({
   refreshAll,
   setStatus,
 }) {
+  const { escape: esc } = ui;
+
   return function buildSessionRow(session) {
-    const title = session.title || t('session.untitled');
-    const detail = ui.element('span', 'session-meta');
-    const dot = ui.element('span', 'session-meta-dot', '·');
-    dot.setAttribute('aria-hidden', 'true');
-    detail.append(ui.element('span', '', relativeTime(session.modified)), dot,
-      ui.element('span', '', t('session.messageCount', { n: session.messageCount })));
-    const {button, heading, label} = listRow({title:session.draft || session.hasDraft ? t('draft.label') + ' · ' + title : title,
-      detail, className:'sess'});
-    label.classList.add('session-title');
+    const button = document.createElement('button');
+    button.className = 'sess ui-nav-row';
     button.dataset.sessionId = session.id;
-    button.title = title;
+    button.title = session.title || t('session.untitled');
     if (session.current) button.setAttribute('aria-current', 'true');
+    button.innerHTML = `<div class="t"><span class="session-title">${esc(session.title || t('session.untitled'))}</span></div>
+        <div class="s"><span>${esc(relativeTime(session.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: session.messageCount }))}</span></div>`;
+    if (session.draft || session.hasDraft) {
+      button.querySelector('.session-title').textContent = t('draft.label') + ' · ' + button.title;
+    }
     if (session.unread) {
       const indicator = ui.element('span', 'session-unread');
       indicator.setAttribute('role', 'img');
       indicator.ariaLabel = t('session.unread');
-      heading.prepend(indicator);
+      button.querySelector('.t').prepend(indicator);
     }
     button.onclick = () => openSession(session);
 
     const row = document.createElement('div');
-    row.className = 'session-row ui-list-entry';
-    const tail = ui.element('div', 'ui-list-tail');
-    row.append(button, tail);
+    row.className = 'session-row';
+    row.append(button);
 
     if (session.running) {
       const indicator = ui.element('span', 'session-busy');
       indicator.setAttribute('role', 'img');
       indicator.ariaLabel = t('session.running');
-      tail.append(indicator);
+      row.append(indicator);
       return row;
     }
 
@@ -140,12 +112,10 @@ export function createSessionRowBuilder({
     starBtn.type = 'button';
     starBtn.className = 'session-star-action ui-icon';
     const paintStar = () => {
-      const label = t(session.starred ? 'session.unstar' : 'session.star');
-      starBtn.title = starBtn.ariaLabel = label;
-      const caption = starBtn.querySelector('.session-menu-label');
-      if (caption) caption.textContent = label;
-      ui.components.paintStar(starBtn, session.starred);
+      starBtn.title = starBtn.ariaLabel = session.starred ? t('session.unstar') : t('session.star');
+      starBtn.setAttribute('aria-pressed', String(!!session.starred));
     };
+    starBtn.innerHTML = ui.icons.star;
     paintStar();
     starBtn.onclick = async () => {
       starBtn.disabled = true;
@@ -221,7 +191,7 @@ export function createSessionRowBuilder({
     const copySettings = buttonFor('copy-settings', 'session.copySettings', ui.icons.plus);
     const items = session.draft ? [settings] : session.archived ? exports : [settings, copySettings, renameBtn, starBtn, null,
       buttonFor('compact', 'session.compact', ui.icons.compact), ...exports, null, archiveBtn];
-    if (session.archived) tail.append(archiveBtn);
+    if (session.archived) row.append(archiveBtn);
     for (const item of items) {
       if (!item) {
         const separator = ui.element('div', 'session-menu-sep');
@@ -229,17 +199,14 @@ export function createSessionRowBuilder({
         menu.append(separator);
         continue;
       }
-      const label = ui.element('span', 'session-menu-label', item.title);
+      const label = ui.element('span', '', item.title);
       item.classList.remove('ui-icon');
       item.append(label);
-      item.addEventListener('click', () => {
-        menu.hidePopover();
-        restoreFocus(trigger);
-      }, { capture: true });
+      item.addEventListener('click', () => menu.hidePopover(), { capture: true });
       menu.append(item);
     }
     anchorMenu(trigger, menu);
-    tail.append(trigger, menu);
+    row.append(trigger, menu);
     return row;
   };
 }

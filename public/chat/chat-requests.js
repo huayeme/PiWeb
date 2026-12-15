@@ -17,7 +17,7 @@ const invalidations = new Map([
 const validDraft = draft => typeof draft?.text === 'string' && Array.isArray(draft.images) &&
   draft.images.every(image => typeof image?.data === 'string' && typeof image.mimeType === 'string');
 
-export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed, onSwitchingChange}) {
+export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed}) {
   let switching = false;
   let switchQueue = Promise.resolve();
   let recovery = null;
@@ -75,7 +75,6 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
       const operation = switchQueue.then(async () => {
         if (scope !== view.scope || view.pending) throw new DOMException(t('chat.sessionChanged'), 'AbortError');
         switching = true;
-        onSwitchingChange?.();
         let clearPreview = true;
         try {
           const response = await request(url, {...options, signal:options.signal ?? AbortSignal.timeout(30000)});
@@ -86,7 +85,7 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
             getData().invalidate(['state']);
             await loadState({reason:'tree-navigation', clearPreview});
           } catch (error) { stateLoadFailed(error); }
-          finally { switching = false; onSwitchingChange?.(); }
+          finally { switching = false; }
         }
       });
       switchQueue = operation.catch(() => {});
@@ -94,6 +93,7 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
     }
     if (!viewMutations.has(route)) {
       if ((switching || view.pending) && chatMutations.has(route)) {
+        // Outbox retries can keep the message as a confirmed unsent item.
         return Promise.reject(Object.assign(new Error(t('chat.sessionChanged')), {rejected:true}));
       }
       return request(url, options);
@@ -102,7 +102,6 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
     const operation = switchQueue.then(async () => {
       if (scope !== view.scope || view.pending) throw new DOMException(t('chat.sessionChanged'), 'AbortError');
       switching = true;
-      onSwitchingChange?.();
       try {
         const response = await request(url, {...options, signal:options.signal ?? AbortSignal.timeout(30000)});
         if (response.ok) {
@@ -121,9 +120,11 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
         }
         return response;
       } catch (error) {
+        // The mutation may have committed even though its response is unavailable.
+        // Recover with reads only, including when the response body was truncated.
         await recoverSelection();
         throw error;
-      } finally { switching = false; onSwitchingChange?.(); }
+      } finally { switching = false; }
     });
     switchQueue = operation.catch(() => {});
     return operation;

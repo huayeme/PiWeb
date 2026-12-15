@@ -1,6 +1,5 @@
 import { t } from '../../shared/i18n.js';
 import { readApiJson } from '../core/api-json.js';
-import { restoreFocus } from '../core/overlay.js';
 
 const progress = {
   waiting:['update.waiting', 'history'],
@@ -10,7 +9,7 @@ const progress = {
   restarting:['update.restarting', 'retry'],
 };
 
-const failureMessages = new Set(['update.failed', 'update.error', 'update.checkFailed', 'update.statusUnknown', 'update.checkAgain']);
+const failureMessages = new Set(['update.failed', 'update.error', 'update.checkFailed', 'update.statusUnknown']);
 
 const updateErrors = new Map([
   ['updateMissingGh', 'update.missingGh'],
@@ -23,14 +22,12 @@ export function createUpdateSettings({ui, request}) {
   const install = button(t('update.install'), {kind:'primary'});
   const refresh = button(t('update.refresh'), {onClick:() => location.reload()});
   install.hidden = refresh.hidden = true;
-  const {item, label} = field(t('update.version'), {inline:true, kind:'operation', control:toolbar(check, install, refresh)});
-  item.dataset.settingAliases = t('update.title');
+  const {item, label} = field(t('update.version'), {inline:true, control:toolbar(check, install, refresh)});
   const notice = ui.element('div', 'update-status');
   const icon = ui.element('span', 'update-status-icon');
   const message = ui.element('span', 'update-status-text');
   const versionBadge = ui.element('span', 'update-status-target');
   notice.setAttribute('role', 'status');
-  notice.tabIndex = -1;
   icon.setAttribute('aria-hidden', 'true');
   notice.append(icon, message, versionBadge);
   item.append(notice);
@@ -39,7 +36,7 @@ export function createUpdateSettings({ui, request}) {
   const say = (key, params = undefined, {symbol = '', version = ''} = {}) => {
     const failed = failureMessages.has(key);
     const success = key === 'update.upToDate' || key === 'update.success';
-    const active = !!symbol || ['common.loading', 'update.checking', 'update.reconnecting', 'update.submitting'].includes(key);
+    const active = !!symbol || key === 'common.loading' || key === 'update.checking';
     symbol ||= failed ? 'alert' : success ? 'check' : key === 'update.checking' ? 'search' : 'info';
     notice.dataset.tone = failed ? 'error' : success ? 'success' : active ? 'active' : 'neutral';
     if (icon.dataset.symbol !== symbol) {
@@ -83,12 +80,9 @@ export function createUpdateSettings({ui, request}) {
     const available = state.newer && state.latest;
     install.hidden = !(available && state.canUpdate && state.canInstall);
     target = install.hidden ? null : state.latest;
-    if (state.job?.phase === 'failed') say('update.failed', undefined, {version:state.job.version});
-    else if (state.job?.phase === 'succeeded' && state.version === state.job.version) {
-      say('update.success', undefined, {version:state.version});
-      refresh.hidden = false;
-    }
-    else if (available) say(!state.canUpdate ? 'update.noSignedPackage' : state.canInstall ? 'update.available' :
+    if (state.job?.phase === 'failed') say('update.failed');
+    else if (state.job?.phase === 'succeeded' && state.version === state.job.version) say('update.success');
+    else if (available) say(state.canInstall ? 'update.available' :
       state.unavailableReason === 'missingGh' ? 'update.missingGhAvailable' : 'update.manualAvailable', {version:state.latest});
     else if (!state.canInstall) say(unavailable(state));
     else notice.hidden = true;
@@ -101,7 +95,7 @@ export function createUpdateSettings({ui, request}) {
     let deadline = Date.now() + 36 * 60_000;
     watching = true;
     check.disabled = true;
-    install.hidden = refresh.hidden = true;
+    install.hidden = true;
     showProgress(job);
     try {
       while (item.isConnected && (job.step === 'waiting' || Date.now() < deadline)) {
@@ -113,12 +107,12 @@ export function createUpdateSettings({ui, request}) {
           if (state.job?.version !== version) continue;
           if (state.job.phase === 'failed') {
             showVersion(state);
-            say('update.failed', undefined, {version});
+            say('update.failed');
             return;
           }
           if (state.job.phase === 'succeeded' && state.version === version) {
             showVersion(state);
-            say('update.success', undefined, {version});
+            say('update.success');
             refresh.hidden = false;
             return;
           }
@@ -126,10 +120,10 @@ export function createUpdateSettings({ui, request}) {
           job = state.job;
           showProgress(job);
         } catch {
-          if (job.step !== 'restarting') say('update.reconnecting', undefined, {version});
+          if (job.step !== 'restarting') say('update.reconnecting');
         }
       }
-      if (item.isConnected) say('update.statusUnknown', undefined, {version});
+      if (item.isConnected) say('update.statusUnknown');
     } finally {
       watching = false;
       check.disabled = false;
@@ -146,7 +140,6 @@ export function createUpdateSettings({ui, request}) {
   }
 
   check.onclick = async () => {
-    const hadFocus = document.activeElement === check;
     check.disabled = true;
     install.hidden = true;
     target = null;
@@ -169,25 +162,18 @@ export function createUpdateSettings({ui, request}) {
         say('update.available', {version:target});
       }
     } catch { if (item.isConnected) say('update.checkFailed'); }
-    finally {
-      if (!watching) check.disabled = false;
-      if (hadFocus && document.activeElement === document.body) restoreFocus(watching ? notice : check);
-    }
+    finally { if (!watching) check.disabled = false; }
   };
 
   install.onclick = async () => {
     const version = target;
-    if (!version || install.getAttribute('aria-busy') === 'true') return;
-    const hadFocus = document.activeElement === install;
-    install.setAttribute('aria-busy', 'true');
+    if (!version) return;
+    check.disabled = install.disabled = true;
     try {
       const accepted = await ui.confirmText(t('update.confirm', {version}), {
-        title:t('update.title'), okText:t('update.install'), danger:true,
+        title:t('update.title'), okText:t('update.install'),
       });
       if (!accepted || !item.isConnected) return;
-      check.disabled = install.disabled = true;
-      say('update.submitting', undefined, {version});
-      if (hadFocus && [install, document.body].includes(document.activeElement)) restoreFocus(notice);
       const job = await read('/api/updates', {
         method:'POST',
         headers:{'content-type':'application/json'},
@@ -204,10 +190,8 @@ export function createUpdateSettings({ui, request}) {
         refresh.hidden = false;
       } else say(updateErrors.get(error.message) || 'update.error');
     } finally {
-      install.removeAttribute('aria-busy');
       install.disabled = false;
       if (!watching) check.disabled = false;
-      if (hadFocus && document.activeElement === document.body) restoreFocus(install.hidden ? notice : install);
     }
   };
 

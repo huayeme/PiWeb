@@ -144,6 +144,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       const failure = await execute();
       const status = receipts.find(record, requestId)?.status;
       const leafId = manager.getLeafId();
+      // Branch selection itself can append a position entry before a rejected send.
       const confirmed = failure || status === 'accepted' || status === 'handled';
       const nextLeafId = confirmed && leafId && fromLeafId && leafId !== fromLeafId &&
         manager.getBranch(leafId).some(entry => entry.id === fromLeafId) ? leafId : null;
@@ -247,6 +248,7 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
       let run;
       try { run = prepareExecution(record, prompt, requestId, restoreUnsentEdit); }
       catch (error) { restoreUnsentEdit?.(); throw error; }
+      // A lost HTTP acknowledgement leaves the same operation running and discoverable.
       queueMicrotask(() => { void run().catch(onError); });
       admission?.resolve(undefined);
       ack({ok:true, requestId, status:'received'});

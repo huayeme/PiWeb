@@ -2,7 +2,6 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { t } from '../../core/i18n.mjs';
-import { branchTitlePatterns } from '../../shared/i18n.js';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
 import { createSlashCommandRunner } from './slash-commands.mjs';
@@ -13,13 +12,34 @@ const wrongWorkspace = () => failure('workspace.wrongTab', 409);
 const missingSession = () => failure('error.sessionMissing', 404);
 function sessionTitle(row) {
   const title = (row.name || row.firstMessage || '').replace(/\s+/g, ' ').trim();
-  const suffix = row.name && branchTitlePatterns.suffix.exec(title)?.[0] || '';
+  const suffix = row.name && /（分支(?: \d+)?）$/.exec(title)?.[0] || '';
   const limit = chatRules.sessionTitleLength;
   if (title.length <= limit) return title || t('session.untitled');
   return title.slice(0, limit - suffix.length).trimEnd().toWellFormed() + suffix;
 }
 const searchLimit = 6;
 
+/** @import {createSessionRegistry} from './session-registry.mjs' */
+/** @import {createSessionIndex} from './session-index.mjs' */
+/** @import {createSessionArchive} from './session-archive.mjs' */
+/** @import {createWorkspaceService} from '../workspace/workspace-service.mjs' */
+/**
+ * @param {object} ports
+ * @param {ReturnType<typeof createSessionRegistry>['application']} ports.runtime
+ * @param {Pick<ReturnType<typeof createSessionIndex>, 'list'|'find'>} ports.sessionIndex
+ * @param {ReturnType<typeof createSessionArchive>} ports.sessionArchive
+ * @param {ReturnType<typeof createSessionArchive>} ports.sessionStars
+ * @param {(row: {id:string, cwd:string, path?:string}, query:string, signal?:AbortSignal) => Promise<{name?:string, firstText:string, match:{snippet:string,entryId:string|null}|null}|null>} ports.searchSession
+ * @param {(text:string) => string} ports.searchText
+ * @param {Pick<ReturnType<typeof createWorkspaceService>, 'workspaceFor'|'workspaceIdFor'|'directoryForId'|'dirs'|'suggest'|'labels'|'allows'|'unavailableWorkspace'> & Partial<Pick<ReturnType<typeof createWorkspaceService>, 'defaultCwd'|'details'>>} ports.workspaces
+ * @param {() => Promise<void>} ports.syncModels
+ * @param {() => object[]} [ports.moduleStatus]
+ * @param {string} [ports.serverEpoch]
+ * @param {ReadonlyArray<unknown>} [ports.log]
+ * @param {ReturnType<typeof import('./session-unread.mjs').createSessionUnread>} [ports.unread]
+ * @param {() => {policy:string, days:number, protectStarred:boolean, archivedOnly:boolean}} [ports.historyPolicy]
+ * @param {(file:string) => void} [ports.markSessionFile]
+ */
 export function createSessionService({runtime, sessionIndex, sessionArchive, sessionStars, searchSession, searchText, workspaces, syncModels,
   moduleStatus = () => [], serverEpoch = null, log = [], unread, historyPolicy, markSessionFile = _file => {}}) {
   const {allows, workspaceFor, workspaceIdFor, directoryForId, unavailableWorkspace} = workspaces;

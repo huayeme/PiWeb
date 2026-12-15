@@ -38,6 +38,7 @@ function* conversation(manager) {
 
 async function writePdf(manager, name, target) {
   const PDFDocument = loadPdfDependency('pdfkit');
+  // PDFKit can embed a TrueType subset of this WOFF2 font after its glyph tables are decoded.
   pdfFontBuffer ??= readFile(pdfFont).then(loadPdfDependency('wawoff2').decompress).then(bytes => Buffer.from(bytes))
     .catch(error => { pdfFontBuffer = undefined; throw error; });
   const title = name.slice(0, -4);

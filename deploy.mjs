@@ -99,6 +99,7 @@ function createBackend(mode, { systemctlRunner = runSystemctl, autostartApi = nu
 }
 
 export function createRollbackStack() {
+  /** @type {Array<() => void | Promise<void>>} */
   const actions = [];
   return {
     push(fn) { actions.push(fn); },

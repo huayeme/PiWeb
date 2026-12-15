@@ -9,14 +9,10 @@ export function isChatHidden(chat) {
   return document.hidden || !!chat.closest('[hidden]') || !!window.frameElement?.closest('[hidden]');
 }
 
-export function createChatHistory({chat, stream, session, appData, chatPanelId, messages, viewActions}) {
+export function createChatHistory({chat, stream, sendBtn, session, appData, chatPanelId, messages, viewActions}) {
   const chatPaintHidden = () => isChatHidden(chat);
   const historySync = PiChatHistorySync.create();
   let loadingState = true, initialSnapshotStarted = false, preview = null;
-  function setLoading(value) {
-    loadingState = value;
-    viewActions.onLoadingChange?.();
-  }
 
   const atBottom = () => !historyPaging?.after && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
   let stick = true, raf = null;
@@ -48,7 +44,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
         version:2, top:chat.scrollTop, bottom:stick && !historyPaging?.after, index, entryId:anchor?.dataset.entryId,
         offset:anchor ? chat.scrollTop-anchor.offsetTop : 0,
       }));
-    } catch {  }
+    } catch { /* Scroll restoration must never block switching conversations. */ }
   }
   chat.addEventListener("scroll", () => {
     if (restoringScroll || !chat.clientHeight || chatPaintHidden()) return;
@@ -66,6 +62,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
     const selection = viewActions.pendingSelection();
     if (selection) {
       reason = 'view-mutation';
+      sendBtn.disabled = true;
       document.body.classList.add('chat-loading');
     }
     const version = historySync.begin();
@@ -75,7 +72,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
     updateHistoryMore();
     pendingPositionRestore = null;
     restoringScroll = false;
-    setLoading(true);
+    loadingState = true;
     let s, savedPosition, expected;
     try {
       expected = selection?.sessionId === null ? await viewActions.readPanelSelection() : selection ?? requestedPreview;
@@ -106,7 +103,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
     }
     catch (e) {
       if (!historySync.current(version)) return;
-      setLoading(false);
+      loadingState = false;
 
       if (session.id()) {
         const events = historySync.drain(version);
@@ -130,12 +127,12 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
       reason, fingerprint, streaming:session.streaming(), currentSessionId:session.id(),
     });
     if (reconciliation.retry) {
-      setLoading(false);
+      loadingState = false;
       retryStateSoon();
       return;
     }
     if (reconciliation.unchanged || reconciliation.stale) {
-      setLoading(false);
+      loadingState = false;
       const events = historySync.drain(version);
       for (const event of events) viewActions.receiveEvent(event);
       if (selection) retryStateSoon();
@@ -143,7 +140,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
     }
     preview = s.preview && requestedPreview ? {...requestedPreview, entryId:s.previewEntryId || requestedPreview.entryId,
       leafId:s.viewLeafId, serverEpoch:s.serverEpoch} : null;
-    previewBanner.hidden = !preview;
+    returnButton.hidden = !preview;
     document.body.classList.toggle('tree-browsing', !!preview);
     viewActions.observeSnapshot(s);
     historyPaging = s.history || null;
@@ -159,11 +156,12 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
     viewActions.afterMessages(s);
     if (!s.messages.length) messages.showEmpty();
 
-    setLoading(false);
+    loadingState = false;
     clearTimeout(stateRetryTimer);
     stateRetryTimer = null;
     stateRetryDelay = 1500;
     document.body.classList.remove('chat-loading');
+    sendBtn.disabled = false;
     const events = historySync.drain(version);
     for (const event of events) viewActions.receiveEvent(event);
     const revealed = preview && (findEntry(preview.entryId) || (s.previewAnchorId && findEntry(s.previewAnchorId)));
@@ -184,6 +182,7 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
           if (target) target.scrollIntoView({block:'start'});
           else chat.scrollTop = 0;
         }
+        // A reconnect can start before the scroll event or the next frame.
         savePosition({restored:true});
       } else if (revealed?.isConnected) {
         stick = false;
@@ -221,10 +220,11 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
   let reading = null;
   const navigator = PiUI.element('div', 'history-navigator');
   navigator.hidden = true;
-  const start = PiUI.components.iconButton(t('history.first'), {icon:PiUI.icons.chevronDown, touch:true, onClick:() => jump(reading?.first)});
-  start.classList.add('history-first');
-  const end = PiUI.components.iconButton(t('history.latest'), {icon:PiUI.icons.chevronDown, touch:true, onClick:() => jump('latest')});
-  const index = PiUI.components.button('', {kind:'quiet', touch:true, onClick:() => void openIndex()});
+  const start = PiUI.components.button('↑', {onClick:() => jump(reading?.first)});
+  start.title = start.ariaLabel = t('history.first');
+  const end = PiUI.components.button('↓', {onClick:() => jump('latest')});
+  end.title = end.ariaLabel = t('history.latest');
+  const index = PiUI.components.button('', {onClick:() => void openIndex()});
   index.setAttribute('aria-haspopup', 'dialog');
   navigator.append(start, index, end);
   chat.after(navigator);
@@ -252,41 +252,25 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
       if (!panel.dialog.open) return;
       if (result.sessionId !== session.id() || leafId !== preview?.leafId) return panel.dialog.close();
       const list = PiUI.element('ol', 'reading-index-list');
-      list.setAttribute('role', 'list');
-      for (const [index, entry] of result.reading.entries.entries()) {
+      for (const entry of result.reading.entries) {
         const item = PiUI.element('li');
-        const row = PiUI.element('button', 'ui-nav-row reading-index-row');
-        row.type = 'button';
-        const number = PiUI.element('span', 'reading-index-number', String(index + 1));
-        number.setAttribute('aria-hidden', 'true');
-        row.append(number, PiUI.element('span', '', entry.text || t('history.imageQuestion')));
-        row.onclick = () => { panel.dialog.close(); jump(entry.id); };
-        item.append(row);
+        item.append(PiUI.components.button(entry.text || t('history.imageQuestion'), {onClick:() => {
+          panel.dialog.close();
+          jump(entry.id);
+        }}));
         list.append(item);
       }
-      panel.body.replaceChildren(list.children.length ? list : PiUI.components.notice(t('history.noQuestions')));
+      panel.body.replaceChildren(list);
     } catch (error) {
-      if (panel.dialog.open) panel.body.replaceChildren(PiUI.components.notice(error.message, {tone:'error'}),
-        PiUI.components.button(t('common.retry'), {onClick:() => { panel.dialog.close(); void openIndex(); }}));
+      if (panel.dialog.open) panel.body.textContent = error.message;
     }
   }
   const historyMore = PiUI.components.button(t('history.loadOlder'), {onClick:() => loadOlderHistory()});
   const historyNewer = PiUI.components.button(t('history.loadNewer'), {onClick:() => loadOlderHistory(undefined, true)});
   const returnCurrent = () => loadState({reason:'tree-return', clearPreview:true});
-  const previewBanner = PiUI.element('div', 'tree-preview-return');
-  previewBanner.setAttribute('role', 'group');
-  previewBanner.setAttribute('aria-label', t('tree.previewTitle'));
-  previewBanner.hidden = true;
-  const returnButton = PiUI.components.button(t('tree.returnCurrent'), {touch:true, onClick:async () => {
-    try {
-      await returnCurrent();
-      if (!preview && (document.activeElement === document.body || previewBanner.contains(document.activeElement))) {
-        restoreFocus(document.getElementById('treePreviewToggle'));
-      }
-    } catch (error) { stateLoadFailed(error); }
-  }});
-  previewBanner.append(PiUI.element('span', '', t('tree.previewTitle')), returnButton);
-  chat.before(previewBanner);
+  const returnButton = PiUI.components.button(t('tree.returnCurrent'), {onClick:() => returnCurrent().catch(stateLoadFailed)});
+  returnButton.classList.add('tree-preview-return'); returnButton.hidden = true;
+  chat.before(returnButton);
   historyMore.classList.add('history-more'); historyMore.hidden = true;
   historyNewer.classList.add('history-more'); historyNewer.hidden = true;
   stream.before(historyMore);
@@ -318,7 +302,8 @@ export function createChatHistory({chat, stream, session, appData, chatPanelId, 
   new ResizeObserver(scheduleHistoryFill).observe(chat);
   new ResizeObserver(updateHistoryMore).observe(stream);
   window.addEventListener('workbenchresize', scheduleHistoryFill);
-  async function loadOlderHistory(rounds = Number(PiChatRules.history.rounds), newer = false) {
+  /** @param {number} [rounds] */
+  async function loadOlderHistory(rounds = PiChatRules.history.rounds, newer = false) {
     const cursor = newer ? historyPaging?.after : historyPaging?.hasMore && historyPaging.before;
     if (olderLoading || loadingState || viewActions.pendingSelection() || !cursor) return;
     olderLoading = true; updateHistoryMore();

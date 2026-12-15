@@ -4,6 +4,7 @@ import { moduleFailure } from '../core/module-health.mjs';
 import { t } from '../core/i18n.mjs';
 
 
+/** @param {{configDirectory: string, voiceCacheDir: string, voiceSettings?: ReturnType<typeof import('../features/voice/voice-settings.mjs').createVoiceSettings>, memoryLimit?: ReturnType<typeof import('../features/settings/memory-limit.mjs').createMemoryLimit>, onAppearanceChanged?: () => void, json: Function, readJson: Function, health: any}} options */
 export async function createIndependentRequestHandler({ configDirectory, voiceCacheDir, voiceSettings, memoryLimit, onAppearanceChanged = () => {}, json, readJson, health }) {
   const here = specifier => new URL(specifier, import.meta.url).href;
   const build = async (module, specifier, factory) => {

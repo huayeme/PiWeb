@@ -59,6 +59,7 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
               queue.running = false;
               const {failure, fromLeafId, nextLeafId} = result ?? {};
               if (fromLeafId && nextLeafId && nextLeafId !== fromLeafId) {
+                // Advance only the waiting messages that targeted this exact path.
                 for (const pending of queue.items) {
                   if (pending.prompt.branchLeafId === fromLeafId) pending.prompt.branchLeafId = nextLeafId;
                 }

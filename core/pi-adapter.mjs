@@ -54,6 +54,7 @@ function forkModel(manager, branch = manager.getBranch()) {
 function trackNativeSession(instance) {
   const state = {acceptsSteering:false, settingThinking:false};
   nativeSessionState.set(instance, state);
+  // Extensions can change settings or start a run during session_start.
   instance.subscribe(event => {
     if (event.type === 'agent_start') state.acceptsSteering = true;
     else if (event.type === 'agent_end' || event.type === 'agent_settled') state.acceptsSteering = false;
@@ -70,6 +71,7 @@ function selectedModel(manager) {
   const index = branch.findLastIndex(entry => entry.type === 'custom' && [explicitModelEntry, treePositionEntry].includes(entry.customType));
   const pin = branch[index];
   let selection = (pin?.customType === treePositionEntry ? pin.data?.selection : pin?.data) ?? null;
+  // A later native change (for example, from an extension) supersedes a Web pin.
   if (selection && branch.slice(index + 1).some(entry => entry.type === 'model_change' &&
       (entry.provider !== selection.provider || entry.modelId !== selection.id))) selection = null;
   selectedModels.set(manager, {count, leaf, selection});
@@ -175,6 +177,7 @@ const sessions = createPort(instance => ({
         listener(event);
         return;
       }
+      // Pi emits message_end immediately before writing the same object.
       queueMicrotask(() => {
         const manager = instance.sessionManager;
         const leaf = manager.getLeafEntry();
@@ -238,6 +241,7 @@ const sessions = createPort(instance => ({
     if (destination !== expected || !instance.isIdle) return {...result, interrupted:true};
     if (previous !== leafId) {
       instance.setActiveToolsByName(tools);
+      // Branching alone only changes Pi's in-memory pointer. A context-free entry persists the selection.
       manager.appendCustomEntry(treePositionEntry, saved);
     }
     return result;
@@ -324,6 +328,7 @@ export function createPiAdapter(health = createModuleHealth()) {
     if (!configured.length) return [];
     const marked = new Set(configured.map(entry => entry.slice(1)));
     const selected = new Set(settings.getDefaultTools() ?? DEFAULT_TOOL_NAMES);
+    // SDK modifiers also apply to tools restored from the transcript, unlike defaultTools alone.
     return [...toolNames()].filter(name => marked.has(name))
       .map(name => (selected.has(name) ? '+' : '-') + name);
   }
@@ -357,6 +362,7 @@ export function createPiAdapter(health = createModuleHealth()) {
         if (inherited && runtime.hasConfiguredAuth(inherited.provider)) options.model = runtime.getModel(inherited.provider, inherited.id);
       }
       if (options.thinkingLevel === undefined && draft) {
+        // Pi only resumes thinking from the transcript after a message. Keep the level an open draft already received.
         options.thinkingLevel = draftThinking.get(manager)
           ?? branch.findLast(entry => entry.type === 'thinking_level_change')?.thinkingLevel;
       }
@@ -368,9 +374,11 @@ export function createPiAdapter(health = createModuleHealth()) {
           allows(name) && (toolMode !== 'readonly' || readOnlyTools.has(name)));
         options.tools = allowed;
         options.noTools = 'all';
+        // Native allowlists filter MCP tools when they contain an MCP name. Otherwise keep the same exact scope.
         const excludeMcp = allowed.some(name => name.startsWith('mcp__')) ? [] : mcpTools.filter(name => !allowed.includes(name));
         options.excludeTools = [...(options.excludeTools ?? []), ...excludeMcp];
         if (toolMode === 'readonly') {
+          // A trusted extension may register its own implementation under a built-in name.
           const native = nativeTools().createAllToolDefinitions(options.cwd ?? process.cwd(), {
             read:{autoResizeImages:settingsManager?.getImageAutoResize()},
           });
@@ -390,6 +398,7 @@ export function createPiAdapter(health = createModuleHealth()) {
       try {
         trackNativeSession(session);
         if (toolMode === 'inherit' && hasRestrictedSessionTools(manager)) {
+          // A restricted run can record tool removals. Switching back restores enabled defaults.
           const defaults = settingsManager?.getDefaultTools() ?? toolSettings().DEFAULT_TOOL_NAMES;
           const allowed = new Set(defaults);
           const builtins = new Set(toolNames());

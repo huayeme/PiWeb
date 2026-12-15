@@ -13,8 +13,11 @@ import { createMessageSteps } from './message-steps.js';
 import { attachmentStrip } from './message-attachments.js';
 
 export function addQuoteButton(el, meta, { session, activeReply, status, quote }) {
-  const button = PiUI.components.iconButton(t('chat.quoteMessage'), {icon:PiUI.icons.quote, touch:true});
-  button.classList.add('copy', 'quote-message');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'copy quote-message';
+  button.innerHTML = PiUI.icons.quote;
+  button.title = button.ariaLabel = t('chat.quoteMessage');
   button.onclick = () => {
     if (session.archived()) return;
     if (session.streaming() && activeReply() === el) { status('notice', t('chat.replyNotFinished')); return; }
@@ -79,9 +82,11 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   function addForkButton(el, meta, stats, entryId = null) {
     addQuoteButton(el, meta, {session, activeReply:() => turn?.el, status:actions.status, quote:actions.quote});
     el.dataset.entryId = entryId || '';
-    const label = t(el.classList.contains('user') ? 'chat.forkFromUser' : 'chat.forkFromAssistant');
-    const button = PiUI.components.iconButton(label, {icon:ICON.fork, touch:true});
-    button.classList.add('copy', 'fork');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy fork';
+    button.title = button.ariaLabel = t(el.classList.contains('user') ? 'chat.forkFromUser' : 'chat.forkFromAssistant');
+    button.innerHTML = ICON.fork;
     button.hidden = session.archived();
     button.disabled = session.archived() || !entryId;
     button.onclick = () => actions.fork(el, button);
@@ -114,8 +119,11 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     addForkButton(el, meta, stats, entryId);
     usage.renderStats({stats, time:ts || Date.now()});
     if (actions.editPrompt) {
-      const edit = PiUI.components.iconButton(t('chat.editPrompt'), {icon:ICON.file, touch:true});
-      edit.classList.add('copy', 'edit-prompt');
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'copy edit-prompt';
+      edit.title = edit.ariaLabel = t('chat.editPrompt');
+      edit.innerHTML = ICON.file;
       edit.disabled = !entryId || session.archived();
       edit.onclick = () => actions.editPrompt({entryId:el.dataset.entryId, text:quoted.text,
         images:ownImages, quote:quoted.quote ? {text:quoted.quote.text, images:images.slice(0, quoted.imageCount)} : null});
@@ -130,12 +138,12 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   function setForkTarget(el, entryId, standalone = false) {
     el.dataset.entryId = entryId || '';
     el.toggleAttribute('data-standalone', standalone);
-    const edit = el.querySelector('.edit-prompt');
+    const edit = /** @type {HTMLButtonElement|null} */ (el.querySelector('.edit-prompt'));
     if (edit) edit.disabled = !entryId || standalone || session.archived();
     for (const action of el.querySelectorAll('.fork')) {
       action.disabled = session.archived() || !entryId || standalone;
     }
-    const regenerate = el.querySelector('.regenerate');
+    const regenerate = /** @type {HTMLButtonElement|null} */ (el.querySelector('.regenerate'));
     if (regenerate) {
       regenerate.hidden = !!(session.archived() || standalone);
       regenerate.disabled = streaming || !entryId || regenerate.hidden;
@@ -165,8 +173,11 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       return parts.length ? parts.join('\n\n') : b.body.textContent.trim();
     });
     addForkButton(el, meta, stats);
-    const regenerate = PiUI.components.iconButton(t('chat.retryMessage'), {icon:ICON.retry, touch:true});
-    regenerate.classList.add('copy', 'regenerate');
+    const regenerate = document.createElement('button');
+    regenerate.type = 'button';
+    regenerate.className = 'copy regenerate';
+    regenerate.title = regenerate.ariaLabel = t('chat.retryMessage');
+    regenerate.innerHTML = ICON.retry;
     regenerate.hidden = session.archived();
     regenerate.disabled = true;
     regenerate.onclick = () => actions.regenerate(el);
@@ -389,8 +400,8 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     }
     const wasStreaming = streaming;
     streaming = v;
-    for (const button of  (stream.querySelectorAll('.regenerate'))) {
-      const row = button.closest('.msg');
+    for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (stream.querySelectorAll('.regenerate'))) {
+      const row = /** @type {HTMLElement|null} */ (button.closest('.msg'));
       button.disabled = !!(v || button.hidden || !row?.dataset.entryId);
     }
     if (wasStreaming && !v && turn?.replyStartedAt) {

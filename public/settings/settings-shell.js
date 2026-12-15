@@ -1,54 +1,38 @@
 import { closeSelect } from '../core/select.js';
-import { restoreFocus } from '../core/overlay.js';
 import { t } from '../../shared/i18n.js';
-import { confirmSettingsDiscard } from './settings-drafts.js';
-import { createSettingsPageHost } from './settings-page-host.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
 
-export function createSettingsShell({ui, title, className, pagePrefix = className, categories,
-  search = null, onCategoryChange = (_id) => {}, canLeaveCategory = (_id) => true,
-  getExitState = () => ({busy:false, labels:[]}), fallback}) {
-  const {element, icons, components:c} = ui;
+export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, canLeaveCategory = undefined, fallback }) {
+  const { button, sheet } = ui.components;
+  const { element, icons } = ui;
   const compact = matchMedia('(max-width:760px)');
-  const view = c.sheet({title, className:'settings-sheet ' + className,
-    onClose:() => void requestExit(), onEscape:handleEscape});
-  const {sheet:dialog, body, head, heading, close:closeButton} = view;
+  const view = sheet({ title, className: 'settings-sheet ' + className, onClose });
+  const { sheet: dialog, body } = view;
   view.foot.remove();
+
+  const head = dialog.querySelector('.sheet-head');
+  const heading = head.querySelector('.sheet-title');
+  heading.tabIndex = -1;
   const windowTitle = element('span', 'settings-window-title', title);
   const detailTitle = element('span', 'settings-detail-title');
+  detailTitle.tabIndex = -1;
   heading.replaceChildren(windowTitle, detailTitle);
-  const back = c.iconButton(t('common.back'), {icon:icons.chevronLeft, touch:true});
-  back.classList.add('settings-back');
+  const back = button('', { title: t('common.back') });
+  back.className = 'ui-icon settings-back';
+  back.innerHTML = icons.chevronLeft;
   head.prepend(back);
   const layout = element('div', 'settings-layout');
   const sidebar = element('div', 'settings-sidebar');
   const nav = element('nav', 'settings-nav');
   nav.setAttribute('aria-label', t('settings.categories'));
-  const searchField = search ? c.searchField({label:t('ui.search'), onChange:() => {
-    if (!clearingSearch) { refresh(); body.scrollTop = 0; }
-  }}) : null;
-  if (searchField) {
-    const bar = element('div', 'sheet-search');
-    bar.append(searchField.root);
-    sidebar.append(bar);
-  }
   sidebar.append(nav);
   head.after(layout);
   layout.append(sidebar, body);
-  const content = element('div', 'ui-preferences settings-content');
-  if (search) content.append(...search.before);
-  body.append(content);
 
-  let dismiss, detail = false, transitioning = false, clearingSearch = false, reported;
-  let navHidden = false, navScroll = 0;
-  const entries = categories.map(({id, name, icon, sections, footer = null, startsGroup = false, grouped = false}) => {
-    if (startsGroup) {
-      const divider = element('div', 'settings-nav-divider');
-      divider.setAttribute('aria-hidden', 'true');
-      nav.append(divider);
-    }
-    const page = element('div', grouped ? 'settings-page ui-settings-groups' : 'settings-page');
-    page.id = pagePrefix + '-page-' + id;
+  let dismiss, detailOpen = false, leaving = false;
+  const entries = categories.map(({ id, name, icon, sections }) => {
+    const page = element('div', 'settings-page ui-preferences settings-content');
+    page.id = className + '-page-' + id;
     page.dataset.category = id;
     page.append(...sections);
     const item = element('button', 'settings-nav-item ui-nav-row');
@@ -60,177 +44,104 @@ export function createSettingsShell({ui, title, className, pagePrefix = classNam
     const arrow = element('span', 'settings-nav-arrow');
     arrow.innerHTML = icons.chevronRight;
     item.append(glyph, element('span', 'settings-nav-label', name), arrow);
-    item.onclick = () => void navigate(id);
+    item.onclick = () => select(id, compact.matches);
     nav.append(item);
-    content.append(page);
-    if (footer) {
-      footer.classList.add('sheet-foot', 'settings-task-footer');
-      footer.hidden = true;
-      layout.append(footer);
-    }
-    return {id, name, item, page, footer};
+    body.append(page);
+    return { id, name, item, page };
   });
-  if (search) content.append(...search.after);
   let selected = entries[0];
-  const focusAnchor = () => compact.matches ? heading : selected.item;
-  const host = createSettingsPageHost(dialog, ui, {base:[head, layout], requestExit, transition,
-    fallback:() => searchField?.input.value && !sidebar.hidden ? searchField.input : focusAnchor()});
 
-  function refresh() {
-    const term = searchField?.input.value.trim().toLocaleLowerCase() || '';
-    const showDetail = compact.matches && detail && !term;
-    const hideNav = compact.matches && (showDetail || !!term);
-    if (!navHidden && hideNav) navScroll = nav.scrollTop;
+  function syncLayout() {
+    const showDetail = compact.matches && detailOpen;
     layout.classList.toggle('settings-detail', showDetail);
-    layout.classList.toggle('settings-searching', !!term);
     sidebar.hidden = showDetail;
-    body.hidden = compact.matches && !showDetail && !term;
-    if (navHidden && !hideNav) nav.scrollTop = navScroll;
-    navHidden = hideNav;
+    body.hidden = compact.matches && !showDetail;
     back.hidden = !showDetail;
     detailTitle.textContent = selected.name;
     windowTitle.hidden = showDetail;
     detailTitle.hidden = !showDetail;
     for (const entry of entries) {
-      entry.page.hidden = !term && entry !== selected;
-      if (entry.footer) entry.footer.hidden = body.hidden || !!term || entry !== selected;
+      entry.page.hidden = entry !== selected;
       if (entry === selected && (!compact.matches || showDetail)) entry.item.setAttribute('aria-current', 'page');
       else entry.item.removeAttribute('aria-current');
     }
-    search?.filter(term, entries);
-    reportCategory();
+    if (dismiss) onCategoryChange(body.hidden ? null : selected.id);
   }
 
-  function reportCategory() {
-    const active = dismiss && !body.hidden ? selected.id : null;
-    if (active === reported) return;
-    reported = active;
-    onCategoryChange(active);
+  function navigate(move) {
+    if (!dismiss || body.hidden || !canLeaveCategory) { move(); return; }
+    if (leaving) return;
+    leaving = true;
+    void Promise.resolve(canLeaveCategory(selected.id)).then(allowed => {
+      if (dismiss && allowed) move();
+    }).finally(() => { leaving = false; });
   }
 
-  // Read exit state before doing anything that would remove a page or discard a draft.
-  async function transition(read, move, {closing = false} = {}) {
-    if (transitioning || view.back.inert) return false;
-    const state = read();
-    if (state.busy) return false;
-    transitioning = true;
-    try {
-      if (state.labels.length && !await confirmSettingsDiscard(ui, [...new Set(state.labels)], {closing})) return false;
-      const latest = read();
-      if (view.back.inert || latest.busy || latest.labels.some(label => !state.labels.includes(label))) return false;
-      return await move() !== false;
-    } finally { transitioning = false; }
-  }
-
-  function clearSearch() {
-    if (!searchField?.input.value) return false;
-    clearingSearch = true;
-    searchField.clearValue();
-    clearingSearch = false;
-    return true;
-  }
-
-  function select(next) {
-    selected = next;
-    detail = true;
-    clearSearch();
-    refresh();
-    body.scrollTop = 0;
-  }
-
-  function navigate(id, target = undefined, after = undefined) {
+  function select(id, focus, target) {
     const next = entries.find(entry => entry.id === id);
-    if (!next) return Promise.resolve(false);
-    const read = () => {
-      const state = host.exitState();
-      return {...state, busy:state.busy || (selected !== next && !body.hidden && !canLeaveCategory(selected.id))};
-    };
-    return transition(read, () => {
-      if (host.depth) host.removeAll();
-      closeSelect();
-      select(next);
-      const focus = focusAnchor();
-      restoreFocus(focus);
-      if (target) focusSettingsTarget(next.page, target, focus);
-      return after?.();
-    });
-  }
-
-  function returnToDirectory() {
-    return transition(() => ({busy:!canLeaveCategory(selected.id), labels:[]}), () => {
-      closeSelect();
-      detail = false;
-      refresh();
-      restoreFocus(selected.item);
-    });
-  }
-  back.onclick = () => void returnToDirectory();
-
-  function handleEscape() {
-    if (transitioning || host.handleEscape()) return true;
-    if (clearSearch()) {
-      refresh();
+    if (!next) return;
+    const move = () => {
+      selected = next;
+      detailOpen = true;
+      syncLayout();
       body.scrollTop = 0;
-      restoreFocus(body.hidden || !compact.matches ? searchField.input : heading);
-      return true;
-    }
-    if (back.hidden) return false;
-    void returnToDirectory();
-    return true;
+      if (focus) (compact.matches ? detailTitle : heading).focus({ preventScroll: true });
+      if (target) focusSettingsTarget(next.page, target, heading);
+    };
+    if (next === selected) move();
+    else navigate(move);
   }
+
+  back.onclick = () => navigate(() => {
+    detailOpen = false;
+    syncLayout();
+    selected.item.focus({ preventScroll: true });
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || back.hidden || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    back.click();
+  });
 
   function syncViewport() {
     const active = document.activeElement;
-    const picker = body.querySelector('.custom-sel[aria-expanded="true"]');
-    if (compact.matches && (body.contains(active) || selected.footer?.contains(active) || view.back.inert || picker || host.depth)) detail = true;
-    if (picker) closeSelect();
-    refresh();
-    if (host.depth || view.back.inert) return;
-    if (picker) restoreFocus(picker);
-    else if (!compact.matches && active === back) restoreFocus(selected.item);
-    else if (sidebar.hidden && sidebar.contains(active)) restoreFocus(heading);
+    const openPicker = body.querySelector('.custom-sel[aria-expanded="true"]');
+    if (compact.matches && (body.contains(active) || view.back.inert || openPicker)) detailOpen = true;
+    if (openPicker) closeSelect();
+    syncLayout();
+    if (openPicker) openPicker.focus({ preventScroll: true });
+    else if (!compact.matches && active === back) selected.item.focus({ preventScroll: true });
+    else if (sidebar.hidden && sidebar.contains(active)) heading.focus({ preventScroll: true });
   }
 
-  function open(category = undefined, target = undefined, after = undefined) {
-    if (dismiss) return category ? navigate(category, target, after) : Promise.resolve(true);
-    const next = entries.find(entry => entry.id === category);
-    if (next) select(next);
-    else refresh();
-    const focus = focusAnchor();
-    dismiss = view.open({focus, fallback});
+  function open(category = undefined, target = undefined) {
+    if (dismiss) {
+      select(category, true, target);
+      return;
+    }
+    if (category) select(category, false);
+    syncLayout();
+    dismiss = view.open({ focus: compact.matches && detailOpen ? detailTitle : heading, fallback });
     compact.addEventListener('change', syncViewport);
-    reportCategory();
-    if (target) focusSettingsTarget(selected.page, target, focus);
-    after?.();
-    return Promise.resolve(true);
+    onCategoryChange(body.hidden ? null : selected.id);
+    if (target) focusSettingsTarget(selected.page, target, heading);
   }
 
-  function requestExit(beforeClose = undefined, {closing = true} = {}) {
-    return transition(() => {
-      const parent = getExitState();
-      const pages = host.exitState();
-      return {busy:parent.busy || pages.busy, labels:[...pages.labels, ...parent.labels]};
-    }, async () => {
-      if (beforeClose && !await beforeClose()) return false;
-      return dispose();
-    }, {closing});
-  }
-
-  // Only for an authorized exit, or disposal of an unopened search index.
-  function dispose() {
-    if (!dismiss && !view.back.isConnected) return false;
-    host.removeAll();
-    compact.removeEventListener('change', syncViewport);
-    if (dismiss) dismiss(true);
-    else view.back.remove();
-    dismiss = null;
-    reportCategory();
+  function close() {
+    if (dismiss) {
+      compact.removeEventListener('change', syncViewport);
+      dismiss(true);
+      dismiss = null;
+      onCategoryChange(null);
+    } else if (view.back.isConnected) view.back.remove();
+    else return false;
     dialog.dispatchEvent(new Event('close'));
     return true;
   }
 
-  Object.defineProperty(dialog, 'open', {get:() => !!dismiss});
-  dialog.close = () => { void requestExit(); };
+  Object.defineProperty(dialog, 'open', { get: () => !!dismiss });
+  dialog.close = close;
   function searchEntries(openTarget = open) {
     return entries.flatMap(({id, name, page}) => [
       {title:name, detail:title, aliases:'', section:true, open:() => openTarget(id)},
@@ -243,7 +154,6 @@ export function createSettingsShell({ui, title, className, pagePrefix = classNam
   function prepare() {
     view.back.hidden = true;
     document.body.append(view.back);
-    refresh();
   }
-  return {dialog, host, closeButton, open, requestExit, dispose, prepare, refresh, searchEntries};
+  return { dialog, closeButton: head.querySelector('.x'), open, close, prepare, searchEntries };
 }

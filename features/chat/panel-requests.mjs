@@ -11,6 +11,7 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
   function isSelected(record) {
     const context = sessionContext.getStore();
     if (!context?.panel) return record === selection.current;
+    // Rebinding A → B → A must not revive a write admitted under the first A.
     return !!context.binding && context.binding === panelBinding(context.panel) &&
       record === panels.current(context.panel);
   }
@@ -65,6 +66,7 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
         const record = await directory.open(id, cwd, method);
         if (record || !checkedBinding || !canForget()) return record;
         panels.forget(panel, bound);
+        // An expired selection must never redirect an admitted write.
         if (method !== 'GET' || requested) return null;
         continue;
       }
@@ -97,6 +99,7 @@ export function createPanelRequests({pool, panels, directory, getCurrentCwd, onR
       record = await resolve({method, panel, requested, cwd, blank}, selectionChange);
       if (!record || pool.stopping) return false;
     } while (!pool.canUse(record, method));
+    // A stale tab must not mutate a background session after switching away.
     const bound = panel && panelBinding(panel);
     if (method === 'POST' && ((original && original !== bound) ||
         (bound && bound.sessionId !== record.session.sessionId))) return false;

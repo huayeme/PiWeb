@@ -4,7 +4,21 @@ import { t } from '../../core/i18n.mjs';
 const workerFile = new URL('./voice-worker.mjs', import.meta.url);
 const crashed = () => new Error(t('voice.crashed'));
 
+/**
+ * @typedef {object} VoiceWorkerRequest
+ * @property {(text:string) => void} resolve
+ * @property {(error:Error) => void} reject
+ * @property {(percent:number) => void} onProgress
+ * @property {NodeJS.Timeout} timer
+ * @property {() => void} detachAbort
+ */
 
+/**
+ * @typedef {object} VoiceWorkerSlot
+ * @property {import('node:child_process').ChildProcess} child
+ * @property {VoiceWorkerRequest|null} [request]
+ * @property {NodeJS.Timeout} [idle]
+ */
 
 export function createVoiceWorker(directory, {
   launch = () => fork(workerFile, [directory], {
@@ -14,6 +28,7 @@ export function createVoiceWorker(directory, {
   deadlineMs = 6 * 60_000,
   log = console.error,
 } = {}) {
+  /** @type {VoiceWorkerSlot|null|undefined} */
   let worker;
 
   function retire(slot, error, kill = true) {
@@ -29,7 +44,8 @@ export function createVoiceWorker(directory, {
 
   function start() {
     const child = launch();
-    const slot = worker = { child, request:null, idle:undefined };
+    /** @type {VoiceWorkerSlot} */
+    const slot = worker = { child };
     child.stderr?.setEncoding('utf8').on('data', chunk => log('[voice-worker]', chunk.trimEnd()));
     child.on('error', error => {
       if (worker !== slot) return;
@@ -61,6 +77,7 @@ export function createVoiceWorker(directory, {
     return slot;
   }
 
+  /** @param {Buffer} audio @param {(percent:number)=>void} [onProgress] @param {AbortSignal} [signal] */
   function recognize(audio, onProgress = () => {}, signal) {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const slot = worker ?? start();

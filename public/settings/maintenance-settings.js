@@ -13,12 +13,7 @@ export function createMaintenanceSettings({ui, request}) {
     input.min = '1';
     return input;
   };
-  const switches = new Map();
-  const flag = label => {
-    const {input, control} = c.switch(t(label));
-    switches.set(input, control);
-    return input;
-  };
+  const flag = () => { const input = ui.element('input'); input.type = 'checkbox'; return input; };
   const retentionPresets = [7, 30, 90, 180];
   const retention = c.select({label:t('maintenance.days'), options:[
     ...retentionPresets.map(days => ({value:String(days), text:t('maintenance.daysPreset', {days})})),
@@ -26,7 +21,7 @@ export function createMaintenanceSettings({ui, request}) {
   ]});
   const history = {
     policy:select('maintenance.historyPolicy', [['keep','maintenance.keep'], ['archive','maintenance.archive'], ['delete','maintenance.delete']]),
-    days:number('maintenance.days'), protectStarred:flag('maintenance.protectStarred'), archivedOnly:flag('maintenance.archivedOnly'),
+    days:number('maintenance.days'), protectStarred:flag(), archivedOnly:flag(),
   };
   const uploads = {
     mode:select('maintenance.uploadMode', [['select','maintenance.uploadOnSelect'], ['send','maintenance.uploadOnSend']]),
@@ -35,19 +30,16 @@ export function createMaintenanceSettings({ui, request}) {
   uploads.maxGb.step = 'any';
   const editors = Object.entries({history, uploads}).map(([name, fields]) => {
     const title = t(name === 'history' ? 'maintenance.history' : 'maintenance.uploads');
-    const {form, row, save:button, actions, feedback, setError, syncActions} = settingsEditor(ui,
-      t(name === 'history' ? 'settings.saveRetention' : 'settings.saveUploads'), {grouped:true});
-    feedback.tabIndex = -1;
+    const {form, row, save:button, actions, feedback:notice} = settingsEditor(ui,
+      t(name === 'history' ? 'settings.saveRetention' : 'settings.saveUploads'));
     const controls = Object.entries(fields).map(([key, control]) => {
       const labels = {policy:'maintenance.historyPolicy', mode:'maintenance.uploadMode', days:'maintenance.days',
         protectStarred:'maintenance.protectStarred', archivedOnly:'maintenance.archivedOnly', maxGb:'maintenance.capacity'};
-      const description = key === 'days' ? t('maintenance.unitDays') : '';
-      return row(t(name === 'history' && key === 'days' ? 'maintenance.customDays' : labels[key]), switches.get(control) || control, description);
+      return row(t(name === 'history' && key === 'days' ? 'maintenance.customDays' : labels[key]), control);
     });
     const presetRow = name === 'history' ? row(t('maintenance.days'), retention) : null;
-    form.append(c.group(...controls), actions, feedback);
+    form.append(c.group(...controls), actions, notice);
     if (presetRow) controls[1].before(presetRow);
-    ui.enhanceSelects(form);
     let saved = null, saving = false;
     const values = (includeInactive = false) => Object.fromEntries(Object.entries(fields).map(([key, input]) => {
       const inactive = !includeInactive && name === 'history' && key !== 'policy' &&
@@ -70,7 +62,8 @@ export function createMaintenanceSettings({ui, request}) {
         retention.disabled = saving || !saved;
       }
       for (const control of Object.values(fields)) control.disabled = saving || !saved;
-      syncActions({dirty:dirty(), busy:saving});
+      actions.hidden = !dirty();
+      button.disabled = saving || !dirty();
       ui.syncSelects(form);
     }
     function set(data) {
@@ -88,9 +81,7 @@ export function createMaintenanceSettings({ui, request}) {
       event.preventDefault();
       if (button.disabled) return;
       const payload = values();
-      const hadFocus = form.contains(document.activeElement);
       saving = true;
-      setError();
       sync();
       try {
         if (payload.policy === 'delete' && !await ui.confirmText(t('maintenance.deleteConfirm'), {
@@ -100,20 +91,13 @@ export function createMaintenanceSettings({ui, request}) {
           body:JSON.stringify({[name]:payload})});
         const result = await expectApiJson(response, {validate:apiAcknowledged});
         set(result[name]);
+        notice.textContent = '';
         ui.showNotice(t('maintenance.saved'), {level:'success'});
-      } catch (error) { setError(error.message); }
-      finally {
-        saving = false;
-        sync();
-        if (hadFocus && document.activeElement === document.body && form.getClientRects().length) {
-          if (!feedback.hidden) feedback.focus();
-          else if (!button.disabled) button.focus({preventScroll:true});
-          else (form.querySelector('.custom-sel') || Object.values(fields)[0]).focus({preventScroll:true});
-        }
-      }
+      } catch (error) { notice.textContent = error.message; }
+      finally { saving = false; sync(); }
     };
     sync();
-    return {name, title, form, set, dirty, isBusy:() => saving, error:setError};
+    return {name, title, form, set, dirty, isBusy:() => saving, error:text => { notice.textContent = text; }};
   });
   return {history:editors[0].form, uploads:editors[1].form,
     dirtyLabels:() => editors.filter(editor => editor.dirty(true)).map(editor => editor.title),

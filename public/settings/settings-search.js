@@ -39,7 +39,7 @@ export function focusSettingsTarget(page, id, heading) {
   }
 
   function focus(force = false) {
-    if (!page.isConnected || page.closest('[hidden],[inert]') ||
+    if (!page.isConnected || page.hidden || page.parentElement.hidden ||
         (document.activeElement !== start && document.activeElement !== heading && document.activeElement !== document.body)) return true;
     const record = settingsTargets(page).find(item => item.id === id);
     const node = record?.node;

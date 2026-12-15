@@ -43,13 +43,11 @@ export function createMarkdownRenderer({ katex, session }) {
         : link.target;
       const html = link.image
         ? (() => {
-          const name = link.label || t('chat.imageAlt');
-          const label = attribute(t('chat.previewImage', {name}));
-          const image = `<img class="output-image" src="${attribute(url)}" alt="${attribute(name)}" loading="lazy" />`;
-          if (!link.local) return `<button type="button" class="output-image-preview" aria-label="${label}">${image}</button>`;
+          const image = `<img class="output-image" src="${attribute(url)}" alt="${attribute(link.label || t('chat.imageAlt'))}" loading="lazy" />`;
+          if (!link.local) return image;
           const download = new URL(url, location.origin);
           download.searchParams.delete('inline');
-          return `<a class="output-image-preview" aria-label="${label}" href="${attribute(download.pathname + download.search)}" download>${image}</a>`;
+          return `<a href="${attribute(download.pathname + download.search)}" download>${image}</a>`;
         })()
         : `<a href="${attribute(url)}" target="_blank" rel="noreferrer">${esc(link.label || link.target)}</a>`;
       text = text.replace(esc(link.markdown), html);
@@ -67,7 +65,7 @@ export function createMarkdownRenderer({ katex, session }) {
         const body = parts[i].replace(/^[a-zA-Z0-9+-]*\n/, '').replace(/\r?\n$/, '');
         out.push(
           `<div class="code-block${body.includes('\n') ? '' : ' single-line'}">` +
-          `<div class="code-actions"><button type="button" class="code-copy ui-icon ui-touch" title="${attribute(t('chat.copyCode'))}" aria-label="${attribute(t('chat.copyCode'))}">${ICON.copy}</button></div>` +
+          `<div class="code-actions"><button type="button" class="code-copy" title="${attribute(t('chat.copyCode'))}" aria-label="${attribute(t('chat.copyCode'))}">${ICON.copy}</button></div>` +
           `<pre><code>${esc(body)}</code></pre></div>`
         );
         continue;

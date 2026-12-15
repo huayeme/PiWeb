@@ -6,20 +6,21 @@
   <meta name="color-scheme" content="light dark">
   <title>PiWeb</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/signet/style.css">
   <link rel="stylesheet" href="/css/setup.css">
   <script type="module" src="/settings/site-setup.js"></script>
 </head>
-<body class="onboarding">
-  <main class="onboard-shell" aria-labelledby="site-title">
+<body class="account-page signet-page onboarding">
+  <main id="site-signet" class="shell ui-scope">
     <header class="onboard-head">
       <div class="onboard-brand" aria-hidden="true">
-        <span class="onboard-logo" data-ui-icon="pi"></span>
+        <span class="logo" data-ui-icon="pi"></span>
       </div>
       <h1 id="site-title" class="ui-panel-title">PiWeb</h1>
-      <p id="site-hint" class="onboard-hint" role="status" data-i18n="common.loading"></p>
+      <p id="site-hint" class="field-hint" data-i18n="common.loading"></p>
     </header>
-    <div>
-      <form id="site-install" class="onboard-form" method="post" autocomplete="on" hidden>
+    <div class="panel">
+      <form id="site-install" class="panel" method="post" autocomplete="on" hidden>
         <div class="field">
           <label for="install-code" data-i18n="site.code"></label>
           <div class="ui-guided-field">
@@ -35,10 +36,9 @@
           <label for="install-confirm" data-i18n="site.confirmPassword"></label>
           <input class="txt" id="install-confirm" type="password" autocomplete="new-password" placeholder=" " required>
         </div>
-        <p id="site-install-error" class="ui-notice onboard-error" data-tone="error" role="alert"></p>
         <button class="ui-button ui-primary" type="submit" data-i18n="site.continue"></button>
       </form>
-      <form id="site-login" class="onboard-form" method="post" autocomplete="on" hidden>
+      <form id="site-login" class="panel" method="post" autocomplete="on" hidden>
         <div class="field" data-password-field>
           <label for="login-password" data-i18n="site.password"></label>
           <input class="txt" id="login-password" name="password" type="password" autocomplete="current-password" placeholder=" " required>
@@ -53,11 +53,10 @@
             <option value="365" data-i18n="site.login365Days"></option>
           </select>
         </div>
-        <p id="site-login-error" class="ui-notice onboard-error" data-tone="error" role="alert"></p>
         <button class="ui-button ui-primary" type="submit" data-i18n="site.login"></button>
         <button id="site-forgot" class="ui-button" type="button" data-i18n="site.forgot"></button>
       </form>
-      <form id="site-recover" class="onboard-form" method="post" hidden>
+      <form id="site-recover" class="panel" method="post" hidden>
         <div class="field">
           <label for="recovery-code" data-i18n="site.recoveryCode"></label>
           <input class="txt" id="recovery-code" autocomplete="one-time-code" spellcheck="false" required>
@@ -70,32 +69,31 @@
           <label for="recovery-confirm" data-i18n="site.confirmPassword"></label>
           <input class="txt" id="recovery-confirm" type="password" autocomplete="new-password" placeholder=" " required>
         </div>
-        <p id="site-recover-error" class="ui-notice onboard-error" data-tone="error" role="alert"></p>
         <div class="onboard-step-actions">
           <button id="site-recovery-cancel" class="ui-button" type="button" data-i18n="site.backToLogin"></button>
           <button class="ui-button ui-primary" type="submit" data-i18n="site.resetPassword"></button>
         </div>
       </form>
-      <form id="site-model" class="onboard-form" method="post" hidden>
+      <form id="site-model" class="panel" method="post" hidden>
         <div class="field">
           <div class="field-label" data-i18n="site.provider"></div>
-          <div id="model-provider"></div>
+          <div class="set-ctl" id="model-provider"></div>
         </div>
         <div class="field">
           <div class="field-label" data-i18n="site.model"></div>
-          <div id="model-id"></div>
+          <div class="set-ctl" id="model-id"></div>
         </div>
         <div class="field" data-password-field>
           <label for="model-key" data-i18n="site.apiKey"></label>
           <input class="txt" id="model-key" type="password" autocomplete="off" placeholder=" " required>
         </div>
-        <p id="site-model-error" class="ui-notice onboard-error" data-tone="error" role="alert"></p>
         <div class="onboard-step-actions">
           <button id="site-model-skip" class="ui-button" type="button" data-i18n="site.skip"></button>
           <button id="site-model-save" class="ui-button ui-primary" type="submit" data-i18n="site.continue"></button>
         </div>
       </form>
       <button id="site-retry" class="ui-button ui-primary" type="button" data-i18n="site.retry" hidden></button>
+      <p id="site-status" class="message" role="status" aria-live="polite"></p>
     </div>
   </main>
 </body>

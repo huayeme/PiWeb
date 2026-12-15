@@ -1,15 +1,14 @@
 import { PiChatRules } from '../../shared/chat-rules.js';
-import { t, thinkingLevelLabel } from '../../shared/i18n.js';
+import { PiPromptRules } from '../../shared/prompt-rules.js';
+import { t } from '../../shared/i18n.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { avatarFileTypes, cropAvatar } from '../core/avatar-image.js';
 import { restoreFocus } from '../core/overlay.js';
-import { createPromptActionBar, createPromptEditor } from '../settings/prompt-controls.js';
+import { showPromptPreview } from '../settings/prompt-controls.js';
 import { confirmSettingsDiscard } from '../settings/settings-drafts.js';
 
 const paramsFor = (sessionId, workspace, more = {}) => new URLSearchParams({sessionId, workspace, ...more});
 const post = body => ({method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
-const roleKeys = new Set(['prompt', 'promptEnabled', 'promptAppend']);
-const roleValues = values => ({content:values.prompt ?? '', enabled:values.promptEnabled !== false, append:values.promptAppend ?? ''});
 
 export function createSessionManagement({ui, request, session, dataScope, selectSession, createSession, status, refresh}) {
   let settings = null;
@@ -60,15 +59,14 @@ export function createSessionManagement({ui, request, session, dataScope, select
       return;
     }
     if (settings?.open) return;
-    settings = openSessionSettings({ui, request, params, trigger, current, title:row.title || t('session.untitled'),
-      streaming:session.streaming, status, refresh});
+    settings = openSessionSettings({ui, request, params, trigger, current, streaming:session.streaming, status, refresh});
     settings.addEventListener('close', () => { settings = null; }, {once:true});
   }
 
-  return {download, action, selectionChanged() { settings?.closeIfStale(); }, syncStreaming() { settings?.sync(); }};
+  return {download, action, selectionChanged() { settings?.closeIfStale(); }};
 }
 
-function openSessionSettings({ui, request, params, trigger, current, title, streaming, status, refresh}) {
+function openSessionSettings({ui, request, params, trigger, current, streaming, status, refresh}) {
   const c = ui.components;
   const endpoint = '/api/session-settings?' + params;
   const validate = data => data.sessionId === params.get('sessionId') && typeof data.revision === 'string' &&
@@ -78,13 +76,19 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
     className:'settings-detail-sheet conversation-settings session-settings', onClose:close, dismissOnBackdrop:true});
   const form = ui.element('form', 'ui-preferences ui-preferences-flat settings-content settings-form-content');
   form.id = 'member-editor';
-  const field = (key, control) => c.field(t(key), {control, inline:true, associate:true, kind:'preference'}).item;
-  const name = c.input({placeholder:PiChatRules.aiName});
+  const field = (key, control, inline = true) => c.field(t(key), {control, inline}).item;
+  const name = /** @type {HTMLInputElement} */ (c.input({label:t('session.assistantName'), placeholder:PiChatRules.aiName}));
   name.maxLength = PiChatRules.memberNameLength;
-  const role = createPromptEditor(ui, {
-    scope:t('prompt.sessionScope', {name:title}), rows:4, inlinePreview:true,
-    onChange:sync, onPreview:() => void loadPreview(),
-  });
+  const prompt = /** @type {HTMLTextAreaElement} */ (c.input({multiline:true, label:t('session.instructions')}));
+  prompt.rows = 4;
+  prompt.maxLength = PiPromptRules.maxLength;
+  const {input:promptEnabled, control:promptSwitch} = c.switch(t('prompt.enabled'));
+  const promptAppend = c.input({multiline:true, label:t('prompt.addition')});
+  promptAppend.rows = 3;
+  promptAppend.maxLength = PiPromptRules.maxLength;
+  const previewPanel = ui.element('section', 'prompt-preview');
+  previewPanel.hidden = true;
+  const preview = c.button(t('prompt.preview'), {onClick:() => void loadPreview()});
   const model = ui.element('select', 'sel');
   model.ariaLabel = t('session.model');
   const thinking = ui.element('select', 'sel');
@@ -101,7 +105,7 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
   file.hidden = true;
   const pick = c.button(t('session.pickAvatar'), {onClick:() => file.click()});
   const clear = c.button(t('session.clearAvatar'), {onClick:() => { avatar = ''; sync(); }});
-  const avatarField = c.field(t('session.profileAvatar'), {control:c.toolbar(pick, clear), inline:true, associate:'group', kind:'operation'});
+  const avatarField = c.field(t('session.profileAvatar'), {control:c.toolbar(pick, clear), inline:true});
   avatarField.label.before(picture.root);
   avatarField.head.classList.add('chat-management-avatar');
   avatarField.item.append(file);
@@ -109,33 +113,30 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
   profile.append(c.group(avatarField.item, field('session.profileName', name)));
   const configuration = c.section(t('session.modelSection'));
   const toolSection = c.section(t('session.tools'));
-  const instructions = c.section(t('session.rolePrompt'));
-  const tools = c.field(t('session.declaredTools'), {control:toolMode, inline:true, associate:true,
-    kind:'preference', description:t('session.toolsHint')});
+  const instructions = c.section(t('session.promptSection'));
+  const tools = c.field(t('session.declaredTools'), {control:toolMode, inline:true});
+  tools.item.title = t('session.toolsHint');
   tools.item.append(toolList);
+  const previewRow = ui.element('div', 'set-item');
+  previewRow.append(c.toolbar(preview), previewPanel);
   configuration.append(c.group(field('session.model', model), field('session.thinking', thinking)));
   toolSection.append(c.group(tools.item));
-  instructions.append(role.root);
+  instructions.append(c.group(field('prompt.enabled', promptSwitch), field('session.rolePrompt', prompt, false),
+    field('prompt.addition', promptAppend, false), previewRow));
   form.append(profile, configuration, toolSection, instructions);
-  const error = c.notice('', {tone:'error'});
-  error.classList.add('session-settings-error');
-  error.tabIndex = -1;
-  const setError = (text = '') => { error.textContent = text; error.hidden = !text; };
-  form.prepend(error);
+  const error = ui.element('span', 'foot-note');
+  error.setAttribute('role', 'status');
   body.append(form);
-  const actions = createPromptActionBar(ui, form, {onCancel:close, saveLabel:t('session.saveConfiguration')});
-  const {save, cancel} = actions;
-  foot.classList.add('settings-page-footer');
-  foot.append(actions.root);
-  const fields = {name, model, thinking, toolMode};
+  const save = c.button(t('session.saveConfiguration'), {kind:'primary', type:'submit'});
+  save.setAttribute('form', form.id);
+  const cancel = c.button(t('ui.cancel'), {onClick:close});
+  foot.append(error, cancel, save);
+  const fields = {name, prompt, model, thinking, toolMode};
   const toolInputs = () => [...toolList.querySelectorAll('input')];
   const selectedTools = () => toolInputs().filter(input => input.checked).map(input => input.value).sort();
-  const values = () => {
-    const {content, enabled, append} = role.data();
-    return {name:name.value, avatar, prompt:content, model:model.value, thinking:thinking.value,
-      promptEnabled:enabled, promptAppend:append, toolMode:toolMode.value, tools:toolMode.value === 'custom' ? selectedTools() : []};
-  };
-  const hasOtherChanges = patch => Object.keys(patch).some(key => !roleKeys.has(key));
+  const values = () => ({name:name.value, avatar, prompt:prompt.value, model:model.value, thinking:thinking.value,
+    promptEnabled:promptEnabled.checked, promptAppend:promptAppend.value, toolMode:toolMode.value,
+    tools:toolMode.value === 'custom' ? selectedTools() : []});
   const changes = () => !baseline ? {} : Object.fromEntries(Object.entries(values()).filter(([key, value]) =>
     JSON.stringify(value) !== JSON.stringify(baseline.values[key]) && (key !== 'thinking' || model.value === baseline.values.model)));
 
@@ -165,22 +166,16 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
     if (!listed.length) toolList.append(ui.element('span', 'set-note', t('session.noAvailableTools')));
   }
 
-  let loading = true, previewing = false;
   function sync() {
     const disabled = !baseline || busy || reading || !current();
-    for (const input of [name, model, toolMode, pick]) input.disabled = disabled;
-    role.sync({ready:!!baseline, disabled, reading:loading, previewing});
+    for (const input of [name, prompt, promptEnabled, promptAppend, preview, model, toolMode, pick]) input.disabled = disabled;
     for (const input of toolInputs()) input.disabled = disabled || (input.dataset.unavailable === 'true' && !input.checked);
     clear.disabled = disabled || !avatar;
     thinking.disabled = disabled || model.value !== baseline?.values.model || !thinking.options.length;
     cancel.disabled = busy;
-    const patch = changes();
-    const dirty = !!Object.keys(patch).length;
-    const blocked = streaming() && hasOtherChanges(patch);
-    save.disabled = disabled || !dirty || blocked;
-    save.setAttribute('aria-busy', String(busy));
-    actions.setState(busy ? t('site.saving') : loading ? t('chat.loading') : blocked ? t('session.settingsRunning')
-      : dirty ? t('session.settingsUnsaved') : '');
+    const dirty = !!Object.keys(changes()).length;
+    save.hidden = !dirty;
+    save.disabled = disabled || !dirty;
     picture.set({name:name.value || PiChatRules.aiName, src:avatar});
     ui.syncSelects(form);
   }
@@ -199,10 +194,12 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
   async function submit() {
     if (save.disabled || !current()) return;
     const patch = changes();
-    if (streaming() && hasOtherChanges(patch)) return;
-    const previousFocus = document.activeElement;
+    if (streaming() && Object.keys(patch).some(key => !['prompt', 'promptEnabled', 'promptAppend'].includes(key))) {
+      error.textContent = t('error.stopReplyFirst');
+      return;
+    }
     busy = true;
-    setError();
+    error.textContent = t('site.saving');
     sync();
     try {
       const response = await request(endpoint, post({revision:baseline.revision, changes:patch}));
@@ -212,40 +209,26 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
       dialog.close();
       status('notice', t('session.settingsSaved'));
       await refresh();
-    } catch (failure) {
-      if (dialog.open) {
-        setError(failure.message);
-        if ([previousFocus, document.body].includes(document.activeElement)) error.focus();
-      }
-    } finally { busy = false; sync(); }
+    } catch (failure) { if (dialog.open) error.textContent = failure.message; }
+    finally { busy = false; sync(); }
   }
 
   async function loadPreview() {
-    if (!current() || role.previewButton.disabled) return;
-    const previousFocus = document.activeElement;
-    reading = previewing = true;
-    role.setError('');
-    role.setStatus(t('prompt.previewing'));
+    if (!current() || preview.disabled) return;
+    reading = true;
     sync();
     try {
       const response = await request(endpoint + '&preview=1', {cache:'no-store'});
-      const {promptPreview} = await expectApiJson(response, {fallback:'session.settingsFailed', validate:data => validate(data) &&
-        Array.isArray(data.promptPreview?.append) && Array.isArray(data.promptPreview?.contextFiles)});
+      const result = await expectApiJson(response, {fallback:'session.settingsFailed', validate:data => validate(data) && !!data.promptPreview});
       if (!dialog.open || !current()) return;
-      const {content, enabled, append} = role.data();
-      const prompt = [enabled ? content : '', append].filter(value => value.trim()).join('\n\n');
-      const sections = prompt ? [...promptPreview.append, {scope:'role', content:prompt}] : promptPreview.append;
-      role.showPreview({...promptPreview, append:sections}, role.dirty(roleValues(baseline.values)), previousFocus);
-    } catch (failure) { if (dialog.open) role.setError(failure.message, previousFocus); }
-    finally {
-      reading = previewing = false;
-      role.setStatus('');
-      sync();
-      if (dialog.open && document.activeElement === document.body) restoreFocus(role.previewButton);
-    }
+      const role = [promptEnabled.checked ? prompt.value : '', promptAppend.value].filter(value => value.trim()).join('\n\n');
+      const append = role ? [...result.promptPreview.append, {scope:'role', content:role}] : result.promptPreview.append;
+      showPromptPreview(ui, previewPanel, {...result.promptPreview, append}, Object.keys(changes()).length > 0);
+    } catch (failure) { if (dialog.open) error.textContent = failure.message; }
+    finally { reading = false; sync(); }
   }
 
-  form.addEventListener('input', () => { role.hidePreview(); sync(); });
+  form.addEventListener('input', () => { previewPanel.hidden = true; sync(); });
   form.addEventListener('change', sync);
   toolMode.addEventListener('change', () => { if (toolMode.value !== 'custom') paintTools(); });
   toolList.addEventListener('change', () => { toolMode.value = 'custom'; });
@@ -259,8 +242,8 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
     try {
       const {maxMiB, formats} = PiChatRules.avatar;
       avatar = await cropAvatar(image, () => t('account.invalidAvatar', {maxMiB, formats:formats.map(format => format.label).join(', ')}));
-      setError();
-    } catch (failure) { setError(failure.message); }
+      error.textContent = '';
+    } catch (failure) { error.textContent = failure.message; }
     finally { reading = false; sync(); }
   };
   function warnOnUnload(event) {
@@ -279,6 +262,7 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
   ui.enhanceSelects(form);
   sync();
   open();
+  error.textContent = t('chat.loading');
   void Promise.all([
     request(endpoint, {cache:'no-store'}).then(response => expectApiJson(response, {validate})),
     request('/api/models', {cache:'no-store'}).then(response => expectApiJson(response)).catch(() => ({models:[]})),
@@ -291,14 +275,19 @@ function openSessionSettings({ui, request, params, trigger, current, title, stre
     }
     const pinned = settings.values.model;
     if (pinned && ![...model.options].some(option => option.value === pinned)) model.add(new Option(pinned, pinned));
-    thinking.replaceChildren(...settings.thinkingLevels.map(level => new Option(thinkingLevelLabel(level), level)));
+    thinking.replaceChildren(...settings.thinkingLevels.map(level => {
+      const key = `session.thinking.${level}`;
+      const label = t(key);
+      return new Option(label === key ? level : label, level);
+    }));
     for (const [key, control] of Object.entries(fields)) control.value = settings.values[key];
-    const roleBaseline = roleValues(settings.values);
-    role.set(roleBaseline);
-    baseline = {...settings, values:{...settings.values, prompt:role.content.value,
-      promptEnabled:roleBaseline.enabled, promptAppend:role.data().append}};
+    promptEnabled.checked = settings.values.promptEnabled !== false;
+    promptAppend.value = settings.values.promptAppend ?? '';
+    baseline = {...settings, values:{promptEnabled:true, promptAppend:'', ...settings.values}};
     avatar = settings.values.avatar;
     paintTools();
-  }).catch(failure => { if (dialog.open) setError(failure.message); }).finally(() => { loading = false; sync(); });
-  return Object.assign(dialog, {sync, closeIfStale:() => { if (!current()) dialog.close(); }});
+    error.textContent = '';
+    sync();
+  }).catch(failure => { if (dialog.open) error.textContent = failure.message; });
+  return Object.assign(dialog, {closeIfStale:() => { if (!current()) dialog.close(); }});
 }

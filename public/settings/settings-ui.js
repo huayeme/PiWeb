@@ -5,6 +5,7 @@ import { PiCustomProviders } from './custom-providers.js';
 import { t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
 import { createSystemSettingsShell } from './system-settings-shell.js';
+import { createSettingsPageHost } from './settings-page-host.js';
 import { settingsCatalog } from './settings-presentation.js';
 import { openPasswordSettings } from './site-security-settings.js';
 import { createUpdateSettings } from './update-settings.js';
@@ -15,22 +16,21 @@ import { createMaintenanceSettings } from './maintenance-settings.js';
 import { createVoiceSettings } from './voice-settings.js';
 import { createRuntimeSettings } from './runtime-settings.js';
 import { createBackupSettings } from './backup-settings.js';
-import { dirtySettingsLabels } from './settings-drafts.js';
-import { settingsNavigationRow } from './provider-row.js';
+import { confirmSettingsDiscard, dirtySettingsLabels } from './settings-drafts.js';
 
 export const PiSettingsUI = {
   create({ ui, request, accounts, status, appearance, onLogout, onPreferences = (_result, _workspaceId) => {}, currentWorkspaceId = () => null }) {
     const { button, field } = ui.components;
     const trigger = document.getElementById('settings');
-    const agentSettings = createAgentSettings({ui, request, status, currentWorkspaceId, getHost:() => shell?.host,
+    const agentSettings = createAgentSettings({ui, request, status, currentWorkspaceId,
       openPackageSources:() => {
         open('advanced', 'packages');
       },
     });
-    let shell, preparedWorkspace, preferences, advancedSettings, loadUpdates, loadIndex, indexRequest;
+    let shell, host, preparedWorkspace, closePassword, preferences, canClose, advancedSettings, loadUpdates, loadIndex, indexRequest;
     let externalEntries = () => [];
     let pendingState;
-    let signingOut = false;
+    let closing = false, signingOut = false;
     let preferenceQueue = Promise.resolve();
 
     function queuePreference(operation) {
@@ -39,39 +39,60 @@ export const PiSettingsUI = {
       return result;
     }
 
-    function close() { return shell?.requestExit(); }
+    async function close() {
+      if (closing) return;
+      if (closePassword?.() === false) return;
+      closing = true;
+      try {
+        if (canClose && !await canClose()) return;
+        agentSettings.setVisible(false);
+        accounts.close();
+        releaseShell();
+      } finally { closing = false; }
+    }
 
-    function open(category = undefined, target = undefined, after = undefined) {
+    function releaseShell() {
+      host?.removeAll();
+      host = null;
+      shell?.close();
+      shell = null;
+      preferences = null;
+      canClose = undefined;
+      advancedSettings = undefined;
+      loadUpdates = undefined;
+      loadIndex = undefined;
+      indexRequest = undefined;
+    }
+
+    function open(category = undefined, target = undefined) {
       prepare();
       const wasOpen = shell.dialog.open;
-      const opened = shell.open(category, target, after);
+      shell.open(category, target);
       if (!wasOpen) void loadUpdates();
-      return opened;
     }
 
     function prepare() {
       const workspaceId = currentWorkspaceId();
-      if (shell && !shell.dialog.open && preparedWorkspace !== workspaceId) shell.dispose();
+      if (shell && !shell.dialog.open && preparedWorkspace !== workspaceId) releaseShell();
       if (shell) return;
       preparedWorkspace = workspaceId;
       const sections = settingsCatalog(ui);
       const rows = id => sections.get(id).rows;
       const refresh = () => shell?.refresh();
-      const getHost = () => shell?.host;
-      const systemPrompt = createSystemPromptSettings({ui, request, getHost});
+      const systemPrompt = createSystemPromptSettings({ui, request});
       const password = button(t('site.changePassword'), {
-        onClick: () => openPasswordSettings({ui, request, host:shell.host, invoker:password}),
+        onClick: () => { closePassword = openPasswordSettings({ ui, request, host, onClose: () => { closePassword = null; } }); },
       });
       const logout = button(t('site.logout'), { kind: 'danger' });
       logout.onclick = () => logoutFromSite(logout);
       rows('security').append(
-        field(t('site.password'), {inline:true, control:password, kind:'operation', description:t('settings.passwordSessionDetail')}).item,
-        field(t('settings.browserSession'), {inline:true, control:logout, kind:'operation', description:t('settings.browserSessionDetail')}).item,
+        field(t('site.password'), {inline:true, control:password}).item,
+        field(t('settings.browserSession'), {inline:true, control:logout}).item,
       );
       const updateSettings = createUpdateSettings({ui, request});
       rows('updates').append(updateSettings.element);
-      rows('system').append(createRuntimeSettings({ui, request, getHost}).row);
-      rows('backups').append(createBackupSettings({ui, request, getHost}).row);
+      rows('system').append(createRuntimeSettings({ui, request}).row);
+      rows('backups').append(createBackupSettings({ui, request}).row);
       const maintenance = createMaintenanceSettings({ui, request});
       const voice = createVoiceSettings({ui, request});
       rows('history').append(maintenance.history);
@@ -88,72 +109,60 @@ export const PiSettingsUI = {
       rows('prompts').append(systemPrompt.row, preferences.projectContext);
       const profile = createAccountSettings({ui, request, rows:rows('account')});
       const customProviders = PiCustomProviders.create({
-        ui, request, onListChange:refresh, getHost:() => shell?.host,
+        ui, request, onListChange:refresh,
         reloadModels: () => Promise.all([accounts.refreshChat(), preferences?.refreshModels()]),
       });
       rows('customProviders').append(customProviders.row);
-      rows('resources').append(settingsNavigationRow(ui, {name:t('resources.category'),
-        onClick:invoker => agentSettings.open(undefined, invoker)}));
+      const openResources = button(t('resources.category'), {onClick:() => agentSettings.open()});
+      rows('resources').append(field(t('resources.category'), {inline:true, control:openResources}).item);
       rows('tools').append(agentSettings.toolsRow);
-      const advanced = advancedSettings = createAdvancedSettings({ui, request, queuePreference, sections,
-        onLayoutChange:refresh, onLocate:key => open('advanced', key), onReset:() => {
-          void preferences?.refreshModels();
-          void agentSettings.refresh();
-          return preferences?.refreshSite();
-        },
-      });
       shell = createSystemSettingsShell({
-        ui, sections, advanced, fallback:() => trigger,
-        getExitState:() => ({busy:draftEditors.some(editor => editor.isBusy()), labels:dirtySettingsLabels(draftEditors)}),
+        ui, sections, onClose:() => void close(), fallback:() => trigger,
         onCategoryChange: id => {
           agentSettings.setVisible(id === 'agent');
           if (id === 'account') void profile.load();
         },
       });
-      const current = shell;
-      accounts.attachHost(current.host);
+      host = createSettingsPageHost(shell.dialog, ui);
+      accounts.attachHost(host);
+      const advanced = advancedSettings = createAdvancedSettings({ui, request, queuePreference, sections,
+        onLayoutChange:refresh, onReset:() => {
+          void preferences?.refreshModels();
+          void agentSettings.refresh();
+          return preferences?.refreshSite();
+        },
+      });
       if (pendingState) {
         advanced.showPending(pendingState);
         shell.showPending(pendingState);
       }
-      const draftEditors = [advanced, voice, maintenance, memory, agentSettings];
-      const warnOnUnload = event => {
-        if (dirtySettingsLabels(draftEditors).length || current.host.exitState().labels.length) event.preventDefault();
-      };
+      shell.appendCategoryActions('advanced', advanced.actions);
+      shell.prepare();
+      const draftEditors = [advanced, voice, maintenance, memory, systemPrompt, agentSettings];
+      canClose = () => !draftEditors.some(editor => editor.isBusy()) &&
+        confirmSettingsDiscard(ui, dirtySettingsLabels(draftEditors));
+      const warnOnUnload = event => { if (dirtySettingsLabels(draftEditors).length) event.preventDefault(); };
       window.addEventListener('beforeunload', warnOnUnload);
-      current.dialog.addEventListener('close', () => {
-        window.removeEventListener('beforeunload', warnOnUnload);
-        accounts.close();
-        accounts.attachHost(null);
-        shell = preferences = advancedSettings = loadUpdates = loadIndex = indexRequest = null;
-        externalEntries = () => [];
-      }, {once:true});
-      current.prepare();
+      shell.dialog.addEventListener('close', () => window.removeEventListener('beforeunload', warnOnUnload), {once:true});
       accounts.append(rows('accounts'), {onListChange:refresh});
       refresh();
       void customProviders.load();
       void preferences.refreshModels();
       loadUpdates = () => Promise.all([updateSettings.load(), advanced.load(), memory.load(), maintenance.load(), voice.load()]);
       loadIndex = () => Promise.all([advanced.load(), memory.load(), agentSettings.index()]);
-      externalEntries = () => [...systemPrompt.searchEntries(), ...agentSettings.searchEntries()].map(entry => ({
-        ...entry, open:() => open('agent', undefined, entry.open),
-      }));
+      externalEntries = () => [...(systemPrompt.searchEntries?.() ?? []), ...(agentSettings.searchEntries?.() ?? [])];
     }
 
     async function logoutFromSite(button) {
       if (signingOut) return;
       signingOut = true;
       try {
-        if (!await ui.confirmText(t('settings.browserSessionDetail'), {title:t('site.logoutTitle'), okText:t('site.logout'), danger:true})) return;
-        async function submitLogout() {
-          button.disabled = true;
-          const result = await request('/api/logout', { method: 'POST' });
-          if (!result.ok) throw new Error();
-          return true;
-        }
-        if (shell) {
-          if (!await shell.requestExit(submitLogout, {closing:false})) return;
-        } else await submitLogout();
+        if (!await ui.confirm(t('site.logoutTitle'), '', t('site.logout'), { danger: true })) return;
+        if (canClose && !await canClose()) return;
+        button.disabled = true;
+        const result = await request('/api/logout', { method: 'POST' });
+        if (!result.ok) throw new Error();
+        releaseShell();
         onLogout?.();
         location.replace('/setup.html' + PiWorkspaceLink.search(location.href));
       } catch {
@@ -165,7 +174,7 @@ export const PiSettingsUI = {
     }
 
     trigger.onclick = () => open();
-    const logout = document.getElementById('siteLogout');
+    const logout = /** @type {HTMLButtonElement|null} */ (document.getElementById('siteLogout'));
     if (logout) logout.onclick = () => { void logoutFromSite(logout); };
     return { open, close, refreshModels: () => preferences?.refreshModels(), refreshAgent: () => agentSettings.refresh(),
       refreshPreferences: () => preferences?.refreshSite(),

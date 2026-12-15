@@ -296,6 +296,7 @@ export function createSettingsManager({ piFile, localFile, pi, queueFile = undef
     const enable = '+' + name, disable = '-' + name;
     const entries = (raw ?? []).filter(entry => entry !== enable && entry !== disable);
     if (raw !== undefined && !raw.some(entry => typeof entry === 'string')) {
+      // A modifiers-only list starts from Pi's defaults, even if the previous explicit list was empty.
       entries.push(name);
     }
     entries.push(enabled ? enable : disable);

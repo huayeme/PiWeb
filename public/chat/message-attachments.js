@@ -5,29 +5,25 @@ export function attachmentStrip(list, onRemove, {content = (_item, _cell, render
   const box = document.createElement('div');
   box.className = 'atts';
   for (const im of list) {
-    const cell = Object.assign(document.createElement('div'), {quoteImage:undefined});
-    cell.className = onRemove ? 'att att-editable' : 'att';
+    const cell = /** @type {HTMLDivElement & {quoteImage?: typeof im}} */ (document.createElement('div'));
+    cell.className = 'att';
     content(im, cell, () => {
       cell.quoteImage = im;
       const img = document.createElement('img');
       img.src = im.url || `data:${im.mimeType || 'image/png'};base64,${im.data}`;
       img.alt = im.name || t('chat.imageAlt');
-      const preview = PiUI.element('button', 'attachment-preview');
-      preview.type = 'button';
-      preview.title = preview.ariaLabel = t('chat.previewImage', {name:img.alt});
-      preview.append(img);
-      preview.onclick = event => {
-        event.stopPropagation();
-        preview.focus({preventScroll:true});
-        PiUI.viewImage(img);
-      };
-      cell.append(preview);
+      img.onclick = event => { event.preventDefault(); event.stopPropagation(); PiUI.viewImage(img); };
+      cell.appendChild(img);
     });
     if (onRemove) {
-      const x = PiUI.components.iconButton(im.name ? `${t('chat.remove')} ${im.name}` : t('chat.removeImage'),
-        {icon:PiUI.icons.close, size:'small', touch:true, onClick:() => onRemove(im)});
-      x.classList.add('rm');
-      cell.append(x);
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'rm ui-icon';
+      x.title = t('chat.remove');
+      x.innerHTML = PiUI.icons.close;
+      x.setAttribute('aria-label', im.name ? `${t('chat.remove')} ${im.name}` : t('chat.removeImage'));
+      x.onclick = () => onRemove(im);
+      cell.appendChild(x);
     }
     box.appendChild(cell);
   }

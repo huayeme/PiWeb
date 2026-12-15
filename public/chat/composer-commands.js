@@ -1,8 +1,7 @@
 import { PiChatRules } from '../../shared/chat-rules.js';
 import { readApiJson } from '../core/api-json.js';
-import { t, thinkingLevelLabel } from '../../shared/i18n.js';
+import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
-import { nextChoice } from '../core/choice-navigation.js';
 
 export function createComposerCommands({
   input,
@@ -18,9 +17,9 @@ export function createComposerCommands({
 }) {
   const { escape: esc } = PiUI;
   const { place: placePanel, forget: forgetPanel } = panels;
-  const { status: setStatus, activity: setAIStatus, openSessions } = actions;
-  const thinkingTrigger = document.getElementById('thinkingLevel');
-  const thinkingMenu = document.getElementById('thinkingMenu');
+  const { status: setStatus, activity: setAIStatus } = actions;
+  const thinkingTrigger = /** @type {HTMLButtonElement} */ (document.querySelector('#thinkingLevel'));
+  const thinkingMenu = /** @type {HTMLElement} */ (document.querySelector('#thinkingMenu'));
 
   let commands = [];
   let commandScope;
@@ -72,21 +71,12 @@ export function createComposerCommands({
   }
 
   function close() {
-    const wasOpen = open || !thinkingMenu.hidden;
     ++thinkingVersion;
     closeThinkingMenu();
     forgetPanel(cmdEl);
     open = false;
     cmdEl.hidden = true;
     cmdEl.innerHTML = '';
-    clearActiveOption();
-    return wasOpen;
-  }
-
-  function clearActiveOption() {
-    if (input.getAttribute('aria-controls') !== cmdEl.id) return;
-    input.removeAttribute('aria-controls');
-    input.removeAttribute('aria-activedescendant');
   }
 
   function render() {
@@ -106,8 +96,6 @@ export function createComposerCommands({
         button.type = 'button';
         button.className = 'item';
         button.setAttribute('role', 'option');
-        button.id = `${cmdEl.id}-option-${i}`;
-        button.tabIndex = -1;
         button.setAttribute('aria-selected', String(i === selected));
         button.innerHTML = `<span class="cmd">/${esc(c.name)}${c.argumentHint ? ` <span class="hint">${esc(c.argumentHint)}</span>` : ''}</span>` +
           `<span class="label">${esc(c.description || '')}</span>` +
@@ -121,11 +109,7 @@ export function createComposerCommands({
     placePanel(cmdEl, composer, { above: true, matchWidth: true });
     open = true;
     const sel = cmdEl.querySelector('.item[aria-selected="true"]');
-    if (sel) {
-      input.setAttribute('aria-controls', cmdEl.id);
-      input.setAttribute('aria-activedescendant', sel.id);
-      sel.scrollIntoView({block:'nearest'});
-    } else clearActiveOption();
+    if (sel) sel.scrollIntoView({ block: 'nearest' });
   }
 
   function pick(index) {
@@ -154,7 +138,7 @@ export function createComposerCommands({
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', String(level === thinkingTrigger.dataset.level));
       option.innerHTML = PiUI.icons.tick;
-      option.append(document.createTextNode(thinkingLevelLabel(level)));
+      option.append(document.createTextNode(level));
       option.onclick = () => {
         closeThinkingMenu(true);
         if (scope === dataScope() && !session.streaming() && !session.archived() && !session.loading()) {
@@ -186,16 +170,19 @@ export function createComposerCommands({
   }
 
   thinkingMenu.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
+    if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       closeThinkingMenu(true);
       return;
     }
     const items = [...thinkingMenu.querySelectorAll('button')];
-    const current = items.findIndex(item => item === document.activeElement);
-    const next = nextChoice(event, current, items.length);
-    if (next === null) return;
+    if (!items.length || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const current = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+    let next = 0;
+    if (event.key === 'End') next = items.length - 1;
+    if (event.key === 'ArrowUp') next = (current + items.length - 1) % items.length;
+    if (event.key === 'ArrowDown') next = (current + 1) % items.length;
     event.preventDefault();
     if (current >= 0) items[current].tabIndex = -1;
     items[next].tabIndex = 0;
@@ -203,7 +190,7 @@ export function createComposerCommands({
   });
   thinkingMenu.addEventListener('focusout', event => {
     const next = event.relatedTarget;
-    if (!next || next === thinkingTrigger || (next instanceof Node && thinkingMenu.contains(next))) return;
+    if (!next || next === thinkingTrigger || thinkingMenu.contains(/** @type {Node} */ (next))) return;
     closeThinkingMenu();
   });
 
@@ -237,7 +224,7 @@ export function createComposerCommands({
     }
     else if (result.open === 'settings') actions.openSettings();
     else if (result.open === 'new') actions.newSession();
-    else if (result.open === 'resume') openSessions();
+    else if (result.open === 'resume') document.body.classList.add('nav');
     else if (result.open === 'tree') actions.openTree();
     else if (result.open === 'reload') { await loadCommands(); await actions.loadModels(); setStatus('notice', t('cmd.reloaded')); }
     if (result.download && result.download.sessionId === session.id()) {
@@ -258,11 +245,10 @@ export function createComposerCommands({
 
   function handleKeydown(event) {
     if (!open) return false;
-    const next = nextChoice(event, selected, filtered.length, {textInput:true});
-    if (next !== null) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      selected = next;
-      render();
+      const count = filtered.length;
+      if (count) { selected = (selected + (event.key === 'ArrowDown' ? 1 : count - 1)) % count; render(); }
       return true;
     }
     if (event.key === 'Tab') {

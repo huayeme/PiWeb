@@ -22,6 +22,7 @@ export function historyPage(entries, {rounds: count, before, after, from, around
     end = starts.filter(index => index > start)[rounds - 1] ?? entries.length;
   } else if (!before && (around != null || from != null)) {
     const target = entries.findIndex(entry => entry.id === (around ?? from));
+    // Restoring a position already in the latest page can keep that page.
     if (target >= 0 && (around != null || target < start)) {
       const targetRound = starts.findLastIndex(index => index <= target);
       const firstRound = Math.max(0, targetRound - Math.floor(rounds / 2));

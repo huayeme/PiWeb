@@ -1,6 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { closeSelect } from '../core/select.js';
-import { t, thinkingLevelLabel } from '../../shared/i18n.js';
+import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
 export function createChatPreferences({ ui, request, status, appearance, onPreferences, currentWorkspaceId, queuePreference }) {
@@ -10,7 +10,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   const modelLabel = t('settings.defaultModel.label');
   const picker = select({ label: modelLabel, options: [{ value: '', text: t('common.loading') }] });
   picker.disabled = true;
-  const model = field(modelLabel, {inline:true, control:picker, associate:true, kind:'preference'});
+  const model = field(modelLabel, { inline: true, control: picker });
   model.item.classList.add('settings-model-row', 'settings-inline-row');
   model.item.dataset.settingKey = 'defaultModel';
   model.label.tabIndex = -1;
@@ -84,7 +84,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     imagePending.textContent = label(['images.autoResize']);
   }
 
-  let version = 0, savingModel = false, availableModels = [], confirmedModelValue = '';
+  let version = 0, savingModel = false, availableModels = [];
   async function refreshModels() {
     if (savingModel || !model.item.isConnected) return;
     const pending = ++version;
@@ -107,7 +107,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
         options.unshift(placeholder);
       }
       picker.replaceChildren(...options);
-      confirmedModelValue = picker.value = currentIndex >= 0 ? String(currentIndex) : current ? 'unavailable' : 'auto';
+      picker.value = currentIndex >= 0 ? String(currentIndex) : current ? 'unavailable' : 'auto';
       picker.hidden = false;
       picker.disabled = !models.length && !current;
       showPending(queued);
@@ -137,22 +137,17 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     if (!choice || picker.disabled) return;
     const returnFocus = modelButton.getAttribute('aria-expanded') === 'true';
     ++version;
-    model.setError();
     savingModel = picker.disabled = true;
-    syncSelects(model.item);
     try {
       const result = await request(endpoint, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ provider: choice.provider, id: choice.id }),
       });
       const saved = await expectApiJson(result, { validate: apiAcknowledged });
-      confirmedModelValue = picker.value;
       showPending(saved.pending);
       status('notice', t(saved.pending?.keys?.includes('defaultModel') ? 'settings.pending' : 'settings.modelSaved'));
     } catch (error) {
-      picker.value = confirmedModelValue;
-      syncSelects(model.item);
-      model.setError(error.message, {field:false});
+      status('error', error.message);
     } finally {
       savingModel = false;
       await refreshModels();
@@ -172,23 +167,33 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
       options:options.map(([value,text]) => ({value,text})), disabled:true,
       onChange:value => { input.value = value; input.dispatchEvent(new Event('change')); },
     }) : null;
-    const control = entry?.control ?? segment ?? input;
+    const switchButton = toggle && store === site ? ui.components.toggle({label, onChange:checked => {
+      entry.input.checked = checked;
+      entry.input.dispatchEvent(new Event('change'));
+    }}) : null;
+    const control = switchButton ?? entry?.control ?? segment ?? input;
     input.disabled = true;
+    if (switchButton) switchButton.disabled = true;
     if (segment) segment.setValue(options[0][0]);
-    const { item, setError } = field(label, { inline:true, control, associate:segment ? 'group' : true, kind:'preference' });
+    const { item } = field(label, { inline: true, control });
     item.dataset.settingKey = key;
-    const focusControl = toggle ? input : segment ?? enhanceSelect(input);
+    const focusControl = toggle ? switchButton ?? input : segment ?? enhanceSelect(input);
+    if (store === site) item.classList.add('settings-inline-row');
 
     void store.ready().then(values => {
       if (!values || !item.isConnected) return;
       function show(value) {
-        if (toggle) entry.setChecked(value);
+        if (toggle) {
+          entry.input.checked = value;
+          switchButton?.setChecked(value);
+        }
         else input.value = value ?? '';
         segment?.setValue(input.value);
         syncSelects(item);
       }
       let saved = values[key];
       input.disabled = false;
+      if (switchButton) switchButton.disabled = false;
       segment?.setDisabled(false);
       show(saved);
       (store === site ? siteControls : appearanceControls).add(next => {
@@ -199,16 +204,17 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
         if (input.disabled) return;
         const selectedRadio = segment?.contains(document.activeElement);
         const returnFocus = toggle ? document.activeElement === focusControl : selectedRadio || focusControl.getAttribute('aria-expanded') === 'true';
-        setError();
         input.disabled = true;
+        if (switchButton) switchButton.disabled = true;
         segment?.setDisabled(true);
         try {
           const next = await store.save({ [key]: toggle ? entry.input.checked : input.value || null });
           saved = next[key];
         } catch (error) {
-          setError(error.message, {field:false});
+          status('error', error.message);
         } finally {
           input.disabled = false;
+          if (switchButton) switchButton.disabled = false;
           segment?.setDisabled(false);
           show(saved);
           if (returnFocus && document.activeElement === document.body) {
@@ -223,7 +229,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   const thinking = preference(t('settings.defaultThinkingLevel.label'), 'defaultThinkingLevel', [
     ['', t('ui.notSet')],
     ...PiChatRules.thinkingLevels.map(level =>
-      [level, thinkingLevelLabel(level)]),
+      [level, t('settings.defaultThinkingLevel.labels.' + level)]),
   ], site);
   modelRows.push(thinking);
   const theme = preference(t('appearance.theme'), 'theme', [

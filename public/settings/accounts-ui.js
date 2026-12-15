@@ -1,7 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { formatUserError } from '../../shared/error-format.js';
-import { providerRow } from './provider-row.js';
 
 export const PiAccountsUI = {
   create({ ui, request, status, reload, reloadModels }) {
@@ -115,34 +114,31 @@ export const PiAccountsUI = {
       } catch (error) { status('error', error.message); }
     }
 
+    function closePicker() {
+      picker?.();
+      picker = null;
+    }
+
     async function openPicker() {
-      if (picker || !host) return;
+      if (picker) return;
       const bar = element('div', 'sheet-search');
-      let redraw = () => {};
-      const {root, input, clearValue} = searchField({label:t('acc.searchProviders'), onChange:() => redraw()});
+      const {root, input} = searchField({label:t('acc.searchProviders')});
       input.spellcheck = false;
       bar.append(root);
-      const view = host.push({title:t('acc.add'), search:bar, instant:true, invoker:add,
-        onClose:() => { picker = null; }, clearSearch:() => {
-          if (!input.value) return false;
-          clearValue();
-          input.focus({preventScroll:true});
-          return true;
-        }});
+      const view = host.push({title:t('acc.add'), search:bar, instant:true, onClose:() => { picker = null; }});
       view.el.classList.add('provider-picker');
       showProgress(view.body);
-      picker = view;
+      picker = view.close;
       let providers;
       try {
         providers = (await getProviders()).filter(provider => provider.oauth || provider.apiKey);
       } catch (error) {
-        if (picker !== view) return;
         const message = element('p', 'ui-error', t('acc.providersFailed') + error.message);
         message.setAttribute('role', 'alert');
         view.body.replaceChildren(message);
         return;
       }
-      if (picker !== view) return;
+      if (!view.el.isConnected || !picker) return;
 
       const content = element('div', 'settings-content settings-form-content');
       view.body.replaceChildren(content);
@@ -162,58 +158,58 @@ export const PiAccountsUI = {
           const rows = element('div', 'dlg-provider-list');
           for (const provider of matchingProviders) {
             const available = [provider.oauth && 'oauth', provider.apiKey && 'api_key'].filter(Boolean);
-            const detail = available.map(kind => methods[kind]).join(' / ');
-            const item = providerRow(ui, {name:provider.name, detail, onClick:invoker => {
-              if (available.length === 1) return void startLogin(provider, available[0], invoker);
-              const methodPage = host.push({title:t('acc.loginProvider', {provider:provider.name}), instant:true, invoker});
-              const actions = element('div', 'settings-content settings-form-content ui-toolbar');
-              for (const kind of available) {
-                const action = button(methods[kind], {onClick:() => void startLogin(provider, kind, action)});
-                actions.append(action);
-              }
-              methodPage.body.append(actions);
-            }});
+            const item = element('button', 'dlg-provider');
+            item.type = 'button';
+            const copy = element('span', 'dlg-provider-copy');
+            const labels = available.map(kind => methods[kind]).join(' / ');
+            copy.append(element('span', 'dlg-provider-name', provider.name), element('span', 'dlg-provider-meta', labels));
+            const arrow = element('span', 'dlg-provider-arrow');
+            arrow.innerHTML = ui.icons.chevronRight;
+            arrow.setAttribute('aria-hidden', 'true');
+            item.append(copy, arrow);
+            item.onclick = () => {
+              if (available.length === 1) return void startLogin(provider, available[0]);
+              const methodPage = host.push({title:t('acc.loginProvider', {provider:provider.name}), instant:true});
+              methodPage.body.append(group(...available.map(kind =>
+                button(methods[kind], {onClick:() => void startLogin(provider, kind)}))));
+            };
             rows.append(item);
           }
           section.append(rows);
           content.append(section);
         }
       }
-      redraw = draw;
+      input.oninput = draw;
       draw();
     }
 
-    function finishLogin(step) {
-      if (flow !== step) return;
+    function closeLogin() {
+      if (!flow) return;
+      const step = flow;
       flow = null;
-      if (step.id && !step.finished) void postAuth('abort', {id:step.id}).catch(() => {});
+      step.dismiss();
+      if (step.id && !step.finished) void postAuth('abort', { id: step.id }).catch(() => {});
     }
 
     function close() {
-      if (flow) finishLogin(flow);
-      picker = null;
+      closeLogin();
+      closePicker();
       list = add = accountBlock = null;
     }
 
-    async function startLogin(provider, method, invoker) {
-      if (flow || !host) return;
-      const title = t('acc.loginProvider', {provider:provider.name});
-      const step = {early:[], finished:false, id:null, receive:(_event) => {}};
-      /** @type {Set<HTMLInputElement>} */
-      const inputs = new Set();
-      const view = host.push({title, instant:true, invoker, onClose:() => finishLogin(step),
-        getExitState:() => ({busy:false, labels:!step.finished && [...inputs].some(input => input.value) ? [title] : []})});
+    async function startLogin(provider, method) {
+      if (flow) return;
+      const title = t('acc.loginProvider', { provider: provider.name });
+      const view = host.push({title, instant:true, onClose:closeLogin});
       const content = element('div', 'settings-content settings-form-content');
       const steps = group();
       const waiting = element('p', 'acc-wait', t('acc.reading'));
       waiting.setAttribute('role', 'status');
-      const failure = ui.components.notice('', {tone:'error'});
-      failure.tabIndex = -1;
-      content.append(steps, waiting, failure);
+      content.append(steps, waiting);
       view.body.append(content);
+      const step = { dismiss:view.close, early:[] };
       flow = step;
 
-      const canMoveFocus = () => !view.el.closest('[inert]') && [view.heading, document.body].includes(document.activeElement);
       function addStep(label, value, options = {}) {
         const box = element('div', 'set-item dlg-step');
         if (label) box.append(element('div', 'k', label));
@@ -228,7 +224,7 @@ export const PiAccountsUI = {
         box.append(detail);
         if (options.hint) box.append(element('div', 'hint', options.hint));
         steps.append(box);
-        if (!view.body.contains(document.activeElement)) view.body.scrollTop = view.body.scrollHeight;
+        view.body.scrollTop = view.body.scrollHeight;
         return box;
       }
 
@@ -238,8 +234,6 @@ export const PiAccountsUI = {
       }
 
       async function reply(value, controls, onSuccess) {
-        failure.hidden = true;
-        const hadFocus = view.el.contains(document.activeElement);
         for (const control of controls) control.disabled = true;
         try {
           await postAuth('reply', { id: step.id, value });
@@ -247,9 +241,7 @@ export const PiAccountsUI = {
         } catch (error) {
           if (step.finished || flow !== step) return;
           for (const control of controls) control.disabled = false;
-          failure.textContent = error.message;
-          failure.hidden = false;
-          if (hadFocus && document.activeElement === document.body) failure.focus();
+          status('error', error.message);
         }
       }
 
@@ -261,8 +253,7 @@ export const PiAccountsUI = {
           form.method = 'post';
           const message = prompt.message || t(secret ? 'acc.pasteKey' : 'acc.pleaseInput');
           const box = addStep(prompt.type === 'manual_code' ? t('acc.enterCode') : '', message);
-          const input = ui.components.input({label:message});
-          if (input instanceof HTMLInputElement) inputs.add(input);
+          const input = ui.components.input({ label: message });
           input.type = secret ? 'password' : 'text';
           input.placeholder = prompt.placeholder || '';
           input.autocomplete = 'off';
@@ -277,7 +268,7 @@ export const PiAccountsUI = {
           };
           form.append(input, submit);
           box.append(form);
-          if (canMoveFocus()) input.focus({ preventScroll: true });
+          input.focus({ preventScroll: true });
         } else if (prompt.type === 'select') {
           const box = addStep('', prompt.message || t('acc.chooseOne'));
           const options = element('div', 'dlg-sel');
@@ -285,7 +276,7 @@ export const PiAccountsUI = {
             options.append(button(option.label, { onClick: () => void reply(option.id, options.children) }));
           }
           box.append(options);
-          if (canMoveFocus()) options.querySelector('button')?.focus({ preventScroll: true });
+          options.firstElementChild?.focus({ preventScroll: true });
         } else addStep('', t('acc.unknownPrompt', { type: prompt.type }));
       }
 
@@ -320,10 +311,9 @@ export const PiAccountsUI = {
           step.finished = true;
           setWait('');
           if (event.type === 'done') {
-            const message = t('acc.loggedIn', {provider:event.providerName || provider.name});
-            setWait(message);
-            void (picker ? picker.closeBranch() : view.close());
-            status('notice', message);
+            closeLogin();
+            closePicker();
+            status('notice', t('acc.loggedIn', { provider: event.providerName || provider.name }));
             void refreshChat();
           } else if (event.type === 'error') addStep(t('acc.failed'), formatUserError(event.message, 'acc.loginFailed'));
         }

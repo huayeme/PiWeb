@@ -102,6 +102,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
         if (item.steer) steerChanged({...item, state:'accepted'});
         forget(item);
       } else if (item.steer && (item.state === 'handled' || item.state === 'failed')) {
+        // A refresh may land between persisting the receipt and releasing the draft.
         steerChanged(item);
         forget(item);
       } else {

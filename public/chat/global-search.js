@@ -1,23 +1,14 @@
 import { t } from '../../shared/i18n.js';
 import { expectApiJson } from '../core/api-json.js';
 import { restoreFocus } from '../core/overlay.js';
-import { listRow } from '../core/list-row.js';
-import { nextChoice } from '../core/choice-navigation.js';
 
 const normalize = value => value.replace(/\s+/gu, ' ').trim().toLocaleLowerCase();
 
 export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession, settingsCatalog}) {
-  const trigger = document.getElementById('globalSearch');
-  if (!(trigger instanceof HTMLButtonElement)) throw new Error('Missing global search button');
+  const trigger = /** @type {HTMLButtonElement} */ (document.getElementById('globalSearch'));
   const label = t('search.label');
   const c = ui.components;
-  const view = c.modal({title:label, className:'global-search-dialog', sheet:false, dismissOnBackdrop:true,
-    onEscape:() => {
-      if (!input.value) return false;
-      clearValue();
-      restoreFocus(input);
-      return true;
-    }});
+  const view = c.modal({title:label, className:'global-search-dialog', sheet:false, dismissOnBackdrop:true});
   const {dialog, body} = view;
   const {root, input, clearValue} = c.searchField({label, placeholder:t('ui.search')});
   input.autofocus = true;
@@ -41,7 +32,6 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
   body.hidden = true;
 
   let timer, controller, catalog, version = 0, selected = -1;
-  let composing = false;
   let options = [];
 
   function show() {
@@ -86,8 +76,15 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
     title.setAttribute('aria-hidden', 'true');
     section.append(title);
     for (const entry of entries) {
-      const detail = entry.detail ? ui.element('span', '', entry.detail) : null;
-      const {button} = listRow({title:entry.title, detail, icon:ui.icons[icon], className:'global-search-option'});
+      const button = ui.element('button', 'global-search-option');
+      const symbol = ui.element('span', 'global-search-symbol');
+      symbol.innerHTML = ui.icons[icon];
+      symbol.setAttribute('aria-hidden', 'true');
+      const copy = ui.element('span', 'global-search-copy');
+      copy.append(ui.element('strong', '', entry.title));
+      if (entry.detail) copy.append(ui.element('span', '', entry.detail));
+      button.append(symbol, copy);
+      button.type = 'button';
       button.id = 'globalSearchOption' + options.length;
       button.tabIndex = -1;
       button.setAttribute('role', 'option');
@@ -163,24 +160,24 @@ export function mountGlobalSearch({ui, request, currentWorkspaceId, openSession,
   dialog.addEventListener('close', () => {
     cancel();
     catalog = null;
-    composing = false;
     clearValue();
     clearResults();
     view.back.remove();
     if (document.activeElement === document.body) restoreFocus(trigger);
   });
-  input.addEventListener('input', event => { if (!composing && !event.isComposing) update(); });
-  input.addEventListener('compositionstart', () => { composing = true; cancel(); clearResults(); });
-  input.addEventListener('compositionend', () => { composing = false; update(); });
+  input.addEventListener('input', event => { if (!event.isComposing) update(); });
+  input.addEventListener('compositionstart', () => { cancel(); clearResults(); });
+  input.addEventListener('compositionend', update);
   input.addEventListener('keydown', event => {
-    if (composing || event.isComposing || event.keyCode === 229) {
+    if (event.isComposing || event.keyCode === 229) {
       if (event.key === 'Escape') event.stopPropagation();
       return;
     }
-    const next = nextChoice(event, selected, options.length, {textInput:true});
-    if (next !== null) {
+    if (options.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
       event.preventDefault();
-      activate(next);
+      const down = event.key === 'ArrowDown';
+      const next = selected < 0 ? (down ? 0 : options.length - 1) : selected + (down ? 1 : -1);
+      activate((next + options.length) % options.length);
     } else if (event.key === 'Enter' && options.length) {
       event.preventDefault();
       (options[selected] || options[0]).click();

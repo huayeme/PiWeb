@@ -51,8 +51,8 @@ export async function checkPortFree(host, port) {
   await new Promise((resolve, reject) => {
     const probe = net.createServer();
     probe.unref();
-    probe.once('error',  error => {
-      if ('code' in error && error.code === 'EADDRINUSE') {
+    probe.once('error', /** @param {NodeJS.ErrnoException} error */ error => {
+      if (error.code === 'EADDRINUSE') {
         reject(new Error(`TCP port ${host}:${port} is already in use. Configure a free port in piweb.config.json.`));
       } else {
         resolve(undefined);

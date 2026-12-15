@@ -73,7 +73,7 @@ test('one request regenerates on a new path with an ordinary run and preserves t
   const input = f.body();
   let admission;
   await f.retry(input, ack => { admission = ack; });
-  await f.retry(input);
+  await f.retry(input); // The same receipt wins even after this request moved the leaf.
   assert.equal(admission.status, 'received');
   assert.deepEqual(f.navigated, [f.prior]);
   assert.equal(f.launched.length, 1);

@@ -24,6 +24,7 @@ export function createRuntimePool({
   const transitionFor = id => transitions.get(id)?.promise;
   const matches = (scope, cwd) => scope === undefined || scope === cwd;
 
+  // Disk reads, metadata writes and runtime replacement all share this barrier.
   function transition(id, cwd, operation) {
     if (transitions.has(id)) throw new Error(t('error.sessionInvalid'));
     const promise = Promise.resolve().then(operation).finally(() => transitions.delete(id));
@@ -76,6 +77,7 @@ export function createRuntimePool({
       onRegister(record);
       tasks.resume(record);
     } catch (error) {
+      // The builder retires the agent. No request may reuse a partially published instance.
       detach(record, true);
       throw error;
     }
@@ -86,6 +88,7 @@ export function createRuntimePool({
     liveSessions.delete(record.session.sessionId);
     record.phase = 'closing';
     try { record.unsubscribe?.(); } catch (error) { onRecoveryError(error); }
+    // A failed new conversation or fork has no previous binding or draft to restore.
     if (preparations.has(record.session.sessionId)) return;
     try { onDetach(record, preserve); } catch (error) { onRecoveryError(error); }
   }
@@ -101,6 +104,7 @@ export function createRuntimePool({
       finally { record.phase = 'closed'; }
       if (rebuild && !stopping) await buildAndPublish(id, manager, manager.getCwd());
     });
+    // Detach synchronously, including before any asynchronous extension shutdown.
     detach(record, preserve);
     return closing;
   }

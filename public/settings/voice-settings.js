@@ -6,22 +6,7 @@ const route = '/api/settings/voice';
 
 export function createVoiceSettings({ui, request}) {
   const c = ui.components;
-  const {form:element, save, actions} = settingsEditor(ui, t('settings.saveVoice'));
-  element.classList.add('settings-group-editor');
-  const feedback = c.notice();
-  const editState = c.notice();
-  actions.prepend(editState);
-  const failure = c.notice('', {tone:'error'});
-  failure.id = 'voice-settings-error';
-  failure.tabIndex = -1;
-  element.setAttribute('aria-label', t('voice.settings'));
-  element.setAttribute('aria-describedby', failure.id);
-  const report = (text = '', error = false) => {
-    feedback.hidden = !text || error;
-    feedback.textContent = error ? '' : text;
-    failure.hidden = !text || !error;
-    failure.textContent = error ? text : '';
-  };
+  const {form:element, row:field, save, actions, feedback} = settingsEditor(ui, t('settings.saveVoice'));
   const mode = c.select({label:t('voice.mode'), options:[
     {value:'local', text:t('voice.local')}, {value:'online', text:t('voice.online')},
   ]});
@@ -38,17 +23,10 @@ export function createVoiceSettings({ui, request}) {
   const key = c.input({label:t('site.apiKey')});
   key.type = 'password';
   key.autocomplete = 'new-password';
-  const row = (label, control) => c.field(t(label), {control, inline:true, associate:true, kind:'preference'}).item;
-  const keyField = c.passwordToggle(key);
-  const keyToggle = keyField.querySelector('button');
-  const retry = c.button(t('common.retry'), {onClick:() => void load()});
-  const retryBar = c.toolbar(retry);
-  retryBar.classList.add('settings-editor-actions', 'ui-actions-end');
-  retryBar.hidden = true;
+  const row = (label, control) => field(t(label), control);
   const online = c.group(row('voice.endpoint', endpoint), row('voice.onlineModel', model),
-    row('voice.onlineAccount', account), row('site.apiKey', keyField));
-  element.append(ui.element('p', 'set-note', t('settings.voiceSaveScope')),
-    c.group(row('voice.mode', mode), row('voice.minutes', duration)), online, actions, feedback, failure, retryBar);
+    row('voice.onlineAccount', account), row('site.apiKey', key));
+  element.append(c.group(row('voice.mode', mode), row('voice.minutes', duration)), online, actions, feedback);
   let snapshot = null, busy = false;
   const values = (includeInactive = false) => ({mode:mode.value, seconds:Number(duration.value) * 60,
     ...(mode.value === 'online' || includeInactive ? {endpoint:endpoint.value, model:model.value, account:account.value,
@@ -61,14 +39,8 @@ export function createVoiceSettings({ui, request}) {
     online.hidden = mode.value !== 'online';
     for (const control of [mode, duration, endpoint, model, account, key]) control.disabled = busy || !snapshot;
     if (account.value) key.disabled = true;
-    keyToggle.disabled = key.disabled;
-    retry.disabled = busy;
-    const unsaved = dirty();
-    const state = unsaved ? t(busy ? 'site.saving' : 'settings.unsavedGroup') : '';
-    if (editState.textContent !== state) editState.textContent = state;
-    editState.hidden = !state;
-    actions.hidden = !unsaved;
-    save.disabled = busy || !unsaved;
+    actions.hidden = !dirty();
+    save.disabled = busy || !dirty();
     ui.syncSelects(element);
   }
 
@@ -81,15 +53,13 @@ export function createVoiceSettings({ui, request}) {
     account.value = value.account;
     key.value = '';
     key.placeholder = value.hasKey ? t('voice.keySaved') : '';
-    report(value.mode === 'online' && value.requiresConfiguration ? t('voice.restoreSettings') : '');
+    if (value.mode === 'online' && value.requiresConfiguration) feedback.textContent = t('voice.restoreSettings');
     sync();
   }
 
   async function load() {
     if (busy || dirty(true)) return;
     busy = true;
-    const returnFocus = document.activeElement === retry;
-    report(t('common.loading'));
     sync();
     try {
       const [value, models] = await Promise.all([
@@ -100,38 +70,23 @@ export function createVoiceSettings({ui, request}) {
       if (value.account && !entries.some(([id]) => id === value.account)) entries.push([value.account, value.account]);
       account.replaceChildren(new Option(t('voice.separateKey'), ''), ...entries.map(([id, name]) => new Option(name + ' · ' + id, id)));
       show(value);
-      retryBar.hidden = true;
-    } catch (error) {
-      report(error.message, true);
-      retryBar.hidden = false;
-    } finally {
-      busy = false;
-      sync();
-      if (returnFocus && document.activeElement === document.body) (retryBar.hidden ? mode : retry).focus({preventScroll:true});
-    }
+    } catch (error) { feedback.textContent = error.message; }
+    finally { busy = false; sync(); }
   }
 
   element.onsubmit = async event => {
     event.preventDefault();
     if (save.disabled) return;
     const data = {...values(), revision:snapshot.revision};
-    const hadFocus = element.contains(document.activeElement);
     busy = true;
-    save.setAttribute('aria-busy', 'true');
-    report();
     sync();
     try {
       const response = await request(route, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data)});
       show(await expectApiJson(response, {validate:apiAcknowledged}));
-    } catch (error) { report(error.message, true); }
-    finally {
-      busy = false;
-      save.removeAttribute('aria-busy');
-      sync();
-      if (hadFocus && document.activeElement === document.body && element.getClientRects().length) {
-        (failure.hidden ? mode : failure).focus({preventScroll:true});
-      }
-    }
+      feedback.textContent = '';
+      ui.showNotice(t('maintenance.saved'), {level:'success'});
+    } catch (error) { feedback.textContent = error.message; }
+    finally { busy = false; sync(); }
   };
   element.addEventListener('input', sync);
   element.addEventListener('change', sync);

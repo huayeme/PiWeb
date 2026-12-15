@@ -10,6 +10,7 @@ export function configuredModel(session) {
 
 export function sessionUsage(session) {
   let usage;
+  // Optional telemetry must not prevent a completed turn from being delivered.
   try { usage = session.getContextUsage?.(); } catch { usage = null; }
   return {
     thinkingLevel:session.thinkingLevel ?? null,
@@ -23,9 +24,8 @@ export function createSessionModels({available, nameFor}) {
 
     async project(session, models) {
       const ids = [...new Set(models.map(model => model.provider))];
-      const names = new Map();
-      const entries = await Promise.all(ids.map(async id => [id, session?.modelRuntime?.getProvider?.(id)?.name ?? await nameFor?.(id)]));
-      for (const [id, name] of entries) names.set(id, name);
+      const names = new Map(await Promise.all(ids.map(async id =>
+        /** @type {const} */ ([id, session?.modelRuntime?.getProvider?.(id)?.name ?? await nameFor?.(id)]))));
       const current = configuredModel(session);
       return {current:current?.id ?? null, currentProvider:current?.provider ?? null,
         unavailableModel:session?.unavailableModel ?? null,

@@ -22,11 +22,26 @@ export function readPidLock(lockFile) {
   }
 }
 
+/**
+ * @param {string} lockFile
+ * @param {Record<string, unknown>} [meta]
+ * @param {{
+ *   mode?: number,
+ *   dirMode?: number,
+ *   onBusy?: (existing: Record<string, any>) => any,
+ *   onFailure?: () => any,
+ * }} [options]
+ * @returns {(() => void) | null}
+ */
 export function acquirePidLock(lockFile, meta = {}, {
   mode = 0o600,
   dirMode = 0o700,
-  onBusy = undefined,
-  onFailure = undefined,
+  onBusy = existing => {
+    throw new Error(`Lock ${lockFile} is already held by live PID ${existing.pid}.`);
+  },
+  onFailure = () => {
+    throw new Error(`Failed to acquire lock ${lockFile}. Please try again.`);
+  },
 } = {}) {
   fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: dirMode });
   const payload = JSON.stringify({ pid: process.pid, ...meta, startedAt: new Date().toISOString() }) + '\n';
@@ -47,12 +62,10 @@ export function acquirePidLock(lockFile, meta = {}, {
       if (error.code !== 'EEXIST') throw error;
       const existing = readPidLock(lockFile);
       if (existing?.alive) {
-        if (onBusy !== undefined) return onBusy(existing);
-        throw new Error(`Lock ${lockFile} is already held by live PID ${existing.pid}.`);
+        return onBusy(existing);
       }
       fs.rmSync(lockFile, { force: true });
     }
   }
-  if (onFailure !== undefined) return onFailure();
-  throw new Error(`Failed to acquire lock ${lockFile}. Please try again.`);
+  return onFailure();
 }

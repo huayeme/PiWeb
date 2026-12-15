@@ -1,12 +1,7 @@
 import { t } from '../../shared/i18n.js';
 import { ICON } from './icons.js';
-import { nextChoice } from './choice-navigation.js';
-import { placeAnchoredPanel, visibleViewport } from './viewport-layout.js';
-
-export { visibleViewport } from './viewport-layout.js';
 
 let openSelect = null;
-let nextSelectId = 0;
 const selectParts = new WeakMap();
 
 export function closeSelect() {
@@ -18,11 +13,47 @@ export function closeSelect() {
   button.setAttribute('aria-expanded', 'false');
 }
 
+export function visibleViewport() {
+  const view = window.visualViewport;
+  const root = document.documentElement;
+  return {
+    left: view?.offsetLeft ?? 0,
+    top: view?.offsetTop ?? 0,
+    width: view?.width ?? root.clientWidth,
+    height: view?.height ?? root.clientHeight,
+  };
+}
+
 function placeSelect(state, view) {
-  state.rect = placeAnchoredPanel(state.menu, state.button, {matchWidth:true, minimumWidth:200,
-    maxHeight:`min(480px, ${view.height * 0.6}px)`, view});
-  if (!state.rect) closeSelect();
-  return !!state.rect;
+  const { button, menu } = state;
+  const rect = button.getBoundingClientRect();
+  const gap = 6;
+  const margin = 8;
+  const right = view.left + view.width;
+  const bottom = view.top + view.height;
+  if (
+    !button.isConnected || !menu.isConnected || !rect.width || !rect.height ||
+    rect.bottom <= view.top || rect.top >= bottom || rect.right <= view.left || rect.left >= right
+  ) {
+    closeSelect();
+    return false;
+  }
+  menu.style.maxWidth = `${Math.max(1, view.width - 2 * margin)}px`;
+  menu.style.width = `${Math.max(rect.width, 200)}px`;
+  const above = rect.top - view.top - gap - margin;
+  const below = bottom - rect.bottom - gap - margin;
+  const natural = menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
+  const upwards = natural > below && above > below;
+  const height = Math.floor(Math.min(upwards ? above : below, 480, view.height * 0.6));
+  if (height < 1) {
+    closeSelect();
+    return false;
+  }
+  menu.style.maxHeight = `${height}px`;
+  menu.style.left = `${Math.max(view.left + margin, Math.min(rect.left, right - menu.offsetWidth - margin))}px`;
+  menu.style.top = `${upwards ? rect.top - gap - menu.offsetHeight : rect.bottom + gap}px`;
+  state.rect = rect;
+  return true;
 }
 
 export function syncViewport() {
@@ -39,15 +70,13 @@ export function installSelectListeners() {
     }
   }, true);
   document.addEventListener('keydown', event => {
-    if (!openSelect || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-    const { button, menu } = openSelect;
-    if (event.key === 'Escape') {
+    if (openSelect && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-    } else if (event.key !== 'Tab' || !menu.contains(event.target)) return;
-    // For Tab, resume normal navigation from the trigger (including any dialog trap).
-    closeSelect();
-    button.focus({preventScroll:true});
+      const { button } = openSelect;
+      closeSelect();
+      button.focus();
+    }
   }, true);
   window.addEventListener('resize', syncViewport);
   window.visualViewport?.addEventListener('resize', syncViewport);
@@ -70,42 +99,20 @@ export function enhanceSelect(select) {
   if (select.classList.contains('ui-toolbar-kit-select')) button.classList.add('ui-toolbar-kit-select');
   button.setAttribute('aria-haspopup', 'listbox');
   button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-label', select.getAttribute('aria-label') || '');
   const label = document.createElement('span');
-  const id = select.id ? `${select.id}-trigger` : `pi-select-${++nextSelectId}`;
-  label.id = `${id}-value`;
-  button.id = id;
   button.append(label);
-
-  const fieldLabels = [...select.labels];
-  fieldLabels.forEach((fieldLabel, index) => {
-    fieldLabel.id ||= `${id}-label-${index}`;
-    if (!fieldLabel.htmlFor || fieldLabel.htmlFor === select.id) fieldLabel.htmlFor = button.id;
-  });
-  const associations = ['aria-label', 'aria-labelledby', 'aria-describedby', 'aria-invalid'];
-  function syncAssociations() {
-    const ariaLabel = select.getAttribute('aria-label');
-    const labelledBy = select.getAttribute('aria-labelledby') || (!ariaLabel && fieldLabels.map(fieldLabel => fieldLabel.id).join(' '));
-    const describedBy = [labelledBy || ariaLabel ? label.id : '', select.getAttribute('aria-describedby')].filter(Boolean).join(' ');
-    for (const [name, value] of [['aria-label', ariaLabel], ['aria-labelledby', labelledBy], ['aria-describedby', describedBy],
-      ['aria-invalid', select.getAttribute('aria-invalid')]]) {
-      if (value) button.setAttribute(name, value);
-      else button.removeAttribute(name);
-    }
-  }
-  syncAssociations();
 
   const sync = () => {
     const option = select.selectedOptions[0];
     label.textContent = option ? option.textContent : '';
-    button.title = label.textContent;
     button.disabled = select.disabled;
     button.hidden = select.hidden;
-    if ((button.disabled || button.hidden) && openSelect?.button === button) closeSelect();
   };
   sync();
-  const observer = new MutationObserver(() => { syncAssociations(); sync(); });
-  observer.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', ...associations] });
-  selectParts.set(select, { sync });
+  const observer = new MutationObserver(sync);
+  observer.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden'] });
+  selectParts.set(select, { button, sync });
   if (select.parentNode) select.after(button);
   select.classList.add('native-select');
 
@@ -124,9 +131,8 @@ export function enhanceSelect(select) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'item';
-      item.tabIndex = -1;
       item.setAttribute('role', 'option');
-      item.setAttribute('aria-selected', String(option.selected));
+      item.setAttribute('aria-checked', String(option.selected));
       item.disabled = option.disabled;
       item.innerHTML = `${ICON.tick}<span class="label"></span>`;
       item.querySelector('.label').textContent = option.textContent;
@@ -146,16 +152,16 @@ export function enhanceSelect(select) {
       menu.setAttribute('popover', 'manual');
       menu.showPopover();
     }
-    menu.addEventListener('focusout', event => {
-      if (openSelect?.menu === menu && event.relatedTarget && !menu.contains(event.relatedTarget)) closeSelect();
-    });
     menu.onkeydown = event => {
-      const items = [...menu.querySelectorAll('.item:not(:disabled)')];
-      const current = items.findIndex(item => item === document.activeElement);
-      const next = nextChoice(event, current, items.length);
-      if (next === null) return;
-      event.preventDefault();
-      items[next].focus();
+      const items = [.../** @type {NodeListOf<HTMLButtonElement>} */ (menu.querySelectorAll('.item:not(:disabled)'))];
+      const index = items.findIndex(item => item === document.activeElement);
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        (items[index + 1] || items[0])?.focus();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        (items[index - 1] || items.at(-1))?.focus();
+      }
     };
 
     const state = { button, menu, modal, onModalClose: closeSelect };
@@ -164,15 +170,12 @@ export function enhanceSelect(select) {
     modal?.addEventListener('close', state.onModalClose, { once: true });
     button.setAttribute('aria-expanded', 'true');
     requestAnimationFrame(() => menu.classList.add('on'));
-    const selected = menu.querySelector('[aria-selected="true"]:not(:disabled)') || menu.querySelector('button:not(:disabled)') || menu;
-    if (selected instanceof HTMLElement) {
-      selected.focus({preventScroll:true});
-      if (selected !== menu) selected.scrollIntoView({block:'nearest', inline:'nearest'});
-    }
+    const selected = /** @type {HTMLButtonElement|null} */ (menu.querySelector('[aria-checked="true"]') || menu.firstElementChild);
+    selected?.focus({ preventScroll: true });
   };
 
   button.onkeydown = event => {
-    if (['ArrowDown', 'ArrowUp'].includes(event.key) && nextChoice(event, -1, 1) !== null) {
+    if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
       event.preventDefault();
       button.click();
     }
@@ -202,7 +205,7 @@ export function createSelectManager() {
     select.value = String(options.findIndex(option => Object.is(option.value, value)));
     select.onchange = () => onChange?.(options[Number(select.value)]?.value);
     const button = enhanceSelect(select);
-    if (select.selectedIndex < 0) button.title = button.firstElementChild.textContent = String(value ?? t('ui.notSet'));
+    if (select.selectedIndex < 0) button.firstElementChild.textContent = String(value ?? t('ui.notSet'));
     return button;
   };
 }

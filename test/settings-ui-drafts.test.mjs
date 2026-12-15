@@ -9,11 +9,11 @@ const editor = (...labels) => ({dirtyLabels:() => labels});
 test('closing with drafts lists each affected scope or field in one confirmation', async () => {
   const shown = [];
   const ui = {confirmText(message, options) { shown.push({message, options}); return Promise.resolve(false); }};
-  const labels = dirtySettingsLabels([editor(t('chat.voice')), editor(), editor(t('memoryLimit.title'), t('chat.voice')), editor('Model thinking budget')]);
-  assert.deepEqual(labels, [t('chat.voice'), t('memoryLimit.title'), 'Model thinking budget']);
+  const labels = dirtySettingsLabels([editor('语音输入'), editor(), editor('服务内存上限', '语音输入'), editor('模型思考预算')]);
+  assert.deepEqual(labels, ['语音输入', '服务内存上限', '模型思考预算']);
   assert.equal(await confirmSettingsDiscard(ui, labels), false);
   assert.equal(shown.length, 1);
-  assert.equal(shown[0].message, t('settings.unsavedItems', {items:labels.map(label => '• ' + label).join('\n')}));
+  assert.match(shown[0].message, /关闭后会丢失修改：\n• 语音输入\n• 服务内存上限\n• 模型思考预算/);
   assert.equal(shown[0].options.cancelText, t('common.keepEditing'));
   assert.equal(shown[0].options.danger, true);
 });
@@ -23,8 +23,8 @@ test('clean editors close immediately; reset and refresh warnings do not say the
   const ui = {confirmText(message) { shown.push(message); return Promise.resolve(true); }};
   assert.equal(await confirmSettingsDiscard(ui, []), true);
   assert.deepEqual(shown, []);
-  assert.equal(await confirmSettingsDiscard(ui, [t('backup.schedule')], {closing:false}), true);
-  assert.deepEqual(shown, [t('settings.unsavedBeforeAction', {items:'• ' + t('backup.schedule')})]);
+  assert.equal(await confirmSettingsDiscard(ui, ['定期备份'], {closing:false}), true);
+  assert.deepEqual(shown, ['继续此操作将放弃以下未保存的修改：\n• 定期备份']);
 });
 
 test('all Pi batch fields belong to the one category that exposes their save action', () => {

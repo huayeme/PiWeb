@@ -63,7 +63,7 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
         this.readyState = 1;
         sources.push(this);
         connected.resolve(this);
-        if (uploads.length > 1) queueMicrotask(() => this.push({phase:'succeeded', text:'Retry succeeded'}));
+        if (uploads.length > 1) queueMicrotask(() => this.push({phase:'succeeded', text:'重试成功'}));
       }
       push(state) { this.onmessage({data:JSON.stringify(state)}); }
       close() { this.readyState = 2; }
@@ -108,18 +108,18 @@ async function recording(draft, {duration = 1, autoStop = true} = {}) {
 }
 
 test('voice appends to the latest draft without replacing selected text', async () => {
-  const voice = await recording('Existing draft');
-  voice.input.value += ', typed while waiting';
+  const voice = await recording('原有草稿');
+  voice.input.value += '，等待时补打的字';
   voice.input.selectionStart = 0;
   voice.input.selectionEnd = 4;
-  assert.equal(await voice.finish('Transcribed text'), 1);
-  assert.equal(voice.input.value, 'Existing draft, typed while waiting\nTranscribed text');
+  assert.equal(await voice.finish('语音文字'), 1);
+  assert.equal(voice.input.value, '原有草稿，等待时补打的字\n语音文字');
   assert.deepEqual([voice.input.selectionStart, voice.input.selectionEnd], [0, 4]);
 });
 
 test('a recording is available for retry until the send is confirmed', async () => {
   const voice = await recording('');
-  await voice.finish('Recognized text');
+  await voice.finish('识别文字');
   const confirmSend = voice.releaseOnSend();
   await voice.open();
   assert.equal(voice.action.textContent, t('voice.retry'));
@@ -130,22 +130,22 @@ test('a recording is available for retry until the send is confirmed', async () 
   voice.cancel();
 });
 
-for (const draft of ['', 'Draft\n']) {
+for (const draft of ['', '草稿\n']) {
   test(`voice appends without an extra newline to ${JSON.stringify(draft)}`, async () => {
     const voice = await recording(draft);
-    assert.equal(await voice.finish('Transcribed text'), 1);
-    assert.equal(voice.input.value, draft + 'Transcribed text');
+    assert.equal(await voice.finish('语音文字'), 1);
+    assert.equal(voice.input.value, draft + '语音文字');
     assert.equal(voice.input.selectionStart, voice.input.value.length);
   });
 }
 
 test('voice leaves the draft alone if the user switches conversations', async () => {
-  const voice = await recording('Draft');
+  const voice = await recording('草稿');
   const source = await voice.accept();
   voice.changeSession();
-  source.push({phase:'succeeded', text:'Transcribed text'});
+  source.push({phase:'succeeded', text:'语音文字'});
   assert.equal(await voice.finished(), 0);
-  assert.equal(voice.input.value, 'Draft');
+  assert.equal(voice.input.value, '草稿');
   assert.equal(voice.dialog.open, false);
 });
 
@@ -164,25 +164,25 @@ test('recording shows a countdown, stops at ten minutes and trims a delayed stop
   await voice.waitForRequest();
   assert.equal(voice.uploads[0].byteLength, rules.maxWavBytes);
   assert.doesNotThrow(() => validateAudio(Buffer.from(voice.uploads[0])));
-  await voice.finish('Recognition succeeded');
+  await voice.finish('识别成功');
   assert.equal(voice.dialog.open, false);
 });
 
 for (const [status, key] of [[413,'voice.uploadTooLarge'], [504,'voice.timeout'], [502,'voice.unavailable'], [200,'voice.unavailable']]) {
   test(`an HTML response (${status}) shows a local message and preserves audio for retry`, async () => {
-    const voice = await recording('Draft');
+    const voice = await recording('草稿');
     await voice.respond(new Response('<!doctype html><title>Proxy error</title>', {status, headers:{'Content-Type':'text/html'}}));
     assert.equal(voice.dialog.open, true);
     assert.equal(voice.detail.textContent, t(key));
     assert.equal(voice.hint.textContent, t('voice.retryReady'));
     assert.equal(voice.action.textContent, t('voice.retry'));
     assert.equal(voice.foot.hidden, false);
-    assert.equal(voice.input.value, 'Draft');
+    assert.equal(voice.input.value, '草稿');
     await voice.action.onclick?.();
     assert.equal(voice.uploads.length, 2);
     assert.equal(voice.uploads[0], voice.uploads[1]);
     assert.equal(voice.microphoneRequests(), 1);
-    assert.equal(voice.input.value, 'Draft\nRetry succeeded');
+    assert.equal(voice.input.value, '草稿\n重试成功');
     assert.equal(voice.dialog.open, false);
   });
 }
@@ -233,14 +233,14 @@ test('hiding the tab stops the microphone and waits for explicit recognition of 
   assert.equal(voice.uploads.length, 0);
   assert.equal(voice.action.textContent, t('voice.transcribeSaved'));
   const recognition = voice.action.onclick();
-  (await voice.accept()).push({phase:'succeeded', text:'Recording retained'});
+  (await voice.accept()).push({phase:'succeeded', text:'录音保留'});
   await recognition;
   assert.equal(voice.uploads.length, 1);
-  assert.equal(voice.input.value, 'Recording retained');
+  assert.equal(voice.input.value, '录音保留');
 });
 
 test('switching sessions keeps the unfinished recording with the original draft', async () => {
-  const voice = await recording('Original input', {autoStop:false});
+  const voice = await recording('原来的输入', {autoStop:false});
   voice.changeSession();
   assert.equal(voice.dialog.open, false);
   assert.equal(voice.trackStops(), 1);
@@ -249,21 +249,21 @@ test('switching sessions keeps the unfinished recording with the original draft'
   await voice.open();
   assert.equal(voice.action.textContent, t('voice.retry'));
   const recognition = voice.action.onclick();
-  (await voice.accept()).push({phase:'succeeded', text:'Retained audio'});
+  (await voice.accept()).push({phase:'succeeded', text:'保留的音频'});
   await recognition;
-  assert.equal(voice.input.value, 'Original input\nRetained audio');
+  assert.equal(voice.input.value, '原来的输入\n保留的音频');
   assert.equal(voice.microphoneRequests(), 1);
 });
 
 test('closing the popup during recognition ignores a late reply and retries the same recording', async () => {
-  const voice = await recording('Draft');
+  const voice = await recording('草稿');
   const source = await voice.accept();
   voice.close();
   assert.ok(voice.signals[0].aborted);
   assert.equal(source.readyState, 2);
-  source.push({phase:'succeeded', text:'Do not insert'});
+  source.push({phase:'succeeded', text:'不应插入'});
   assert.equal(await voice.finished(), 0);
-  assert.equal(voice.input.value, 'Draft');
+  assert.equal(voice.input.value, '草稿');
   assert.equal(voice.dialog.open, false);
   await voice.open();
   assert.equal(voice.action.textContent, t('voice.retry'));
@@ -271,7 +271,7 @@ test('closing the popup during recognition ignores a late reply and retries the 
   assert.equal(voice.uploads.length, 2);
   assert.equal(voice.uploads[1], voice.uploads[0]);
   assert.equal(voice.microphoneRequests(), 1);
-  assert.equal(voice.input.value, 'Draft\nRetry succeeded');
+  assert.equal(voice.input.value, '草稿\n重试成功');
 });
 
 
@@ -291,7 +291,7 @@ test('background progress appears in the popup and a reconnect uses the same upl
   const retry = voice.action.onclick();
   assert.equal(voice.sources.length, 2);
   assert.equal(voice.uploads.length, 1);
-  voice.sources.at(-1).push({phase:'succeeded', text:'Recognition resumed'});
+  voice.sources.at(-1).push({phase:'succeeded', text:'恢复识别'});
   await retry;
-  assert.equal(voice.input.value, 'Recognition resumed');
+  assert.equal(voice.input.value, '恢复识别');
 });

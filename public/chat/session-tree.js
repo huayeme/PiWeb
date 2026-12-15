@@ -1,7 +1,6 @@
 import { t } from '../../shared/i18n.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { PiUI } from '../core/ui-common.js';
-import { activateDrawer, restoreFocus } from '../core/overlay.js';
 
 const branchTones = ['sage', 'amber', 'violet', 'slate', 'rose'];
 
@@ -67,18 +66,19 @@ export function createSessionTree({trigger, host, session, scope, request, rando
     if (blocked() || !current(active)) return;
     const target = {...active};
     const {escape:esc, icons} = PiUI;
-    const backdrop = PiUI.element('div', 'tree-backdrop workbench-drawer-backdrop');
-    backdrop.setAttribute('aria-hidden', 'true');
-    const back = PiUI.element('aside', 'chat-tree workbench-panel');
+    const backdrop = PiUI.element('button', 'tree-backdrop');
+    backdrop.type = 'button';
+    backdrop.tabIndex = -1;
+    backdrop.ariaLabel = t('tree.close');
+    const back = PiUI.element('aside', 'chat-tree');
     back.id = 'treePreview';
     back.setAttribute('aria-labelledby', 'chatTreeTitle');
     back.innerHTML = `<div class="tree-width-handle" role="separator" aria-orientation="vertical" tabindex="0" aria-label="${PiUI.attribute(t('tree.resize'))}"></div>
-      <div class="tree-head workbench-panel-head">
+      <div class="tree-head">
         <h2 class="ui-panel-title" id="chatTreeTitle">${esc(t('tree.title'))}</h2>
-        <button type="button" class="ghost ui-touch tree-close" aria-label="${PiUI.attribute(t('tree.close'))}">${icons.close}</button>
+        <button type="button" class="ghost tree-close" aria-label="${PiUI.attribute(t('tree.close'))}">${icons.close}</button>
       </div>
       <div class="tree-search"></div>
-      <p class="tree-guide">${esc(t('tree.previewGuide'))}</p>
       <div class="tree-scroll">
           <div class="tree-origin">${esc(t('tree.origin'))} <span>${esc(t('tree.originNote'))}</span></div>
           <p class="tree-root-status" hidden>${esc(t('tree.atRoot'))}</p>
@@ -87,47 +87,26 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       </div>
       <p class="tree-note foot-note" role="status"></p>
       <div class="tree-actions">
-        <button type="button" class="ui-button ui-touch tree-view-preview" hidden>${esc(t('tree.viewPreview'))}</button>
-        <button type="button" class="ui-button ui-touch tree-return" disabled>${esc(t('tree.returnCurrent'))}</button>
-        <button type="button" class="ui-button ui-touch ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button>
+        <button type="button" class="ui-button tree-return" disabled>${esc(t('tree.returnCurrent'))}</button>
+        <button type="button" class="ui-button ui-primary tree-continue" disabled>${esc(t('tree.continueHere'))}</button>
       </div>`;
     const list = back.querySelector('.tree-nodes');
     const listStatus = back.querySelector('.tree-no-results');
-    const rootStatus = back.querySelector('.tree-root-status');
+    const rootStatus = /** @type {HTMLElement} */ (back.querySelector('.tree-root-status'));
     const note = back.querySelector('.foot-note');
-    const proceed = back.querySelector('.tree-continue');
-    const restore = back.querySelector('.tree-return');
-    const viewPreview = back.querySelector('.tree-view-preview');
+    const proceed = /** @type {HTMLButtonElement} */ (back.querySelector('.tree-continue'));
+    const restore = /** @type {HTMLButtonElement} */ (back.querySelector('.tree-return'));
     const search = PiUI.components.searchField({label:t('tree.search'), value:searchValue});
     back.querySelector('.tree-search').append(search.root);
     const closeButton = back.querySelector('.tree-close');
     host.append(backdrop, back);
+    closeButton.focus({preventScroll:true});
     trigger.setAttribute('aria-expanded', 'true');
-    let data, selected = preview()?.entryId, listRequest, searchTimer, loadedSearch, dismissDrawer;
+    let data, selected = preview()?.entryId, listRequest, searchTimer, loadedSearch;
     let collapsible = new Set();
-    const layoutObserver = new ResizeObserver(syncLayout);
-    layoutObserver.observe(host);
-    const handle = back.querySelector('.tree-width-handle');
-
-    function syncLayout() {
-      const covering = getComputedStyle(backdrop).display !== 'none';
-      if (covering && !dismissDrawer) {
-        trigger.setAttribute('aria-haspopup', 'dialog');
-        dismissDrawer = activateDrawer(back, {backdrop, focus:closeButton, invoker:trigger, fallback:host, requestClose:close});
-      } else if (!covering && dismissDrawer) {
-        trigger.removeAttribute('aria-haspopup');
-        dismissDrawer({restore:false});
-        dismissDrawer = null;
-      }
-      syncPreviewAction();
-      applyWidth();
-    }
-
-    function syncPreviewAction() {
-      const hidden = !dismissDrawer || !preview();
-      if (hidden && document.activeElement === viewPreview) restoreFocus(closeButton);
-      viewPreview.hidden = hidden;
-    }
+    const heightObserver = new ResizeObserver(applyWidth);
+    heightObserver.observe(host);
+    const handle = /** @type {HTMLElement} */ (back.querySelector('.tree-width-handle'));
 
     function bounds() {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -144,22 +123,17 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       handle.setAttribute('aria-valuenow', String(Math.round(back.getBoundingClientRect().width)));
     }
 
-    function close(restore = true, destination = null) {
-      const returnToTrigger = !destination && (restore || back.contains(document.activeElement));
+    function close(restoreFocus = true) {
       clearTimeout(searchTimer);
       listRequest?.abort();
-      layoutObserver.disconnect();
+      heightObserver.disconnect();
       document.body.classList.remove('tree-resizing');
       panel = null;
       trigger.setAttribute('aria-expanded', 'false');
-      trigger.removeAttribute('aria-haspopup');
       back.remove();
       backdrop.remove();
-      if (dismissDrawer) dismissDrawer({restore:returnToTrigger});
-      else if (returnToTrigger && !restoreFocus(trigger)) restoreFocus(host, true);
-      if (destination && !restoreFocus(destination, true)) restoreFocus(trigger);
       window.dispatchEvent(new Event('workbenchresize'));
-      return true;
+      if (restoreFocus && trigger.isConnected) trigger.focus({preventScroll:true});
     }
 
     function syncActions() {
@@ -169,12 +143,7 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       const disabled = blocked() || locked || busy || !node;
       proceed.disabled = disabled || selected === data?.currentId && node?.role !== 'user';
       restore.disabled = !preview() || blocked();
-      syncPreviewAction();
-      const viewed = preview()?.entryId;
       note.textContent = locked ? t('chat.archivedReadonly') : busy ? t('tree.busy') : '';
-      for (const button of list.querySelectorAll('.tree-message')) {
-        button.querySelector('.tree-preview-badge').hidden = !viewed || button.getAttribute('data-id') !== viewed;
-      }
     }
 
     async function query(controller, searchText = '') {
@@ -196,9 +165,7 @@ export function createSessionTree({trigger, host, session, scope, request, rando
 
     function render() {
       if (!data) return;
-      const focused = document.activeElement;
-      const focusedMessage = list.contains(focused) ? focused?.closest('.tree-node')?.querySelector('.tree-message') : null;
-      const focusedId = focusedMessage?.getAttribute('data-id');
+      const focused = list.contains(document.activeElement) && document.activeElement?.getAttribute('data-id');
       const query = search.input.value.trim().toLocaleLowerCase();
       const nodes = new Map(data.nodes.map(node => [node.id, node]));
       const matches = new Set();
@@ -284,14 +251,10 @@ export function createSessionTree({trigger, host, session, scope, request, rando
         text.title = node.text;
         button.append(label, text);
         if (data.currentId === node.id) {
-          button.setAttribute('aria-current', 'location');
           const badge = PiUI.element('span', 'tree-current', t('tree.current'));
           badge.title = t('tree.currentTitle');
           button.append(badge);
         }
-        const previewBadge = PiUI.element('span', 'tree-preview-badge', t('tree.preview'));
-        previewBadge.hidden = node.id !== preview()?.entryId;
-        button.append(previewBadge);
         button.onclick = () => { void select(node.id); };
         row.append(button);
         fragment.append(row);
@@ -308,16 +271,11 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       list.replaceChildren(fragment);
       listStatus.textContent = list.children.length ? '' : t(query !== loadedSearch ? 'tree.loading' : query ? 'tree.noResults' : 'tree.empty');
       rootStatus.hidden = !!data.currentId || !data.nodes.length;
-      if (focusedId) {
-        const next = messageFor(focusedId);
-        if (!restoreFocus(focused === focusedMessage ? next : next?.previousElementSibling) && !restoreFocus(next)) {
-          restoreFocus(search.input);
-        }
-      }
+      if (focused) messageFor(focused)?.focus({preventScroll:true});
     }
 
     function messageFor(id) {
-      return list.querySelector(`.tree-message[data-id="${CSS.escape(id)}"]`);
+      return /** @type {HTMLButtonElement|null} */ (list.querySelector(`.tree-message[data-id="${CSS.escape(id)}"]`));
     }
 
     async function refresh() {
@@ -341,6 +299,7 @@ export function createSessionTree({trigger, host, session, scope, request, rando
         if (selected) {
           const activeMessage = messageFor(selected);
           if (changed || previous !== selected) activeMessage?.scrollIntoView({block:'nearest'});
+          if (document.activeElement === closeButton) activeMessage?.focus({preventScroll:true});
         }
       } catch (error) {
         if (!controller.signal.aborted && current(target)) listStatus.textContent = error.message;
@@ -349,6 +308,7 @@ export function createSessionTree({trigger, host, session, scope, request, rando
 
     panel = {target, close, refresh, syncActions};
     closeButton.addEventListener('click', () => close());
+    backdrop.addEventListener('click', () => close());
     search.input.maxLength = 160;
     search.input.addEventListener('input', () => {
       searchValue = search.input.value;
@@ -357,7 +317,8 @@ export function createSessionTree({trigger, host, session, scope, request, rando
       searchTimer = setTimeout(() => { void refresh(); }, 120);
     });
     back.addEventListener('keydown', event => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (!(event instanceof KeyboardEvent)) return;
+      if (event.key === 'Escape') { event.stopPropagation(); close(); return; }
       if (!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(event.key) ||
           event.target instanceof Element && event.target.closest('input,[role="separator"]')) return;
       const nodes = [...list.querySelectorAll('[data-id]')];
@@ -411,7 +372,6 @@ export function createSessionTree({trigger, host, session, scope, request, rando
         window.dispatchEvent(new Event('workbenchresize'));
       }, {once:true});
     });
-    viewPreview.onclick = () => close(false, body.querySelector('.tree-preview-return'));
     proceed.onclick = () => { if (selected && !proceed.disabled) void change(target, selected, false); };
     restore.onclick = async () => {
       try {
@@ -423,12 +383,14 @@ export function createSessionTree({trigger, host, session, scope, request, rando
         if (selected) messageFor(selected)?.scrollIntoView({block:'nearest'});
       } catch (error) { if (current(target)) status('error', error.message); }
     };
-    syncLayout();
-    if (!dismissDrawer) restoreFocus(closeButton);
+    applyWidth();
     window.dispatchEvent(new Event('workbenchresize'));
     void refresh();
   }
 
   trigger.addEventListener('click', open);
-  return {open, close:() => panel?.close(false) ?? false, snapshot, update, retry:entryId => change(active, entryId, true)};
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open],.session-menu:popover-open')) panel?.close();
+  });
+  return {open, snapshot, update, retry:entryId => change(active, entryId, true)};
 }

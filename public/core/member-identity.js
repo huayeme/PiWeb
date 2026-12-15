@@ -6,8 +6,7 @@ export const PiUserMember = (() => {
 
   function paint(who) {
     if (!who) return;
-    who.hidden = member.hidden;
-    who.closest('.msg.user')?.toggleAttribute('data-avatar-hidden', member.hidden);
+    who.style.display = member.hidden ? 'none' : '';
     who.title = member.name || t('chat.userName');
     let image = who.querySelector('img[data-member-avatar]');
     if (!member.avatar) {

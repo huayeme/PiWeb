@@ -17,7 +17,8 @@ export function validateAudio(buffer, {seconds = rules.maxSeconds} = {}) {
   }
 }
 
-export function createVoiceService({cacheDir = undefined, settings = undefined} = {}) {
+/** @param {{cacheDir?:string, settings?:ReturnType<typeof import('./voice-settings.mjs').createVoiceSettings>}} [options] */
+export function createVoiceService({cacheDir, settings} = {}) {
   if (!cacheDir || typeof cacheDir !== 'string') {
     throw new Error('createVoiceService requires an explicit cacheDir');
   }

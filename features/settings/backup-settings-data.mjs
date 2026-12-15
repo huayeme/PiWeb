@@ -56,6 +56,7 @@ function voice(source, current) {
     ...(requiresEndpoint ? {requiresEndpoint:true} : {}), ...(requiresKey && !key ? {requiresKey:true} : {})};
 }
 
+/** @type {Map<string, (source: any, current?: any) => object>} */
 export const portableBackupFiles = new Map([
   ['agent/settings.json', settings],
   ['agent/models.json', portableCustomProviders],
