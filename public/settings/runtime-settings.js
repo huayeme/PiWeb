@@ -9,15 +9,24 @@ export function createRuntimeSettings({ui, request}) {
   const button = c.button(t('runtime.open'), {onClick:open});
 
   function open() {
-    const panel = c.modal({title:t('runtime.title'), className:'settings-detail-sheet', footer:true,
+    const panel = c.modal({title:t('runtime.title'), className:'settings-detail-sheet settings-section-dialog',
       onClose:() => panel.dialog.close(), dismissOnBackdrop:true});
+    const content = ui.element('div', 'settings-content settings-detail-content ui-preferences ui-preferences-flat');
     const metrics = c.group();
+    const storage = c.group();
     const events = c.group();
-    const error = ui.element('p', 'set-note');
+    const error = ui.element('p', 'set-note settings-editor-feedback');
     error.setAttribute('role', 'status');
-    panel.body.append(metrics, ui.element('h3', 'settings-heading', t('runtime.events')), events, error);
     const refresh = c.button(t('update.refresh'), {onClick:() => void load()});
-    panel.foot.append(refresh);
+    const summary = c.section(t('runtime.overview'));
+    summary.querySelector('.set-sec-head').append(c.toolbar(refresh));
+    summary.append(metrics, error);
+    const usage = c.section(t('runtime.storage'));
+    usage.append(storage);
+    const recent = c.section(t('runtime.events'));
+    recent.append(events);
+    content.append(summary, usage, recent);
+    panel.body.append(content);
     let previous, busy = false;
     const row = (key, value) => c.field(t(key), {inline:true, control:ui.element('span', 'set-note', value)}).item;
     function show(value) {
@@ -29,6 +38,8 @@ export function createRuntimeSettings({ui, request}) {
         row('runtime.uptime', t('runtime.minutes', {count:minutes})),
         row('runtime.cpu', Number.isFinite(cpu) ? cpu.toFixed(1) + '%' : t('runtime.unknown')),
         row('runtime.memory', size(value.memory?.rss)), row('runtime.busy', String(value.sessions?.runningSessions ?? 0)),
+      );
+      storage.replaceChildren(
         row('runtime.sessionStorage', size(value.storage?.sessions)), row('runtime.uploadStorage', size(value.storage?.uploads)),
         row('runtime.voiceStorage', size(value.storage?.voice)), row('runtime.sampled', datetime(value.storage?.sampledAt)),
       );
@@ -44,7 +55,7 @@ export function createRuntimeSettings({ui, request}) {
       }
       events.replaceChildren(...serviceEvents.sort((a, b) => b.at - a.at).slice(0, 15)
         .map(event => row(event.label, [datetime(event.at), event.detail].filter(Boolean).join(' · '))));
-      if (!events.childElementCount) events.textContent = t('runtime.noEvents');
+      if (!events.childElementCount) events.append(ui.element('p', 'set-note', t('runtime.noEvents')));
       previous = value;
     }
     async function load() {
@@ -57,7 +68,7 @@ export function createRuntimeSettings({ui, request}) {
       finally { busy = refresh.disabled = false; }
     }
     const timer = setInterval(load, 15_000);
-    panel.dialog.addEventListener('close', () => { clearInterval(timer); panel.back.remove(); button.focus(); }, {once:true});
+    panel.dialog.addEventListener('close', () => { clearInterval(timer); panel.back.remove(); }, {once:true});
     panel.open();
     void load();
   }

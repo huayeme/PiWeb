@@ -35,32 +35,43 @@
 .set-err{color:var(--red)}
 .set-acts{display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap;margin-top:var(--space-5)}
 .set-group>.set-item>.set-acts:first-child,.set-ctl>.set-acts{margin-top:0}
+.ui-preferences{--preference-row-block:var(--space-6);--preference-row-inline:var(--space-8)}
 .ui-preferences .set-group{border:1px solid var(--hair)}
-.ui-preferences .set-group>.set-item{padding:var(--space-6) var(--space-8)}
+.ui-preferences .set-group>.set-item{padding:var(--preference-row-block) var(--preference-row-inline)}
+.ui-preferences-flat{--preference-row-inline:0px}
+.ui-preferences-flat .set-group{border:0;border-radius:0;background:transparent}
+.ui-preferences .set-head{gap:var(--space-5)}
+.ui-preferences .set-head:has(>.set-ctl){min-height:var(--control-height)}
 
 .msg .who.avatar-ready > img[data-member-avatar]{width:100%;height:100%;object-fit:cover;border-radius:var(--radius-circle)}
 
-.settings-sheet>.sheet-head{padding-inline:var(--space-10);gap:var(--space-4)}
-.settings-sheet .settings-layout{flex:1;display:grid;grid-template-columns:minmax(0,12.5rem) minmax(0,1fr);min-height:0}
-.settings-sheet .settings-sidebar{display:flex;min-width:0;min-height:0;border-inline-end:1px solid var(--hair);background:color-mix(in srgb,var(--card) 70%,var(--bg))}
-.settings-sheet .settings-nav{flex:1;display:flex;flex-direction:column;gap:var(--space-2);overflow:auto;overscroll-behavior:contain;padding:var(--space-6)}
-.settings-sheet .settings-nav-item{display:flex;flex:none;align-items:center;gap:var(--space-4);width:100%;min-height:var(--control-height);padding:var(--space-3) var(--space-5);font:400 var(--fs-control)/var(--lh-control) var(--font)}
-.settings-sheet .settings-nav-item:focus-visible{outline:none;box-shadow:var(--ring)}
-.settings-sheet .settings-nav-label{min-width:0;overflow-wrap:anywhere}
-.settings-sheet :is(.settings-nav-icon,.settings-nav-arrow){display:grid;place-items:center;flex:none;color:var(--dim)}
-.settings-sheet :is(.settings-nav-icon,.settings-nav-arrow) svg{display:block;width:var(--action-icon);height:var(--action-icon)}
-.settings-sheet .settings-nav-arrow{display:none;margin-inline-start:auto}
+/* v0.2.1 settings navigator, shared by system and workspace. */
+.settings-sheet :is(.settings-back,.settings-detail-title){display:none}
+.settings-sheet :is(.settings-window-title,.settings-detail-title):focus{outline:none}
+.settings-layout{display:grid;grid-template-columns:minmax(0,13.25rem) minmax(0,1fr);flex:1;min-height:0}
+.settings-sidebar{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--card);border-inline-end:1px solid var(--hair)}
+.settings-sidebar .sheet-search{padding:var(--space-8) var(--space-8) var(--space-6)}
+.settings-nav{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:var(--space-3);min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--space-8) var(--space-8);scrollbar-width:none}
+.settings-nav::-webkit-scrollbar{display:none}
+.settings-sidebar>.settings-nav:first-child{padding-block-start:var(--space-8)}
+.settings-nav-item{display:flex;align-items:center;gap:var(--space-4);width:100%;min-height:2.25rem;padding:var(--space-2) var(--space-4);font:400 var(--fs-control)/var(--lh-control) var(--font)}
+:is(.settings-nav-item,.settings-back):focus-visible{outline:none;box-shadow:var(--ring)}
+.settings-nav-label{min-width:0;overflow-wrap:anywhere}
+.settings-nav-icon,.settings-nav-arrow{display:grid;place-items:center;flex:none}
+.settings-nav-icon svg,.settings-nav-arrow svg{display:block;width:var(--action-icon);height:var(--action-icon)}
+.settings-nav-arrow{display:none;margin-inline-start:auto;color:var(--dim)}
+.settings-nav-divider{height:1px;margin-inline:var(--space-6);background:var(--hair)}
+.settings-content{width:min(100%,39rem);margin-inline:auto}
 .settings-sheet .settings-layout>.sheet-body{padding:var(--space-10) var(--space-12)}
-.settings-sheet .settings-page>.set-sec+.set-sec{margin-block-start:var(--space-10);padding-block-start:var(--space-10);border-block-start:1px solid var(--hair)}
-.settings-sheet .set-sec-head{align-items:center;justify-content:space-between}
-.settings-sheet .set-group{background:transparent;border-radius:0}
-.settings-sheet .set-group>.set-item{padding:var(--space-4) 0}
-.settings-sheet .set-group>.set-item+.set-item{border-block-start:1px solid var(--hair)}
-.settings-sheet .set-head{flex-wrap:nowrap;gap:var(--space-6)}
+.settings-sheet .settings-content{width:100%}
+.settings-sheet .settings-page>.set-sec{margin-block-start:var(--space-10);padding-block-start:var(--space-10);border-block-start:1px solid var(--hair)}
+.settings-sheet .settings-page>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0;padding-block-start:0;border-block-start:0}
+.settings-sheet .settings-page>.set-sec>.set-group{border:0;border-radius:0;background:transparent}
+.settings-sheet .settings-page>.set-sec>.set-group>.set-item{padding:var(--space-4) 0}
+.settings-sheet .set-sec-head .sn{flex:1;min-width:0;font-size:var(--fs-caption);color:var(--dim);overflow-wrap:anywhere}
 .settings-sheet :is(.set-head,.set-sec-head)>.ui-button,.settings-sheet .set-ctl>.ui-button{white-space:normal;overflow-wrap:anywhere}
-.settings-sheet .set-label{flex:1}
-.settings-sheet .set-head>.set-ctl{flex:0 1 auto;justify-content:flex-end}
-.settings-sheet .set-ctl .custom-sel{width:10rem}
+.settings-sheet .set-head>.set-ctl{flex:0 1 auto}
+.settings-sheet .set-ctl>.custom-sel{width:auto;min-width:min(100%,190px);max-width:15rem}
 .system-settings .settings-model-row .set-ctl{flex:0 1 min(70%,17rem)}
 .system-settings .settings-model-row .custom-sel{width:100%}
 .system-settings .menu .item .label{white-space:normal;overflow-wrap:anywhere}
@@ -73,8 +84,29 @@
 .session-tool-option{display:flex;align-items:center;gap:var(--space-3);min-height:1.75rem;font-size:var(--fs-control);overflow-wrap:anywhere}
 .settings-model-feedback{display:flex;align-items:baseline;gap:var(--space-5);flex-wrap:wrap;margin-block-start:var(--space-3)}
 .settings-model-feedback>.set-err{margin:0;flex:1 1 12rem}
-.settings-update-status{margin-block-start:var(--space-5);padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);background:var(--fill);color:var(--dim);font-size:var(--fs-control);line-height:var(--lh-note)}
-.advanced-settings-form{display:grid;gap:var(--space-5);min-width:0;margin-block:var(--space-5)}
+.update-status{display:flex;align-items:center;gap:var(--space-4);margin-block-start:var(--space-5);padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);background:var(--fill);font-size:var(--fs-control);line-height:var(--lh-note)}
+.update-status-icon{display:grid;place-items:center;flex:none;color:var(--dim)}
+.update-status-icon svg{width:var(--action-icon);height:var(--action-icon)}
+.update-status[data-tone="active"] .update-status-icon{color:var(--blue)}
+.update-status[data-tone="success"] .update-status-icon{color:var(--green)}
+.update-status[data-tone="error"] .update-status-icon{color:var(--red)}
+.update-status-text{min-width:0;overflow-wrap:anywhere}
+.update-status-target{margin-inline-start:auto;color:var(--dim);font-size:var(--fs-caption);overflow-wrap:anywhere;min-width:0}
+.settings-editor{min-width:0}
+.settings-editor .set-group>.set-item{padding-block:var(--space-4)}
+.settings-editor .settings-inline-row .set-ctl{max-width:100%}
+.settings-editor .settings-inline-row input:is(.txt,[type="number"]){width:min(100%,17rem)}
+.settings-editor-actions{margin-block-start:var(--space-5)}
+.settings-editor-feedback{margin-block:var(--space-4) 0}
+.settings-editor-feedback:empty{display:none}
+.settings-scope-actions{position:sticky;top:0;z-index:1;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:var(--space-4);padding:var(--space-4) var(--space-6);margin-block-end:var(--space-8);background:var(--card);border:1px solid var(--hair);border-radius:var(--radius-control)}
+.settings-scope-actions>.ui-error{flex-basis:100%;margin:0}
+.settings-detail-content{width:100%;max-width:none;--preference-row-block:var(--space-4)}
+.settings-detail-content>.set-sec+.set-sec{margin-block-start:var(--space-8);padding-block-start:var(--space-8);border-block-start:1px solid var(--hair)}
+.settings-detail-content>.set-sec>.set-sec-head{align-items:center;justify-content:space-between}
+.settings-detail-content>.set-sec>.ui-toolbar,.settings-detail-content .backup-restore-preview:not(:empty){margin-block-start:var(--space-4)}
+.settings-detail-content .set-ctl>:is(.txt,.ta){width:100%}
+@media(min-width:761px){.settings-section-dialog{width:min(100%,38rem);height:auto;max-height:min(100%,48rem)}}
 .workspace-picker-row:has(>.workspace-picker-hide,>.workspace-picker-current){grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .workspace-picker-hide,.workspace-picker-current{margin-inline-end:var(--space-3);flex:none}
 .workspace-picker-more:not([hidden]){display:flex;margin:var(--space-5) auto 0}
@@ -103,25 +135,6 @@
 .agent-setting-tool .set-label{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-7)}
 .agent-setting-tool .agent-setting-name{flex:0 0 min(11ch,100%)}
 .agent-setting-tool .set-desc{flex:1 1 auto;min-width:min(7rem,100%)}
-
-.settings-switch{position:relative;display:grid;place-items:center;min-height:var(--control-height)}
-.settings-switch>input{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.settings-switch-track{width:2.5rem;height:1.5rem;display:flex;align-items:center;padding:var(--space-1);border:1px solid var(--line-strong);border-radius:var(--radius-pill);background:var(--hover);transition:background .18s var(--ease)}
-.settings-switch-track::after{content:"";width:1.125rem;height:1.125rem;border-radius:var(--radius-circle);background:var(--switch-thumb);box-shadow:var(--shadow-surface);transition:transform .18s var(--ease)}
-.settings-switch>input:checked+.settings-switch-track{background:var(--blue);border-color:transparent}
-.settings-switch>input:checked+.settings-switch-track::after{transform:translateX(1rem)}
-.settings-switch>input:focus-visible+.settings-switch-track{box-shadow:var(--ring);outline:1px solid var(--focus-border)}
-.settings-switch>input:disabled{cursor:default}
-.settings-switch>input:disabled+.settings-switch-track{opacity:.6}
-@media(prefers-reduced-motion:reduce){
- .settings-switch-track,.settings-switch-track::after{transition:none}
-}
-@media(forced-colors:active){
- .settings-switch-track{background:Canvas;border-color:CanvasText}
- .settings-switch-track::after{background:CanvasText}
- .settings-switch>input:checked+.settings-switch-track{background:Highlight;border-color:Highlight}
- .settings-switch>input:checked+.settings-switch-track::after{background:HighlightText}
-}
 
 .site-settings-dialog>.sheet-foot{justify-content:flex-end}
 .site-settings-dialog .set-sec-head{align-items:center;justify-content:space-between}
@@ -163,6 +176,7 @@
 .dlg-provider-arrow svg{width:var(--action-icon);height:var(--action-icon)}
 
 .custom-provider-dialog>.sheet-body{padding:var(--space-8) var(--space-10)}
+.custom-provider-form{width:100%;max-width:none}
 .custom-provider-form .set-item{padding:var(--space-4) 0}
 .custom-provider-form>.set-sec{margin-block-start:var(--space-8);padding-block-start:var(--space-8);border-top:1px solid var(--hair)}
 .custom-provider-form>.set-sec:first-child{margin-block-start:0;padding-block-start:0;border-top:0}
@@ -199,26 +213,24 @@
 }
 
 @media(min-width:761px){
- .settings-sheet{width:min(100%,52rem);height:min(100%,34rem)}
  .site-settings-dialog{width:min(100%,38rem);height:min(100%,40rem)}
  .site-settings-compact{height:auto;max-height:min(100%,40rem)}
 }
 @media(max-width:760px){
- .settings-sheet .settings-layout{display:flex;flex-direction:column}
- .settings-sheet .settings-sidebar{flex:1;border:0;background:var(--card)}
- .settings-sheet .settings-nav{gap:0;padding:var(--space-4) var(--space-6) max(var(--space-6),env(safe-area-inset-bottom))}
- .settings-sheet .settings-nav-item{min-height:3rem;padding:var(--space-5) var(--space-3);border-radius:0}
- .settings-sheet .settings-nav-item+.settings-nav-item{border-block-start:1px solid var(--hair)}
- .settings-sheet .settings-nav-arrow{display:grid}
- .settings-sheet>.sheet-head:has(.settings-back:not([hidden])){padding-inline-start:var(--space-2)}
- .settings-sheet .settings-layout>.sheet-body{padding:var(--space-8) var(--space-8) max(var(--space-8),env(safe-area-inset-bottom))}
- .settings-sheet .settings-page>.set-sec+.set-sec{margin-block-start:var(--space-8);padding-block-start:var(--space-8)}
+ .settings-layout{display:flex;flex-direction:column}
+ .settings-sidebar{flex:1;border:0}
+ .settings-layout:not(.settings-detail,.settings-searching)>.sheet-body{display:none}
+ .settings-layout.settings-detail:not(.settings-searching)>.settings-sidebar,.settings-layout.settings-searching .settings-nav{display:none}
+ .settings-layout.settings-searching>.settings-sidebar{flex:none}
+ .settings-sheet:has(>.settings-layout.settings-detail:not(.settings-searching))>.sheet-head{padding-inline-start:var(--space-2);gap:var(--space-2)}
+ .settings-sheet:has(>.settings-layout.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
+ .settings-sheet:has(>.settings-layout.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
+ .settings-sheet:has(>.settings-layout.settings-detail:not(.settings-searching))>.sheet-head .settings-back,.settings-nav-arrow{display:grid}
+ .settings-sheet .settings-layout>.sheet-body{padding-bottom:max(var(--space-10),env(safe-area-inset-bottom))}
+ .settings-sheet .set-ctl>.custom-sel{min-width:0;max-width:100%}
+ .settings-sheet .set-item>.set-ctl{width:100%}
 }
 @media(max-width:480px){
- .settings-sheet .set-head{gap:var(--space-4)}
- .settings-sheet .set-ctl .custom-sel{width:9rem}
- .system-settings .settings-model-row .custom-sel{width:100%}
- .settings-sheet .set-ctl .ui-toolbar{justify-content:flex-end}
  .settings-password-form .set-head>.set-ctl{flex-basis:100%;max-width:none}
 }
 .resource-value {
@@ -227,36 +239,14 @@
   white-space: pre-wrap;
 }
 
-.system-settings.settings-sheet{width:min(100%,56rem);height:min(100%,46rem)}
-.system-settings.settings-sheet>.sheet-head{gap:var(--space-5);padding:var(--space-3) var(--space-8)}
-.system-settings :is(.settings-detail-title,.settings-back){display:none}
-.system-settings :is(.settings-window-title,.settings-detail-title):focus{outline:none}
-.system-settings.settings-sheet .settings-layout{grid-template-columns:minmax(0,13.25rem) minmax(0,1fr)}
-.system-settings.settings-sheet .settings-sidebar{flex-direction:column;background:var(--card)}
-.system-settings .settings-sidebar .sheet-search{padding:var(--space-8) var(--space-8) var(--space-6)}
-.system-settings.settings-sheet .settings-nav{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:var(--space-3);padding:0 var(--space-8) var(--space-8);min-height:0;scrollbar-width:none}
-.system-settings.settings-sheet .settings-nav-item{min-height:2.25rem;padding:var(--space-2) var(--space-4);border:0;border-radius:var(--radius-control)}
-.system-settings .settings-nav-divider{height:1px;margin-inline:var(--space-6);background:var(--hair)}
-.system-settings.settings-sheet .settings-nav-icon{color:inherit}
-.system-settings.settings-sheet .settings-layout>.sheet-body{padding:var(--space-10) var(--space-12)}
-.system-settings .settings-layout .settings-content{width:100%;margin-inline:auto}
 .system-settings .settings-pending-note{margin:0 0 var(--space-6)}
-.system-settings .settings-content .set-sec-head[hidden],.system-settings>.sheet-foot[hidden],.system-settings [data-search-hidden]{display:none}
-.system-settings.settings-sheet .settings-page>.set-sec{margin-block-start:var(--space-10);padding-block-start:var(--space-10);border-block-start:1px solid var(--hair)}
-.system-settings.settings-sheet .settings-page>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin:0;padding:0;border:0}
+.settings-sheet .set-sec-head[hidden],.settings-sheet>.sheet-foot[hidden],.settings-sheet [data-search-hidden]{display:none}
 .system-settings .settings-searching .settings-page:not([hidden]) + .settings-page:not([hidden]){margin-block-start:var(--space-10);padding-block-start:var(--space-10);border-block-start:1px solid var(--hair)}
 .system-settings .settings-searching .settings-page:first-of-type,.system-settings .settings-searching .settings-heading{margin-block-end:var(--space-8)}
-.system-settings.settings-sheet .settings-content .set-sec-head{align-items:baseline;justify-content:flex-start}
-.system-settings.settings-sheet .settings-content .set-group{border:0;border-radius:0;background:transparent}
-.system-settings.settings-sheet .settings-content .set-item{padding:var(--space-4) 0;background:none;border:0;border-radius:0}
-.system-settings.settings-sheet .settings-content .set-head{gap:var(--space-5);flex-wrap:wrap}
-.system-settings .settings-content .settings-row-copy{flex:1;min-width:0}
-.system-settings .settings-content .settings-inline-row .set-head>.set-label{flex:1}
-.system-settings .settings-content .set-head:has(>.set-ctl){min-height:var(--control-height)}
-.system-settings.settings-sheet .settings-content .settings-inline-row .set-head{flex-wrap:nowrap}
-.system-settings.settings-sheet .settings-content .set-head>.set-ctl{flex:0 1 auto}
-.system-settings .settings-content .set-ctl>.ui-segmented{width:fit-content}
-.system-settings.settings-sheet .settings-content .set-ctl>.custom-sel{width:auto;min-width:min(100%,190px);max-width:15rem}
+.settings-row-copy{flex:1;min-width:0}
+.settings-inline-row .set-head{flex-wrap:nowrap}
+.settings-inline-row .set-head>.set-label{flex:1}
+.settings-inline-row .set-ctl>.ui-segmented{width:fit-content}
 .system-settings .settings-content .set-ctl>:is(.ta,.ui-guided-field){width:100%}
 .system-settings .settings-content .set-ctl .ta{width:100%;resize:vertical}
 .system-settings .settings-content .set-item .set-note:empty,.system-settings .set-err:empty{display:none}
@@ -280,7 +270,6 @@
 .system-settings .provider-picker>.sheet-body{padding:var(--space-8)}
 .system-settings .settings-subpage .settings-form-content{width:min(100%,34rem);margin-inline:auto}
 .system-settings .provider-picker .dlg-provider-list{display:flex;flex-direction:column;gap:var(--space-3)}
-.system-settings .advanced-settings-form{display:none}
 .system-settings>.sheet-foot{justify-content:flex-end}
 .system-settings>.sheet-foot>.foot-note{margin:0}
 .system-settings .settings-reset-list{margin-block:var(--space-3) 0;padding-inline-start:1.5rem;color:var(--dim);font-size:var(--fs-caption)}
@@ -288,17 +277,7 @@
 .system-settings .memory-limit-bar{flex-wrap:nowrap}
 .system-settings .memory-limit-bar>.txt{flex:0 1 7.5rem;width:7.5rem}
 @media(max-width:760px){
- .system-settings.settings-sheet{width:100%;height:100%}
- .system-settings.settings-sheet .settings-nav-item{min-height:2.25rem;padding:var(--space-2) var(--space-4)}
- .system-settings .settings-layout:not(.settings-detail,.settings-searching)>.sheet-body{display:none}
- .system-settings .settings-layout.settings-detail:not(.settings-searching)>.settings-sidebar,.system-settings .settings-layout.settings-searching .settings-nav{display:none}
- .system-settings .settings-layout.settings-searching>.settings-sidebar{flex:none}
- .system-settings:has(.settings-detail:not(.settings-searching))>.sheet-head,.system-settings.settings-sheet .sheet-page>.sheet-head{padding-inline-start:var(--space-2);gap:var(--space-2)}
- .system-settings:has(.settings-detail:not(.settings-searching)) .settings-window-title{display:none}
- .system-settings:has(.settings-detail:not(.settings-searching)) .settings-detail-title{display:inline}
- .system-settings:has(.settings-detail:not(.settings-searching)) .settings-back{display:grid}
- .system-settings.settings-sheet .settings-content .settings-inline-row .set-head{flex-wrap:wrap}
- .system-settings .settings-content .settings-inline-row .set-head>:is(.set-label,.settings-row-copy){flex-basis:auto}
- .system-settings.settings-sheet .settings-content .set-ctl>.custom-sel{min-width:0;max-width:100%}
- .system-settings .settings-content .set-item>.set-ctl{width:100%}
+ .system-settings .sheet-page>.sheet-head{padding-inline-start:var(--space-2);gap:var(--space-2)}
+ .settings-inline-row .set-head{flex-wrap:wrap}
+ .settings-inline-row .set-head>:is(.set-label,.settings-row-copy){flex-basis:auto}
 }

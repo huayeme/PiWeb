@@ -16,6 +16,7 @@ import { createMaintenanceSettings } from './maintenance-settings.js';
 import { createVoiceSettings } from './voice-settings.js';
 import { createRuntimeSettings } from './runtime-settings.js';
 import { createBackupSettings } from './backup-settings.js';
+import { confirmSettingsDiscard, dirtySettingsLabels } from './settings-drafts.js';
 
 export const PiSettingsUI = {
   create({ ui, request, accounts, status, appearance, onLogout, onPreferences = (_result, _workspaceId) => {}, currentWorkspaceId = () => null }) {
@@ -23,7 +24,7 @@ export const PiSettingsUI = {
     const trigger = document.getElementById('settings');
     const agentSettings = createAgentSettings({ui, request, status, currentWorkspaceId,
       openPackageSources:() => {
-        open('agent', 'packages');
+        open('advanced', 'packages');
       },
     });
     let shell, host, preparedWorkspace, closePassword, preferences, canClose, advancedSettings, loadUpdates, loadIndex, indexRequest;
@@ -90,8 +91,8 @@ export const PiSettingsUI = {
       );
       const updateSettings = createUpdateSettings({ui, request});
       rows('updates').append(updateSettings.element);
-      rows('updates').append(createRuntimeSettings({ui, request}).row);
-      rows('history').append(createBackupSettings({ui, request}).row);
+      rows('system').append(createRuntimeSettings({ui, request}).row);
+      rows('backups').append(createBackupSettings({ui, request}).row);
       const maintenance = createMaintenanceSettings({ui, request});
       const voice = createVoiceSettings({ui, request});
       rows('history').append(maintenance.history);
@@ -103,7 +104,7 @@ export const PiSettingsUI = {
       rows('display').append(...preferences.display);
       rows('input').append(...preferences.input);
       rows('reading').append(preferences.textSize);
-      rows('images').append(preferences.image);
+      rows('imagePreferences').append(preferences.image);
       rows('model').append(...preferences.modelRows);
       rows('prompts').append(systemPrompt.row, preferences.projectContext);
       const profile = createAccountSettings({ui, request, rows:rows('account')});
@@ -113,7 +114,7 @@ export const PiSettingsUI = {
       });
       rows('customProviders').append(customProviders.row);
       const openResources = button(t('resources.category'), {onClick:() => agentSettings.open()});
-      rows('extensions').append(field(t('resources.category'), {inline:true, control:openResources}).item);
+      rows('resources').append(field(t('resources.category'), {inline:true, control:openResources}).item);
       rows('tools').append(agentSettings.toolsRow);
       shell = createSystemSettingsShell({
         ui, sections, onClose:() => void close(), fallback:() => trigger,
@@ -124,7 +125,7 @@ export const PiSettingsUI = {
       });
       host = createSettingsPageHost(shell.dialog, ui);
       accounts.attachHost(host);
-      const advanced = advancedSettings = createAdvancedSettings({ui, request, queuePreference, sections, foot:shell.foot,
+      const advanced = advancedSettings = createAdvancedSettings({ui, request, queuePreference, sections,
         onLayoutChange:refresh, onReset:() => {
           void preferences?.refreshModels();
           void agentSettings.refresh();
@@ -135,9 +136,12 @@ export const PiSettingsUI = {
         advanced.showPending(pendingState);
         shell.showPending(pendingState);
       }
+      shell.appendCategoryActions('advanced', advanced.actions);
       shell.prepare();
-      canClose = async () => await systemPrompt.canClose() && await advanced.canClose() && await agentSettings.canClose();
-      const warnOnUnload = event => { if (systemPrompt.dirty() || advanced.dirty() || agentSettings.dirty()) event.preventDefault(); };
+      const draftEditors = [advanced, voice, maintenance, memory, systemPrompt, agentSettings];
+      canClose = () => !draftEditors.some(editor => editor.isBusy()) &&
+        confirmSettingsDiscard(ui, dirtySettingsLabels(draftEditors));
+      const warnOnUnload = event => { if (dirtySettingsLabels(draftEditors).length) event.preventDefault(); };
       window.addEventListener('beforeunload', warnOnUnload);
       shell.dialog.addEventListener('close', () => window.removeEventListener('beforeunload', warnOnUnload), {once:true});
       accounts.append(rows('accounts'), {onListChange:refresh});
@@ -154,9 +158,11 @@ export const PiSettingsUI = {
       signingOut = true;
       try {
         if (!await ui.confirm(t('site.logoutTitle'), '', t('site.logout'), { danger: true })) return;
+        if (canClose && !await canClose()) return;
         button.disabled = true;
         const result = await request('/api/logout', { method: 'POST' });
         if (!result.ok) throw new Error();
+        releaseShell();
         onLogout?.();
         location.replace('/setup.html' + PiWorkspaceLink.search(location.href));
       } catch {

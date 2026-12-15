@@ -9,8 +9,8 @@ export function createSystemSettingsShell({ui, sections, onClose, onCategoryChan
   const compact = matchMedia('(max-width:760px)');
   const title = t('settings.title');
   const view = sheet({title, className:'settings-sheet system-settings', onClose});
-  const {sheet:dialog, body, foot} = view;
-  foot.hidden = true;
+  const {sheet:dialog, body} = view;
+  view.foot.remove();
   const head = dialog.querySelector('.sheet-head');
   const heading = head.querySelector('.sheet-title');
   const windowTitle = element('span', 'settings-window-title', title);
@@ -208,5 +208,8 @@ export function createSystemSettingsShell({ui, sections, onClose, onCategoryChan
   }
 
   Object.defineProperty(dialog, 'open', {get:() => !!dismiss});
-  return {dialog, foot, open, close, prepare, searchEntries, refresh, showPending};
+  function appendCategoryActions(id, actions) {
+    entries.find(entry => entry.id === id)?.page.prepend(actions);
+  }
+  return {dialog, open, close, prepare, searchEntries, refresh, showPending, appendCategoryActions};
 }

@@ -1,5 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
+import { confirmSettingsDiscard } from './settings-drafts.js';
 
 const route = '/api/settings/memory-limit';
 const validState = value => value.available === false || (value.available === true &&
@@ -10,7 +11,7 @@ export function createMemorySettings({ui, request, onLayoutChange}) {
   const form = ui.element('form', 'memory-settings-form');
   const input = c.input({label:t('memoryLimit.title')});
   input.inputMode = 'numeric';
-  const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
+  const save = c.button(t('settings.saveMemoryLimit'), {kind:'primary', type:'submit'});
   const bar = c.toolbar(input, save);
   bar.classList.add('memory-limit-bar');
   const field = c.field(t('memoryLimit.title'), {control:bar, inline:true});
@@ -30,7 +31,9 @@ export function createMemorySettings({ui, request, onLayoutChange}) {
   input.setAttribute('form', form.id);
   form.append(active, failure, reload);
   row.append(form);
-  let state, busy = false;
+  let state, busy = false, confirming = false;
+  const dirty = () => !!state?.available && input.value !== String(state.limitMiB);
+  const dirtyLabels = () => dirty() ? [t('memoryLimit.title')] : [];
 
   function show(value) {
     state = value;
@@ -43,12 +46,19 @@ export function createMemorySettings({ui, request, onLayoutChange}) {
   }
 
   function sync() {
-    input.disabled = reload.disabled = busy;
-    save.disabled = busy || !state?.available || input.value === String(state.limitMiB);
+    input.disabled = reload.disabled = busy || confirming;
+    save.hidden = !dirty();
+    save.disabled = busy || confirming || !dirty();
   }
 
   async function load(force = false) {
-    if (busy || (state && !force)) return;
+    if (busy || confirming || (state && !force)) return;
+    if (force && dirty()) {
+      confirming = true;
+      sync();
+      try { if (!await confirmSettingsDiscard(ui, dirtyLabels(), {closing:false})) return; }
+      finally { confirming = false; sync(); }
+    }
     busy = true;
     sync();
     try {
@@ -87,5 +97,5 @@ export function createMemorySettings({ui, request, onLayoutChange}) {
     } finally { busy = false; sync(); }
   };
   input.oninput = sync;
-  return {row, load};
+  return {row, load, dirtyLabels, isBusy:() => confirming || (busy && dirty())};
 }

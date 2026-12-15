@@ -5,6 +5,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { avatarFileTypes, cropAvatar } from '../core/avatar-image.js';
 import { restoreFocus } from '../core/overlay.js';
 import { showPromptPreview } from '../settings/prompt-controls.js';
+import { confirmSettingsDiscard } from '../settings/settings-drafts.js';
 
 const paramsFor = (sessionId, workspace, more = {}) => new URLSearchParams({sessionId, workspace, ...more});
 const post = body => ({method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
@@ -81,8 +82,7 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
   const prompt = /** @type {HTMLTextAreaElement} */ (c.input({multiline:true, label:t('session.instructions')}));
   prompt.rows = 4;
   prompt.maxLength = PiPromptRules.maxLength;
-  const promptEnabled = ui.element('input');
-  promptEnabled.type = 'checkbox';
+  const {input:promptEnabled, control:promptSwitch} = c.switch(t('prompt.enabled'));
   const promptAppend = c.input({multiline:true, label:t('prompt.addition')});
   promptAppend.rows = 3;
   promptAppend.maxLength = PiPromptRules.maxLength;
@@ -96,10 +96,7 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
   const toolMode = ui.element('select', 'sel');
   toolMode.ariaLabel = t('session.tools');
   toolMode.replaceChildren(...PiChatRules.toolModes.map(mode => new Option(t(`session.tools.${mode}`), mode)));
-  const toolModeControl = ui.element('span', 'session-tool-mode');
-  toolModeControl.title = t('session.toolsHint');
-  toolModeControl.append(toolMode);
-  const toolList = ui.element('fieldset', 'stack session-tool-list');
+  const toolList = ui.element('fieldset', 'session-tool-list');
   toolList.ariaLabel = t('session.toolSelection');
   const picture = c.avatar({name:PiChatRules.aiName});
   const file = ui.element('input');
@@ -114,14 +111,19 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
   avatarField.item.append(file);
   const profile = c.section(t('session.identity'));
   profile.append(c.group(avatarField.item, field('session.profileName', name)));
-  const configuration = c.section(t('session.agentSettings'));
-  const tools = c.field(t('session.declaredTools'), {control:toolList, inline:true});
-  tools.label.classList.add('session-tools-label');
-  tools.label.append(toolModeControl);
-  configuration.append(c.group(field('session.model', model), field('session.thinking', thinking),
-    tools.item, field('prompt.enabled', promptEnabled), field('session.rolePrompt', prompt, false),
-    field('prompt.addition', promptAppend, false), preview, previewPanel));
-  form.append(profile, configuration);
+  const configuration = c.section(t('session.modelSection'));
+  const toolSection = c.section(t('session.tools'));
+  const instructions = c.section(t('session.promptSection'));
+  const tools = c.field(t('session.declaredTools'), {control:toolMode, inline:true});
+  tools.item.title = t('session.toolsHint');
+  tools.item.append(toolList);
+  const previewRow = ui.element('div', 'set-item');
+  previewRow.append(c.toolbar(preview), previewPanel);
+  configuration.append(c.group(field('session.model', model), field('session.thinking', thinking)));
+  toolSection.append(c.group(tools.item));
+  instructions.append(c.group(field('prompt.enabled', promptSwitch), field('session.rolePrompt', prompt, false),
+    field('prompt.addition', promptAppend, false), previewRow));
+  form.append(profile, configuration, toolSection, instructions);
   const error = ui.element('span', 'foot-note');
   error.setAttribute('role', 'status');
   body.append(form);
@@ -171,7 +173,9 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
     clear.disabled = disabled || !avatar;
     thinking.disabled = disabled || model.value !== baseline?.values.model || !thinking.options.length;
     cancel.disabled = busy;
-    save.disabled = disabled || !Object.keys(changes()).length;
+    const dirty = !!Object.keys(changes()).length;
+    save.hidden = !dirty;
+    save.disabled = disabled || !dirty;
     picture.set({name:name.value || PiChatRules.aiName, src:avatar});
     ui.syncSelects(form);
   }
@@ -180,10 +184,10 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
     if (busy || confirming) return;
     confirming = true;
     try {
-      if (Object.keys(changes()).length && !await ui.confirmText(t('session.settingsDiscard'), {
-        title:t('session.discardTitle'), okText:t('prompt.discard'), cancelText:t('common.keepEditing'), danger:true,
-      })) return;
-      dialog.close();
+      const labels = {name:'session.profileName', avatar:'session.profileAvatar', model:'session.model', thinking:'session.thinking',
+        toolMode:'session.tools', tools:'session.tools', prompt:'session.rolePrompt', promptEnabled:'prompt.enabled', promptAppend:'prompt.addition'};
+      const changedLabels = [...new Set(Object.keys(changes()).map(key => t(labels[key])))];
+      if (await confirmSettingsDiscard(ui, changedLabels)) dialog.close();
     } finally { confirming = false; }
   }
 

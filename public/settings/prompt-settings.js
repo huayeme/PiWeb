@@ -131,13 +131,6 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     } finally { confirming = false; }
   }
 
-  async function canLeave() {
-    if (saving || savingPreferences || confirming || !await confirmDiscard()) return false;
-    if (dirty()) setSnapshot(snapshot);
-    syncControls();
-    return true;
-  }
-
   async function loadPrompt() {
     if (!isActive() || reading || saving || !await confirmDiscard()) return;
     if (!isActive() || !reads || reading || saving) return;
@@ -298,7 +291,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   }
 
   return {
-    sections:[form], dirty, canLeave,
+    sections:[form], dirty, isBusy:() => saving || savingPreferences || confirming,
     show() {
       reads ??= new AbortController();
       if (!snapshot) void loadPrompt();

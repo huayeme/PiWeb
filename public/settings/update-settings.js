@@ -2,12 +2,14 @@ import { t } from '../../shared/i18n.js';
 import { readApiJson } from '../core/api-json.js';
 
 const progress = {
-  waiting:'update.waiting',
-  downloading:'update.downloading',
-  verifying:'update.verifying',
-  installing:'update.installing',
-  restarting:'update.restarting',
+  waiting:['update.waiting', 'history'],
+  downloading:['update.downloading', 'download'],
+  verifying:['update.verifying', 'shieldCheck'],
+  installing:['update.installing', 'package'],
+  restarting:['update.restarting', 'retry'],
 };
+
+const failureMessages = new Set(['update.failed', 'update.error', 'update.checkFailed', 'update.statusUnknown']);
 
 const updateErrors = new Map([
   ['updateMissingGh', 'update.missingGh'],
@@ -21,16 +23,38 @@ export function createUpdateSettings({ui, request}) {
   const refresh = button(t('update.refresh'), {onClick:() => location.reload()});
   install.hidden = refresh.hidden = true;
   const {item, label} = field(t('update.version'), {inline:true, control:toolbar(check, install, refresh)});
-  const notice = ui.element('div', 'settings-update-status', t('common.loading'));
+  const notice = ui.element('div', 'update-status');
+  const icon = ui.element('span', 'update-status-icon');
+  const message = ui.element('span', 'update-status-text');
+  const versionBadge = ui.element('span', 'update-status-target');
   notice.setAttribute('role', 'status');
+  icon.setAttribute('aria-hidden', 'true');
+  notice.append(icon, message, versionBadge);
   item.append(notice);
 
   let target = null, watching = false;
-  const say = (key, params) => {
+  const say = (key, params = undefined, {symbol = '', version = ''} = {}) => {
+    const failed = failureMessages.has(key);
+    const success = key === 'update.upToDate' || key === 'update.success';
+    const active = !!symbol || key === 'common.loading' || key === 'update.checking';
+    symbol ||= failed ? 'alert' : success ? 'check' : key === 'update.checking' ? 'search' : 'info';
+    notice.dataset.tone = failed ? 'error' : success ? 'success' : active ? 'active' : 'neutral';
+    if (icon.dataset.symbol !== symbol) {
+      icon.dataset.symbol = symbol;
+      icon.innerHTML = ui.icons[symbol];
+    }
     const text = t(key, params);
-    if (notice.textContent !== text) notice.textContent = text;
+    if (message.textContent !== text) message.textContent = text;
+    const versionText = version ? `v${version}` : '';
+    if (versionBadge.textContent !== versionText) versionBadge.textContent = versionText;
+    versionBadge.hidden = !versionText;
     notice.hidden = false;
   };
+  const showProgress = job => {
+    const [key, symbol] = progress[job.step] || ['update.running', 'history'];
+    say(key, undefined, {symbol, version:job.version});
+  };
+  say('common.loading');
   const showVersion = state => { label.textContent = t('update.current', {version:state.version}); };
   const unavailable = state => state.unavailableReason === 'missingGh' ? 'update.missingGh' : 'update.manual';
 
@@ -72,7 +96,7 @@ export function createUpdateSettings({ui, request}) {
     watching = true;
     check.disabled = true;
     install.hidden = true;
-    say(progress[job.step] || 'update.running');
+    showProgress(job);
     try {
       while (item.isConnected && (job.step === 'waiting' || Date.now() < deadline)) {
         await new Promise(resolve => setTimeout(resolve, 1200));
@@ -94,7 +118,7 @@ export function createUpdateSettings({ui, request}) {
           }
           if (job.step === 'waiting' && state.job.step !== 'waiting') deadline = Date.now() + 36 * 60_000;
           job = state.job;
-          say(progress[job.step] || 'update.running');
+          showProgress(job);
         } catch {
           if (job.step !== 'restarting') say('update.reconnecting');
         }

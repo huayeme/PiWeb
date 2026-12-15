@@ -21,7 +21,8 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   const project = owner === 'project';
   const toolRows = group();
   const resourceRows = element('div', 'agent-resource-rows');
-  const inventory = group(...leading, resourceRows);
+  const inventory = section(t('resources.inventory'));
+  inventory.append(group(resourceRows));
   const feedback = element('div', 'agent-settings-feedback');
   const message = element('p');
   const retry = button(t('common.retry'), { onClick: () => void refresh() });
@@ -63,7 +64,8 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   rawTools.rows = 5;
   rawTools.spellcheck = false;
   rawTools.placeholder = t('resources.inherit');
-  const applyTools = button(t('common.save'), {onClick:() => void writeToolEntries(false)});
+  const applyTools = button(t('settings.saveToolList'), {onClick:() => void writeToolEntries(false)});
+  applyTools.hidden = true;
   const resetTools = button(t('resources.restoreInheritance'), {onClick:() => void writeToolEntries(true)});
   nativeTools.append(element('p', 'set-note', t('resources.nativeToolsNote')),
     group(field(t('resources.nativeTools'), {control:rawTools}).item), toolbar(resetTools, applyTools));
@@ -73,7 +75,9 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   toolsRow.dataset.settingKey = 'defaultTools';
   toolsRow.classList.add('agent-tools-row');
   const title = t('resources.category');
-  const sections = [controls, loaded, pending, feedback, inventory, packages, details, diagnostics];
+  inventory.querySelector('.set-sec-head').append(controls);
+  inventory.querySelector('.set-group').before(loaded, pending, feedback);
+  const sections = [...leading, inventory, packages, details, diagnostics];
   const view = project ? null : ui.components.modal({title, className:'resource-dialog', onClose:() => {
     if (!writing) view.dialog.close();
   }});
@@ -100,7 +104,8 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   }
   function syncTools() {
     rawTools.disabled = writing;
-    applyTools.disabled = writing || rawTools.value === toolText;
+    applyTools.hidden = !dirty();
+    applyTools.disabled = writing || !dirty();
     resetTools.disabled = writing || toolBase === null;
   }
   rawTools.oninput = syncTools;
@@ -451,5 +456,6 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     ];
   }
   showFeedback();
-  return {sections, toolsRow, open, searchEntries, setVisible, refresh, index, showPending, dirty, canClose};
+  return {sections, toolsRow, open, searchEntries, setVisible, refresh, index, showPending,
+    dirtyLabels:() => dirty() ? [t('resources.nativeTools')] : [], isBusy:() => writing};
 }

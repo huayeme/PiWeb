@@ -1399,9 +1399,9 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       await openActions();
       await row.getByRole('button', {name:'会话设置', exact:true}).click();
       const settings = phone.getByRole('dialog', {name:'会话设置'});
-      const [profile, configuration] = await settings.locator('form .set-sec > .set-sec-head').allTextContents();
-      assert.deepEqual([profile, configuration], ['AI 设定','模型与工具']);
-      assert.deepEqual(await settings.locator('.sheet-foot button').allTextContents(), ['取消','保存设置']);
+      assert.deepEqual(await settings.locator('form .set-sec > .set-sec-head').allTextContents(),
+        ['AI 设定','模型与思考','工具','会话指令']);
+      assert.deepEqual(await settings.locator('.sheet-foot button:visible').allTextContents(), ['取消']);
       await settings.getByRole('textbox', {name:'助手名称'}).fill('Phone assistant');
       const warnsOnUnload = () => phone.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true})));
       assert.equal(await warnsOnUnload(), true);

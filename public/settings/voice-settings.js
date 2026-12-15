@@ -1,11 +1,12 @@
 import {t} from '../../shared/i18n.js';
+import {settingsEditor} from './settings-drafts.js';
 import {apiAcknowledged, expectApiJson} from '../core/api-json.js';
 
 const route = '/api/settings/voice';
 
 export function createVoiceSettings({ui, request}) {
   const c = ui.components;
-  const element = ui.element('form', 'ui-preferences');
+  const {form:element, row:field, save, actions, feedback} = settingsEditor(ui, t('settings.saveVoice'));
   const mode = c.select({label:t('voice.mode'), options:[
     {value:'local', text:t('voice.local')}, {value:'online', text:t('voice.online')},
   ]});
@@ -22,23 +23,24 @@ export function createVoiceSettings({ui, request}) {
   const key = c.input({label:t('site.apiKey')});
   key.type = 'password';
   key.autocomplete = 'new-password';
-  const field = (label, control) => c.field(t(label), {control, inline:true}).item;
-  const online = c.group(field('voice.endpoint', endpoint), field('voice.onlineModel', model),
-    field('voice.onlineAccount', account), field('site.apiKey', key));
-  const feedback = ui.element('p', 'set-note');
-  feedback.setAttribute('role', 'status');
-  const save = c.button(t('common.save'), {type:'submit', kind:'primary', disabled:true});
-  element.append(field('voice.mode', mode), field('voice.minutes', duration), online, c.toolbar(save), feedback);
+  const row = (label, control) => field(t(label), control);
+  const online = c.group(row('voice.endpoint', endpoint), row('voice.onlineModel', model),
+    row('voice.onlineAccount', account), row('site.apiKey', key));
+  element.append(c.group(row('voice.mode', mode), row('voice.minutes', duration)), online, actions, feedback);
   let snapshot = null, busy = false;
-  const values = () => ({mode:mode.value, seconds:Number(duration.value) * 60,
-    endpoint:endpoint.value, model:model.value, account:account.value, key:key.value});
+  const values = (includeInactive = false) => ({mode:mode.value, seconds:Number(duration.value) * 60,
+    ...(mode.value === 'online' || includeInactive ? {endpoint:endpoint.value, model:model.value, account:account.value,
+      key:includeInactive || !account.value ? key.value : ''} : {})});
+
+  const dirty = (includeInactive = false) => !!snapshot && Object.entries(values(includeInactive)).some(([name, value]) =>
+    value !== (name === 'key' ? '' : snapshot[name]));
 
   function sync() {
     online.hidden = mode.value !== 'online';
     for (const control of [mode, duration, endpoint, model, account, key]) control.disabled = busy || !snapshot;
     if (account.value) key.disabled = true;
-    save.disabled = busy || !snapshot || Object.entries(values()).every(([name, value]) =>
-      value === (name === 'key' ? '' : snapshot[name]));
+    actions.hidden = !dirty();
+    save.disabled = busy || !dirty();
     ui.syncSelects(element);
   }
 
@@ -56,7 +58,7 @@ export function createVoiceSettings({ui, request}) {
   }
 
   async function load() {
-    if (busy) return;
+    if (busy || dirty(true)) return;
     busy = true;
     sync();
     try {
@@ -81,11 +83,12 @@ export function createVoiceSettings({ui, request}) {
     try {
       const response = await request(route, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data)});
       show(await expectApiJson(response, {validate:apiAcknowledged}));
-      feedback.textContent = t('maintenance.saved');
+      feedback.textContent = '';
+      ui.showNotice(t('maintenance.saved'), {level:'success'});
     } catch (error) { feedback.textContent = error.message; }
     finally { busy = false; sync(); }
   };
   element.addEventListener('input', sync);
   element.addEventListener('change', sync);
-  return {element, load};
+  return {element, load, dirtyLabels:() => dirty(true) ? [t('voice.settings')] : [], isBusy:() => busy && dirty()};
 }

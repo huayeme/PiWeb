@@ -125,8 +125,8 @@ export function createSystemPromptSettings({ui, request}) {
       show(value);
       feedback.textContent = t(action === 'save' ? 'prompt.systemSaved' : 'prompt.systemResetDone');
       if (action === 'save' && view.dialog.open) {
-        ui.showNotice(feedback.textContent, {level:'success'});
         view.dialog.close();
+        ui.showNotice(t('prompt.systemSaved'), {level:'success'});
       }
     } catch (error) {
       failure.textContent = error.message;
@@ -172,7 +172,7 @@ export function createSystemPromptSettings({ui, request}) {
   });
   input.oninput = () => { controls.preview.hidden = true; sync(); };
   sync();
-  return {row, open, dirty, canClose:confirmDiscard, searchEntries:() => [
+  return {row, open, dirtyLabels:() => dirty() ? [title] : [], isBusy:() => busy || confirming, searchEntries:() => [
     {title, detail:t('settings.title'), key:'SYSTEM.md', aliases:row.dataset.settingAliases, open:() => open('SYSTEM.md')},
     ...settingsTargets(form).filter(entry => entry.key !== 'SYSTEM.md').map(({id, title:label, aliases, key, section}) => ({
       title:label, detail:title, aliases, key, section, open:() => open(id),

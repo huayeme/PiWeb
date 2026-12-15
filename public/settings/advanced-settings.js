@@ -1,5 +1,6 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
+import { confirmSettingsDiscard } from './settings-drafts.js';
 import { advancedGroups } from './settings-presentation.js';
 
 const route = '/api/settings/advanced';
@@ -59,10 +60,14 @@ function parse(spec, value) {
   }
 }
 
-export function createAdvancedSettings({ui, request, queuePreference, onReset, sections, foot, onLayoutChange}) {
+export function createAdvancedSettings({ui, request, queuePreference, onReset, sections, onLayoutChange}) {
   const c = ui.components;
-  const form = ui.element('form', 'advanced-settings-form');
+  const form = ui.element('form');
   form.id = 'system-advanced-settings';
+  form.hidden = true;
+  const actions = ui.element('div', 'settings-scope-actions');
+  actions.hidden = true;
+  const actionLabel = ui.element('span', 'settings-heading', t('settings.section.piDraft'));
   const pending = ui.element('p', 'set-note settings-advanced-pending');
   pending.setAttribute('role', 'status');
   const discard = c.button(t('settings.discardConflicts'), { onClick:() => void discardConflicts() });
@@ -71,12 +76,12 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
   failure.setAttribute('role', 'alert');
   const reload = c.button(t('settings.advanced.reload'), {onClick:() => void load(true)});
   reload.hidden = true;
-  const save = c.button(t('common.save'), {kind:'primary', disabled:true, type:'submit'});
+  const save = c.button(t('settings.advanced.save'), {kind:'primary', disabled:true, type:'submit'});
   save.setAttribute('form', form.id);
   const scope = c.select({label:t('settings.advanced.resetScope'),
     options:scopes.map(value => ({value, text:groupLabel(value)}))});
   const reset = c.button(t('settings.advanced.reset'), {kind:'danger', onClick:() => void restore()});
-  const {item:resetRow} = c.field(t('settings.resetScope'), {inline:true, control:c.toolbar(scope, reset)});
+  const {item:resetRow} = c.field(t('settings.advanced.resetScope'), {inline:true, control:c.toolbar(scope, reset)});
   resetRow.classList.add('settings-inline-row');
   const resetStatus = ui.element('p', 'set-desc settings-reset-status');
   resetStatus.setAttribute('role', 'status');
@@ -85,13 +90,15 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
   sections.get('reset').rows.append(resetRow);
   ui.enhanceSelect(scope);
   scope.addEventListener('change', sync);
-  foot.append(form, failure, reload, save);
+  actions.append(form, actionLabel, c.toolbar(reload, save), failure);
 
   let snapshot, reading, saving = false, confirming = false;
   let conflicts = [];
   const entries = new Map();
   const changed = entry => entry.input.value !== entry.start || entry.clear;
-  const dirty = () => [...entries.values()].some(changed);
+  const dirtyLabels = () => [...entries].filter(([, entry]) => changed(entry))
+    .map(([key]) => t('settings.' + key + '.label'));
+  const isBusy = () => saving || confirming;
 
   function resetTargets() {
     const keys = snapshot?.resetGroups[scope.value] ?? [];
@@ -116,8 +123,8 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
     const changes = [...entries.values()].filter(changed).length;
     save.disabled = busy || !changes;
     save.hidden = !changes;
-    save.textContent = saving && changes ? t('settings.saving') : changes ? t('settings.saveCount', {n:changes}) : t('common.save');
-    foot.hidden = !changes && !failure.textContent && reload.hidden;
+    save.textContent = saving && changes ? t('settings.saving') : t('settings.savePiCount', {n:changes});
+    actions.hidden = !changes && !failure.textContent && reload.hidden;
     failure.hidden = !failure.textContent;
     reload.disabled = busy;
     discard.disabled = busy;
@@ -138,7 +145,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
     for (const {rows} of sections.values()) ui.syncSelects(rows);
   }
 
-  function render(value) {
+  function render(value, drafts = new Map()) {
     snapshot = value;
     showPending(value.pending);
     for (const {item} of entries.values()) item.remove();
@@ -230,7 +237,15 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
         if (example) item.dataset.settingExample = example;
         item.dataset.settingKey = key;
         item.dataset.settingSearchable = '';
-        const entry = {spec, input, item, start:input.value, explicit:raw !== null && raw !== undefined, clear:false, clearButton:null, segment, toggle, stepped, numberInput};
+        const draft = drafts.get(key);
+        const entry = {spec, input, item, start:input.value, base:draft ? draft.base : raw,
+          explicit:raw !== null && raw !== undefined, clear:!!draft?.clear, clearButton:null, segment, toggle, stepped, numberInput};
+        if (draft) {
+          input.value = draft.value;
+          segment?.setValue(input.value || String(spec.default));
+          toggle?.setChecked((input.value || String(spec.default)) === 'true');
+          if (numberInput) numberInput.value = input.value || String(spec.default ?? '');
+        }
         entries.set(key, entry);
         if (choices && !segment && !toggle && input instanceof HTMLSelectElement) ui.enhanceSelect(input);
         if (malformed) item.append(ui.element('p', 'set-err', t('settings.advanced.malformed')));
@@ -274,16 +289,25 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
   }
 
   async function discardConflicts() {
-    if (!snapshot || !conflicts.length || !await confirmDiscard()) return;
+    if (!snapshot || !conflicts.length || isBusy()) return;
     const keys = [...conflicts];
-    const base = Object.fromEntries(keys.map(key => [key, snapshot.resetValues[key]]));
-    await write({discard:keys, base});
+    confirming = true;
+    sync();
+    try {
+      if (!await confirmSettingsDiscard(ui, draftLabelsFor(keys), {closing:false})) return;
+      const base = Object.fromEntries(keys.map(key => [key, snapshot.resetValues[key]]));
+      await write({discard:keys, base}, draftsOutside(keys));
+    } finally { confirming = false; sync(); }
   }
 
-  async function confirmDiscard() {
-    return !dirty() || await ui.confirmText(t('settings.advanced.discard'), {
-      title:t('custom.discardTitle'), okText:t('prompt.discard'), danger:true,
-    });
+  function draftLabelsFor(keys) {
+    return keys.filter(key => entries.has(key) && changed(entries.get(key)))
+      .map(key => t('settings.' + key + '.label'));
+  }
+
+  function draftsOutside(keys) {
+    return new Map([...entries].filter(([key, entry]) => !keys.includes(key) && changed(entry))
+      .map(([key, {input, clear, base}]) => [key, {value:input.value, clear, base}]));
   }
 
   async function load(force = false) {
@@ -292,7 +316,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
     if (force) {
       confirming = true;
       sync();
-      try { if (!await confirmDiscard()) return; }
+      try { if (!await confirmSettingsDiscard(ui, dirtyLabels(), {closing:false})) return; }
       finally { confirming = false; sync(); }
     }
     failure.textContent = '';
@@ -308,7 +332,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
     return reading;
   }
 
-  async function write(payload) {
+  async function write(payload, drafts = new Map()) {
     saving = true;
 
     failure.textContent = '';
@@ -318,7 +342,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
       const value = await queuePreference(async () => expectApiJson(await request(route, {
         method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload),
       }), {validate:result => apiAcknowledged(result) && validSnapshot(result)}));
-      render(value);
+      render(value, drafts);
       const message = t(value.pending?.keys?.length ? 'settings.piPending' : payload.reset ? 'settings.advanced.resetDone' : 'settings.advanced.saved');
       ui.showNotice(message, {level:'success'});
       if (payload.reset) void onReset();
@@ -345,7 +369,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
         return;
       }
     }
-    const base = Object.fromEntries(Object.keys(patch).map(key => [key, snapshot.values[key]]));
+    const base = Object.fromEntries(Object.keys(patch).map(key => [key, entries.get(key).base]));
     void write({patch, base});
   };
 
@@ -358,17 +382,13 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
       if (!await ui.confirmText(t('settings.advanced.resetConfirm', {scope:groupLabel(target)}), {
         title:t('settings.advanced.reset'), okText:t('settings.advanced.reset'), danger:true,
       })) return;
-      if (await confirmDiscard()) {
-        const base = Object.fromEntries((snapshot.resetGroups[target] ?? []).map(key => [key, snapshot.resetValues[key]]));
-        await write({reset:target, base});
+      const keys = snapshot.resetGroups[target] ?? [];
+      if (await confirmSettingsDiscard(ui, draftLabelsFor(keys), {closing:false})) {
+        const base = Object.fromEntries(keys.map(key => [key, snapshot.resetValues[key]]));
+        await write({reset:target, base}, draftsOutside(keys));
       }
     } finally { confirming = false; sync(); }
   }
 
-  return {load, dirty, showPending, async canClose() {
-    if (saving || confirming) return false;
-    confirming = true;
-    try { return await confirmDiscard(); }
-    finally { confirming = false; }
-  }};
+  return {load, actions, dirtyLabels, isBusy, showPending};
 }

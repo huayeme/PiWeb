@@ -4,6 +4,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { createSettingsShell } from '../settings/settings-shell.js';
 import { createProjectPromptSettings } from '../settings/prompt-settings.js';
 import { createAgentSettings } from '../settings/agent-settings.js';
+import { confirmSettingsDiscard } from '../settings/settings-drafts.js';
 
 const trustSources = {
   web: 'resources.trustSource.web',
@@ -16,7 +17,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const controller = new AbortController();
   const active = () => view.dialog.open && isCurrent();
   const trustRoute = '/api/workspace/pi-resources?' + new URLSearchParams({workspace:workspace.id});
-  let busy = false, trustLoading = false, policy = null, resourcesIndex;
+  let busy = false, closing = false, trustLoading = false, policy = null, resourcesIndex;
 
   const general = c.section(t('workspace.generalCategory'));
   general.classList.add('workspace-general');
@@ -25,10 +26,11 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   name.maxLength = PiChatRules.workspaceNameLength;
   const dirtyName = () => name.value.trim() !== savedName;
   const rename = c.button(t('workspace.saveName'), {type:'submit', disabled:true});
+  rename.hidden = true;
   const nameForm = ui.element('form', 'workspace-name-form');
   nameForm.append(name, rename);
   nameForm.onsubmit = event => { event.preventDefault(); void renameWorkspace(); };
-  name.oninput = () => { rename.disabled = busy || !dirtyName(); };
+  name.oninput = () => syncName();
   const nameField = c.field(t('workspace.fieldName'), {control:nameForm, inline:true});
   nameField.item.dataset.settingKey = 'workspaceName';
 
@@ -80,6 +82,9 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   trustItem.item.dataset.settingLabel = t('workspace.trustTitle');
   trustItem.label.replaceChildren(trustDetails);
   trustItem.item.append(trustSource, legacy, failure);
+  const trustSection = c.section('');
+  trustSection.querySelector('.set-sec-head').hidden = true;
+  trustSection.append(c.group(trustItem.item));
 
   const project = createProjectPromptSettings({
     ui, request, workspaceId:workspace.id, workspaceDirectory:workspace.dir, isActive:active, signal:controller.signal,
@@ -87,12 +92,12 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const resources = createAgentSettings({
     ui, request, owner:'project', currentWorkspaceId:() => isCurrent() ? workspace.id : null,
     status:(level, message) => ui.showNotice(message, {level}),
-    leading:[trustItem.item],
+    leading:[trustSection],
   });
   const view = createSettingsShell({
     ui, title: t('workspace.settings'), className: 'workspace-settings-dialog',
     onClose: () => { void closeSettings(); },
-    canLeaveCategory: id => id === 'prompt' ? project.canLeave() : id === 'resources' ? resources.canClose() : true,
+    canLeaveCategory: () => !busy && !closing && !project.isBusy() && !resources.isBusy(),
     onCategoryChange: id => {
       if (id === 'prompt') project.show();
       else project.hide();
@@ -109,16 +114,20 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     ],
   });
 
+  const dirtyLabels = () => [
+    ...(dirtyName() ? [t('workspace.fieldName')] : []),
+    ...(project.dirty() ? [t('workspace.projectPrompt')] : []),
+  ];
   async function closeSettings() {
-    if (busy || !await confirmNameDiscard() || !await project.canLeave() || !await resources.canClose()) return;
-    view.close();
+    if (busy || closing || project.isBusy() || resources.isBusy()) return;
+    closing = true;
+    try { if (await confirmSettingsDiscard(ui, dirtyLabels())) view.close(); }
+    finally { closing = false; }
   }
 
-  async function confirmNameDiscard() {
-    if (!dirtyName()) return true;
-    return ui.confirmText(t('workspace.discardName'), {
-      title:t('workspace.discardNameTitle'), okText:t('prompt.discard'), cancelText:t('common.keepEditing'), danger:true,
-    });
+  function syncName() {
+    rename.hidden = !dirtyName();
+    rename.disabled = busy || !dirtyName();
   }
 
   async function copyPath() {
@@ -148,7 +157,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   function setBusy(value) {
     busy = value;
     name.disabled = value;
-    rename.disabled = value || !dirtyName();
+    syncName();
     view.closeButton.disabled = value;
     updateTrustActions();
   }
@@ -237,7 +246,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     } finally { setBusy(false); }
   }
 
-  function warnOnUnload(event) { if (dirtyName() || project.dirty()) event.preventDefault(); }
+  function warnOnUnload(event) { if (dirtyLabels().length) event.preventDefault(); }
   view.dialog.addEventListener('close', () => {
     controller.abort();
     window.removeEventListener('beforeunload', warnOnUnload);

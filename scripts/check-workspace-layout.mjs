@@ -649,18 +649,19 @@ for (const [mode, viewport, isMobile, theme] of [
     const rename = general.getByRole('button', {name:'保存名称', exact:true});
     const name = general.getByRole('textbox', {name:'工作区名称', exact:true});
     assert.equal(await name.inputValue(), 'PiWeb');
-    assert.equal(await rename.isDisabled(), true);
+    assert.equal(await rename.isHidden(), true);
     await name.fill('不保存的工作区名称');
     const closeWorkspace = workspaceDialog.getByRole('button', {name:'关闭', exact:true});
     await activate(closeWorkspace);
-    const discard = page.getByRole('dialog', {name:'放弃名称修改？', exact:true});
+    const discard = page.getByRole('dialog', {name:'放弃未保存的修改？', exact:true});
+    await discard.getByText('• 名称', {exact:false}).waitFor();
     await activate(discard.getByRole('button', {name:'继续编辑', exact:true}));
     assert.equal(await name.inputValue(), '不保存的工作区名称');
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites), []);
     const newName = 'VeryLongWorkspaceNameWithoutSpaces'.repeat(2);
     await name.fill(newName);
     await name.press('Enter');
-    await rename.waitFor();
+    await rename.waitFor({state:'hidden'});
     assert.equal(await name.inputValue(), newName);
     await assertFits(workspaceDialog.locator('.sheet-body'), viewport.width);
 
@@ -801,7 +802,9 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await settings.getByRole('alert').filter({hasText:'提示词设置在编辑期间已修改'}).waitFor();
     assert.equal(await editor.inputValue(), '我的冲突编辑');
     await activate(close);
-    await activate(discard.getByRole('button', {name:'取消',exact:true}));
+    const closeDiscard = page.getByRole('dialog', {name:'放弃未保存的修改？',exact:true});
+    await closeDiscard.getByText('• 项目提示词', {exact:false}).waitFor();
+    await activate(closeDiscard.getByRole('button', {name:'继续编辑',exact:true}));
     assert.equal(await editor.inputValue(), '我的冲突编辑');
     await activate(settings.getByRole('button', {name:'重新读取项目提示词',exact:true}));
     await activate(discard.getByRole('button', {name:'放弃修改',exact:true}));
@@ -817,17 +820,25 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
       payload:{action:'save', revision:'fixture-prompt-external', content:'解决冲突后保存', enabled:true, append:'', selections:[]},
     });
 
-    const leave = mobile ? settings.locator('.settings-back') : settings.getByRole('button', {name:'常规',exact:true});
-    await editor.fill('将要放弃的说明');
-    await activate(leave);
-    await activate(discard.getByRole('button', {name:'取消',exact:true}));
-    assert.equal(await editor.inputValue(), '将要放弃的说明');
-    await activate(leave);
-    await activate(discard.getByRole('button', {name:'放弃修改',exact:true}));
+    const general = settings.getByRole('navigation').getByRole('button', {name:'常规',exact:true});
+    const back = settings.locator('.settings-back');
+    await editor.fill('切换分类后保留的说明');
+    if (mobile) await activate(back);
+    await activate(general);
     await editor.waitFor({state:'hidden'});
+    const name = settings.getByRole('textbox', {name:'工作区名称',exact:true});
+    await name.fill('未保存的名称');
+    await activate(close);
+    await closeDiscard.getByText('• 名称', {exact:false}).waitFor();
+    await closeDiscard.getByText('• 项目提示词', {exact:false}).waitFor();
+    await activate(closeDiscard.getByRole('button', {name:'继续编辑',exact:true}));
+    assert.equal(await name.inputValue(), '未保存的名称');
+    if (mobile) await activate(back);
     await activate(category);
-    await editor.waitFor();
-    assert.equal(await editor.inputValue(), '解决冲突后保存');
+    assert.equal(await editor.inputValue(), '切换分类后保留的说明');
+    await activate(close);
+    await activate(closeDiscard.getByRole('button', {name:'放弃修改',exact:true}));
+    await settings.waitFor({state:'hidden'});
   });
 }
 
@@ -949,7 +960,7 @@ test('system settings categories, writes and focus work across viewports and the
     assert.doesNotMatch(await settings.textContent(),
       /这些设置用于此实例|Pi(?:Web)? · 全局|工作区可单独覆盖|保存后更新网页|下次发送时读取|等待此实例空闲后应用/);
     assert.deepEqual(await nav.getByRole('button').allTextContents(),
-      ['常规与外观','账户','模型与服务商','Agent 能力','站点与安全','高级']);
+      ['常规与外观','账户','模型与服务商','Agent 能力','站点与安全','运行与维护','高级']);
     assert.deepEqual(await settings.evaluate(el => {
       const {width,height} = el.getBoundingClientRect();
       return {width,height};
@@ -959,7 +970,7 @@ test('system settings categories, writes and focus work across viewports and the
       font:getComputedStyle(el.querySelector('.sheet-title')).fontSize,
     })), {height:45,font:'17px'});
     assert.equal(await nav.getByRole('button').first().evaluate(el => el.getBoundingClientRect().height), 36);
-    assert.equal(await nav.locator('svg').count(), 12);
+    assert.equal(await nav.locator('svg').count(), 14);
     assert.equal(await sheetBody.isVisible(), !mobile, 'phones initially show the settings categories');
     if (!mobile) {
       const [listBox, detailBox] = await Promise.all([nav.boundingBox(), sheetBody.boundingBox()]);
@@ -1044,11 +1055,6 @@ test('system settings categories, writes and focus work across viewports and the
     await settings.getByRole('switch', {name:'显示思考过程',exact:true}).click();
     await settings.getByRole('switch', {name:'手机和平板上按回车换行',exact:true}).click();
     await settings.getByRole('radiogroup', {name:'工具面板',exact:true}).getByRole('radio', {name:'默认展开',exact:true}).click();
-    if (mobile) {
-      await back.click();
-      assert.equal(await appearance.evaluate(el => el === document.activeElement), true);
-    }
-    await openCategory('Agent 能力');
     await settings.getByRole('switch', {name:'自动缩放图片',exact:true}).click();
     await page.waitForFunction(() => window.appliedPreferences.at(-1)?.imageAutoResize === false);
     const applied = await page.evaluate(() => window.appliedPreferences.at(-1));
@@ -1068,7 +1074,10 @@ test('system settings categories, writes and focus work across viewports and the
       {toolPanelDefault:'expanded'},
       {imageAutoResize:false},
     ]);
-    if (mobile) await back.click();
+    if (mobile) {
+      await back.click();
+      assert.equal(await appearance.evaluate(el => el === document.activeElement), true);
+    }
 
     const settingsSearch = settings.locator('.settings-sidebar').getByRole('searchbox');
     await settingsSearch.fill('extensions');
@@ -1076,7 +1085,7 @@ test('system settings categories, writes and focus work across viewports and the
     assert.equal(await settings.getByRole('textbox', {name:'额外技能路径', exact:true}).count(), 0);
     const extensions = settings.getByRole('textbox', {name:'扩展',exact:true});
     await extensions.fill('extra/example.js');
-    await settings.getByRole('button', {name:'保存 1 项',exact:true}).click();
+    await settings.getByRole('button', {name:'保存 Pi 设置（1 项）',exact:true}).click();
     await page.getByText('已保存高级设置。', {exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(() => window.advancedWrite), {patch:{extensions:['extra/example.js']},base:{extensions:42}});
     await settingsSearch.press('Escape');
@@ -1093,8 +1102,12 @@ test('system settings categories, writes and focus work across viewports and the
     if (width === 1440) {
       await settingsSearch.fill('modelThinkingLevels');
       const levels = settings.getByRole('textbox', {name:'按模型设置思考级别',exact:true});
-      const save = settings.getByRole('button', {name:'保存 1 项',exact:true});
+      const save = settings.getByRole('button', {name:'保存 Pi 设置（1 项）',exact:true});
       await levels.fill('fixture/model');
+      await openCategory('账户');
+      await save.waitFor({state:'hidden'});
+      await settingsSearch.fill('modelThinkingLevels');
+      assert.equal(await levels.inputValue(), 'fixture/model');
       await save.click();
       assert.equal(await levels.getAttribute('aria-invalid'), 'true');
       await levels.fill('fixture/model=high');
@@ -1138,11 +1151,11 @@ test('system settings categories, writes and focus work across viewports and the
     await settings.getByRole('button', {name:'检查更新',exact:true}).click();
     await settings.getByText('已是最新版本。', {exact:true}).waitFor();
     if (mobile) await back.click();
-    await openCategory('高级');
+    await openCategory('运行与维护');
     const memory = settings.getByRole('textbox', {name:'服务内存上限'});
     if (!mobile) {
       await memory.fill('768');
-      await settings.locator('[data-settings-group="system"]').getByRole('button', {name:'保存',exact:true}).click();
+      await settings.locator('[data-settings-group="system"]').getByRole('button', {name:'保存上限',exact:true}).click();
       await settings.getByText(/已保存，下次重启后生效/).waitFor();
     } else assert.equal(await memory.count(), 0);
     await settings.getByRole('button', {name:'关闭',exact:true}).click();

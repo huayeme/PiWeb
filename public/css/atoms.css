@@ -114,14 +114,28 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .step input::-webkit-outer-spin-button,.step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .step button svg{width:18px;height:18px;display:block}
 
-.sw{position:relative;width:46px;height:26px;padding:0;border-radius:var(--radius-pill);background:var(--fill);flex:0 0 auto;transition:background .22s var(--ease)}
-.sw i{
-  position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:var(--radius-circle);background:var(--switch-thumb);
+.sw,.settings-switch-track{position:relative;display:block;width:46px;height:26px;padding:0;border-radius:var(--radius-pill);background:var(--fill);flex:0 0 auto;transition:background .22s var(--ease)}
+.sw i,.settings-switch-track::after{
+  content:"";position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:var(--radius-circle);background:var(--switch-thumb);
   box-shadow:var(--shadow-thumb);transition:transform .24s var(--ease);
 }
 .sw:disabled{opacity:.5;cursor:default}
-.sw[aria-checked="true"]{background:var(--green)}
-.sw[aria-checked="true"] i{transform:translateX(20px)}
+.sw[aria-checked="true"],.settings-switch>input:checked+.settings-switch-track{background:var(--green)}
+.sw[aria-checked="true"] i,.settings-switch>input:checked+.settings-switch-track::after{transform:translateX(20px)}
+.settings-switch{position:relative;display:grid;place-items:center;min-height:var(--control-height)}
+.settings-switch>input{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.settings-switch>input:focus-visible+.settings-switch-track{box-shadow:var(--ring);outline:1px solid var(--focus-border)}
+.settings-switch>input:disabled{cursor:default}
+.settings-switch>input:disabled+.settings-switch-track{opacity:.5}
+@media(prefers-reduced-motion:reduce){
+ .sw,.sw i,.settings-switch-track,.settings-switch-track::after{transition:none}
+}
+@media(forced-colors:active){
+ .sw,.settings-switch-track{background:Canvas;outline:1px solid CanvasText}
+ .sw i,.settings-switch-track::after{background:CanvasText}
+ .sw[aria-checked="true"],.settings-switch>input:checked+.settings-switch-track{background:Highlight}
+ .sw[aria-checked="true"] i,.settings-switch>input:checked+.settings-switch-track::after{background:HighlightText}
+}
 
 .chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
 .chip{display:inline-flex;align-items:center;min-height:var(--control-height);box-sizing:border-box;padding:var(--space-3) var(--space-6);border-radius:var(--radius-bubble);font-size:var(--fs-caption);line-height:1;background:var(--fill);color:var(--dim);font-family:var(--font);transition:background .16s var(--ease),color .16s var(--ease)}

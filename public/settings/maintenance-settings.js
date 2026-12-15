@@ -1,4 +1,5 @@
 import {t} from '../../shared/i18n.js';
+import {settingsEditor} from './settings-drafts.js';
 import {apiAcknowledged, expectApiJson} from '../core/api-json.js';
 
 const route = '/api/settings/maintenance';
@@ -28,23 +29,29 @@ export function createMaintenanceSettings({ui, request}) {
   };
   uploads.maxGb.step = 'any';
   const editors = Object.entries({history, uploads}).map(([name, fields]) => {
-    const form = ui.element('form', 'ui-preferences');
-    const button = c.button(t('common.save'), {kind:'primary', type:'submit', disabled:true});
-    const notice = ui.element('p', 'set-note');
-    notice.setAttribute('role', 'status');
+    const title = t(name === 'history' ? 'maintenance.history' : 'maintenance.uploads');
+    const {form, row, save:button, actions, feedback:notice} = settingsEditor(ui,
+      t(name === 'history' ? 'settings.saveRetention' : 'settings.saveUploads'));
     const controls = Object.entries(fields).map(([key, control]) => {
       const labels = {policy:'maintenance.historyPolicy', mode:'maintenance.uploadMode', days:'maintenance.days',
         protectStarred:'maintenance.protectStarred', archivedOnly:'maintenance.archivedOnly', maxGb:'maintenance.capacity'};
-      return c.field(t(name === 'history' && key === 'days' ? 'maintenance.customDays' : labels[key]), {control, inline:true}).item;
+      return row(t(name === 'history' && key === 'days' ? 'maintenance.customDays' : labels[key]), control);
     });
-    const presetRow = name === 'history' ? c.field(t('maintenance.days'), {control:retention, inline:true}).item : null;
-    form.append(...controls, c.toolbar(button), notice);
+    const presetRow = name === 'history' ? row(t('maintenance.days'), retention) : null;
+    form.append(c.group(...controls), actions, notice);
     if (presetRow) controls[1].before(presetRow);
     let saved = null, saving = false;
-    const values = () => Object.fromEntries(Object.entries(fields).map(([key, input]) => [key,
-      name === 'history' && key === 'days' && retention.value !== 'custom' ? Number(retention.value) :
+    const values = (includeInactive = false) => Object.fromEntries(Object.entries(fields).map(([key, input]) => {
+      const inactive = !includeInactive && name === 'history' && key !== 'policy' &&
+        (history.policy.value === 'keep' || (key === 'archivedOnly' && history.policy.value !== 'delete'));
+      const value = inactive && saved ? saved[key] :
+        name === 'history' && key === 'days' && retention.value !== 'custom' ? Number(retention.value) :
         input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked :
-        input instanceof HTMLInputElement && input.type === 'number' ? input.valueAsNumber : input.value]));
+        input instanceof HTMLInputElement && input.type === 'number' ? input.valueAsNumber : input.value;
+      return [key, value];
+    }));
+
+    const dirty = (includeInactive = false) => !!saved && Object.entries(values(includeInactive)).some(([key, value]) => value !== saved[key]);
 
     function sync() {
       if (presetRow) {
@@ -55,8 +62,8 @@ export function createMaintenanceSettings({ui, request}) {
         retention.disabled = saving || !saved;
       }
       for (const control of Object.values(fields)) control.disabled = saving || !saved;
-      const current = values();
-      button.disabled = saving || !saved || Object.keys(current).every(key => current[key] === saved[key]);
+      actions.hidden = !dirty();
+      button.disabled = saving || !dirty();
       ui.syncSelects(form);
     }
     function set(data) {
@@ -84,17 +91,20 @@ export function createMaintenanceSettings({ui, request}) {
           body:JSON.stringify({[name]:payload})});
         const result = await expectApiJson(response, {validate:apiAcknowledged});
         set(result[name]);
-        notice.textContent = t('maintenance.saved');
+        notice.textContent = '';
+        ui.showNotice(t('maintenance.saved'), {level:'success'});
       } catch (error) { notice.textContent = error.message; }
       finally { saving = false; sync(); }
     };
     sync();
-    return {name, form, set, error:text => { notice.textContent = text; }};
+    return {name, title, form, set, dirty, isBusy:() => saving, error:text => { notice.textContent = text; }};
   });
-  return {history:editors[0].form, uploads:editors[1].form, async load() {
+  return {history:editors[0].form, uploads:editors[1].form,
+    dirtyLabels:() => editors.filter(editor => editor.dirty(true)).map(editor => editor.title),
+    isBusy:() => editors.some(editor => editor.isBusy()), async load() {
     try {
       const values = await expectApiJson(await request(route), {validate:value => !!value.history && !!value.uploads});
-      for (const editor of editors) editor.set(values[editor.name]);
+      for (const editor of editors) if (!editor.dirty(true) && !editor.isBusy()) editor.set(values[editor.name]);
     } catch (error) { for (const editor of editors) editor.error(error.message); }
   }};
 }
