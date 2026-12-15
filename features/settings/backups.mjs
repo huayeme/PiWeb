@@ -13,6 +13,8 @@ import {portableBackupFiles} from './backup-settings-data.mjs';
 const stageId = /^[0-9a-f-]{36}$/u;
 const generatedFile = /^piweb-\d{4}-\d{2}-\d{2}T[\d-]+Z-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(-[a-f0-9]{16})?\.piweb-backup$/u;
 const day = 86_400_000;
+const maintenanceName = 'config/maintenance.json';
+const resourcePolicyName = 'config/pi-resources.json';
 const conflict = key => Object.assign(new Error(t(key)), {status:409});
 
 export function createBackups({paths, version}) {
@@ -77,6 +79,7 @@ export function createBackups({paths, version}) {
         saved.dirs.some(dir => typeof dir !== 'string' || !Object.hasOwn(saved.ids, dir))) throw invalid();
       const state = {dirs:[], ids:{}, labels:{}, settings:{}};
       const ids = new Set();
+      const relocatedIds = new Set();
       const resolvedPaths = new Set();
       const registeredPaths = new Set(saved.dirs);
       for (const [source, id] of Object.entries(saved.ids)) {
@@ -101,11 +104,23 @@ export function createBackups({paths, version}) {
         }
         resolvedPaths.add(key);
         state.ids[target] = id;
+        if (path.relative(source, target) !== '') relocatedIds.add(id);
         if (Object.hasOwn(saved.labels, source)) state.labels[target] = saved.labels[source];
         if (Object.hasOwn(saved.settings, source)) state.settings[target] = saved.settings[source];
         if (registered) state.dirs.push(target);
       }
-      if (output) writeJsonFileAtomic(path.join(output, 'config', 'directories.json'), state, {indent:2});
+      if (output) {
+        writeJsonFileAtomic(path.join(output, 'config', 'directories.json'), state, {indent:2});
+        const sourcePolicy = path.join(directory, resourcePolicyName);
+        if (relocatedIds.size && await fileInfo(sourcePolicy)) {
+          const policy = await readJsonFileAsync(sourcePolicy, {});
+          for (const id of relocatedIds) {
+            const workspace = policy.workspaces?.[id];
+            if (workspace && typeof workspace === 'object') delete workspace.trust;
+          }
+          writeJsonFileAtomic(path.join(output, resourcePolicyName), policy, {indent:2});
+        }
+      }
     }
     const drafts = path.join(directory, 'config', 'session-drafts.json');
     if (output && await fileInfo(drafts)) {
@@ -195,7 +210,7 @@ export function createBackups({paths, version}) {
     }
     async function rollback(targets) {
       for (const {name, existed} of targets) {
-        if (!names.includes(name)) throw invalid();
+        if (!names.includes(name) && name !== maintenanceName) throw invalid();
         if (existed) await atomicCopy(path.join(original, name), targetFor(name));
         else await fs.rm(targetFor(name), {force:true});
       }
@@ -225,8 +240,19 @@ export function createBackups({paths, version}) {
     const prepared = path.join(directory, 'prepared');
     try {
       await prepareWorkspacePaths(directory, manifest, pending.links, prepared);
+      const hasArchivedMaintenance = names.includes(maintenanceName);
+      const maintenanceSource = hasArchivedMaintenance ? path.join(directory, maintenanceName) : targetFor(maintenanceName);
+      if ((await fileInfo(maintenanceSource))?.isFile()) {
+        const maintenance = await readJsonFileAsync(maintenanceSource, {});
+        if (maintenance.history?.policy === 'delete') {
+          maintenance.history.policy = 'keep';
+          writeJsonFileAtomic(path.join(prepared, maintenanceName), maintenance, {indent:2});
+          if (!hasArchivedMaintenance) names.push(maintenanceName);
+        }
+      }
       for (const name of names) {
-        if (!(await fileInfo(path.join(directory, name)))?.isFile()) throw invalid();
+        if (!(await fileInfo(path.join(directory, name)))?.isFile() &&
+            (name !== maintenanceName || hasArchivedMaintenance)) throw invalid();
         const current = await fileInfo(targetFor(name));
         if (current && !current.isFile()) throw invalid();
         targets.push({name, existed:!!current});

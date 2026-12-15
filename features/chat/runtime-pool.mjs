@@ -5,6 +5,7 @@ import { createSessionLifecycle } from './session-lifecycle.mjs';
 export function createRuntimePool({
   tasks, buildSession, allowsWorkspace, onRecoveryError, canReopen, canDiscard = _record => false, now, maxLiveSessions, idleMs,
   chatPanels, connectedPanels, getSelected, onDetach, onRegister, subscribe, currentSequence,
+  isBlank = _manager => false,
 }) {
   const liveSessions = new Map();
   const replacedSelections = new WeakSet();
@@ -13,10 +14,11 @@ export function createRuntimePool({
   const preparations = new Map();
   let stopping = false;
   const buildingSessions = new Map();
-  let settingsVersion = 0;
+  let settingsVersion = 0, newChatDefaultsVersion = 0;
   const workspaceSettingsVersions = new Map();
   const settingsVersionFor = cwd => `${settingsVersion}/${workspaceSettingsVersions.get(cwd) || 0}`;
   const sessionSettingsVersions = new WeakMap();
+  const sessionDefaultVersions = new WeakMap();
   const staleSessions = new WeakSet();
   const isCurrent = record => !!record && record.phase === 'active' && liveSessions.get(record.session.sessionId) === record;
   const transitionFor = id => transitions.get(id)?.promise;
@@ -64,11 +66,12 @@ export function createRuntimePool({
     return retiring.get(session);
   }
 
-  function registerSession(agent, version) {
+  function registerSession(agent, version, defaultsVersion) {
     if (retiring.has(agent) || liveSessions.has(agent.sessionId)) throw new Error(t('error.sessionInvalid'));
     const record = tasks.attach({session:agent, phase:'active', retireWhenIdle:false, sequence:currentSequence(), requests:0, lastUsed:now()});
     record.unsubscribe = subscribe(record);
     sessionSettingsVersions.set(agent, version);
+    sessionDefaultVersions.set(agent, defaultsVersion);
     liveSessions.set(agent.sessionId, record);
     try {
       onRegister(record);
@@ -164,25 +167,26 @@ export function createRuntimePool({
     buildingSessions.set(cwd, (buildingSessions.get(cwd) ?? 0) + 1);
     try {
       while (!stopping && allowsWorkspace(cwd)) {
-        const version = settingsVersionFor(cwd);
+        const version = settingsVersionFor(cwd), defaultsVersion = newChatDefaultsVersion;
+        const changed = () => version !== settingsVersionFor(cwd) || (isBlank(manager) && defaultsVersion !== newChatDefaultsVersion);
         let agent;
         try { agent = await buildSession(manager, cwd); }
         catch (error) {
-          if (version !== settingsVersionFor(cwd)) continue;
+          if (changed()) continue;
           throw error;
         }
         if (stopping || !allowsWorkspace(cwd)) {
           await retireSession(agent, 'quit').catch(onRecoveryError);
           return null;
         }
-        if (version !== settingsVersionFor(cwd)) {
+        if (changed()) {
           await retireSession(agent, 'reload').catch(onRecoveryError);
           continue;
         }
         try {
           if (agent.sessionId !== id || agent.sessionManager.getCwd() !== cwd) throw new Error(t('error.sessionInvalid'));
           prepare?.(agent);
-          return registerSession(agent, version);
+          return registerSession(agent, version, defaultsVersion);
         } catch (error) {
           await retireSession(agent, 'quit').catch(onRecoveryError);
           throw error;
@@ -232,9 +236,12 @@ export function createRuntimePool({
 
   function canUse(record, method) {
     if (stopping || !isCurrent(record) || transitionFor(record.session.sessionId)) return false;
-    const cwd = record.session.sessionManager.getCwd();
-    return allowsWorkspace(cwd) && ((!staleSessions.has(record) && sessionSettingsVersions.get(record.session) === settingsVersionFor(cwd)) ||
-      tasks.busy(record) || (method === 'GET' && record.requests > 0));
+    const {sessionManager:manager} = record.session;
+    const cwd = manager.getCwd();
+    const currentSettings = !staleSessions.has(record) && sessionSettingsVersions.get(record.session) === settingsVersionFor(cwd);
+    const currentDefaults = !isBlank(manager) || sessionDefaultVersions.get(record.session) === newChatDefaultsVersion;
+    return allowsWorkspace(cwd) && ((currentSettings && currentDefaults) || tasks.busy(record) ||
+      (method === 'GET' && record.requests > 0));
   }
 
   async function ready(record, method) {
@@ -308,7 +315,8 @@ export function createRuntimePool({
     find:id => liveSessions.get(id), isCurrent, assertCurrent,
     status, runningSessions, outputDrafts, hasActiveRequests, hasBusySessions, hasBusyProvider, quiesceResources, canUse, ready, beginRequest, finishRequest,
     reserve, isPreparing:id => preparations.has(id), preparingSessionIds:() => [...preparations.keys()],
-    open, withSession, maintainHistory, invalidate, reloadSession:record => staleSessions.add(record),
+    open, withSession, maintainHistory, invalidate, newChatDefaultsChanged() { newChatDefaultsVersion++; },
+    reloadSession:record => staleSessions.add(record),
     hasPendingSettings:record => staleSessions.has(record), stopIdleResources,
     sweepIdle:lifecycle.sweepIdle, evictOverflow:lifecycle.evictOverflow, releaseSelection, reclaimReplacedBlank, shutdown,
   };

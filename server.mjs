@@ -167,6 +167,7 @@ const settingsManager = createSettingsManager({
     if (keys.some(key => !['defaultProvider', 'defaultModel', 'defaultThinkingLevel'].includes(key))) {
       agentSessions.reloadResources();
     } else {
+      sessionRegistry.newChatDefaultsChanged();
       broadcast({kind:'view-settings'});
     }
   },

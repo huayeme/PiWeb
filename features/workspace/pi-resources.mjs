@@ -37,7 +37,8 @@ export function createPiResources({file, agentDir, backupDir = undefined, pi, se
     const workspace = workspaceEntry(state, cwd);
     return {
       trust: workspace.trust,
-      ...Object.fromEntries(kinds.map(kind => [kind, { ...state.global?.[kind], ...workspace[kind] }])),
+      ...Object.fromEntries(kinds.map(kind => [kind, {...state.global?.[kind]}])),
+      project: Object.fromEntries(kinds.map(kind => [kind, {...workspace[kind]}])),
     };
   };
 
@@ -116,7 +117,7 @@ export function createPiResources({file, agentDir, backupDir = undefined, pi, se
     for (const resource of [...resources, ...blocked]) {
       const {kind, path, name, scope} = resource;
       if (!kinds.includes(kind) || (scope !== 'user' && (scope !== 'project' || global || (!project && !trusted)))) continue;
-      const preference = global ? undefined : own[kind]?.[path];
+      const preference = global || !trusted ? undefined : own[kind]?.[path];
       const inherited = state.global?.[kind]?.[path];
       const blocked = project && !trusted;
       const removable = backupDir && !blocked && (!project || scope === 'project') && removableResource(resource, cwd, agentDir);

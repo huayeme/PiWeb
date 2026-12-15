@@ -275,7 +275,9 @@ export function createPiResourceAdapter({kernel, sdkEntry, requireSdk, health, c
           resolved[kind] = resolved[kind].filter(resource => keepResource(resource, agentDir))
             .map(resource => ({
               ...resource,
-              enabled: resourcePolicy?.[kind]?.[resource.path] ?? resource.enabled,
+              // Pi sets trust to false while loading extensions that decide project trust.
+              enabled: (settingsManager.isProjectTrusted() ? resourcePolicy?.project?.[kind]?.[resource.path] : undefined)
+                ?? resourcePolicy?.[kind]?.[resource.path] ?? resource.enabled,
             }));
           resolvedPaths.set(kind, new Map(resolved[kind].filter(resource => resource.enabled)
             .map(resource => [getResourcePathKey(resource.path), resource.path])));

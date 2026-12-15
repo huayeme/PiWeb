@@ -47,7 +47,7 @@ export function createSessionRegistry({
     serverEpoch, getDefaultCwd:() => panels.read(undefined).cwd ?? getCurrentCwd(), panelBinding:panel => panels.records.get(panel),
   });
   const pool = createRuntimePool({
-    tasks, buildSession, allowsWorkspace, onRecoveryError,
+    tasks, buildSession, allowsWorkspace, onRecoveryError, isBlank:manager => sessions.isBlank(manager),
     canReopen:manager => !sessions.isBlank(manager) && canReopen(manager), now, maxLiveSessions, idleMs,
     canDiscard:record => !record.hasCustomOutput && !queue.pending(record.session.sessionId) &&
       sessions.isBlank(record.session.sessionManager) && isSessionDraft(record.session.sessionManager),
@@ -191,11 +191,29 @@ export function createSessionRegistry({
   });
 
   function compactStreamEvent(event) {
-    if (event.type === 'agent_end' || event.type === 'agent_settled') return {type:event.type, willRetry:event.willRetry};
-    if (event.type !== 'message_update' || !event.assistantMessageEvent) return event;
-    const { message, assistantMessageEvent, ...rest } = event;
-    const { partial, ...delta } = assistantMessageEvent;
-    return { ...rest, assistantMessageEvent: delta };
+    const {type} = event;
+    if (type === 'agent_end' || type === 'agent_settled') return {type, willRetry:event.willRetry};
+    if (type === 'agent_start') return {type};
+    if (type === 'entry_appended' && ['usage', 'compaction', 'branch_summary'].includes(event.entry?.type)) {
+      return {type, entry:{type:event.entry.type, usage:event.entry.usage}};
+    }
+    if (type === 'tool_execution_start') {
+      return {type, toolCallId:event.toolCallId, toolName:event.toolName, args:event.args};
+    }
+    if (type === 'tool_execution_end') {
+      return {type, toolCallId:event.toolCallId, isError:event.isError, result:{content:event.result?.content}};
+    }
+    if (type === 'message_end' && event.message?.role === 'toolResult') {
+      return {type, message:{role:'toolResult', usage:event.message.usage}};
+    }
+    if (event.message?.role !== 'assistant') return null;
+    if (type === 'message_start') return {type, message:{role:'assistant'}};
+    if (type === 'message_end') return {type, message:event.message, entryId:event.entryId};
+    if (type === 'message_update' && event.assistantMessageEvent) {
+      const {partial, ...delta} = event.assistantMessageEvent;
+      return {type, assistantMessageEvent:delta};
+    }
+    return null;
   }
   function subscribeAgent(record) {
     const agent = record.session;
@@ -236,7 +254,8 @@ export function createSessionRegistry({
         const {toolCallId, result, isError} = event;
         liveToolResults.set(toolCallId, {toolCallId, content:result?.content ?? [], isError});
       } else if (['turn_end','agent_end','agent_start'].includes(event.type)) liveToolResults.clear();
-      sendFor(record, { kind: "event", event: compactStreamEvent(event) });
+      const visibleEvent = compactStreamEvent(event);
+      if (visibleEvent) sendFor(record, {kind:'event', event:visibleEvent});
     };
     return agent.subscribe(onEvent);
   }
@@ -328,7 +347,8 @@ export function createSessionRegistry({
   });
   return Object.freeze({
     application, metrics, deliver, broadcast:events.broadcast, broadcastWorkspace:events.broadcastWorkspace,
-    sendToPanel:events.sendToPanel, invalidate, stopIdleResources:pool.stopIdleResources, quiesceResources:pool.quiesceResources,
+    sendToPanel:events.sendToPanel, invalidate, newChatDefaultsChanged:pool.newChatDefaultsChanged,
+    stopIdleResources:pool.stopIdleResources, quiesceResources:pool.quiesceResources,
     sweepIdle() { sessions.prune(); return pool.sweepIdle(); },
     protectsUpload:file => queue.protects(file) || sessionRoutes.protects(file),
     shutdown, hasActiveRequests:pool.hasActiveRequests, hasBusySessions:pool.hasBusySessions, hasBusyProvider:pool.hasBusyProvider,

@@ -27,7 +27,9 @@ test('workspace trust changes preserve existing resource choices and cannot edit
     assert.throws(() => resources.saveTrust('A', {action, value:true}), {status:400});
   }
   resources.saveTrust('A', {action:'trust', value:true});
-  assert.deepEqual(resources.policy('A'), {trust:true, extensions:{demo:false}, skills:{one:false}});
+  assert.deepEqual(resources.policy('A'), {
+    trust:true, extensions:{demo:false}, skills:{}, project:{extensions:{}, skills:{one:false}},
+  });
   resources.saveTrust('A', {action:'trust', value:null});
   assert.deepEqual(changes, ['A','A']);
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), initial);

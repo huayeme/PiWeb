@@ -386,7 +386,7 @@ export const PiI18n = (() => {
       'backup.linkDirectory': '新的绝对路径（可留空）',
       'backup.invalidDirectory': '该恢复目录不存在或已经被其他工作区登记。{path}',
       'backup.confirmRestore': '确认恢复',
-      'backup.restoreConfirm': '恢复会覆盖备份中列出的同名 PiWeb 数据。项目文件和登录信息会保留。',
+      'backup.restoreConfirm': '恢复会覆盖备份中列出的同名 PiWeb 数据。项目文件和登录信息会保留。目录变更的工作区将恢复跟随 Pi 的信任判断；如启用了历史自动删除，恢复时会改为永久保留。',
       'backup.pending': '备份已准备好，下次服务启动时恢复。',
       'backup.restarting': '备份已准备好，当前任务结束后服务将重启并恢复。',
       'backup.interrupted': '恢复在上次运行中中断，已回退到恢复前的状态。',

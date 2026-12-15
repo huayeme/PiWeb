@@ -18,6 +18,8 @@ function settingsSnapshot(session) {
 
 export function createSessionActions({tasks, assertCurrent, assertSelected, sendFor, archived, discover, matchModel, reloadSession,
   resolvePrompts = undefined, saveDraft = _record => {}}) {
+  const savingPreferences = new WeakSet();
+
   function begin(record, kind) {
     assertSelected(record);
     try { return tasks.begin(record, kind); }
@@ -102,7 +104,9 @@ export function createSessionActions({tasks, assertCurrent, assertSelected, send
     if (revision !== input.revision) throw failure(t('session.settingsConflict'), 409);
     if (Object.keys(changes).every(key => roleFields.includes(key))) {
       if (await archived(sessionId)) throw failure(t('error.archivedReadOnlyUnarchive'), 403);
-      if (readSettings(record, sessionId).revision !== revision) throw failure(t('session.settingsConflict'), 409);
+      if (savingPreferences.has(record) || readSettings(record, sessionId).revision !== revision) {
+        throw failure(t('session.settingsConflict'), 409);
+      }
       if (roleFields.some(key => updated[key] !== values[key])) {
         writeSessionPreferences(record.session.sessionManager, updated);
         saveDraft(record);
@@ -124,6 +128,8 @@ export function createSessionActions({tasks, assertCurrent, assertSelected, send
       const allowedTools = new Set([...values.tools, ...current.availableTools.map(tool => tool.name)]);
       if (updated.tools.some(name => !allowedTools.has(name))) throw failure(t('session.settingsToolUnavailable'));
       const toolsChanged = updated.toolMode !== values.toolMode || JSON.stringify(updated.tools) !== JSON.stringify(values.tools);
+      const preferencesChanged = toolsChanged || ['name','avatar', ...roleFields].some(key => updated[key] !== values[key]);
+      if (preferencesChanged) savingPreferences.add(record);
       if (updated.model !== values.model) {
         const result = await changeModel(record, updated.model, check,
           (reference, models) => models.find(model => `${model.provider}/${model.id}` === reference));
@@ -133,13 +139,16 @@ export function createSessionActions({tasks, assertCurrent, assertSelected, send
         if (result.invalid) throw failure(t('chat.thinkingUnavailable'));
       }
       check(assertCurrent);
-      if (toolsChanged || ['name','avatar', ...roleFields].some(key => updated[key] !== values[key])) {
+      if (preferencesChanged) {
         writeSessionPreferences(session.sessionManager, {...updated, name:updated.name.trim()});
         if (toolsChanged) reloadSession(record);
         sendFor(record, {kind:'reset'});
       }
       return settingsSnapshot(session);
-    } finally { release(); }
+    } finally {
+      savingPreferences.delete(record);
+      release();
+    }
   }
 
   async function compact(record, sessionId, instructions) {
