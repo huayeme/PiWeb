@@ -123,7 +123,6 @@ export function createAccountSettings({ui, request, rows}) {
       const profile = await expectApiJson(result, {validate:profileResponse});
       if (reading === version && rows.isConnected && !changed(draft())) apply(profile);
     } catch {
-      // The active session's member remains available if the settings read fails.
     }
   }
 

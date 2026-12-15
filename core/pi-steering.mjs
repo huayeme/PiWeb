@@ -6,8 +6,6 @@ export function canSteer(session) {
 }
 
 export async function steer(session, text, {validate, recheck, onQueued}) {
-  // AgentSession.steer awaits input hooks and then queues unconditionally. Use the
-  // same native hooks and Agent queue, with a run check at the synchronous boundary.
   const runner = session.extensionRunner;
   const input = runner?.hasHandlers('input') ? await runner.emitInput(text, undefined, 'interactive', 'steer') : null;
   if (input?.action === 'handled') return 'handled';
@@ -24,8 +22,6 @@ export async function steer(session, text, {validate, recheck, onQueued}) {
 }
 
 export function removeSteering({agent}, owned) {
-  // Pi exposes the whole steering queue in all mode. This synchronous operation
-  // restores the mode and requeues unrelated steering items in their original order.
   const mode = agent.steeringMode;
   agent.steeringMode = 'all';
   try {

@@ -34,9 +34,7 @@
  
  export function createSignetInstance({ dbPath, mode = 'multi', sessionCookie = 'sid', csrfCookie = 'csrf' }) {
    if (typeof dbPath !== 'string' || !dbPath.trim()) throw new TypeError('dbPath must be a non-empty string.');
-@@ -226,17 +230,17 @@
- 
-   /* ---------------- Sessions ---------------- */
+@@ -228,15 +232,15 @@
  
 -  function createSession(userId) {
 +  function createSession(userId, { duration = single ? 90 * day : config.sessionTtlMs, sessionOnly = false } = {}) {

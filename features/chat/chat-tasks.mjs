@@ -51,7 +51,6 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
     value.agentRun = resumedRun;
     value.liveMessage = session.liveAssistant ?? null;
     publishRun(record);
-    // Preparation can fail before Pi emits any agent events.
     void session.waitForIdle?.().then(() => {
       if (value.agentRun === resumedRun && !session.runActive) agentEvent(record, {type:'agent_settled'});
     }).catch(onError);
@@ -143,8 +142,6 @@ export function createChatTasks({publish = (_record, _event) => {}, onError = _e
     const {steering} = state(record);
     if (!steering.size) return;
     const removed = record.session.removeSteering(steering);
-    // An item already taken out of the native queue can still reach message_end
-    // during abort. Keep its receipt alive until Pi has settled.
     for (const message of settled ? steering.keys() : removed) {
       const dropped = steering.get(message);
       steering.delete(message);

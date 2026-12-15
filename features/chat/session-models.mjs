@@ -10,7 +10,6 @@ export function configuredModel(session) {
 
 export function sessionUsage(session) {
   let usage;
-  // Optional telemetry must not prevent a completed turn from being delivered.
   try { usage = session.getContextUsage?.(); } catch { usage = null; }
   return {
     thinkingLevel:session.thinkingLevel ?? null,

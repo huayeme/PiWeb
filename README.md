@@ -130,3 +130,5 @@ npm run dev
 ```sh
 npx playwright install chromium
 ```
+
+界面使用 MingCute 线性图标，按 Apache-2.0 许可使用。

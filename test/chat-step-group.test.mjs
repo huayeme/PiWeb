@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { t as i18n } from '../shared/i18n.js';
 
 class MockElement {
   constructor(tag) {
@@ -258,7 +259,7 @@ test('merges consecutive tool calls and interleaved thinking into one collapsed 
         content: [
           { type: 'thinking', thinking: 'second thought' },
           { type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: 'git commit' } },
-          { type: 'text', text: '全部完成了。' },
+          { type: 'text', text: 'Everything is ready.' },
         ],
       },
     ],
@@ -273,9 +274,9 @@ test('merges consecutive tool calls and interleaved thinking into one collapsed 
   const group = groups[0];
   assert.equal(group.dataset.mode, 'group');
   assert.equal(group.open, false);
-  assert.equal(group.querySelector('.step-group-status').textContent, '已完成 4 个步骤');
+  assert.equal(group.querySelector('.step-group-status').textContent, i18n('chat.stepsDone', {n:4}));
   assert.equal(group.querySelector('.step-group-errors').hidden, false);
-  assert.equal(group.querySelector('.step-error-text').textContent, '1 个错误');
+  assert.equal(group.querySelector('.step-error-text').textContent, i18n('chat.stepsErrors', {n:1}));
 });
 
 test('keeps a single tool call in single mode and splits groups across visible text', () => {
@@ -287,7 +288,7 @@ test('keeps a single tool call in single mode and splits groups across visible t
         entryId: 'e1',
         content: [
           { type: 'toolCall', id: 'c1', name: 'bash', arguments: { command: 'pwd' } },
-          { type: 'text', text: '先看下目录。' },
+          { type: 'text', text: 'I will check the directory first.' },
           { type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: 'git status' } },
           { type: 'toolCall', id: 'c3', name: 'bash', arguments: { command: 'git diff' } },
         ],
@@ -306,7 +307,7 @@ test('keeps a single tool call in single mode and splits groups across visible t
   assert.equal(groups[0].open, true);
   assert.equal(groups[1].dataset.mode, 'group');
   assert.equal(groups[1].open, false);
-  assert.equal(groups[1].querySelector('.step-group-status').textContent, '已完成 2 个步骤');
+  assert.equal(groups[1].querySelector('.step-group-status').textContent, i18n('chat.stepsDone', {n:2}));
 });
 
 test('updates step count and mode when data-show-thinking toggles', () => {
@@ -327,7 +328,7 @@ test('updates step count and mode when data-show-thinking toggles', () => {
 
   const group = stream.querySelector('details.step-group');
   assert.equal(group.dataset.mode, 'group');
-  assert.equal(group.querySelector('.step-group-status').textContent, '已完成 2 个步骤');
+  assert.equal(group.querySelector('.step-group-status').textContent, i18n('chat.stepsDone', {n:2}));
 
   document.documentElement.dataset.showThinking = 'false';
   for (const obs of observers) if (obs.target === document.documentElement) obs.trigger();
@@ -346,7 +347,7 @@ test('shows running state during streaming, respects manual expand, and auto-ope
   const group = stream.querySelector('details.step-group');
   assert.equal(group.dataset.mode, 'group');
   assert.equal(group.dataset.running, 'true');
-  assert.equal(group.querySelector('.step-group-status').textContent, '正在执行第 2 步 · image');
+  assert.equal(group.querySelector('.step-group-status').textContent, i18n('chat.stepsRunningCount', {n:2, name:'image'}));
   assert.equal(group.open, false);
 
   chat.handleEvent({
@@ -359,5 +360,5 @@ test('shows running state during streaming, respects manual expand, and auto-ope
 
   chat.setStreaming(false);
   assert.equal(group.dataset.running, 'false');
-  assert.equal(group.querySelector('.step-group-status').textContent, '已完成 2 个步骤');
+  assert.equal(group.querySelector('.step-group-status').textContent, i18n('chat.stepsDone', {n:2}));
 });

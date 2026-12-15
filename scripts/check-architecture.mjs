@@ -28,7 +28,6 @@ const backendFiles = [
 ];
 const importRe = /(?:^|[\s;])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/gm;
 
-// Leaf modules have no feature dependencies unless a collaboration is listed here.
 const chatImports = new Map([
   ['session-registry', [
     'transcript', 'session-fork', 'session-tree', 'session-routes', 'state-query', 'session-models',
@@ -46,7 +45,6 @@ const chatImports = new Map([
   ['session-events', ['session-models']],
 ].map(([name, deps]) => ['features/chat/' + name + '.mjs', new Set(deps.map(dep => path.posix.join('features/chat', dep + '.mjs')))]));
 
-// Check injected capabilities too. Import checks alone do not catch a manager passed to an HTTP handler.
 function checkChatAccess(name, source) {
   const http = name.startsWith('routes/') || name === 'features/chat/session-api.mjs';
   if (http && /\b(?:SessionManager|sessionManager|sessionRegistry|sessionIndex|sessionArchive|sessionStars|sessionsDir|createRuntimePool)\b/.test(source)) {
@@ -59,7 +57,6 @@ function checkChatAccess(name, source) {
   if (name !== 'features/chat/session-actions.mjs' && /\.(?:setModel|setThinkingLevel)\s*\(/.test(source)) {
     errors.push(`[chat-settings] ${name} must change session settings through session actions`);
   }
-  // Only initialization may set a name outside the directory's coordinated rename.
   if (name !== 'features/chat/session-directory.mjs' && (
     (name !== 'features/chat/session-fork.mjs' && /\.setSessionName\s*(?:\?\.)?\(/.test(source)) ||
     (name !== 'features/chat/session-drafts.mjs' && /\.appendSessionInfo\s*(?:\?\.)?\(/.test(source))

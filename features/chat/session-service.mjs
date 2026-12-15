@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { t } from '../../core/i18n.mjs';
+import { branchNameSuffix, t } from '../../core/i18n.mjs';
 import { PiChatRules as chatRules } from '../../shared/chat-rules.js';
 import { workspaceFiles } from '../workspace/workspace-files.mjs';
 import { createSlashCommandRunner } from './slash-commands.mjs';
@@ -12,7 +12,7 @@ const wrongWorkspace = () => failure('workspace.wrongTab', 409);
 const missingSession = () => failure('error.sessionMissing', 404);
 function sessionTitle(row) {
   const title = (row.name || row.firstMessage || '').replace(/\s+/g, ' ').trim();
-  const suffix = row.name && /（分支(?: \d+)?）$/.exec(title)?.[0] || '';
+  const suffix = row.name && branchNameSuffix.exec(title)?.[0] || '';
   const limit = chatRules.sessionTitleLength;
   if (title.length <= limit) return title || t('session.untitled');
   return title.slice(0, limit - suffix.length).trimEnd().toWellFormed() + suffix;

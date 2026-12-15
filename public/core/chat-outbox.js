@@ -152,7 +152,6 @@ export const PiChatOutbox = {
           validate:data => apiAcknowledged(data) && (!item.steer || data.requestId === id) &&
             (data.status === 'received' || terminal.has(data.status)),
         });
-        // An enqueue acknowledgement can arrive after execution has already reported an outcome.
         if (delivery.status !== 'queued' || ['sending', 'received', 'queued'].includes(item.state)) {
           receive({...delivery, requestId:id}, sessionId, workspaceId);
         }

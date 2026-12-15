@@ -1283,3 +1283,6 @@ export const PiI18n = (() => {
 })();
 
 export const { t } = PiI18n;
+
+export const branchNameSuffix = /（分支(?: \d+)?）$/;
+export const forkSourceNameSuffix = /\s*（(?:分支|新对话)(?: \d+)?）$/;

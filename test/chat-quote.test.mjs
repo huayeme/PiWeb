@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addQuoteButton } from '../public/chat/chat-messages.js';
+import { t as i18n } from '../shared/i18n.js';
 
 globalThis.document = {createElement:() => ({})};
 
@@ -29,16 +30,16 @@ test('quoting the live reply waits for completion even after text arrives', () =
   const live = reply();
   browser.turn = live;
   live.click();
-  live.setText('最终回复');
+  live.setText('Final reply');
   live.click();
-  const notice = {kind:'notice', text:'当前回复尚未完成，请在生成结束后引用。'};
+  const notice = {kind:'notice', text:i18n('chat.replyNotFinished')};
   assert.deepEqual(notices, [notice, notice]);
   assert.deepEqual(quotes, []);
   assert.equal(focusCount(), 0);
 
   browser.streaming = false;
   live.click();
-  assert.deepEqual(quotes, ['最终回复']);
+  assert.deepEqual(quotes, ['Final reply']);
   assert.equal(focusCount(), 1);
 });
 
@@ -48,14 +49,14 @@ test('a reply that has finished without content keeps the empty-content notice',
   browser.turn = empty;
   browser.streaming = false;
   empty.click();
-  assert.deepEqual(notices, [{kind:'notice', text:'此消息无可引用的内容'}]);
+  assert.deepEqual(notices, [{kind:'notice', text:i18n('chat.nothingToQuote')}]);
 });
 
 test('a new reply does not block quoting a finished reply', () => {
   const {browser, reply, notices, quotes} = fixture();
-  const previous = reply('历史回复');
+  const previous = reply('Previous reply');
   browser.turn = reply();
   previous.click();
   assert.deepEqual(notices, []);
-  assert.deepEqual(quotes, ['历史回复']);
+  assert.deepEqual(quotes, ['Previous reply']);
 });

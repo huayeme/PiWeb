@@ -32,8 +32,8 @@ test('formatUserError unwraps JSON error payloads and strips raw markup or stack
     t('error.http5xx', { status: 500 }),
   );
   assert.equal(
-    formatUserError('读取失败\n    at Object.read (file:///app/server.mjs:10:5)\n    at async main'),
-    '读取失败',
+    formatUserError(t('data.readFailed') + '\n    at Object.read (file:///app/server.mjs:10:5)\n    at async main'),
+    t('data.readFailed'),
   );
 });
 
@@ -43,5 +43,5 @@ test('formatUserError maps low-level network errors and preserves normal localiz
   assert.equal(formatUserError('request failed: ETIMEDOUT'), t('error.connTimeout'));
   assert.equal(formatUserError('unable to verify the first certificate'), t('error.tlsFailed'));
   assert.equal(formatUserError('fetch failed'), t('error.connInterrupted'));
-  assert.equal(formatUserError('请输入工作区路径'), '请输入工作区路径');
+  assert.equal(formatUserError(t('workspace.needPath')), t('workspace.needPath'));
 });

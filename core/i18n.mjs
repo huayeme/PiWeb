@@ -1,1 +1,1 @@
-export { t } from '../shared/i18n.js';
+export { branchNameSuffix, forkSourceNameSuffix, t } from '../shared/i18n.js';

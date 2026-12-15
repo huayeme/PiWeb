@@ -1,4 +1,3 @@
-// Decide which instances can be reclaimed. Only the runtime pool can retire one.
 export function createSessionLifecycle({
   liveSessions, chatPanels, connectedPanels, getSelected, tasks,
   canReopen, canDiscard, canReleaseViewed, isTransitioning, close, now, idleMs, maxLiveSessions,

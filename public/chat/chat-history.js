@@ -44,7 +44,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
         version:2, top:chat.scrollTop, bottom:stick && !historyPaging?.after, index, entryId:anchor?.dataset.entryId,
         offset:anchor ? chat.scrollTop-anchor.offsetTop : 0,
       }));
-    } catch { /* Scroll restoration must never block switching conversations. */ }
+    } catch {}
   }
   chat.addEventListener("scroll", () => {
     if (restoringScroll || !chat.clientHeight || chatPaintHidden()) return;
@@ -182,7 +182,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
           if (target) target.scrollIntoView({block:'start'});
           else chat.scrollTop = 0;
         }
-        // A reconnect can start before the scroll event or the next frame.
         savePosition({restored:true});
       } else if (revealed?.isConnected) {
         stick = false;

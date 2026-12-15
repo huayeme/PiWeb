@@ -313,7 +313,6 @@ test('after refresh uncertain steering can become a draft or be discarded withou
   assert.equal(drafts.settleSteer({...original, state:'accepted'}), false);
   assert.equal(drafts.read(target).text, 'a later draft');
 
-  // A refresh between recording the intent and tracking the HTTP request leaves no outbox item.
   const nextId = 'request-no-outbox';
   const quote = {text:'keep this quote'};
   drafts.beginSteer(target, nextId);

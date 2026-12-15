@@ -145,7 +145,6 @@ export function createWorkspaceService({ dirsFile, defaultWorkspace, getPanelCwd
       throw Object.assign(new Error(t('workspace.removeCurrent')), {status:409});
     }
     beforeRemove(cwd);
-    // Keep the workspace identity and preferences so reopening the directory restores them.
     update(next => { next.dirs = next.dirs.filter(dir => dir !== cwd); });
     onDirectoriesChanged();
     onRemoved(cwd);

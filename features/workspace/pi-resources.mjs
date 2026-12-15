@@ -17,7 +17,6 @@ function isLoaded(resource, report) {
     if (loaded.kind !== resource.kind) return false;
     if (path.relative(resource.path, loaded.path) === '') return true;
     if (resource.kind !== 'skills' || !loaded.filePath) return false;
-    // Pi may inventory a skill directory but report the SKILL.md file that it loaded.
     const relative = path.relative(resource.path, loaded.filePath);
     return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep));
   });

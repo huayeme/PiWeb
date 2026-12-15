@@ -9,7 +9,6 @@ export function steeringText({text, quote, mentions, attachments}) {
   return message;
 }
 
-// Unsent input belongs to this tab. Only a submitted prompt moves into the outbox.
 export function createComposerDrafts({key, storage = /** @type {Storage} */ (null), warn = () => {}}) {
   const drafts = new Map();
   const edits = new Map();

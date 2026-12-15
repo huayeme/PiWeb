@@ -93,7 +93,6 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
     }
     if (!viewMutations.has(route)) {
       if ((switching || view.pending) && chatMutations.has(route)) {
-        // Outbox retries can keep the message as a confirmed unsent item.
         return Promise.reject(Object.assign(new Error(t('chat.sessionChanged')), {rejected:true}));
       }
       return request(url, options);
@@ -120,8 +119,6 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
         }
         return response;
       } catch (error) {
-        // The mutation may have committed even though its response is unavailable.
-        // Recover with reads only, including when the response body was truncated.
         await recoverSelection();
         throw error;
       } finally { switching = false; }

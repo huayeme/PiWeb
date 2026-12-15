@@ -6,6 +6,7 @@ import {Readable} from 'node:stream';
 import test from 'node:test';
 import {resolveInstancePaths} from '../core/instance-paths.mjs';
 import {createBackups} from '../features/settings/backups.mjs';
+import {t as i18n} from '../shared/i18n.js';
 
 test('backup stages, validates and restores chat data without touching accounts or workspace files', async t => {
   const directory = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'piweb-backup-test-')));
@@ -136,7 +137,7 @@ test('an interrupted restore rolls back its known files before startup', async t
   const store = createBackups({paths, version:'0.3.0'});
   await store.applyPending();
   assert.equal(store.view().pending, false);
-  assert.match(store.view().restoreError, /回退/);
+  assert.equal(store.view().restoreError, i18n('backup.interrupted'));
   assert.equal(await fs.readFile(join(paths.configDir, 'prompts.json'), 'utf8'), 'original');
 });
 

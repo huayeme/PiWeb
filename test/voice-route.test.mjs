@@ -50,7 +50,7 @@ test('online voice sends multipart audio and scopes reused model credentials to 
     for await (const chunk of req) chunks.push(chunk);
     received.push({url:req.url, authorization:req.headers.authorization, body:Buffer.concat(chunks).toString()});
     if (req.url === '/redirect') return res.writeHead(307, {Location:'/other'}).end();
-    res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({text:'已识别'}));
+    res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({text:'Transcribed'}));
   }).listen(0, '127.0.0.1');
   ctx.after(() => { server.closeAllConnections(); server.close(); });
   await once(server, 'listening');
@@ -62,7 +62,7 @@ test('online voice sends multipart audio and scopes reused model credentials to 
   const input = {mode:'online', seconds:600, model:'transcriber', account:'fixture/chat', revision:settings.read().revision};
   await assert.rejects(settings.save({...input, endpoint:'http://localhost:' + server.address().port}), {status:400});
   await settings.save({...input, endpoint:origin + '/transcribe'});
-  assert.equal(await settings.recognize(settings.read(), Buffer.from('fixture audio'), AbortSignal.timeout(5000)), '已识别');
+  assert.equal(await settings.recognize(settings.read(), Buffer.from('fixture audio'), AbortSignal.timeout(5000)), 'Transcribed');
   assert.equal(received[0].authorization, 'Bearer fixture-key');
   assert.match(received[0].body, /name="file"; filename="recording.wav"/);
   assert.match(received[0].body, /transcriber/);
@@ -124,10 +124,10 @@ test('recognition pushes progress, restricts streams to the owner and replays th
   report(35);
   assert.deepEqual(await nextState(), {phase:'running', percent:35});
   await reader.cancel();
-  finished.resolve('识别结果');
+  finished.resolve('Transcription result');
   const replay = await fetch(url);
   assert.equal(replay.status, 200);
-  assert.equal(await replay.text(), 'data: {"phase":"succeeded","text":"识别结果"}\n\n');
+  assert.equal(await replay.text(), 'data: {"phase":"succeeded","text":"Transcription result"}\n\n');
   assert.equal(jobs.busy, false);
 });
 
