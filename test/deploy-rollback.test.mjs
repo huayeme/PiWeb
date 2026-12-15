@@ -41,7 +41,7 @@ import { readHostLock } from '../deploy/service-host.mjs';
 
 function makeTempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-deploy-test-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return dir;
 }
 

@@ -12,6 +12,7 @@ import { createAccountStore } from '../features/settings/account-store.mjs';
 import { advancedFields } from '../features/settings/settings-schema.mjs';
 import { t as i18n } from '../shared/i18n.js';
 
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const origin = 'http://piweb.test';
 const publicDir = new URL('../public/', import.meta.url);
 const katexModule = new URL(import.meta.resolve('katex'));
@@ -528,13 +529,13 @@ test('voice keeps recording, recognition errors and retry in one compact popup',
   await mic.click();
   const popup = page.getByRole('dialog', {name:i18n('voice.dialogTitle'), exact:true});
   await popup.getByRole('button', {name:i18n('voice.prepareOk')}).click();
-  await popup.getByText(new RegExp(RegExp.escape(i18n('voice.elapsed', {elapsed:'0:0X', limit:'10:00'})).replace('X', '\\d'))).waitFor();
+  await popup.getByText(new RegExp(escapeRegex(i18n('voice.elapsed', {elapsed:'0:0X', limit:'10:00'})).replace('X', '\\d'))).waitFor();
   assert.equal(await popup.evaluate(el => el.clientWidth < innerWidth && el.clientHeight < innerHeight / 2), true);
   await popup.getByRole('button', {name:i18n('voice.stopRecording')}).click();
   await popup.getByText(i18n('voice.recognitionProgress', {percent:35}), {exact:true}).waitFor();
   await page.evaluate(() => window.failRecognition());
   await popup.getByText(i18n('voice.timeout'), {exact:true}).waitFor();
-  assert.equal(await page.locator('.composer').getByText(new RegExp(['voice.retry', 'voice.timeout'].map(key => RegExp.escape(i18n(key))).join('|'))).count(), 0);
+  assert.equal(await page.locator('.composer').getByText(new RegExp(['voice.retry', 'voice.timeout'].map(key => escapeRegex(i18n(key))).join('|'))).count(), 0);
   await popup.getByRole('button', {name:i18n('voice.retry')}).click();
   await popup.waitFor({state:'hidden'});
   assert.equal(await page.locator('#input').inputValue(), 'Recovered transcription');
@@ -1527,7 +1528,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     await page.locator('#globalSearch').click();
     const search = page.getByRole('dialog',{name:i18n('search.label'),exact:true});
     await search.getByRole('combobox').fill(i18n('account.displayName'));
-    await search.getByRole('option',{name:new RegExp(RegExp.escape(i18n('account.name')) + '.*' + RegExp.escape(i18n('settings.page.account')))}).click();
+    await search.getByRole('option',{name:new RegExp(escapeRegex(i18n('account.name')) + '.*' + escapeRegex(i18n('settings.page.account')))}).click();
     await profile.waitFor();
     assert.equal(await showAvatar.isChecked(), false);
     assert.equal(await preview.getAttribute('src'), savedAvatar);
@@ -2265,7 +2266,7 @@ test('sidebar, conversation tools and branch nodes keep their original positions
     const fold = tree.locator('.tree-initial-disclosure');
     await fold.click();
     assert.equal(await tree.locator('.tree-message').count(), 1);
-    assert.match(await tree.locator('.tree-fold-hint').textContent(), new RegExp(RegExp.escape(i18n('tree.collapsed', {n:1, current:i18n('tree.includesCurrent')}))));
+    assert.equal(await tree.locator('.tree-fold-hint').textContent(), i18n('tree.collapsed', {n:1, current:i18n('tree.includesCurrent')}));
     await fold.click();
     assert.equal(await tree.locator('.tree-message').count(), 2);
     await fold.click();
@@ -2435,7 +2436,7 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   const send = toolbar.locator('#send');
   await thinking.waitFor();
   await modelLabel.filter({hasText:model.id}).waitFor();
-  assert.match((await thinking.innerText()).trim(), isMobile ? /^medium$/ : new RegExp('^' + RegExp.escape(i18n('chat.thinking')) + '\\s*·\\s*medium$'));
+  assert.match((await thinking.innerText()).trim(), isMobile ? /^medium$/ : new RegExp('^' + escapeRegex(i18n('chat.thinking')) + '\\s*·\\s*medium$'));
   assert.equal(await thinking.getAttribute('aria-label'), i18n('cmd.desc.thinking'));
   const centerY = box => box.y + box.height / 2;
   async function assertComposerRow() {
@@ -2754,7 +2755,7 @@ async function checkChatPaging(t, viewport) {
   await page.getByRole('button', {name:i18n('history.latest'), exact:true}).click();
   const stoppedReply = page.locator('.msg[data-entry-id=stopped]');
   await stoppedReply.waitFor();
-  assert.match(await stoppedReply.locator('.body').textContent(), new RegExp(['chat.stoppedMarker', 'chat.stopped'].map(key => RegExp.escape(i18n(key))).join('|')));
+  assert.match(await stoppedReply.locator('.body').textContent(), new RegExp(['chat.stoppedMarker', 'chat.stopped'].map(key => escapeRegex(i18n(key))).join('|')));
   assert.equal(await page.locator('#input').inputValue(), 'Keep this draft while reading');
 
   await page.locator('.composer').waitFor({state:'hidden'});

@@ -1104,7 +1104,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       assert.equal(await input(page).inputValue(), question);
       const row = page.locator(`.sess[data-session-id="${fork.sessionId}"] .session-title`);
       await row.waitFor({state:'attached'});
-      assert.match(await row.textContent(), new RegExp(RegExp.escape(i18n('branch.nameSuffix')) + '$'));
+      assert.ok((await row.textContent()).endsWith(i18n('branch.nameSuffix')));
     } finally { await page.close(); }
   });
   await t.test('two browsers recover a blocked queue and send a file-only message once', async () => {
@@ -1324,8 +1324,12 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     const rows = preview.locator('.workspace-picker-row');
     await rows.first().waitFor();
     assert.equal(await rows.count(), 4);
-    await preview.getByRole('button', {name:new RegExp(RegExp.escape(i18n('workspace.expandAllCount', {n:'COUNT'})).replace('COUNT', '\\d+'))}).click();
-    assert.ok(await rows.count() > 4);
+    const expand = preview.locator('button.workspace-picker-more');
+    const expandLabel = await expand.textContent();
+    await expand.click();
+    const expandedCount = await rows.count();
+    assert.ok(expandedCount > 4);
+    assert.equal(expandLabel, i18n('workspace.expandAllCount', {n:expandedCount}));
     await preview.getByRole('button', {name:i18n('workspace.collapseHistory'), exact:true}).click();
     assert.equal(await rows.count(), 4);
     const filter = picker => picker.getByRole('searchbox', {name:i18n('workspace.searchLabel')});
@@ -1743,7 +1747,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await page.keyboard.press('Escape');
 
     await openAccounts();
-    await settings.getByRole('button', {name:new RegExp(name + '.*' + RegExp.escape(i18n('custom.count', {count:1})))}).tap();
+    await settings.getByRole('button', {name}).filter({hasText:i18n('custom.count', {count:1})}).tap();
     const edit = page.getByRole('dialog', {name:i18n('custom.editProvider'), exact:true});
     await edit.getByRole('button', {name:i18n('custom.deleteProvider'), exact:true}).tap();
     await page.getByRole('dialog', {name:i18n('custom.deleteProvider'), exact:true}).getByRole('button', {name:i18n('custom.deleteProvider'), exact:true}).tap();
