@@ -1551,7 +1551,14 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
 
     const settings = await openWorkspaceSettings(left);
     assert.equal(await settings.locator('.workspace-directory').textContent(), a);
-    await settings.getByRole('button', {name:i18n('workspace.saveName'), exact:true}).waitFor();
+    const workspaceName = settings.getByRole('textbox', {name:i18n('workspace.name'), exact:true});
+    const savedName = await workspaceName.inputValue();
+    const saveName = settings.getByRole('button', {name:i18n('workspace.saveName'), exact:true});
+    await saveName.waitFor({state:'hidden'});
+    await workspaceName.fill('Unsaved workspace name');
+    await saveName.waitFor();
+    await workspaceName.fill(savedName);
+    await saveName.waitFor({state:'hidden'});
     const [policy] = await Promise.all([
       left.waitForResponse(res => new URL(res.url()).pathname === '/api/workspace/pi-resources' && res.ok()),
       settings.getByRole('button', {name:i18n('resources.category'), exact:true}).click(),
@@ -1655,7 +1662,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await left.locator('#nav').click();
 
     const settings = await openWorkspaceSettings(left);
-    await settings.getByRole('button', {name:i18n('workspace.saveName'), exact:true}).waitFor();
+    await settings.getByRole('textbox', {name:i18n('workspace.name'), exact:true}).waitFor();
     await settings.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
 
     await right.bringToFront();

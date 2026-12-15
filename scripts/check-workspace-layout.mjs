@@ -993,14 +993,17 @@ test('system settings categories, writes and focus work across viewports and the
       assert.equal(await sheetBody.evaluate(el => getComputedStyle(el).padding), '20px 24px');
       return item;
     };
-    const rowStacks = key => settings.locator(`[data-setting-key="${key}"]`).evaluate(row => {
-      const label = row.querySelector('.settings-row-copy, .set-label').getBoundingClientRect();
-      const control = row.querySelector('.set-head > .set-ctl').getBoundingClientRect();
-      return control.top >= label.bottom;
-    });
+    const rowStacks = async key => {
+      const field = settings.locator(`[data-setting-key="${key}"]`);
+      await field.waitFor();
+      return field.evaluate(row => {
+        const label = row.querySelector('.settings-row-copy, .set-label').getBoundingClientRect();
+        const control = row.querySelector('.set-head > .set-ctl').getBoundingClientRect();
+        return control.top >= label.bottom;
+      });
+    };
 
     const accounts = await openCategory(i18n('settings.page.models'));
-    assert.equal(await rowStacks('cacheWarming'), mobile, 'cache controls leave room for the label and fee warning');
     await settings.getByText(provider, {exact:true}).waitFor();
     const model = settings.getByRole('button', {name:i18n('settings.defaultModel.label'),exact:true});
     await model.click();
@@ -1094,6 +1097,7 @@ test('system settings categories, writes and focus work across viewports and the
     assert.deepEqual(await page.evaluate(() => window.advancedWrite), {patch:{extensions:['extra/example.js']},base:{extensions:42}});
     await settingsSearch.press('Escape');
     await openCategory(i18n('settings.page.advanced'));
+    assert.equal(await rowStacks('cacheWarming'), mobile, 'cache controls leave room for the label and fee warning');
     assert.equal(await rowStacks('httpIdleTimeoutMs'), mobile, 'a wide timeout field can move below its label');
     assert.equal(await rowStacks('websocketConnectTimeoutMs'), mobile, 'the WebSocket timeout label keeps room to read');
     await settings.getByRole('button', {name:i18n('settings.advanced.reset'), exact:true}).click();
@@ -1302,7 +1306,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
       }));
       const detailBox = await settings.locator('.sheet-body').boundingBox();
       assert.ok(toolRows.every(row => row.height >= 42 && row.height <= 46 && row.centered &&
-        row.descX > row.nameX && Math.abs(row.nameY - row.descY) < 4));
+        row.descX > row.nameX && Math.abs(row.nameY - row.descY) < 4), JSON.stringify(toolRows));
       assert.ok(toolRows.every(row => row.descX === toolRows[0].descX), 'tool descriptions align');
       assert.ok(toolRows[0].top >= detailBox.y && toolRows.at(-1).bottom <= detailBox.y + detailBox.height,
         'the eight tools fit together after scrolling to their original Agent section');
@@ -1386,6 +1390,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     await resources.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
     const doneReading = reads.length;
     await settings.getByRole('button', {name:i18n('ui.close'),exact:true}).click();
+    await settings.waitFor({state:'hidden'});
     assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
     await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/commands'), emit('model')]);
     assert.equal(reads.length, doneReading);
@@ -1684,6 +1689,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     assert.ok(refreshes.slice(refreshFrom).includes('/api/auth'));
 
     await settings.getByRole('button', {name:i18n('ui.close'),exact:true}).click();
+    await settings.waitFor({state:'hidden'});
     if (mobile && await page.locator('#nav').getAttribute('aria-expanded') === 'true') await page.locator('#sideToggle').tap();
     await page.locator('#model').click();
     await page.getByRole('option', {name:/Fixture Fast/}).waitFor();

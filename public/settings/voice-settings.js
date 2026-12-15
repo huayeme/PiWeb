@@ -3,6 +3,8 @@ import {settingsEditor} from './settings-drafts.js';
 import {apiAcknowledged, expectApiJson} from '../core/api-json.js';
 
 const route = '/api/settings/voice';
+const validSnapshot = value => ['local', 'online'].includes(value.mode) && Number.isFinite(value.seconds) &&
+  [value.endpoint, value.model, value.account, value.revision].every(field => typeof field === 'string');
 
 export function createVoiceSettings({ui, request}) {
   const c = ui.components;
@@ -63,7 +65,7 @@ export function createVoiceSettings({ui, request}) {
     sync();
     try {
       const [value, models] = await Promise.all([
-        request(route).then(response => expectApiJson(response)),
+        request(route).then(response => expectApiJson(response, {validate:validSnapshot})),
         request('/api/models').then(response => expectApiJson(response)).catch(() => ({models:[]})),
       ]);
       const entries = (models.models ?? []).map(item => [item.provider + '/' + item.id, item.name ?? item.id]);
@@ -82,7 +84,7 @@ export function createVoiceSettings({ui, request}) {
     sync();
     try {
       const response = await request(route, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(data)});
-      show(await expectApiJson(response, {validate:apiAcknowledged}));
+      show(await expectApiJson(response, {validate:value => apiAcknowledged(value) && validSnapshot(value)}));
       feedback.textContent = '';
       ui.showNotice(t('maintenance.saved'), {level:'success'});
     } catch (error) { feedback.textContent = error.message; }

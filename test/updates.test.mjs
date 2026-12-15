@@ -197,8 +197,12 @@ test('upgrade lets active work finish before launch and then pauses admissions',
   assert.equal((await updates.state()).job.step, 'downloading');
   assert.throws(() => updates.beginWork(), {code:'updateDraining'});
   writeUpdateStatus(statusFile, {version:'0.3.0',phase:'failed',at:Date.now()});
-  await delay(30);
-  updates.beginWork()();
+  const admission = AbortSignal.timeout(2000);
+  for (;;) {
+    try { updates.beginWork()(); break; }
+    catch (error) { if (error.code !== 'updateDraining') throw error; }
+    await delay(5, undefined, {signal:admission});
+  }
 });
 
 test('a delayed updater recognizes its release and stops when the request is no longer active', t => {
