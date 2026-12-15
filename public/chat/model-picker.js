@@ -49,7 +49,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   const shortCtx = (n) => (!n ? "" : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
 
   const trigger = $('#model'), picker = $('#picker'), menu = $('#modelMenu');
-  const list = PiUI.element('div', 'list');
+  const list = PiUI.element('div', 'model-list');
   list.id = 'modelOptions';
   list.setAttribute('aria-label', t('chat.modelPicker'));
   let modelQuery = '', search = null;
@@ -170,7 +170,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     if (!canSelect || view.archived || !view.id || switching()) return;
     closeCommands();
     modelQuery = query || '';
-    if (search) { search.input.value = modelQuery; search.clear.hidden = !modelQuery; }
+    search?.setValue(modelQuery);
     picker.classList.add('open');
     trigger.setAttribute('aria-expanded', 'true');
     renderModelMenu();

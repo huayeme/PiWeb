@@ -54,7 +54,7 @@ const chatPaintHidden = () => isChatHidden(chat);
 const { placePanel, forgetPanel, resizeInput, refreshViewport } = createViewportLayout({
   chatPane: $("#chat-pane"),
   chat,
-  footer: $("footer"),
+  footer: $(".chat-footer"),
   input,
   isHidden: chatPaintHidden,
 });

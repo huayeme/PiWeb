@@ -1,6 +1,6 @@
 # PiWeb 前端统一实施方案 1.0
 
-**正式版 · 2026-12-15 · 实施状态：T01–T07 已接入，待设计评审与实机验证；T08–T09 尚未完成。** [界面设计规范 1.0](UI-SPEC.md) 规定视觉与交互，本文件规定实施顺序、兼容边界与验收方式。参见 [T01／T02 样板与静态对照](docs/ui-samples/README.md)、[设置迁移记录](docs/ui-samples/settings-rollout.md)、[聊天与阅读迁移记录](docs/ui-samples/chat-rollout.md) 和 [侧栏与抽屉迁移记录](docs/ui-samples/navigation-rollout.md)。
+**正式版 · 2026-12-15 · 实施状态：T01–T09 已接入并完成源码复核，待设计评审与实机验证。** [界面设计规范 1.0](UI-SPEC.md) 规定视觉与交互，本文件规定实施顺序、兼容边界与验收方式。参见 [T01／T02 样板与静态对照](docs/ui-samples/README.md)、[设置迁移记录](docs/ui-samples/settings-rollout.md)、[聊天与阅读迁移记录](docs/ui-samples/chat-rollout.md)、[侧栏与抽屉迁移记录](docs/ui-samples/navigation-rollout.md) 和 [首次配置与样式收口记录](docs/ui-samples/final-rollout.md)。
 
 **目标：** 让聊天适合长时间阅读，让设置像一组自然、易懂的选择。以 Apple 的排版和反馈精度、GNOME 设置的分组和导航秩序为参考。统一之后，用户应该更快找到内容、当前值和下一步，而不是看到更多装饰。
 

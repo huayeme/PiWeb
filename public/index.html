@@ -10,10 +10,10 @@
 <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
 </head>
 <body class="chat-loading app-booting">
-<header>
-  <button class="ghost" id="nav" aria-controls="side" data-i18n-title="nav.sessions" data-ui-icon="sidebar"></button>
+<header class="app-header">
+  <button type="button" class="ui-icon ui-touch" id="nav" aria-controls="side" data-i18n-title="nav.sessions" data-ui-icon="sidebar"></button>
   <div class="header-actions">
-    <button type="button" class="ghost" id="globalSearch" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" data-i18n-title="search.label" data-i18n-label="search.label" data-ui-icon="search" disabled></button>
+    <button type="button" class="ui-icon ui-touch" id="globalSearch" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" data-i18n-title="search.label" data-i18n-label="search.label" data-ui-icon="search" disabled></button>
   </div>
 </header>
 
@@ -73,7 +73,7 @@
         </div>
     </div>
     <div id="chat"><div class="wrap" id="stream"></div></div>
-    <footer>
+    <footer class="chat-footer">
       <div class="wrap">
 
         <div id="statusbar">
@@ -84,7 +84,7 @@
           </div>
           <span id="status" role="status" data-i18n="chat.idle"></span>
           <div class="conversation-actions">
-            <button type="button" class="ghost" id="treePreviewToggle" aria-controls="treePreview" aria-expanded="false" data-i18n-title="tree.title" data-i18n-label="tree.title" data-ui-icon="tree" disabled></button>
+            <button type="button" class="ui-icon tree-toggle" id="treePreviewToggle" aria-controls="treePreview" aria-expanded="false" data-i18n-title="tree.title" data-i18n-label="tree.title" data-ui-icon="tree" disabled></button>
           </div>
           <button type="button" id="total" aria-expanded="false" aria-controls="usageDetails" hidden></button>
         </div>
@@ -116,7 +116,7 @@
           </div>
           <div id="messageQuote" class="composer-quote" hidden></div>
           <div class="atts" id="atts" hidden></div>
-          <div class="menu cmd-menu" id="mentionMenu" hidden role="listbox" data-i18n-label="chat.mentionLabel"></div>
+          <div class="menu cmd-menu mention-menu" id="mentionMenu" hidden role="listbox" data-i18n-label="chat.mentionLabel"></div>
           <div class="menu cmd-menu" id="cmdMenu" hidden role="listbox" data-i18n-label="chat.commandLabel"></div>
           <textarea id="input" rows="1" data-i18n-label="chat.messageInput" data-i18n-placeholder="chat.placeholder"></textarea>
           <div class="bar">
@@ -141,7 +141,7 @@
                   <span class="name" id="modelName">…</span>
                   <span class="caret" data-ui-icon="caret"></span>
                 </button>
-                <div class="menu" id="modelMenu" role="dialog" data-i18n-label="chat.modelPicker" tabindex="-1"></div>
+                <div class="menu model-menu" id="modelMenu" role="dialog" data-i18n-label="chat.modelPicker" tabindex="-1"></div>
               </div>
             </div>
             <div class="composer-actions">

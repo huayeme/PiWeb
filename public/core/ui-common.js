@@ -59,7 +59,7 @@ function decision({ title, tip = '', okText = t('ui.ok'), danger = false, value 
     dialog.setAttribute('aria-label', title);
     dialog.tabIndex = -1;
     const content = tip || value !== undefined ? `<div class="modal-content"><p class="tip">${tip}</p></div>` : '';
-    dialog.innerHTML = `<form class="modal"><h3>${esc(title)}</h3>${content}</form>`;
+    dialog.innerHTML = `<form class="modal"><h3 class="ui-panel-title">${esc(title)}</h3>${content}</form>`;
     const cancelButton = components.button(cancelText);
     const okButton = components.button(okText, { kind: danger ? 'danger-solid' : 'primary', type: 'submit' });
     const acts = element('div', 'modal-acts ui-toolbar ui-actions-end');
@@ -130,20 +130,12 @@ function viewImage(source) {
       .filter(item => item instanceof HTMLImageElement);
   const items = candidates.length ? candidates : [source];
   let index = Math.max(0, items.indexOf(source));
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'ghost';
-  close.setAttribute('aria-label', t('ui.closeImage'));
-  close.innerHTML = ICON.close;
   let lifecycle = null;
-  close.onclick = () => lifecycle.close();
+  const close = components.iconButton(t('ui.closeImage'), {icon:ICON.close, touch:true, onClick:() => lifecycle.close()});
   viewer.append(image, close);
   function navButton(key, icon, direction) {
-    const button = element('button', 'image-viewer-nav');
-    button.type = 'button';
-    button.ariaLabel = t(key);
-    button.innerHTML = icon;
-    button.onclick = () => show(index + direction);
+    const button = components.iconButton(t(key), {icon, touch:true, onClick:() => show(index + direction)});
+    button.classList.add('image-viewer-nav');
     return button;
   }
   const previous = navButton('ui.previousImage', ICON.chevronLeft, -1);
@@ -154,8 +146,11 @@ function viewImage(source) {
     const item = items[index];
     image.src = typeof item === 'string' ? item : item.currentSrc || item.src;
     image.alt = typeof item === 'string' ? t('ui.imageAlt') : item.alt || t('ui.imageAlt');
+    const active = document.activeElement;
     previous.disabled = index === 0;
     next.disabled = index === items.length - 1;
+    if (active === previous && previous.disabled) (next.disabled ? close : next).focus({preventScroll:true});
+    if (active === next && next.disabled) (previous.disabled ? close : previous).focus({preventScroll:true});
   }
   if (items.length > 1) {
     previous.classList.add('image-viewer-prev');
@@ -226,9 +221,9 @@ function dialogFrame({title = '', label = '', className = '', sheet = true}) {
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-label', label || title);
   const head = element('div', 'sheet-head');
-  const heading = element('h2', 'sheet-title', title);
+  const heading = element('h2', 'sheet-title ui-panel-title', title);
   heading.tabIndex = -1;
-  const close = components.iconButton(t('ui.close'), {icon:ICON.close});
+  const close = components.iconButton(t('ui.close'), {icon:ICON.close, touch:true});
   close.classList.add('x');
   head.append(heading, close);
   const body = element('div', 'sheet-body');
@@ -297,8 +292,9 @@ const components = Object.freeze({
     clear.title = t('ui.clearSearch');
     clear.setAttribute('aria-label', clear.title);
     clear.innerHTML = ICON.close;
+    const setValue = value => { input.value = value; clear.hidden = !input.value; };
     const clearValue = () => {
-      input.value = '';
+      setValue('');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
     const update = () => { clear.hidden = !input.value; onChange?.(input.value); };
@@ -308,7 +304,7 @@ const components = Object.freeze({
     input.addEventListener('compositionend', update);
     clear.onclick = () => { input.focus(); clearValue(); };
     root.append(glyph, input, clear);
-    return { root, input, clearValue };
+    return { root, input, setValue, clearValue };
   },
   button(label, { kind = 'secondary', onClick = undefined, disabled = false, type = 'button', title = '', size = '', touch = false } = {}) {
     const variant = kind === 'danger-solid' ? ' ui-primary primary ui-danger-solid'

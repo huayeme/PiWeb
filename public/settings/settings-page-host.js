@@ -47,11 +47,11 @@ export function createSettingsPageHost(root, ui, {base, fallback, requestExit, t
     invoker = /** @type {Element | (() => Element)} */ (document.activeElement)}) {
     const page = ui.element('section', instant ? 'sheet-page settings-subpage sheet-page-instant' : 'sheet-page settings-subpage');
     const head = ui.element('div', 'sheet-head');
-    const heading = ui.element('h2', 'sheet-title', title);
+    const heading = ui.element('h2', 'sheet-title ui-panel-title', title);
     heading.tabIndex = -1;
     const back = ui.components.iconButton(t('common.back'), { icon:ui.icons.chevronLeft, touch:true });
     back.classList.add('settings-page-back');
-    const closeButton = ui.components.iconButton(t('ui.close'), { icon:ui.icons.close });
+    const closeButton = ui.components.iconButton(t('ui.close'), { icon:ui.icons.close, touch:true });
     closeButton.classList.add('x');
     head.append(back, heading, closeButton);
     const body = ui.element('div', 'sheet-body');

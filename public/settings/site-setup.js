@@ -1,7 +1,6 @@
 import { readApiJson } from '../core/api-json.js';
 import { PiI18n, t } from '../../shared/i18n.js';
 import { PiWorkspaceLink } from '../../shared/workspace-link.js';
-import { PiToast } from '../core/toast.js';
 import { PiUI } from '../core/ui-common.js';
 
 (() => {
@@ -14,13 +13,16 @@ import { PiUI } from '../core/ui-common.js';
   const formById = id => [...document.forms].find(form => form.id === id);
   const forms = {install:formById('site-install'), login:formById('site-login'),
     recover:formById('site-recover'), model:formById('site-model')};
-  const retry = $('site-retry'), status = $('site-status');
+  const retry = $('site-retry');
+  const titleEl = $('site-title'), hintEl = $('site-hint');
+  const errors = new Map(Object.keys(forms).map(step => [step, {notice:$(`site-${step}-error`), fields:[]}]));
   const providerSlot = $('model-provider'), modelSlot = $('model-id');
   const saveButton = $('site-model-save');
   if (!(saveButton instanceof HTMLButtonElement)) throw new Error('Missing site model save button');
   const save = saveButton, skip = $('site-model-skip');
   const confirmInput = inputById('install-confirm');
   const passwordInput = inputById('install-password');
+  const apiKeyInput = inputById('model-key');
   let csrf, providers = [], stage, waiting = false;
   let providerValue = '', modelValue = '';
   PiUI.initialize();
@@ -28,40 +30,56 @@ import { PiUI } from '../core/ui-common.js';
   PiI18n.apply();
 
   for (const field of document.querySelectorAll('[data-password-field]')) PiUI.passwordToggle(field.querySelector('input'));
-  retry.onclick = () => void load();
-  for (const input of document.querySelectorAll('#site-signet input')) {
-    input.addEventListener('input', () => { if (input.getAttribute('aria-invalid') === 'true') message(); });
+  retry.onclick = async () => {
+    retry.disabled = true;
+    retry.setAttribute('aria-busy', 'true');
+    try { await load(); }
+    finally {
+      retry.disabled = false;
+      retry.removeAttribute('aria-busy');
+      if (!retry.hidden) retry.focus();
+    }
+  };
+  for (const [step, form] of Object.entries(forms)) {
+    form.addEventListener('input', event => {
+      if (errors.get(step).fields.includes(event.target) || step === 'model' && !waiting) message(step);
+    });
   }
 
-  function message(text = '', isError = false, fields = []) {
-    const form = status.closest('form');
-    if (isError) {
-      status.textContent = '';
-      const marked = fields.map(id => $(id)).filter(Boolean);
-      for (const input of marked) input.setAttribute('aria-invalid', 'true');
-      PiToast.show(text, { level: 'error' });
-      (marked[0] || form?.querySelector('input'))?.focus();
-      return;
+  function describe(field, id, enabled) {
+    const values = new Set(field.getAttribute('aria-describedby')?.split(/\s+/).filter(Boolean));
+    if (enabled) values.add(id);
+    else values.delete(id);
+    if (values.size) field.setAttribute('aria-describedby', [...values].join(' '));
+    else field.removeAttribute('aria-describedby');
+  }
+  function message(step, text = '', ids = [], focus = null) {
+    const entry = errors.get(step);
+    for (const field of entry.fields) {
+      field.removeAttribute('aria-invalid');
+      describe(field, entry.notice.id, false);
     }
-    for (const input of form?.querySelectorAll('input') || []) input.removeAttribute('aria-invalid');
-    status.textContent = text;
+    entry.fields = ids.map(inputById);
+    for (const field of entry.fields) {
+      field.setAttribute('aria-invalid', 'true');
+      describe(field, entry.notice.id, true);
+    }
+    entry.notice.textContent = text;
+    (entry.fields[0] || focus)?.focus();
   }
   function show(next, title, hint) {
+    if (stage !== next && errors.has(stage)) message(stage);
     stage = next;
-    $('site-title').textContent = t(title);
-    $('site-hint').textContent = hint ? t(hint) : '';
-    $('site-hint').hidden = !hint;
-    const anchor = forms[next]?.querySelector('.onboard-step-actions') || forms[next]?.querySelector('.ui-primary');
-    if (anchor) anchor.before(status);
-    else retry.after(status);
+    titleEl.textContent = t(title);
+    hintEl.textContent = hint ? t(hint) : '';
+    hintEl.hidden = !hint;
     for (const [key, form] of Object.entries(forms)) form.hidden = key !== next;
     retry.hidden = next !== 'unavailable';
-    if (next !== 'install') mismatch();
-    forms[next]?.querySelector('input:not(:disabled), button.sel.custom-sel:not(:disabled), button:not(:disabled)')?.focus();
+    if (!waiting) focusStage();
   }
-  function mismatch(text = '') {
-    if (!text) return confirmInput.removeAttribute('aria-invalid');
-    message(text, true, ['install-confirm']);
+  function focusStage() {
+    (forms[stage]?.querySelector('input:not(:disabled), button.sel.custom-sel:not(:disabled), button:not(:disabled)')
+      || (!retry.hidden && !retry.disabled ? retry : null))?.focus();
   }
   async function request(path, body) {
     const response = await fetch(path, {
@@ -81,25 +99,37 @@ import { PiUI } from '../core/ui-common.js';
     return data;
   }
   const isSet = (value, items) => items.some(item => item.id === value);
-  function renderSelects() {
+  const options = items => [{ value: undefined, text: t('ui.notSet') }, ...items.map(item => ({ value: item.id, text: item.name }))];
+  const syncSave = () => { save.disabled = waiting || !(providerValue && modelValue); };
+  function renderModels() {
     const models = providers.find(p => p.id === providerValue)?.models || [];
-    const options = items => [{ value: undefined, text: t('ui.notSet') }, ...items.map(item => ({ value: item.id, text: item.name }))];
-    providerSlot.replaceChildren(mkSelect({
-      label: t('site.provider'),
-      options: options(providers),
-      value: isSet(providerValue, providers) ? providerValue : undefined,
-      onChange: value => { providerValue = String(value ?? ''); modelValue = ''; renderSelects(); },
-    }));
-    modelSlot.replaceChildren(mkSelect({
-      label: t('site.model'),
-      options: options(models),
-      value: isSet(modelValue, models) ? modelValue : undefined,
-      onChange: value => { modelValue = String(value ?? ''); renderSelects(); },
-    }));
-    save.disabled = !(providerValue && modelValue);
+    if (!isSet(modelValue, models)) modelValue = '';
+    const model = mkSelect({
+      label: t('site.model'), options: options(models), value: modelValue || undefined,
+      onChange: value => { modelValue = String(value ?? ''); message('model'); syncSave(); },
+    });
+    model.disabled = waiting || !models.length;
+    modelSlot.replaceChildren(model);
+    syncSave();
+  }
+  function renderSelects() {
+    if (!isSet(providerValue, providers)) providerValue = '';
+    const provider = mkSelect({
+      label: t('site.provider'), options: options(providers), value: providerValue || undefined,
+      onChange: value => {
+        if (providerValue === String(value ?? '')) return;
+        providerValue = String(value ?? '');
+        modelValue = '';
+        message('model');
+        renderModels();
+      },
+    });
+    provider.disabled = waiting || !providers.length;
+    apiKeyInput.disabled = !providers.length;
+    providerSlot.replaceChildren(provider);
+    renderModels();
   }
   async function load() {
-    message();
     try {
       const me = await request('/api/me');
       csrf = me.csrfToken;
@@ -133,62 +163,71 @@ import { PiUI } from '../core/ui-common.js';
     if (step === 'install') return status === 401 ? ['install-code'] : status === 400 ? ['install-password', 'install-confirm'] : [];
     if (step === 'login') return status === 401 ? ['login-password'] : [];
     if (step === 'recover') return status === 401 ? ['recovery-code'] : status === 400 ? ['recovery-password', 'recovery-confirm'] : [];
-    if (step === 'model') return [400, 422].includes(status) ? ['model-key'] : [];
     return [];
   }
-  async function submit(step, path, body) {
+  async function submit(step, path, body, submitter) {
     if (waiting) return;
     waiting = true;
     const form = forms[step];
-    const buttons = [...form.elements].filter(control => control.tagName === 'BUTTON' && !control.disabled);
-    for (const button of buttons) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
+    const action = submitter || form.querySelector('button[type="submit"]');
+    const controls = [...form.querySelectorAll('button:not(:disabled), select:not(:disabled)')];
+    message(step);
+    for (const control of controls) control.disabled = true;
+    action.setAttribute('aria-busy', 'true');
     form.setAttribute('aria-busy', 'true');
+    let failure;
     try {
       await request(path, body);
       await load();
       form.reset();
     } catch (error) {
       if (error.status === 403 || error.status === 409 || (error.status === 401 && step === 'model')) await load();
-      if (stage === step) message(errorText(error, step), true, errorFields(step, error.status));
+      failure = error;
     } finally {
       waiting = false;
       form.removeAttribute('aria-busy');
-      for (const button of buttons) { button.disabled = false; button.removeAttribute('aria-busy'); }
-      if (stage === 'model') save.disabled = !(providerValue && modelValue);
+      action.removeAttribute('aria-busy');
+      for (const control of controls) control.disabled = false;
+      if (step === 'model' || stage === 'model') {
+        providerSlot.firstElementChild.disabled = !providers.length;
+        modelSlot.firstElementChild.disabled = !providerValue;
+        syncSave();
+      }
+      if (stage === step) {
+        const focus = document.activeElement === document.body ? action : null;
+        if (failure) message(step, errorText(failure, step), errorFields(step, failure.status), focus);
+        else focus?.focus();
+      } else focusStage();
     }
   }
   forms.install.onsubmit = event => {
     event.preventDefault();
     const password = passwordInput.value;
-    if (password !== confirmInput.value) return mismatch(t('site.passwordMismatch'));
-    mismatch();
-    void submit('install', '/api/setup', { code: inputById('install-code').value.trim(), password });
+    if (password !== confirmInput.value) return message('install', t('site.passwordMismatch'), ['install-confirm']);
+    void submit('install', '/api/setup', { code: inputById('install-code').value.trim(), password }, event.submitter);
   };
-  for (const input of [passwordInput, confirmInput]) {
-    input.oninput = () => { if (confirmInput.getAttribute('aria-invalid') === 'true' && passwordInput.value === confirmInput.value) mismatch(); };
-  }
   forms.login.onsubmit = event => {
     event.preventDefault();
     const duration = $('login-duration');
     if (!(duration instanceof HTMLSelectElement)) return;
     const choice = duration.value;
-    void submit('login', '/api/login', {password:inputById('login-password').value, duration:choice === 'browser' ? choice : Number(choice)});
+    void submit('login', '/api/login', {password:inputById('login-password').value, duration:choice === 'browser' ? choice : Number(choice)}, event.submitter);
   };
-  $('site-forgot').onclick = () => { forms.login.reset(); message(); show('recover', 'site.resetPassword', 'site.recoveryHint'); };
-  $('site-recovery-cancel').onclick = () => { forms.recover.reset(); message(); show('login', 'site.title'); };
+  $('site-forgot').onclick = () => { forms.login.reset(); show('recover', 'site.resetPassword', 'site.recoveryHint'); };
+  $('site-recovery-cancel').onclick = () => { forms.recover.reset(); show('login', 'site.title'); };
   forms.recover.onsubmit = event => {
     event.preventDefault();
     const password = inputById('recovery-password').value;
     if (password !== inputById('recovery-confirm').value) {
-      message(t('site.passwordMismatch'), true, ['recovery-confirm']);
+      message('recover', t('site.passwordMismatch'), ['recovery-confirm']);
       return;
     }
-    void submit('recover', '/api/recover', {code:inputById('recovery-code').value.trim(), password});
+    void submit('recover', '/api/recover', {code:inputById('recovery-code').value.trim(), password}, event.submitter);
   };
   forms.model.onsubmit = event => {
     event.preventDefault();
-    if (providerValue && modelValue) void submit('model', '/api/site/setup', { provider: providerValue, model: modelValue, apiKey: inputById('model-key').value });
+    if (providerValue && modelValue) void submit('model', '/api/site/setup', { provider: providerValue, model: modelValue, apiKey: apiKeyInput.value }, event.submitter);
   };
-  skip.onclick = () => void submit('model', '/api/site/setup', { skip: true });
+  skip.onclick = () => void submit('model', '/api/site/setup', { skip: true }, skip);
   void load();
 })();
