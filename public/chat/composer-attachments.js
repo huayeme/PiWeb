@@ -67,6 +67,7 @@ export function createComposerAttachments({
   activeTarget,
   request,
   setStatus,
+  onChange = () => {},
 }) {
   let autoResize = true, uploadMode = 'select';
   function render() {
@@ -74,7 +75,14 @@ export function createComposerAttachments({
     const items = drafts.read(target).attachments;
     attsEl.hidden = !items.length;
     const pending = attachmentStrip(items, item => {
-      if (drafts.replaceAttachment(target, item, null) && target === activeTarget()) render();
+      const restore = attsEl.contains(document.activeElement);
+      const position = items.indexOf(item);
+      if (!drafts.replaceAttachment(target, item, null) || target !== activeTarget()) return;
+      render();
+      if (restore && document.activeElement === document.body) {
+        const buttons = attsEl.querySelectorAll('.rm');
+        (buttons[Math.min(position, buttons.length - 1)] || pickFileBtn).focus({preventScroll:true});
+      }
     }, {
       content(item, cell, renderImage) {
         if (item.kind === 'image' && item.state === 'ready') { renderImage(); return; }
@@ -99,6 +107,7 @@ export function createComposerAttachments({
       },
     });
     attsEl.replaceChildren(...(items.length ? [pending] : []));
+    onChange();
   }
 
   async function prepare(target, item) {

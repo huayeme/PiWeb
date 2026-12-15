@@ -1,104 +1,88 @@
+import { closeSelect } from '../core/select.js';
+import { restoreFocus } from '../core/overlay.js';
 import { t } from '../../shared/i18n.js';
 
-export function createSettingsPageHost(root, ui) {
+export function createSettingsPageHost(root, ui, {base, fallback, requestExit, transition}) {
   const stack = [];
-  const behind = () => [...root.children].filter(node => !node.classList.contains('sheet-page'));
-  const setBehind = on => { for (const node of behind()) node.inert = on; };
+  const title = root.getAttribute('aria-label');
+  const top = () => stack.at(-1);
 
-  function push({title, search = null, onClose = () => {}, canClose = () => true, instant = false}) {
-    const page = document.createElement('section');
-    page.className = instant ? 'sheet-page settings-subpage sheet-page-instant' : 'sheet-page settings-subpage';
-    page.setAttribute('role', 'dialog');
-    page.setAttribute('aria-label', title || '');
-    page.setAttribute('aria-modal', 'true');
-    const head = document.createElement('div');
-    head.className = 'sheet-head';
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'back';
-    back.title = t('common.back');
-    back.setAttribute('aria-label', t('common.back'));
-    back.innerHTML = ui.icons.chevronLeft;
-    const name = document.createElement('h2');
-    name.className = 'sheet-title';
-    name.tabIndex = -1;
-    name.textContent = title || '';
-    const closeButton = document.createElement('button');
-    closeButton.type = 'button';
-    closeButton.className = 'x ui-icon';
-    closeButton.title = t('ui.close');
-    closeButton.setAttribute('aria-label', t('ui.close'));
-    closeButton.innerHTML = ui.icons.close;
-    head.append(back, name, closeButton);
-    const body = document.createElement('div');
-    body.className = 'sheet-body';
+  function sync() {
+    const active = top();
+    for (const node of base) node.inert = !!active;
+    for (const item of stack) item.el.inert = item !== active;
+    root.setAttribute('aria-label', active?.title || title);
+  }
+
+  function exitState(entries = stack) {
+    const states = entries.map(entry => entry.getExitState());
+    return {busy:states.some(state => state.busy), labels:states.flatMap(state => state.labels)};
+  }
+
+  function removeFrom(index, focus = true) {
+    closeSelect();
+    const removed = stack.splice(index);
+    const origin = removed[0]?.returnFocus;
+    removed.reverse();
+    for (const entry of removed) {
+      entry.el.inert = true;
+      entry.el.remove();
+    }
+    sync();
+    if (focus && removed.length) {
+      const anchor = typeof origin === 'function' ? origin() : origin;
+      [anchor, top()?.heading, fallback()].some(node => restoreFocus(node));
+    }
+    for (const entry of removed) entry.onClose();
+  }
+
+  function leave(entry, branch = false) {
+    const index = stack.indexOf(entry);
+    if (index < 0 || (!branch && entry !== top())) return Promise.resolve(false);
+    return transition(() => exitState(stack.slice(index)), () => removeFrom(index));
+  }
+
+  function push({title, search = null, footer = false, onClose = () => {}, clearSearch = () => false,
+    getExitState = () => ({busy:false, labels:[]}), instant = false,
+    invoker = /** @type {Element | (() => Element)} */ (document.activeElement)}) {
+    const page = ui.element('section', instant ? 'sheet-page settings-subpage sheet-page-instant' : 'sheet-page settings-subpage');
+    const head = ui.element('div', 'sheet-head');
+    const heading = ui.element('h2', 'sheet-title', title);
+    heading.tabIndex = -1;
+    const back = ui.components.iconButton(t('common.back'), { icon:ui.icons.chevronLeft, touch:true });
+    back.classList.add('settings-page-back');
+    const closeButton = ui.components.iconButton(t('ui.close'), { icon:ui.icons.close });
+    closeButton.classList.add('x');
+    head.append(back, heading, closeButton);
+    const body = ui.element('div', 'sheet-body');
+    const foot = ui.element('div', 'sheet-foot');
     page.append(head);
     if (search) page.append(search);
     page.append(body);
-    const entry = { el: page, body, returnFocus: document.activeElement, removed: false, onClose, canClose, instant };
+    if (footer) page.append(foot);
+    const entry = {title, el:page, heading, returnFocus:invoker, clearSearch, onClose, getExitState};
+    const close = () => leave(entry);
+    back.onclick = () => void close();
+    closeButton.onclick = () => void requestExit();
+
+    closeSelect();
     root.append(page);
     if (!instant) {
       void page.offsetWidth;
       page.classList.add('in');
     }
-    const previous = stack.at(-1);
-    if (previous) previous.el.inert = true;
-    if (!stack.length) setBehind(true);
     stack.push(entry);
-    function close() {
-      if (entry.removed || stack.at(-1) !== entry || !entry.canClose()) return false;
-      pop();
-      entry.onClose();
-      return true;
-    }
-    back.onclick = close;
-    closeButton.onclick = () => {
-      if (entry.removed || stack.at(-1) !== entry || !entry.canClose()) return;
-      const closing = [...stack].reverse();
-      removeAll();
-      for (const item of closing) item.onClose();
-    };
-    page.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
-      back.click();
-    });
-    name.focus({ preventScroll: true });
-    return {...entry, close};
+    sync();
+    restoreFocus(heading);
+    return {el:page, body, foot, heading, closeButton, close, closeBranch:() => leave(entry, true)};
   }
 
-  function pop() {
-    const entry = stack[stack.length - 1];
-    if (!entry) return;
-    stack.pop();
-    entry.removed = true;
-    entry.el.classList.remove('in');
-    entry.el.inert = true;
-    entry.el.setAttribute('aria-hidden', 'true');
-    const restore = () => {
-      if (stack.length) {
-        stack.at(-1).el.inert = false;
-        if (entry.returnFocus?.isConnected) entry.returnFocus.focus({ preventScroll: true });
-        else stack[stack.length - 1].el.querySelector('.back')?.focus({ preventScroll: true });
-        return;
-      }
-      setBehind(false);
-      if (entry.returnFocus?.isConnected) entry.returnFocus.focus({ preventScroll: true });
-    };
-    restore();
-    if (entry.instant || matchMedia('(prefers-reduced-motion: reduce)').matches) entry.el.remove();
-    else setTimeout(() => entry.el.remove(), 320);
+  function handleEscape() {
+    const entry = top();
+    if (!entry) return false;
+    if (!entry.clearSearch()) void leave(entry);
+    return true;
   }
 
-  function removeAll() {
-    if (!stack.length) return;
-    const first = stack[0];
-    for (const entry of stack) { entry.removed = true; entry.el.remove(); }
-    stack.length = 0;
-    setBehind(false);
-    if (first.returnFocus?.isConnected) first.returnFocus.focus({ preventScroll: true });
-  }
-
-  return { push, removeAll, get depth() { return stack.length; } };
+  return {push, exitState, handleEscape, removeAll:(focus = false) => removeFrom(0, focus), get depth() { return stack.length; }};
 }

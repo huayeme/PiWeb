@@ -18,8 +18,8 @@
 </header>
 
 <main>
-  <aside id="side">
-    <div class="side-head">
+  <aside id="side" class="workbench-panel" data-i18n-label="sidebar.sessions">
+    <div class="side-head workbench-panel-head">
       <div class="workspace-slot">
         <div id="workspace-info"></div>
         <div class="ui-skeleton workspace-loading" aria-hidden="true">
@@ -60,7 +60,7 @@
     </div>
 
   </aside>
-  <div id="backdrop"></div>
+  <div id="backdrop" class="workbench-drawer-backdrop" aria-hidden="true"></div>
   <section id="chat-pane" data-i18n-label="chat.pane">
     <div class="wrap chat-loading-hint">
         <span class="ui-skeleton-status" role="status" data-i18n="chat.loading">正在加载聊天…</span>
@@ -91,17 +91,17 @@
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
         <div class="queue-display" id="queueDisplay" hidden aria-live="polite">
           <span id="queueStatus"></span>
-          <button type="button" class="ui-button" id="resumeQueue" hidden data-i18n="chat.resumeQueue">恢复队列</button>
-          <button type="button" class="ui-button" id="discardBlockedQueueItem" hidden data-i18n="chat.discardBlockedQueueItem">丢弃阻塞消息</button>
+          <button type="button" class="ui-button ui-compact ui-touch" id="resumeQueue" hidden data-i18n="chat.resumeQueue">恢复队列</button>
+          <button type="button" class="ui-button ui-danger ui-quiet ui-compact ui-touch" id="discardBlockedQueueItem" hidden data-i18n="chat.discardBlockedQueueItem">丢弃阻塞消息</button>
         </div>
         <div class="queue-display" id="editingPrompt" hidden>
           <span data-i18n="chat.editingPrompt">正在编辑历史提问</span>
-          <button type="button" class="ui-button" id="cancelPromptEdit" data-i18n="ui.cancel">取消</button>
+          <button type="button" class="ui-button ui-compact ui-touch" id="cancelPromptEdit" data-i18n="ui.cancel">取消</button>
         </div>
         <div class="steer-recovery" id="steerRecovery" hidden>
           <span role="status" data-i18n="chat.steerUnknown"></span>
-          <button type="button" id="keepSteerDraft" class="ui-button" data-i18n="chat.keepSteerDraft"></button>
-          <button type="button" id="discardSteerDraft" class="ui-button" data-i18n="chat.discardSteerDraft"></button>
+          <button type="button" id="keepSteerDraft" class="ui-button ui-compact ui-touch" data-i18n="chat.keepSteerDraft"></button>
+          <button type="button" id="discardSteerDraft" class="ui-button ui-danger ui-quiet ui-compact ui-touch" data-i18n="chat.discardSteerDraft"></button>
         </div>
         <div class="composer">
           <div class="ui-skeleton composer-input-skeleton" aria-hidden="true">
@@ -121,36 +121,33 @@
           <textarea id="input" rows="1" data-i18n-label="chat.messageInput" data-i18n-placeholder="chat.placeholder"></textarea>
           <div class="bar">
             <div class="tools">
-              <button class="tool" id="pickImage" data-i18n-title="chat.attachImage" data-ui-icon="image">
+              <button type="button" class="tool ui-touch" id="pickImage" data-i18n-title="chat.attachImage" data-ui-icon="image">
               </button>
-              <button class="tool" id="pickFile" data-i18n-title="chat.attachFile" data-ui-icon="paperclip">
+              <button type="button" class="tool ui-touch" id="pickFile" data-i18n-title="chat.attachFile" data-ui-icon="paperclip">
               </button>
-              <button type="button" class="tool" id="emoji" aria-expanded="false" aria-controls="emojiMenu" data-i18n-title="chat.emoji" data-ui-icon="emoji"></button>
+              <button type="button" class="tool ui-touch" id="emoji" aria-expanded="false" aria-controls="emojiMenu" data-i18n-title="chat.emoji" data-ui-icon="emoji"></button>
               <div class="menu emoji-menu" id="emojiMenu" role="group" data-i18n-label="chat.emoji" hidden></div>
-              <button class="tool" id="voice" data-i18n-title="chat.voice" data-ui-icon="mic">
+              <button type="button" class="tool ui-touch" id="voice" data-i18n-title="chat.voice" data-ui-icon="mic">
               </button>
             </div>
-            <div class="right">
-              <div class="composer-model">
-                <button id="thinkingLevel" type="button" hidden aria-haspopup="listbox" aria-expanded="false" aria-controls="thinkingMenu" data-i18n-title="cmd.desc.thinking">
-                  <span class="thinking-level-prefix" aria-hidden="true"><span data-i18n="chat.thinking"></span> ·</span>
-                  <span class="thinking-level-icon" aria-hidden="true" data-ui-icon="ai"></span>
-                  <span id="thinkingLevelName"></span>
+            <div class="composer-model">
+              <button id="thinkingLevel" class="ui-button ui-compact ui-touch composer-choice" type="button" hidden aria-haspopup="listbox" aria-expanded="false" aria-controls="thinkingMenu" data-i18n-title="cmd.desc.thinking">
+                <span class="thinking-level-prefix" aria-hidden="true"><span data-i18n="chat.thinking"></span> ·</span>
+                <span id="thinkingLevelName"></span>
+              </button>
+              <div class="menu thinking-menu" id="thinkingMenu" hidden role="listbox" data-i18n-label="cmd.desc.thinking" tabindex="-1"></div>
+              <div class="picker" id="picker">
+                <button type="button" id="model" class="ui-button ui-compact ui-touch composer-choice" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu" aria-describedby="modelName" data-i18n-title="chat.modelPicker" disabled>
+                  <span class="name" id="modelName">…</span>
+                  <span class="caret" data-ui-icon="caret"></span>
                 </button>
-                <div class="menu thinking-menu" id="thinkingMenu" hidden role="listbox" data-i18n-label="cmd.desc.thinking" tabindex="-1"></div>
-                <div class="picker" id="picker">
-                  <button type="button" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu" aria-describedby="modelName" data-i18n-title="chat.modelPicker" disabled>
-                    <span class="name" id="modelName">…</span>
-                    <span class="caret" data-ui-icon="caret"></span>
-                  </button>
-                  <div class="menu" id="modelMenu" role="listbox" data-i18n-label="chat.modelPicker"></div>
-                </div>
+                <div class="menu" id="modelMenu" role="dialog" data-i18n-label="chat.modelPicker" tabindex="-1"></div>
               </div>
-              <div class="composer-actions">
-                <button type="button" id="steer" hidden disabled data-i18n="chat.steer">补充指令</button>
-                <button id="send" disabled data-i18n="chat.send">发送</button>
-                <button type="button" id="stopReply" hidden data-i18n="chat.stop">停止</button>
-              </div>
+            </div>
+            <div class="composer-actions">
+              <button type="button" id="steer" class="ui-button ui-compact ui-touch" hidden disabled data-i18n="chat.steer">补充指令</button>
+              <button type="button" id="send" class="ui-button ui-primary ui-compact ui-touch" disabled data-i18n="chat.send">发送</button>
+              <button type="button" id="stopReply" class="ui-button ui-danger-solid ui-compact ui-touch" hidden data-i18n="chat.stop">停止</button>
             </div>
           </div>
         </div>

@@ -22,8 +22,8 @@ export function createAccountSettings({ui, request, rows}) {
   fileInput.accept = avatarFileTypes.join(',');
   fileInput.hidden = true;
   const pick = c.button(t('account.pickAvatar'), {onClick:() => fileInput.click()});
-  const clear = c.button(t('account.clearAvatar'), {onClick:() => void save(() => '')});
-  const avatarRow = c.field(t('account.avatar'), {inline:true, control:c.toolbar(pick, clear)});
+  const clear = c.button(t('account.clearAvatar'), {onClick:() => void save(() => '', avatarRow)});
+  const avatarRow = c.field(t('account.avatar'), {inline:true, control:c.toolbar(pick, clear), associate:'group', kind:'operation'});
   avatarRow.head.classList.add('account-avatar-row', 'chat-management-avatar');
   avatarRow.label.before(preview.root);
   avatarRow.item.append(fileInput);
@@ -32,12 +32,11 @@ export function createAccountSettings({ui, request, rows}) {
   nameInput.classList.add('account-name-input');
   nameInput.maxLength = PiChatRules.memberNameLength;
   nameInput.autocomplete = 'off';
-  const nameRow = c.field(t('account.name'), {inline:true, control:nameInput});
-  nameRow.item.classList.add('account-name-row', 'settings-inline-row');
+  const nameRow = c.field(t('account.name'), {inline:true, control:nameInput, associate:true, kind:'preference'});
+  nameRow.item.classList.add('account-name-row');
   nameRow.item.dataset.settingAliases = t('account.displayName');
-  const showAvatar = c.toggle({label:t('account.showAvatar'), checked:!saved.hidden, onChange:() => void save()});
-  const showAvatarRow = c.field(t('account.showAvatar'), {inline:true, control:showAvatar});
-  showAvatarRow.item.classList.add('settings-inline-row');
+  const showAvatar = c.toggle({label:t('account.showAvatar'), checked:!saved.hidden, onChange:() => void save(undefined, showAvatarRow)});
+  const showAvatarRow = c.field(t('account.showAvatar'), {inline:true, control:showAvatar, associate:true, kind:'preference'});
   rows.append(avatarRow.item, nameRow.item, showAvatarRow.item);
 
   const draft = () => ({name:nameInput.value.trim(), avatar, hidden:showAvatar.getAttribute('aria-checked') !== 'true'});
@@ -66,13 +65,14 @@ export function createAccountSettings({ui, request, rows}) {
     showSaved();
   }
 
-  async function save(prepareAvatar = undefined) {
+  async function save(prepareAvatar = undefined, row = nameRow) {
     if (busy || (!prepareAvatar && !changed(draft()))) return;
     if (!draft().name) {
       showSaved();
-      ui.showNotice(t('account.nameRequired'), {level:'error'});
+      nameRow.setError(t('account.nameRequired'), {field:false});
       return;
     }
+    row.setError();
     const focus = document.activeElement;
     busy = true;
     version++;
@@ -86,10 +86,9 @@ export function createAccountSettings({ui, request, rows}) {
         method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(next),
       });
       apply(await expectApiJson(response, {fallback:'account.saveFailed', validate:profileResponse}));
-      ui.showNotice(t('account.saved'), {level:'success'});
     } catch (error) {
       showSaved();
-      ui.showNotice(error.message, {level:'error'});
+      row.setError(error.message, {field:false});
     } finally {
       busy = false;
       syncControls();
@@ -99,17 +98,17 @@ export function createAccountSettings({ui, request, rows}) {
     }
   }
 
-  nameInput.oninput = paintPreview;
+  nameInput.oninput = () => { nameRow.setError(); paintPreview(); };
   nameInput.onchange = () => void save();
   nameInput.onkeydown = event => {
-    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     void save();
   };
   fileInput.onchange = () => {
     const file = fileInput.files[0];
     fileInput.value = '';
-    if (file) void save(() => cropAvatar(file, invalidAvatar));
+    if (file) void save(() => cropAvatar(file, invalidAvatar), avatarRow);
   };
   showSaved();
 

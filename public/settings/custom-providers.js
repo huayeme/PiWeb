@@ -1,6 +1,7 @@
 import { expectApiJson, readApiJson } from '../core/api-json.js';
 import { formatUserError } from '../../shared/error-format.js';
 import { t } from '../../shared/i18n.js';
+import { providerRow } from './provider-row.js';
 
 export const PiCustomProviders = (() => {
   const endpoint = '/api/custom-providers';
@@ -10,10 +11,10 @@ export const PiCustomProviders = (() => {
   ];
   const apiLabel = value => apiTypes.find(([id]) => id === value)?.[1] ?? value;
 
-  function create({ui, request, reloadModels, onListChange}) {
+  function create({ui, request, reloadModels, onListChange, getHost}) {
     const c = ui.components;
     const el = ui.element;
-    const newProvider = c.button(t('custom.addProvider'), {onClick:() => editor(null)});
+    const newProvider = c.button(t('custom.addProvider'), {onClick:() => editor(null, newProvider)});
     const {item:block} = c.field(t('custom.title'), {inline:true, control:newProvider});
     block.classList.add('settings-block-head', 'custom-provider-block');
     const listWrap = el('div', 'custom-provider-list');
@@ -45,17 +46,9 @@ export const PiCustomProviders = (() => {
       summary.classList.remove('ui-error');
       const labels = [];
       for (const provider of providers) {
-        const row = el('button', 'dlg-provider');
-        row.type = 'button';
-        row.dataset.providerId = provider.id;
-        const copy = el('span', 'dlg-provider-copy');
         const detail = [apiLabel(provider.api), t('custom.count', {count:provider.models.length})].join(' · ');
-        copy.append(el('span', 'dlg-provider-name', provider.name), el('span', 'dlg-provider-meta', detail));
-        const arrow = el('span', 'dlg-provider-arrow');
-        arrow.innerHTML = ui.icons.chevronRight;
-        arrow.setAttribute('aria-hidden', 'true');
-        row.append(copy, arrow);
-        row.onclick = () => editor(provider);
+        const row = providerRow(ui, {name:provider.name, detail, onClick:item => editor(provider, item)});
+        row.dataset.providerId = provider.id;
         listWrap.append(row);
         labels.push(provider.name, detail, ...provider.models.flatMap(model => [model.id, model.name]).filter(Boolean));
       }
@@ -69,27 +62,40 @@ export const PiCustomProviders = (() => {
         if (reading === version && block.isConnected) renderList(result.providers);
       } catch (error) {
         if (reading !== version || !block.isConnected) return;
+        summary.hidden = false;
         summary.classList.add('ui-error');
         summary.textContent = error.message;
       }
     }
 
-    function editor(provider) {
-      let current = provider, busy = false, closing = false, baseline, fields = new Map(), modelInputs = [];
+    function editor(provider, invoker) {
+      const host = getHost();
+      if (!host) return;
+      let current = provider, busy = false, confirming = false, baseline, fields = new Map(), modelInputs = [];
       const title = t(provider ? 'custom.editProvider' : 'custom.addProvider');
-      const view = c.modal({title, className:'settings-detail-sheet custom-provider-dialog', footer:true, onClose:close, dismissOnBackdrop:true});
-      const form = el('form', 'ui-preferences ui-preferences-flat settings-content custom-provider-form');
+      const view = host.push({title, footer:true,
+        getExitState:() => ({busy:busy || confirming, labels:dirty() ? [current?.name || title] : []}),
+        invoker:() => (current && [...listWrap.children].find(node => node.dataset.providerId === current.id))
+          || (invoker.isConnected ? invoker : newProvider)});
+      const form = el('form', 'ui-preferences settings-content custom-provider-form ui-edit-surface');
       form.id = 'custom-provider-form';
       form.noValidate = true;
-      const note = el('span', 'foot-note');
-      note.setAttribute('role', 'status');
+      const state = c.notice();
+      const failure = c.notice('', {tone:'error'});
+      failure.tabIndex = -1;
+      const report = (message = '') => { failure.textContent = message; failure.hidden = !message; };
       const deleteBtn = provider ? c.button(t('custom.deleteProvider'), {kind:'danger', onClick:async () => {
-        if (busy || !current) return;
-        const confirmed = await ui.confirmText(t('custom.deleteConfirm', {name:current.name, count:current.models.length}), {
-          title:t('custom.deleteProvider'), okText:t('custom.deleteProvider'), danger:true,
-        });
-        if (!confirmed || !view.dialog.open) return;
-        lock(true);
+        if (busy || confirming || !current) return;
+        confirming = true;
+        let confirmed;
+        try {
+          confirmed = await ui.confirmText(t('custom.deleteConfirm', {name:current.name, count:current.models.length}), {
+            title:t('custom.deleteProvider'), okText:t('custom.deleteProvider'), danger:true,
+          });
+        } finally { confirming = false; }
+        if (!confirmed || !view.el.isConnected) return;
+        report();
+        lock(true, 'custom.deleting');
         let deleted = false;
         try {
           const result = await call({id:current.id, revision:current.revision}, 'DELETE');
@@ -98,21 +104,25 @@ export const PiCustomProviders = (() => {
           void reloadModels();
           deleted = true;
         } catch (error) {
-          ui.showNotice(error.message, { level: 'error' });
+          report(error.message);
         } finally {
+          if (deleted) baseline = JSON.stringify(draft());
           lock(false);
           if (deleted) {
-            view.dialog.close();
-            ui.showNotice(t('custom.deleted'), { level: 'success' });
-          }
+            void view.close();
+            ui.showNotice(t('custom.deleted'), {level:'success'});
+          } else if (document.activeElement === document.body) failure.focus();
         }
       }}) : null;
-      const cancel = c.button(t('ui.cancel'), {onClick:close});
-      const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
+      const cancel = c.button(t('ui.cancel'), {touch:true, onClick:() => void view.close()});
+      const save = c.button(t('common.save'), {kind:'primary', type:'submit', touch:true});
       save.setAttribute('form', form.id);
       view.body.append(form);
-      if (deleteBtn) view.foot.append(deleteBtn);
-      view.foot.append(note, cancel, save);
+      view.foot.classList.add('settings-page-footer');
+      const bar = el('div', 'ui-edit-footer');
+      if (deleteBtn) bar.append(deleteBtn);
+      bar.append(state, c.toolbar(cancel, save));
+      view.foot.append(bar);
 
       function field(key, label, control, {hint = '', required = false, secret = false} = {}) {
         control.id = `custom-provider-${key}`;
@@ -182,6 +192,8 @@ export const PiCustomProviders = (() => {
       function render() {
         fields = new Map(); modelInputs = [];
         form.replaceChildren();
+        if (current) form.append(el('p', 'set-note custom-provider-scope', current.name));
+        form.append(failure);
         name = input(current?.name ?? '', 100);
         api = c.select({label:t('custom.api'), value:current?.api, options:apiTypes.map(([value,text]) => ({value,text}))});
         baseUrl = input(current?.baseUrl ?? '', 2048);
@@ -303,39 +315,45 @@ export const PiCustomProviders = (() => {
             maxTokens:parseIntInput(m.maxTokens.value),
           }))};
       }
-      const dirty = () => JSON.stringify(draft()) !== baseline;
-      function changed() { save.disabled = busy || !dirty(); }
+      function dirty() { return baseline !== undefined && JSON.stringify(draft()) !== baseline; }
+      function changed() {
+        save.disabled = busy || !dirty();
+        if (!busy) {
+          state.textContent = dirty() ? t('settings.unsavedDraft') : '';
+          state.hidden = !state.textContent;
+        }
+      }
       function clearErrors() {
         for (const {control,error} of fields.values()) {
           error.hidden = true; error.textContent = ''; control.removeAttribute('aria-invalid');
         }
       }
-      function onEdit() { clearErrors(); note.textContent = ''; changed(); }
+      function onEdit() { clearErrors(); report(); changed(); }
       form.oninput = form.onchange = onEdit;
-      function lock(value) {
+      function lock(value, label = 'custom.savingChanges') {
         busy = value;
-        view.dialog.setAttribute('aria-busy', String(busy));
+        view.el.setAttribute('aria-busy', String(busy));
+        save.setAttribute('aria-busy', String(busy));
+        if (busy) {
+          state.textContent = t(label);
+          state.hidden = false;
+        }
         for (const control of form.querySelectorAll('input, select, button')) control.disabled = busy;
+        ui.syncSelects(form);
         addModel.disabled = busy || modelInputs.length >= 100;
         if (deleteBtn) deleteBtn.disabled = busy;
         cancel.disabled = busy;
-        view.close.disabled = busy;
         changed();
-      }
-      async function close() {
-        if (busy || closing) return;
-        closing = true;
-        try { if (!dirty() || await ui.confirmText(t('custom.discardClose'), {title:t('custom.discardTitle'), okText:t('custom.discardOk'), cancelText:t('custom.keepEditing'), danger:true})) view.dialog.close(); }
-        finally { closing = false; }
       }
       form.onsubmit = async event => {
         event.preventDefault();
-        if (busy || !dirty()) return;
+        if (busy || confirming || !dirty()) return;
         clearErrors();
+        report();
         const data = draft();
         const isEmptyDraftModel = m => !m.id && !m.name && !m.input.includes('image') && !m.reasoning && m.contextWindow === null && m.maxTokens === null;
         while (data.models.length > 1 && isEmptyDraftModel(data.models.at(-1))) data.models.pop();
-        lock(true); note.textContent = t('custom.savingChanges');
+        lock(true);
         let invalidControl, savedMessage = '', savedLevel = 'success';
         try {
           const result = await call(data);
@@ -353,25 +371,16 @@ export const PiCustomProviders = (() => {
             field.error.textContent = error.message;
             invalidControl = field.control;
           }
-          if (field) note.textContent = t('custom.checkFields');
-          else { note.textContent = ''; ui.showNotice(error.message, { level: 'error' }); }
+          report(field ? t('custom.checkFields') : error.message);
         } finally {
           lock(false);
           if (savedMessage) {
-            view.dialog.close();
-            ui.showNotice(savedMessage, { level: savedLevel });
-          } else (invalidControl || view.heading).focus({preventScroll:!invalidControl});
+            void view.close();
+            ui.showNotice(savedMessage, {level:savedLevel});
+          } else (invalidControl || failure).focus();
         }
       };
-      const beforeUnload = event => { if (dirty()) event.preventDefault(); };
-      window.addEventListener('beforeunload', beforeUnload);
-      view.dialog.addEventListener('close', () => {
-        window.removeEventListener('beforeunload', beforeUnload);
-        view.back.remove();
-        const row = current && [...listWrap.children].find(node => node.dataset.providerId === current.id);
-        (row || newProvider).focus({preventScroll:true});
-      }, {once:true});
-      render(); view.open();
+      render();
     }
     return {row:block, load};
   }

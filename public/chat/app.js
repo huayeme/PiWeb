@@ -2,11 +2,12 @@ import { createChatSelection } from './chat-selection.js';
 import { createChatRequests } from './chat-requests.js';
 import { createModelPicker } from './model-picker.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
-import { PiI18n, t } from '../../shared/i18n.js';
+import { PiI18n, t, thinkingLevelLabel } from '../../shared/i18n.js';
 import { PiChatTransport } from '../core/chat-transport.js';
 import { createChatEvents } from './chat-events.js';
 import { PiData } from '../core/app-data.js';
 import { PiUI } from '../core/ui-common.js';
+import { hasOpenPopover } from '../core/overlay.js';
 import { PiAppearance } from '../core/appearance.js';
 import { createViewportLayout } from '../core/viewport-layout.js';
 import { PiUserMember } from '../core/member-identity.js';
@@ -68,6 +69,7 @@ const operations = createChatRequests({
   seedDraft:(target, draft) => composer.seedDraft(target, draft),
   loadState:options => { closeMenu(); return loadState(options); },
   stateLoadFailed:error => stateLoadFailed(error),
+  onSwitchingChange:() => composer.updateSteerButton(),
 });
 const {request:chatFetch} = operations;
 const appData = PiData.create({
@@ -104,8 +106,8 @@ const messages = createChatMessages({stream, totalEl, katex, session:sessionView
 const composer = createChatComposer({stream, input, sendBtn, session:sessionView, request:chatFetch,
   outboxKey:'pi-chat-outbox:v2',
   data:appData, dataScope, capabilities:chatTransport.capabilities, mentions:chatTransport.mentions, panels, messages, randomId,
-  actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query),
-    openTree:() => tree.open(),
+  actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query, true),
+    openTree:() => tree.open(), openSessions:() => workspaceUI.openDrawer(),
     branchSent:item => {
       if (item.editEntryId && view.id === item.sessionId && view.workspaceId === item.workspaceId) {
         return historyView.load({reason:'tree-navigation', clearPreview:true}).catch(stateLoadFailed);
@@ -119,8 +121,9 @@ const composer = createChatComposer({stream, input, sendBtn, session:sessionView
     openSettings:() => $("#settings").click(), newSession:() => newSession(),
     loadModels:() => Promise.all([loadModels(), refreshViewPreferences()])},
 });
-const historyView = createChatHistory({chat, stream, sendBtn, session:sessionView, appData, chatPanelId, messages,
+const historyView = createChatHistory({chat, stream, session:sessionView, appData, chatPanelId, messages,
   viewActions:{observeSnapshot, selectSnapshot, afterMessages, status:setStatus, refreshSessions,
+    onLoadingChange:composer.updateSteerButton,
     pendingSelection:() => view.pending, awaitServerSelection:view.awaitServerSelection,
     requestedSessionId:() => view.requestScope().sessionId,
     readPanelSelection:operations.readPanelSelection, receiveEvent:event => chatEvents.receive(event)},
@@ -134,6 +137,7 @@ const tree = createSessionTree({trigger:$('#treePreviewToggle'), host:$('#chat-p
 const modelPicker = createModelPicker({
   view, request:chatFetch, appData, dataScope, panels, canSelect:chatTransport.capabilities.modelSelection,
   closeCommands:composer.closeCmds, switching:() => operations.switching,
+  openModelSettings:() => settingsUI.open('model'),
 });
 const {open:openMenu, close:closeMenu, load:loadModels, applySelectedModel} = modelPicker;
 
@@ -207,6 +211,7 @@ function setArchivedView(archived) {
   $('.archive-readonly').hidden = !view.archived;
   $('.composer').hidden = view.archived;
   messages.updateArchived();
+  composer.updateSteerButton();
   $("#model").disabled = view.archived;
   $('#thinkingLevel').disabled = view.archived || messages.streaming;
   if (view.archived) { composer.suspendVoice(); composer.closeCmds(); composer.closeEmoji(); closeMenu(); }
@@ -235,8 +240,9 @@ function applyThinkingLevel({thinkingLevel}) {
   const thinking = $('#thinkingLevel');
   thinking.hidden = !thinkingLevel;
   thinking.dataset.level = thinkingLevel || '';
-  $('#thinkingLevelName').textContent = thinkingLevel || '';
-  thinking.ariaDescription = thinkingLevel || null;
+  const label = thinkingLevelLabel(thinkingLevel);
+  $('#thinkingLevelName').textContent = label;
+  thinking.title = thinking.ariaLabel = label ? t('chat.thinkingLevelNow', {level:label}) : t('cmd.desc.thinking');
 }
 $('#thinkingLevel').onclick = () => {
   if ($('#thinkingLevel').getAttribute('aria-expanded') === 'true') composer.closeCmds();
@@ -250,6 +256,7 @@ function setStreaming(value, runId = null, steer = false) {
   $('#thinkingLevel').disabled = view.archived || value;
   messages.setStreaming(value && !historyView.preview);
   composer.setStreaming(value);
+  sessionManagement.syncStreaming();
   if (value || statusEl.dataset.state !== 'error') setAIStatus(value ? 'running' : 'idle');
 }
 
@@ -276,7 +283,15 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#picker")) closeMenu();
   if (!e.target.closest(".composer")) composer.closeCmds();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeNav(); composer.closeCmds(); composer.closeEmoji(); } });
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+      hasOpenPopover() || document.body.classList.contains('sheet-open')) return;
+  if (closeMenu() || composer.closeCmds() || composer.closeEmoji(true)) {
+    event.preventDefault();
+    return;
+  }
+  if (tree.close()) event.preventDefault();
+});
 
 function observeSnapshot(snapshot) {
   view.observe(snapshot, snapshot.draft === false);
@@ -440,6 +455,5 @@ mountGlobalSearch({
 
 refreshViewport();
 const composerObserver = new ResizeObserver(() => resizeInput());
-composerObserver.observe($(".bar"));
-composerObserver.observe($("#statusbar"));
-composerObserver.observe($('#steerRecovery'));
+for (const selector of ['.bar', '#statusbar', '#queueDisplay', '#editingPrompt', '#steerRecovery',
+  '#composer-send-hint', '#atts', '#messageQuote', '.composer-mentions']) composerObserver.observe($(selector));

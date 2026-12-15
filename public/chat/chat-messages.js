@@ -13,11 +13,8 @@ import { createMessageSteps } from './message-steps.js';
 import { attachmentStrip } from './message-attachments.js';
 
 export function addQuoteButton(el, meta, { session, activeReply, status, quote }) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'copy quote-message';
-  button.innerHTML = PiUI.icons.quote;
-  button.title = button.ariaLabel = t('chat.quoteMessage');
+  const button = PiUI.components.iconButton(t('chat.quoteMessage'), {icon:PiUI.icons.quote, touch:true});
+  button.classList.add('copy', 'quote-message');
   button.onclick = () => {
     if (session.archived()) return;
     if (session.streaming() && activeReply() === el) { status('notice', t('chat.replyNotFinished')); return; }
@@ -82,11 +79,9 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
   function addForkButton(el, meta, stats, entryId = null) {
     addQuoteButton(el, meta, {session, activeReply:() => turn?.el, status:actions.status, quote:actions.quote});
     el.dataset.entryId = entryId || '';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'copy fork';
-    button.title = button.ariaLabel = t(el.classList.contains('user') ? 'chat.forkFromUser' : 'chat.forkFromAssistant');
-    button.innerHTML = ICON.fork;
+    const label = t(el.classList.contains('user') ? 'chat.forkFromUser' : 'chat.forkFromAssistant');
+    const button = PiUI.components.iconButton(label, {icon:ICON.fork, touch:true});
+    button.classList.add('copy', 'fork');
     button.hidden = session.archived();
     button.disabled = session.archived() || !entryId;
     button.onclick = () => actions.fork(el, button);
@@ -119,11 +114,8 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
     addForkButton(el, meta, stats, entryId);
     usage.renderStats({stats, time:ts || Date.now()});
     if (actions.editPrompt) {
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.className = 'copy edit-prompt';
-      edit.title = edit.ariaLabel = t('chat.editPrompt');
-      edit.innerHTML = ICON.file;
+      const edit = PiUI.components.iconButton(t('chat.editPrompt'), {icon:ICON.file, touch:true});
+      edit.classList.add('copy', 'edit-prompt');
       edit.disabled = !entryId || session.archived();
       edit.onclick = () => actions.editPrompt({entryId:el.dataset.entryId, text:quoted.text,
         images:ownImages, quote:quoted.quote ? {text:quoted.quote.text, images:images.slice(0, quoted.imageCount)} : null});
@@ -173,11 +165,8 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       return parts.length ? parts.join('\n\n') : b.body.textContent.trim();
     });
     addForkButton(el, meta, stats);
-    const regenerate = document.createElement('button');
-    regenerate.type = 'button';
-    regenerate.className = 'copy regenerate';
-    regenerate.title = regenerate.ariaLabel = t('chat.retryMessage');
-    regenerate.innerHTML = ICON.retry;
+    const regenerate = PiUI.components.iconButton(t('chat.retryMessage'), {icon:ICON.retry, touch:true});
+    regenerate.classList.add('copy', 'regenerate');
     regenerate.hidden = session.archived();
     regenerate.disabled = true;
     regenerate.onclick = () => actions.regenerate(el);

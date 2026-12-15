@@ -2,6 +2,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { confirmSettingsDiscard } from './settings-drafts.js';
 import { advancedGroups } from './settings-presentation.js';
+import { restoreFocus } from '../core/overlay.js';
 
 const route = '/api/settings/advanced';
 const scopes = ['all', 'model', 'conversation', 'network', 'resources', 'view'];
@@ -60,23 +61,32 @@ function parse(spec, value) {
   }
 }
 
-export function createAdvancedSettings({ui, request, queuePreference, onReset, sections, onLayoutChange}) {
+export function createAdvancedSettings({ui, request, queuePreference, onReset, sections, onLayoutChange, onLocate}) {
   const c = ui.components;
   const form = ui.element('form');
   form.id = 'system-advanced-settings';
   form.hidden = true;
-  const actions = ui.element('div', 'settings-scope-actions');
-  actions.hidden = true;
-  const actionLabel = ui.element('span', 'settings-heading', t('settings.section.piDraft'));
+  const footer = ui.element('div');
+  const actions = ui.element('div', 'ui-edit-footer settings-advanced-actions');
+  const state = c.notice();
+  state.tabIndex = -1;
+  const searchScope = ui.element('p', 'ui-notice settings-advanced-scope', t('settings.advanced.searchSaveScope'));
+  searchScope.hidden = true;
+  footer.append(actions);
   const pending = ui.element('p', 'set-note settings-advanced-pending');
   pending.setAttribute('role', 'status');
   const discard = c.button(t('settings.discardConflicts'), { onClick:() => void discardConflicts() });
   discard.hidden = true;
-  const failure = ui.element('p', 'foot-note ui-error');
-  failure.setAttribute('role', 'alert');
+  const failure = c.notice('', {tone:'error'});
+  failure.classList.add('settings-advanced-feedback');
+  failure.tabIndex = -1;
+  const locate = c.button(t('settings.advanced.showInvalid'), {onClick:() => {
+    if (invalidKey) void onLocate(invalidKey);
+  }});
+  locate.hidden = true;
   const reload = c.button(t('settings.advanced.reload'), {onClick:() => void load(true)});
   reload.hidden = true;
-  const save = c.button(t('settings.advanced.save'), {kind:'primary', disabled:true, type:'submit'});
+  const save = c.button(t('settings.saveAdvancedCount', {n:0}), {kind:'primary', disabled:true, type:'submit', touch:true});
   save.setAttribute('form', form.id);
   const scope = c.select({label:t('settings.advanced.resetScope'),
     options:scopes.map(value => ({value, text:groupLabel(value)}))});
@@ -90,9 +100,9 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
   sections.get('reset').rows.append(resetRow);
   ui.enhanceSelect(scope);
   scope.addEventListener('change', sync);
-  actions.append(form, actionLabel, c.toolbar(reload, save), failure);
+  actions.append(form, searchScope, state, c.toolbar(locate, reload, save));
 
-  let snapshot, reading, saving = false, confirming = false;
+  let snapshot, reading, saving = false, confirming = false, invalidKey = null, completion = '';
   let conflicts = [];
   const entries = new Map();
   const changed = entry => entry.input.value !== entry.start || entry.clear;
@@ -122,10 +132,13 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
     const busy = !!reading || saving || confirming;
     const changes = [...entries.values()].filter(changed).length;
     save.disabled = busy || !changes;
-    save.hidden = !changes;
-    save.textContent = saving && changes ? t('settings.saving') : t('settings.savePiCount', {n:changes});
-    actions.hidden = !changes && !failure.textContent && reload.hidden;
-    failure.hidden = !failure.textContent;
+    save.setAttribute('aria-busy', String(saving));
+    save.textContent = t('settings.saveAdvancedCount', {n:changes});
+    const text = reading ? t('common.loading') : saving ? t('settings.saving') : changes ? t('settings.unsavedDraft') : completion;
+    if (state.textContent !== text) state.textContent = text;
+    state.hidden = !text;
+    locate.hidden = !invalidKey;
+    locate.disabled = busy;
     reload.disabled = busy;
     discard.disabled = busy;
     const targets = resetTargets();
@@ -262,6 +275,8 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
             toggle?.setChecked(spec.default === true);
             if (numberInput) numberInput.value = String(spec.default ?? '');
             entry.clear = true;
+            completion = '';
+            if (invalidKey === key) reportError();
             sync();
           }});
           entry.clearButton.classList.add('settings-inherit');
@@ -272,6 +287,8 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
           entry.clear = false;
           input.removeAttribute('aria-invalid');
           numberInput?.removeAttribute('aria-invalid');
+          completion = '';
+          if (invalidKey === key) reportError();
           sync();
         };
         rows.append(item);
@@ -310,6 +327,12 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
       .map(([key, {input, clear, base}]) => [key, {value:input.value, clear, base}]));
   }
 
+  function reportError(message = '', key = null) {
+    failure.textContent = message;
+    failure.hidden = !message;
+    invalidKey = key;
+  }
+
   async function load(force = false) {
     if (reading) return reading;
     if (saving || confirming || (snapshot && !force)) return;
@@ -319,23 +342,30 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
       try { if (!await confirmSettingsDiscard(ui, dirtyLabels(), {closing:false})) return; }
       finally { confirming = false; sync(); }
     }
-    failure.textContent = '';
+    const hadFocus = document.activeElement === reload;
+    completion = '';
+    reportError();
     reload.hidden = true;
-    reading = request(route).then(response => expectApiJson(response, {validate:validSnapshot})).then(render).catch(error => {
-      failure.textContent = error.message;
+    reading = request(route).then(response => expectApiJson(response, {validate:validSnapshot})).then(value => {
+      render(value);
+      if (force) completion = t('settings.advanced.reloaded');
+    }).catch(error => {
+      reportError(error.message);
       reload.hidden = false;
     }).finally(() => {
       reading = null;
       sync();
+      if (hadFocus && document.activeElement === document.body) restoreFocus(reload.hidden ? state : reload);
     });
     sync();
     return reading;
   }
 
   async function write(payload, drafts = new Map()) {
+    const hadFocus = actions.contains(document.activeElement);
     saving = true;
-
-    failure.textContent = '';
+    completion = '';
+    reportError();
     reload.hidden = true;
     sync();
     try {
@@ -343,13 +373,22 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
         method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload),
       }), {validate:result => apiAcknowledged(result) && validSnapshot(result)}));
       render(value, drafts);
-      const message = t(value.pending?.keys?.length ? 'settings.piPending' : payload.reset ? 'settings.advanced.resetDone' : 'settings.advanced.saved');
-      ui.showNotice(message, {level:'success'});
+      const pending = value.pending;
+      const hasPending = !!pending?.keys?.length;
+      const pendingIssue = !!pending?.conflicts?.length || !!pending?.failed;
+      completion = pending?.conflicts?.length ? t('settings.pendingConflict', {keys:pending.conflicts.join(', ')})
+        : t(pending?.failed ? 'settings.pendingFailed' : hasPending ? 'settings.piPending'
+          : payload.reset ? 'settings.advanced.resetDone' : 'settings.advanced.saved');
+      ui.showNotice(completion, {level:pendingIssue ? 'error' : hasPending ? 'notice' : 'success'});
       if (payload.reset) void onReset();
     } catch (error) {
-      failure.textContent = error.message;
+      reportError(error.message);
       reload.hidden = error.status !== 409;
-    } finally { saving = false; sync(); }
+    } finally {
+      saving = false;
+      sync();
+      if (hadFocus && document.activeElement === document.body) restoreFocus(failure.hidden ? state : failure);
+    }
   }
 
   form.noValidate = true;
@@ -361,11 +400,12 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
       if (input.value === start && !clear) continue;
       try { patch[key] = clear ? null : parse(spec, input.value); }
       catch {
-        failure.textContent = t('settings.error.invalidField', {key:t('settings.' + key + '.label')});
+        reportError(t('settings.error.invalidField', {key:t('settings.' + key + '.label')}), key);
         const control = numberInput || input;
         control.setAttribute('aria-invalid', 'true');
-        if (!control.closest('[hidden]')) control.focus();
         sync();
+        if (!restoreFocus(control)) restoreFocus(failure);
+        else control.scrollIntoView({block:'nearest'});
         return;
       }
     }
@@ -390,5 +430,5 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
     } finally { confirming = false; sync(); }
   }
 
-  return {load, actions, dirtyLabels, isBusy, showPending};
+  return {load, footer, actions, feedback:failure, inSearch:visible => { searchScope.hidden = !visible; }, dirtyLabels, isBusy, showPending};
 }

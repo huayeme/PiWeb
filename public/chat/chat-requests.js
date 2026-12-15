@@ -17,7 +17,7 @@ const invalidations = new Map([
 const validDraft = draft => typeof draft?.text === 'string' && Array.isArray(draft.images) &&
   draft.images.every(image => typeof image?.data === 'string' && typeof image.mimeType === 'string');
 
-export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed}) {
+export function createChatRequests({transport, view, getData, seedDraft, loadState, stateLoadFailed, onSwitchingChange}) {
   let switching = false;
   let switchQueue = Promise.resolve();
   let recovery = null;
@@ -75,6 +75,7 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
       const operation = switchQueue.then(async () => {
         if (scope !== view.scope || view.pending) throw new DOMException(t('chat.sessionChanged'), 'AbortError');
         switching = true;
+        onSwitchingChange?.();
         let clearPreview = true;
         try {
           const response = await request(url, {...options, signal:options.signal ?? AbortSignal.timeout(30000)});
@@ -85,7 +86,7 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
             getData().invalidate(['state']);
             await loadState({reason:'tree-navigation', clearPreview});
           } catch (error) { stateLoadFailed(error); }
-          finally { switching = false; }
+          finally { switching = false; onSwitchingChange?.(); }
         }
       });
       switchQueue = operation.catch(() => {});
@@ -102,6 +103,7 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
     const operation = switchQueue.then(async () => {
       if (scope !== view.scope || view.pending) throw new DOMException(t('chat.sessionChanged'), 'AbortError');
       switching = true;
+      onSwitchingChange?.();
       try {
         const response = await request(url, {...options, signal:options.signal ?? AbortSignal.timeout(30000)});
         if (response.ok) {
@@ -124,7 +126,7 @@ export function createChatRequests({transport, view, getData, seedDraft, loadSta
         // Recover with reads only, including when the response body was truncated.
         await recoverSelection();
         throw error;
-      } finally { switching = false; }
+      } finally { switching = false; onSwitchingChange?.(); }
     });
     switchQueue = operation.catch(() => {});
     return operation;

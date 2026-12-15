@@ -76,24 +76,20 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
   function addMeta(el, getText) {
     const meta = document.createElement('div');
     meta.className = 'meta';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'copy';
-    btn.title = t('chat.copyMessage');
-    btn.setAttribute('aria-label', t('chat.copy'));
-    btn.innerHTML = COPY_ICON;
+    const btn = PiUI.components.iconButton(t('chat.copyMessage'), {icon:COPY_ICON, touch:true});
+    btn.classList.add('copy');
     let copyTimer;
     btn.onclick = async e => {
       e.stopPropagation();
       const ok = await copyText(getText());
       btn.classList.toggle('done', ok);
       btn.innerHTML = ok ? DONE_ICON : COPY_ICON;
-      btn.title = ok ? t('chat.copiedShort') : t('chat.copyFailed');
+      btn.title = btn.ariaLabel = ok ? t('chat.copiedShort') : t('chat.copyFailed');
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {
         btn.innerHTML = COPY_ICON;
         btn.classList.remove('done');
-        btn.title = t('chat.copyMessage');
+        btn.title = btn.ariaLabel = t('chat.copyMessage');
       }, 1200);
     };
     const stats = document.createElement('span');
@@ -104,14 +100,11 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     const inlineTime = PiUI.element('span', 'timing-time'), inlineDuration = PiUI.element('span', 'timing-duration');
     inlineTiming.append(inlineTime, inlineDuration);
     Object.assign(stats, {inlineTime, inlineDuration});
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'copy meta-more';
-    more.title = more.ariaLabel = t('ui.more');
+    const more = PiUI.components.iconButton(t('chat.messageTime'), {icon:ICON.moreVertical, touch:true});
+    more.classList.add('copy', 'meta-more');
     more.setAttribute('aria-haspopup', 'dialog');
     more.setAttribute('aria-expanded', 'false');
     more.setAttribute('aria-controls', 'messageTimeDetails');
-    more.innerHTML = ICON.moreVertical;
     more.onclick = () => toggleMessageDetails(more, stats);
     meta.append(inlineTiming, btn, stats, more);
     (el.querySelector('.col') || el).appendChild(meta);
@@ -195,10 +188,11 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     }
   }, true);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      closeDetails();
-      closeMessageDetails();
-    }
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        (!details && !messageDetails) || document.querySelector('.session-menu:popover-open')) return;
+    event.preventDefault();
+    closeDetails();
+    closeMessageDetails();
   });
 
   function renderTotal() {

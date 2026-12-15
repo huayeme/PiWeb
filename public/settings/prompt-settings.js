@@ -1,58 +1,25 @@
 import { t } from '../../shared/i18n.js';
-import { PiPromptRules } from '../../shared/prompt-rules.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
-import { createPromptControls } from './prompt-controls.js';
+import { createPromptActionBar, createPromptEditor } from './prompt-controls.js';
+import { restoreFocus } from '../core/overlay.js';
 
 const inheritanceValue = data => data.readParentAgentsOverride === null ? 'inherit' : data.readParentAgentsOverride ? 'on' : 'off';
 
-export function createProjectPromptSettings({ui, request, workspaceId, workspaceDirectory, isActive, signal}) {
+export function createProjectPromptSettings({ui, request, workspaceId, workspaceDirectory, workspaceName, isActive, signal}) {
   const c = ui.components;
   const query = '?' + new URLSearchParams({workspace:workspaceId});
   const promptRoute = '/api/workspace/project-prompt' + query;
   const preferencesRoute = '/api/workspace/settings' + query;
-  let snapshot = null, baseline = '', preferences = null;
+  let snapshot = null, preferences = null;
   let reads = null, reading = false, loadingPreferences = false, saving = false, savingPreferences = false, confirming = false;
-  let sourceVersion = 0, sourcesNeedRefresh = false;
-  const dirty = () => !!snapshot && (editor.value !== baseline || controls.dirty(snapshot));
-
-  const form = ui.element('form', 'workspace-prompt');
-  const pane = ui.element('section', 'set-sec prompt-edit-pane');
-  const editor = c.input({label:t('workspace.projectPrompt'), multiline:true});
-  editor.maxLength = PiPromptRules.maxLength;
-  editor.rows = PiPromptRules.rows;
-  editor.spellcheck = false;
-  editor.dataset.settingKey = 'AGENTS.md';
-  editor.dataset.settingLabel = t('workspace.projectPrompt');
-  editor.dataset.settingSearchable = '';
-  editor.hidden = editor.disabled = true;
-  const sourceRow = (label, control) => c.field(label, {control, inline:true}).item;
-  const editPath = ui.element('span', 'set-note');
-  const feedback = ui.element('span', 'foot-note workspace-prompt-status');
-  feedback.setAttribute('role', 'status');
-  const loadError = ui.element('p', 'set-err');
-  loadError.setAttribute('role', 'alert');
-  loadError.hidden = true;
-  const retry = c.button(t('common.retry'), {onClick:() => loadPrompt()});
-  retry.hidden = true;
-  const save = c.button(t('prompt.save'), {kind:'primary', type:'submit', disabled:true});
-  const preview = c.button(t('prompt.preview'), {disabled:true, onClick:() => void savePrompt(editor.value, '', 'preview')});
-  const controls = createPromptControls(ui, syncControls);
-  const reset = c.button(t('workspace.resetPrompt'), {kind:'danger', disabled:true, onClick:() => void resetPrompt()});
-  reset.dataset.settingLabel = t('workspace.resetPrompt');
-  reset.dataset.settingSearchable = '';
-  save.hidden = true;
-  reset.hidden = true;
-  const editorHead = ui.element('div', 'prompt-editor-head');
-  editorHead.append(ui.element('h2', 'settings-heading', t('workspace.projectPrompt')), c.toolbar(reset, preview, save));
-  const loading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
-  loading.setAttribute('aria-hidden', 'true');
-  for (let row = 0; row < 4; row++) loading.append(ui.element('span', 'ui-skeleton-bar'));
-
-  const sourcesPane = ui.element('section', 'prompt-sources workspace-prompt-inheritance');
-  sourcesPane.hidden = true;
-  const preferenceError = ui.element('p', 'set-err');
-  preferenceError.setAttribute('role', 'alert');
-  preferenceError.hidden = true;
+  let sourceVersion = 0, sourcesNeedRefresh = false, editorAction = '';
+  const dirty = () => !!snapshot && editor.dirty(snapshot);
+  const workspaceScope = name => t('prompt.workspaceScope', {name:name || workspaceDirectory});
+  const form = ui.element('form', 'workspace-prompt ui-edit-surface');
+  form.id = `project-prompt-${workspaceId}`;
+  const sourceRow = (label, control) => c.field(label, {control, inline:true, kind:'information'}).item;
+  const editPath = ui.element('span', 'settings-info-value');
+  const preferenceError = c.notice('', {tone:'error'});
   const preferenceRetry = c.button(t('common.retry'), {onClick:() => preferences ? refreshSources() : loadPreferences()});
   preferenceRetry.hidden = true;
   const override = c.select({
@@ -65,27 +32,35 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     onChange:value => savePreferences(value),
   });
   override.disabled = true;
-  const preferenceField = c.field(t('settings.readParentAgents.label'), {inline:true, control:override});
+  const preferenceField = c.field(t('settings.readParentAgents.label'), {
+    inline:true, control:override, associate:true, kind:'preference', description:t('prompt.separatePreference'),
+  });
   preferenceField.item.dataset.settingKey = 'readParentAgents';
   ui.enhanceSelect(override);
   const sourceGroup = c.group(
-    sourceRow(t('prompt.workspace'), ui.element('span', 'set-note', workspaceDirectory)),
-    sourceRow(t('prompt.editPath'), editPath), preferenceField.item, preferenceError, preferenceRetry, controls.sources,
+    sourceRow(t('prompt.workspace'), ui.element('span', 'settings-info-value', workspaceDirectory)),
+    sourceRow(t('prompt.editPath'), editPath), preferenceField.item, preferenceError, preferenceRetry,
   );
-  sourcesPane.append(ui.element('h3', 'prompt-sources-title', t('prompt.currentSource')), sourceGroup);
-  pane.append(editorHead, feedback, loadError, retry, loading, editor, sourcesPane, controls.preview);
-  sourcesPane.prepend(controls.enabledField, controls.additionalField);
-  form.append(pane);
+  sourceGroup.classList.add('workspace-prompt-inheritance');
+  const editor = createPromptEditor(ui, {
+    scope:workspaceScope(workspaceName), sourceInfo:sourceGroup,
+    contentSearch:{settingKey:'AGENTS.md', settingLabel:t('workspace.projectPrompt'), settingSearchable:''},
+    reset:{label:t('workspace.resetPrompt'), run:() => void resetPrompt()},
+    onReload:() => void loadPrompt(),
+    onPreview:() => void savePrompt('preview'),
+    onChange:() => { editor.setStatus(''); syncControls(); },
+  });
+  const {reload:retry} = editor;
+  const actions = createPromptActionBar(ui, form, {preview:editor.previewButton, onCancel:() => void cancelEdits()});
+  const footer = ui.element('div');
+  footer.append(actions.root);
+  form.append(editor.root);
 
   function setSnapshot(value, updateSources = true) {
     snapshot = value;
-    editor.value = value.content;
-    baseline = editor.value;
     editPath.textContent = value.editPath;
-    sourcesPane.hidden = editor.hidden = save.hidden = reset.hidden = false;
-    loading.hidden = true;
-    feedback.textContent = '';
-    controls.set(value, updateSources);
+    editor.setStatus('');
+    editor.set(value, updateSources);
     if (updateSources) sourcesNeedRefresh = false;
   }
 
@@ -109,12 +84,14 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   }), {validate:value => apiAcknowledged(value) && validate(value)});
 
   function syncControls() {
-    editor.disabled = reading || saving || !snapshot;
-    save.disabled = editor.disabled || savingPreferences || !dirty() || editor.value.length > PiPromptRules.maxLength;
-    reset.disabled = editor.disabled || savingPreferences || confirming || !snapshot?.exists;
-    preview.disabled = editor.disabled || savingPreferences;
-    controls.sync(editor.disabled || savingPreferences);
-    retry.disabled = reading || saving;
+    const unsaved = dirty();
+    const locked = reading || saving || savingPreferences || confirming;
+    editor.sync({ready:!!snapshot, disabled:locked, reading, previewing:editorAction === 'preview', canReset:!!snapshot?.exists});
+    actions.save.disabled = locked || !unsaved || !editor.valid();
+    actions.save.setAttribute('aria-busy', String(editorAction === 'save'));
+    actions.cancel.disabled = locked || !unsaved;
+    actions.setState(editorAction === 'preview' ? t('prompt.previewing') : editorAction ? t('prompt.saving')
+      : unsaved ? t('prompt.unsavedChanges') : '');
     override.disabled = loadingPreferences || savingPreferences || saving || !preferences;
     preferenceRetry.disabled = loadingPreferences || savingPreferences;
     ui.syncSelects(sourceGroup);
@@ -131,29 +108,42 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     } finally { confirming = false; }
   }
 
+  async function cancelEdits() {
+    if (!isActive() || actions.cancel.disabled || !await confirmDiscard() || !isActive()) return;
+    setSnapshot(snapshot);
+    editor.setError('');
+    retry.hidden = true;
+    syncControls();
+    restoreFocus(editor.content);
+  }
+
   async function loadPrompt() {
     if (!isActive() || reading || saving || !await confirmDiscard()) return;
     if (!isActive() || !reads || reading || saving) return;
     const controller = reads;
     const version = ++sourceVersion;
+    const retrying = document.activeElement === retry;
     reading = true;
-    loading.hidden = !!snapshot;
-    retry.hidden = loadError.hidden = true;
-    feedback.textContent = t('prompt.reading');
+    retry.hidden = true;
+    editor.setError('');
+    retry.textContent = t('common.retry');
+    editor.setStatus(t('prompt.reading'));
     syncControls();
     try {
       const value = await readPrompt(controller);
       if (isActive() && reads === controller) setSnapshot(value, version === sourceVersion);
     } catch (error) {
       if (!isActive() || reads !== controller) return;
-      loadError.textContent = error.message;
-      loadError.hidden = retry.hidden = false;
-      feedback.textContent = '';
+      editor.setError(error.message);
+      retry.hidden = false;
+      editor.setStatus('');
     } finally {
       if (reads === controller) {
         reading = false;
-        loading.hidden = true;
-        if (isActive()) syncControls();
+        if (isActive()) {
+          syncControls();
+          if (retrying && document.activeElement === document.body) restoreFocus(retry.hidden ? editor.content : retry);
+        }
       }
     }
   }
@@ -190,8 +180,8 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     try {
       const latest = await readPrompt(controller);
       if (isActive() && reads === controller && version === sourceVersion) {
-        snapshot = {...snapshot, sources:latest.sources};
-        controls.setSources(latest.sources, true);
+        if (snapshot) snapshot = {...snapshot, sources:latest.sources};
+        editor.setSources(latest.sources, true);
         sourcesNeedRefresh = false;
       }
     } catch (error) {
@@ -226,22 +216,16 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     }
   }
 
-  editor.oninput = () => {
-    feedback.textContent = '';
-    controls.preview.hidden = true;
-    syncControls();
-  };
-  form.onsubmit = async event => {
+  form.onsubmit = event => {
     event.preventDefault();
-    if (!isActive() || save.disabled) return;
-    await savePrompt(editor.value, t('prompt.saved'));
+    if (isActive() && !actions.save.disabled) void savePrompt('save', t('prompt.saved'));
   };
 
   async function resetPrompt() {
-    if (!isActive() || reset.disabled) return;
+    const canReset = () => isActive() && snapshot?.exists && !reading && !saving && !savingPreferences && !confirming;
+    if (!canReset()) return;
     const previous = snapshot;
     confirming = true;
-    syncControls();
     let accepted;
     try {
       accepted = await ui.confirmText(t('workspace.resetPromptConfirm'), {
@@ -251,34 +235,34 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
       confirming = false;
       if (isActive()) syncControls();
     }
-    if (accepted && isActive() && snapshot === previous && !reset.disabled) {
-      await savePrompt('', t('workspace.resetPromptDone'), 'reset');
-    }
+    if (accepted && snapshot === previous && canReset()) await savePrompt('reset', t('workspace.resetPromptDone'));
   }
 
-  async function savePrompt(content, notice, action = 'save') {
+  async function savePrompt(action, notice = '') {
+    if (!isActive() || !snapshot || reading || saving || savingPreferences || confirming) return;
     const wasDirty = dirty();
     saving = true;
-    loadError.hidden = retry.hidden = true;
-    feedback.textContent = t('prompt.saving');
+    editorAction = action;
+    retry.hidden = true;
+    editor.setStatus('');
+    editor.setError('');
+    const previousFocus = document.activeElement;
     syncControls();
     try {
-      const body = {action, revision:snapshot.revision,
-        ...(action === 'reset' ? {} : {content, ...controls.data()})};
-      const result = await write(promptRoute, body, validPrompt);
+      const body = {action, revision:snapshot.revision, ...(action === 'reset' ? {} : editor.data())};
+      const result = await write(promptRoute, body, value => validPrompt(value) &&
+        (action !== 'preview' || (value.preview && Array.isArray(value.preview.append) && Array.isArray(value.preview.contextFiles))));
       if (isActive()) {
-        if (action === 'preview') controls.showPreview(result.preview, wasDirty);
+        if (action === 'preview') editor.showPreview(result.preview, wasDirty, previousFocus);
         else {
           sourceVersion++;
           setSnapshot(result);
         }
-        feedback.textContent = notice;
+        editor.setStatus(notice);
       }
     } catch (error) {
       if (isActive()) {
-        feedback.textContent = '';
-        loadError.textContent = error.message;
-        loadError.hidden = false;
+        editor.setError(error.message, previousFocus);
         if (error.status === 409) {
           retry.textContent = t('prompt.reloadFile');
           retry.hidden = false;
@@ -286,12 +270,17 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
       }
     } finally {
       saving = false;
-      if (isActive()) syncControls();
+      editorAction = '';
+      if (isActive()) {
+        syncControls();
+        if (document.activeElement === document.body && !restoreFocus(previousFocus)) restoreFocus(editor.content);
+      }
     }
   }
 
   return {
-    sections:[form], dirty, isBusy:() => saving || savingPreferences || confirming,
+    sections:[form], footer, setWorkspaceName:name => editor.setScope(workspaceScope(name)), dirty,
+    isBusy:() => saving || savingPreferences || confirming,
     show() {
       reads ??= new AbortController();
       if (!snapshot) void loadPrompt();

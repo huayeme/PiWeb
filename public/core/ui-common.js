@@ -1,6 +1,6 @@
 import { t } from '../../shared/i18n.js';
 import { ICON } from './icons.js';
-import { activateOverlay, showOverlay, trapFocus } from './overlay.js';
+import { activateOverlay, bindOverlayControls, showOverlay } from './overlay.js';
 import {
   createSelectManager,
   enhanceSelect,
@@ -21,6 +21,36 @@ function element(tag, cls, text) {
   return node;
 }
 
+let nextFieldId = 0;
+function appendDescription(node, id) {
+  const ids = node.getAttribute('aria-describedby')?.split(/\s+/).filter(Boolean) ?? [];
+  if (!ids.includes(id)) node.setAttribute('aria-describedby', [...ids, id].join(' '));
+}
+
+function createSwitch(label, { legacy = false, checked = false, onChange = undefined } = {}) {
+  const control = element(legacy ? 'button' : 'span', legacy ? 'settings-switch sw' : 'settings-switch');
+  const input = legacy ? control : element('input');
+  if (legacy) input.type = 'button';
+  else { input.type = 'checkbox'; control.append(input); }
+  input.setAttribute('role', 'switch');
+  input.setAttribute('aria-label', label || t('ui.switch'));
+  const track = element('span', 'settings-switch-track');
+  track.setAttribute('aria-hidden', 'true');
+  control.append(track);
+  function setChecked(value) {
+    if (legacy) input.setAttribute('aria-checked', String(Boolean(value)));
+    else input.checked = Boolean(value);
+  }
+  setChecked(checked);
+  if (legacy) input.onclick = () => {
+    const next = input.getAttribute('aria-checked') !== 'true';
+    setChecked(next);
+    onChange?.(next);
+  };
+  else if (onChange) input.addEventListener('change', () => onChange(input.checked));
+  return {input, control, setChecked};
+}
+
 /** @param {{title:string, tip?:string, okText?:string, danger?:boolean, value?:string, notice?:boolean, cancelText?:string}} options */
 function decision({ title, tip = '', okText = t('ui.ok'), danger = false, value, notice = false, cancelText = t('ui.cancel') }) {
   return new Promise(resolve => {
@@ -32,7 +62,7 @@ function decision({ title, tip = '', okText = t('ui.ok'), danger = false, value,
     const content = tip || value !== undefined ? `<div class="modal-content"><p class="tip">${tip}</p></div>` : '';
     dialog.innerHTML = `<form class="modal"><h3>${esc(title)}</h3>${content}</form>`;
     const cancelButton = components.button(cancelText);
-    const okButton = components.button(okText, { kind: 'primary', type: 'submit' });
+    const okButton = components.button(okText, { kind: danger ? 'danger-solid' : 'primary', type: 'submit' });
     const acts = element('div', 'modal-acts ui-toolbar ui-actions-end');
     acts.append(cancelButton, okButton);
     dialog.querySelector('form').append(acts);
@@ -180,13 +210,36 @@ function initialize() {
     syncGuidedField(field, field.querySelector('input,textarea'));
   }
   document.addEventListener('click', event => {
-    const image = event.target instanceof Element && event.target.closest('img.output-image');
+    if (!(event.target instanceof Element)) return;
+    const trigger = event.target.closest('.output-image-preview');
+    const image = trigger?.querySelector('img.output-image') || event.target.closest('img.output-image');
     if (!(image instanceof HTMLImageElement)) return;
     if (image.complete && !image.naturalWidth && image.closest('a[download]')) return;
     event.preventDefault();
+    if (trigger instanceof HTMLElement) trigger.focus({preventScroll:true});
     viewImage(image);
   });
   installSelectListeners();
+}
+
+function dialogFrame({title = '', label = '', className = '', sheet = true}) {
+  const back = element('div', 'sheet-back');
+  const dialog = element('div', (sheet ? 'sheet' : 'ui-dialog') + ' ui-scope');
+  if (className) dialog.classList.add(...className.split(/\s+/).filter(Boolean));
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', label || title);
+  const head = element('div', 'sheet-head');
+  const heading = element('h2', 'sheet-title', title);
+  heading.tabIndex = -1;
+  const close = components.iconButton(t('ui.close'), {icon:ICON.close});
+  close.classList.add('x');
+  head.append(heading, close);
+  const body = element('div', 'sheet-body');
+  const foot = element('div', 'sheet-foot');
+  dialog.append(head, body);
+  back.append(dialog);
+  return {back, dialog, head, heading, body, foot, close};
 }
 
 const components = Object.freeze({
@@ -255,23 +308,52 @@ const components = Object.freeze({
       input.value = '';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
-    input.addEventListener('input', () => {
-      clear.hidden = !input.value;
-      onChange?.(input.value);
+    const update = () => { clear.hidden = !input.value; onChange?.(input.value); };
+    input.addEventListener('input', event => {
+      if (!event.isComposing) update();
     });
+    input.addEventListener('compositionend', update);
     clear.onclick = () => { input.focus(); clearValue(); };
     root.append(glyph, input, clear);
     return { root, input, clearValue };
   },
-  /** @param {string} label @param {{kind?:string, onClick?:(event:MouseEvent)=>void, disabled?:boolean, type?:'button'|'submit'|'reset', title?:string}} [config] */
-  button(label, { kind = 'secondary', onClick, disabled = false, type = 'button', title = '' } = {}) {
-    const variant = kind === 'primary' ? ' ui-primary primary' : kind === 'danger' ? ' ui-danger danger' : '';
+  /** @param {string} label @param {{kind?:string, onClick?:(event:MouseEvent)=>void, disabled?:boolean, type?:'button'|'submit'|'reset', title?:string, size?:string, touch?:boolean}} [config] */
+  button(label, { kind = 'secondary', onClick = undefined, disabled = false, type = 'button', title = '', size = '', touch = false } = {}) {
+    const variant = kind === 'danger-solid' ? ' ui-primary primary ui-danger-solid'
+      : kind === 'primary' ? ' ui-primary primary' : kind === 'danger' ? ' ui-danger danger' : kind === 'quiet' ? ' ui-quiet' : '';
     const button = element('button', 'ui-button' + variant, label);
-    button.type = type;
+    button.type = type === 'submit' || type === 'reset' ? type : 'button';
     button.disabled = disabled;
+    if (size) button.classList.add(`ui-${size}`);
+    if (touch) button.classList.add('ui-touch');
     if (title) button.title = button.ariaLabel = title;
     if (onClick) button.addEventListener('click', onClick);
     return button;
+  },
+  iconButton(label, { icon = '', onClick = undefined, disabled = false, size = '', touch = false } = {}) {
+    const button = element('button', 'ui-icon');
+    button.type = 'button';
+    button.disabled = disabled;
+    button.title = button.ariaLabel = label;
+    button.innerHTML = icon || '';
+    if (size) button.classList.add(`ui-${size}`);
+    if (touch) button.classList.add('ui-touch');
+    if (onClick) button.addEventListener('click', onClick);
+    return button;
+  },
+  notice(text = '', { tone = 'status' } = {}) {
+    const notice = element('p', 'ui-notice', text);
+    notice.dataset.tone = tone;
+    notice.setAttribute('role', tone === 'error' ? 'alert' : 'status');
+    notice.hidden = !text;
+    return notice;
+  },
+  paintStar(button, selected) {
+    button.classList.add('ui-star');
+    let shape = button.querySelector('.ui-star-shape');
+    if (!shape) { shape = element('span', 'ui-star-shape'); button.prepend(shape); }
+    shape.innerHTML = selected ? ICON.starFilled : ICON.star;
+    button.setAttribute('aria-pressed', String(Boolean(selected)));
   },
   input({ label = '', value = '', multiline = false, placeholder = '' } = {}) {
     const input = element(multiline ? 'textarea' : 'input', multiline ? 'ta' : 'txt');
@@ -415,106 +497,76 @@ const components = Object.freeze({
     box.append(make(-1, ICON.minus, t('ui.decrease')), input, make(1, ICON.plus, t('ui.increase')));
     return box;
   },
-  /** @param {{label?:string, checked?:boolean, onChange?:(checked:boolean)=>void}} [config] */
-  toggle({label, checked = false, onChange} = {}) {
-    const button = element('button', 'sw');
-    button.type = 'button';
-    button.setAttribute('role', 'switch');
-    button.setAttribute('aria-label', label || t('ui.switch'));
-    button.append(element('i'));
-    function setChecked(value) { button.setAttribute('aria-checked', String(Boolean(value))); }
-    setChecked(checked);
-    button.onclick = () => {
-      const next = button.getAttribute('aria-checked') !== 'true';
-      setChecked(next);
-      onChange?.(next);
-    };
-    return Object.assign(button, {setChecked});
+  toggle({label = undefined, checked = false, onChange = undefined} = {}) {
+    const {input, setChecked} = createSwitch(label, {legacy:true, checked, onChange});
+    return Object.assign(input, {setChecked});
   },
-  switch(label) {
-    const input = element('input');
-    input.type = 'checkbox';
-    input.setAttribute('role', 'switch');
-    input.setAttribute('aria-label', label);
-    const control = element('label', 'settings-switch');
-    const track = element('span', 'settings-switch-track');
-    track.setAttribute('aria-hidden', 'true');
-    control.append(input, track);
-    return { input, control };
-  },
-  /** @param {string} label @param {{control?:Node, description?:string, inline?:boolean}} [config] */
-  field(label, { control, description = '', inline = false } = {}) {
+  switch(label) { return createSwitch(label); },
+  field(label, { control = undefined, description = '', inline = false, associate = /** @type {boolean | 'group'} */ (false), kind = '' } = {}) {
     const item = element('div', 'set-item');
+    if (kind) item.classList.add(`ui-field-${kind}`);
     const head = element('div', 'set-head');
-    const text = element('div', 'set-label', label);
+    // Association is opt-in while old callers still replace/move .set-label themselves.
+    const inputs = 'input:not([type="hidden"]),select,textarea,button[role="switch"]';
+    const target = !associate ? null : control?.matches(inputs) ? control
+      : control?.matches('.settings-switch,.input-wrap') ? control.querySelector(inputs) : null;
+    const id = associate ? `pi-field-${++nextFieldId}` : '';
+    const text = element(target ? 'label' : 'div', 'set-label', label);
     const ctl = element('div', 'set-ctl');
     head.append(text);
     item.append(head);
     (inline ? head : item).append(ctl);
     if (control) ctl.append(control);
-    if (description) item.append(element('div', 'set-desc', description));
-    return { item, head, label: text, control: ctl };
-  },
-  /** @param {{title?:string, onClose?:()=>void, className?:string}} [config] */
-  sheet({ title, onClose, className = '' } = {}) {
-    const back = element('div', 'sheet-back');
-    const sheet = element('div', 'sheet ui-scope');
-    if (className) sheet.classList.add(...className.split(/\s+/).filter(Boolean));
-    sheet.setAttribute('role', 'dialog');
-    sheet.setAttribute('aria-modal', 'true');
-    sheet.setAttribute('aria-label', title || '');
-    const head = element('div', 'sheet-head');
-    const close = element('button', 'x ui-icon');
-    close.type = 'button';
-    close.title = t('ui.close');
-    close.setAttribute('aria-label', t('ui.close'));
-    close.innerHTML = ICON.close;
-    head.append(element('h2', 'sheet-title', title), close);
-    sheet.append(head);
-    const body = element('div', 'sheet-body');
-    const foot = element('div', 'sheet-foot');
-    sheet.append(body, foot);
-    back.append(sheet);
-    const dismiss = () => onClose?.();
-    close.onclick = dismiss;
-    back.onclick = event => { if (event.target === back) dismiss(); };
-    back.addEventListener('keydown', event => {
-      if (event.defaultPrevented) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        dismiss();
-      } else if (event.key === 'Tab') {
-        trapFocus(sheet, event);
+    const help = description ? element('div', 'set-desc', description) : null;
+    if (help) item.append(help);
+    let error, invalid = false;
+    const group = associate === 'group' ? (control?.matches('[role="radiogroup"],[role="group"]') ? control : ctl) : null;
+    const owner = group ?? target ?? (associate ? control : null);
+    if (associate && owner) {
+      text.id = `${id}-label`;
+      if (group === ctl) group.setAttribute('role', 'group');
+      if (target) {
+        target.id ||= `${id}-control`;
+        text.htmlFor = target.id;
       }
-    });
-    return {
-      back, sheet, body, foot,
-      open: options => activateOverlay(back, options.focus, options.fallback),
-    };
+      if (!owner.hasAttribute('aria-labelledby')) owner.setAttribute('aria-labelledby', text.id);
+      if (help) {
+        help.id = `${id}-description`;
+        appendDescription(owner, help.id);
+      }
+    }
+    function setError(message = '', {field = Boolean(target)} = {}) {
+      if (!error && !message) return;
+      if (!error) {
+        error = components.notice('', {tone:'error'});
+        error.classList.add('set-err');
+        if (id) { error.id = `${id}-error`; if (owner) appendDescription(owner, error.id); }
+        item.append(error);
+      }
+      if (target && invalid) target.removeAttribute('aria-invalid');
+      invalid = Boolean(field && target && message);
+      if (invalid) target.setAttribute('aria-invalid', 'true');
+      error.hidden = !message;
+      error.textContent = message;
+    }
+    return { item, head, label: text, control: ctl, setError };
   },
-  /** @param {{title?:string, label?:string, className?:string, sheet?:boolean, footer?:boolean, onClose?:()=>void, dismissOnBackdrop?:boolean}} [config] */
-  modal({ title = '', label = '', className = '', sheet = true, footer = false, onClose, dismissOnBackdrop = false } = {}) {
-    const back = element('div', 'sheet-back');
+  sheet({ title = '', onClose = undefined, onEscape = undefined, className = '' } = {}) {
+    const frame = dialogFrame({title, className});
+    const {back, dialog, foot, close} = frame;
+    dialog.append(foot);
+    const requestClose = () => onClose?.();
+    close.onclick = requestClose;
+    bindOverlayControls(back, {root:dialog, requestClose, onEscape:() => {
+      if (!onEscape?.()) requestClose();
+    }, backdropEvent:'click'});
+    return {...frame, sheet:dialog, open:options => activateOverlay(back, options.focus, options.fallback)};
+  },
+  modal({ title = '', label = '', className = '', sheet = true, footer = false, onClose = undefined, onEscape = undefined, dismissOnBackdrop = false } = {}) {
+    const frame = dialogFrame({title, label, className, sheet});
+    const {back, dialog, heading, foot, close} = frame;
     back.hidden = true;
-    const dialog = element('div', (sheet ? 'sheet ' : 'ui-dialog ') + 'ui-scope' + (className ? ' ' + className : ''));
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', label || title);
     dialog.tabIndex = -1;
-    back.append(dialog);
-    const head = element('div', 'sheet-head');
-    const heading = element('h2', 'sheet-title', title);
-    heading.tabIndex = -1;
-    const close = element('button', 'x ui-icon');
-    close.type = 'button';
-    close.title = t('ui.close');
-    close.setAttribute('aria-label', t('ui.close'));
-    close.innerHTML = ICON.close;
-    head.append(heading, close);
-    const body = element('div', 'sheet-body');
-    const foot = element('div', 'sheet-foot');
-    dialog.append(head, body);
     if (footer) dialog.append(foot);
 
     let deactivate = null;
@@ -528,22 +580,11 @@ const components = Object.freeze({
     Object.defineProperty(dialog, 'open', { get: () => back.isConnected && !back.hidden });
     dialog.close = closeDialog;
     close.onclick = requestClose;
-    back.addEventListener('keydown', event => {
-      if (back.hidden) return;
-      if (event.key === 'Escape') {
-        if (event.defaultPrevented) return;
-        event.preventDefault();
-        event.stopPropagation();
-        requestClose();
-      } else if (event.key === 'Tab') {
-        trapFocus(dialog, event);
-      }
-    });
-    if (dismissOnBackdrop) {
-      back.addEventListener('mousedown', event => { if (event.target === back && !back.hidden) requestClose(); });
-    }
+    bindOverlayControls(back, {root:dialog, requestClose, onEscape:() => {
+      if (!onEscape?.()) requestClose();
+    }, backdropEvent:dismissOnBackdrop ? 'mousedown' : ''});
     return {
-      dialog, back, head, heading, body, foot, close,
+      ...frame,
       open() {
         if (!back.hidden) return;
         deactivate = activateOverlay(back, dialog.querySelector('[autofocus]') || heading);

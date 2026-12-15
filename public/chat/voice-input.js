@@ -31,6 +31,11 @@ export const PiVoiceInput = {
     const voiceBtn = /** @type {HTMLButtonElement} */ (document.querySelector('#voice'));
     voiceBtn.setAttribute('aria-label', t('chat.voice'));
     voiceBtn.setAttribute('aria-haspopup', 'dialog');
+    const labelVoiceButton = (key = 'chat.voice') => {
+      const label = t(key);
+      voiceBtn.setAttribute('title', label);
+      voiceBtn.setAttribute('aria-label', label);
+    };
     let active = null, view = null;
     const retained = new Map();
 
@@ -40,8 +45,8 @@ export const PiVoiceInput = {
         const panel = ui.components.modal({title:t('voice.dialogTitle'), className:'voice-dialog', sheet:false, footer:true, onClose:dismiss});
         const detail = ui.element('p', 'voice-detail');
         const note = ui.element('p', 'set-desc');
-        const button = ui.components.button('', {kind:'primary'});
-        const discard = ui.components.button(t('voice.discardRecording'), {onClick:cancel});
+        const button = ui.components.button('', {kind:'primary', touch:true});
+        const discard = ui.components.button(t('voice.discardRecording'), {kind:'danger', touch:true, onClick:cancel});
         panel.body.append(detail, note);
         panel.foot.append(discard, button);
         view = {panel, detail, note, button, discard};
@@ -106,7 +111,7 @@ export const PiVoiceInput = {
       const job = active;
       active = null;
       retained.delete(job?.sessionId ?? session.id());
-      voiceBtn.title = t('chat.voice');
+      labelVoiceButton();
       stopJob(job);
       closeView();
     }
@@ -127,7 +132,7 @@ export const PiVoiceInput = {
       }
       stopJob(job);
       closeView();
-      voiceBtn.title = t(retained.has(nextSessionId) ? 'voice.recordingRetained' : 'chat.voice');
+      labelVoiceButton(retained.has(nextSessionId) ? 'voice.recordingRetained' : 'chat.voice');
     }
 
     function clear() {
@@ -241,7 +246,7 @@ export const PiVoiceInput = {
         if (!current(job)) return;
         if (result.phase === 'failed') throw new VoiceRequestError(result.error);
         job.readyForRetry = true;
-        voiceBtn.title = t('voice.recordingRetained');
+        labelVoiceButton('voice.recordingRetained');
         if (!result.text) showRetained(job, t('voice.emptyTranscript'));
         else {
           const original = input.value;
@@ -258,7 +263,7 @@ export const PiVoiceInput = {
         const text = error instanceof VoiceRequestError ? error.message : t('voice.recordFailed');
         job.readyForRetry = !!(job.wav || job.blob);
         if (job.readyForRetry) {
-          voiceBtn.title = t('voice.recordingRetained');
+          labelVoiceButton('voice.recordingRetained');
           showRetained(job, text);
         }
         else show(text);

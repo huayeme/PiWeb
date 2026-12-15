@@ -23,11 +23,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
   function closeSessionMenus() {
     sessionList.querySelectorAll('.session-menu:popover-open').forEach(menu => menu.hidePopover());
   }
-  window.addEventListener('resize', closeSessionMenus);
-  window.visualViewport?.addEventListener('resize', closeSessionMenus);
-  window.visualViewport?.addEventListener('scroll', closeSessionMenus);
-  sessionList.addEventListener('scroll', closeSessionMenus, {passive:true});
-  const { closeNav } = createSidebarShell({
+  const { closeNav, openDrawer } = createSidebarShell({
     openButton: $('#nav'),
     closeButton: $('#sideToggle'),
     backdrop: $('#backdrop'),
@@ -164,7 +160,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
   recentHeader.append(ui.element('h2', 'sidebar-section-title', t('sidebar.recent')), recentTrigger, recentMenu, importFile);
 
   const head = ui.element('div', 'workspace-identity');
-  const name = ui.element('span', 'name');
+  const name = ui.element('h2', 'name ui-panel-title');
   const path = ui.element('span', 'dir-path');
   const switcher = ui.element('button', 'ghost workspace-switch');
   switcher.type = 'button';
@@ -231,7 +227,9 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
       .filter(item => item && !sessions.some(row => row.id === item.id))
       .map(item => ({...item, current:item.id === currentSession(), title:item.title || t('session.untitled')}));
     const starred = sessions.filter(session => session.starred);
-    const focused = document.activeElement === recentTrigger;
+    const focused = document.activeElement;
+    const inRecentMenu = recentHeader.contains(focused);
+    const focusId = focused?.closest('.session-row')?.querySelector('.sess')?.getAttribute('data-session-id');
     if (starred.length) appendGroup(groups, 'sidebar.starred', starred);
     const empty = sessions.length || localOnly.length ? null : 'workspace.noChats';
     appendGroup(groups, 'sidebar.recent', sessions.filter(session => !session.starred), empty);
@@ -242,7 +240,12 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
       groups.append(more);
     }
     sessionList.replaceChildren(groups);
-    if (focused) restoreFocus(recentTrigger);
+    if (inRecentMenu) restoreFocus(recentTrigger);
+    else if (focusId) {
+      const button = sessionList.querySelector(`.sess[data-session-id="${CSS.escape(focusId)}"]`);
+      const more = button?.closest('.session-row')?.querySelector('.session-more');
+      if (!restoreFocus(focused === focused.closest('.sess') ? button : more || button)) restoreFocus(recentTrigger);
+    }
   }
 
   function includeLocalDrafts(params, workspaceId) {
@@ -384,7 +387,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
     if (!head.isConnected) workspaceInfo.replaceChildren(head);
   }
 
-  return {refresh:refreshSessions, refreshHistory, closeNav, openSession,
+  return {refresh:refreshSessions, refreshHistory, closeNav, openDrawer, openSession,
     searchSettings:workspaceId => workspaceId && workspace?.id === workspaceId ?
       (prepareWorkspaceSettings()?.searchEntries() ?? []) : []};
 }

@@ -1,87 +1,102 @@
 import { t } from '../../shared/i18n.js';
 
-export function openPasswordSettings({ui, request, host, onClose}) {
-  const { button, field, group, input, section } = ui.components;
-  const view = host.push({title:t('site.changePassword'), canClose:() => !save.disabled, onClose});
-  const form = ui.element('form', 'ui-preferences settings-content settings-form-content settings-password-form');
+export function openPasswordSettings({ui, request, host, invoker}) {
+  const c = ui.components;
+  const title = t('site.changePassword');
+  let busy = false;
+  const view = host.push({title, footer:true, invoker, getExitState:() => ({busy, labels:dirty() ? [title] : []})});
+  const form = ui.element('form', 'ui-preferences settings-content settings-password-form ui-edit-surface');
   form.id = 'site-password-form';
   form.method = 'post';
-  const currentGroup = group();
-  const replacementGroup = group();
-  const replacement = section(t('site.passwordReplacement'));
+  const currentGroup = c.group();
+  const replacementGroup = c.group();
+  const replacement = c.section(t('site.passwordReplacement'));
   replacement.append(replacementGroup);
+  const failure = c.notice('', {tone:'error'});
+  failure.tabIndex = -1;
 
   function addPassword(target, key, autocomplete) {
-    const control = input({ label: t(key) });
+    const control = c.input({label:t(key)});
     control.type = 'password';
     control.autocomplete = autocomplete;
     control.required = true;
-    const { item } = field(t(key), { inline: true, control: ui.passwordToggle(control) });
-    target.append(item);
-    return { control, item };
+    const wrap = c.passwordToggle(control);
+    const field = c.field(t(key), {inline:true, control:wrap, associate:true, kind:'preference'});
+    target.append(field.item);
+    return {control, toggle:wrap.querySelector('button'), setError:field.setError};
   }
 
-  const { control: current } = addPassword(currentGroup, 'site.currentPassword', 'current-password');
-  const { control: next } = addPassword(replacementGroup, 'site.newPassword', 'new-password');
-  const { control: confirm, item: confirmRow } = addPassword(replacementGroup, 'site.confirmPassword', 'new-password');
-  const mismatch = ui.element('p', 'set-err', t('site.passwordMismatch'));
-  mismatch.id = 'site-password-mismatch';
-  mismatch.hidden = true;
-  confirm.setAttribute('aria-describedby', mismatch.id);
-  confirmRow.append(mismatch);
-  const save = button(t('common.save'), { kind: 'primary', type: 'submit' });
+  const current = addPassword(currentGroup, 'site.currentPassword', 'current-password');
+  const next = addPassword(replacementGroup, 'site.newPassword', 'new-password');
+  const confirm = addPassword(replacementGroup, 'site.confirmPassword', 'new-password');
+  const fields = [current, next, confirm];
+  const dirty = () => fields.some(({control}) => control.value !== '');
+  const save = c.button(t('common.save'), {kind:'primary', type:'submit', touch:true});
   save.setAttribute('form', form.id);
-  const foot = ui.element('div', 'sheet-foot');
-  foot.append(ui.element('span', 'foot-note'), save);
-  view.el.append(foot);
-  form.append(currentGroup, replacement);
+  const cancel = c.button(t('ui.cancel'), {touch:true, onClick:() => void view.close()});
+  const state = c.notice();
+  const bar = ui.element('div', 'ui-edit-footer');
+  bar.append(state, c.toolbar(cancel, save));
+  view.foot.classList.add('settings-page-footer');
+  view.foot.append(bar);
+  form.append(currentGroup, replacement, failure);
   view.body.append(form);
-  current.focus({preventScroll:true});
 
-  function close() {
-    if (save.disabled) return false;
-    return view.close();
+  function sync() {
+    const text = busy ? t('site.saving') : dirty() ? t('settings.unsavedDraft') : '';
+    if (state.textContent !== text) state.textContent = text;
+    state.hidden = !text;
+    save.setAttribute('aria-busy', String(busy));
+    save.disabled = busy || !dirty();
+    cancel.disabled = busy;
+    for (const {control, toggle} of fields) control.disabled = toggle.disabled = busy;
   }
-
-  function clearMismatch() {
-    mismatch.hidden = true;
-    confirm.removeAttribute('aria-invalid');
+  function report(message = '') {
+    failure.textContent = message;
+    failure.hidden = !message;
   }
-  for (const control of [next, confirm]) {
-    control.oninput = () => { if (next.value === confirm.value) clearMismatch(); };
-  }
+  form.addEventListener('input', event => {
+    if (event.target === current.control) current.setError();
+    if (next.control.value === confirm.control.value) confirm.setError();
+    report();
+    sync();
+  });
   form.onsubmit = async event => {
     event.preventDefault();
     if (save.disabled) return;
-    if (next.value !== confirm.value) {
-      mismatch.hidden = false;
-      confirm.setAttribute('aria-invalid', 'true');
-      confirm.focus();
+    current.setError();
+    report();
+    if (next.control.value !== confirm.control.value) {
+      confirm.setError(t('site.passwordMismatch'));
+      confirm.control.focus();
       return;
     }
-    clearMismatch();
-    save.disabled = true;
-    save.textContent = t('site.saving');
+    confirm.setError();
+    for (const {control, toggle} of fields) if (control.type === 'text') toggle.click();
+    const hadFocus = view.el.contains(document.activeElement);
+    busy = true;
+    sync();
     try {
       const result = await request('/api/password', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ currentPassword: current.value, newPassword: next.value }),
+        method:'POST', headers:{'content-type':'application/json'},
+        body:JSON.stringify({currentPassword:current.control.value, newPassword:next.control.value}),
       });
       if (result.ok) {
         form.reset();
-        save.disabled = false;
-        ui.showNotice(t('site.changed'), { level: 'success' });
-        return;
+        ui.showNotice(t('site.changed'), {level:'success'});
+      } else if (result.status === 401) current.setError(t('site.badPassword'));
+      else {
+        const key = {400:'site.passwordRules', 429:'site.rateLimited'}[result.status] || 'site.tryAgain';
+        report(t(key, {seconds:result.headers.get('retry-after') || '60'}));
       }
-      const key = { 400: 'site.passwordRules', 401: 'site.badPassword', 429: 'site.rateLimited' }[result.status] || 'site.tryAgain';
-      ui.showNotice(t(key, { seconds: result.headers.get('retry-after') || '60' }), { level: 'error' });
     } catch {
-      ui.showNotice(t('site.tryAgain'), { level: 'error' });
+      report(t('site.tryAgain'));
     } finally {
-      save.disabled = false;
-      save.textContent = t('common.save');
+      busy = false;
+      sync();
+      if (hadFocus && document.activeElement === document.body) (failure.hidden ? current.control : failure).focus();
     }
   };
-  return close;
+  sync();
+  current.control.focus({preventScroll:true});
 }

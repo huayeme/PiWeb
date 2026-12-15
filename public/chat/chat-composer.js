@@ -49,16 +49,15 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const target = activeDraft, {mentions:pendingMentions} = drafts.read(target);
     composerMentions.replaceChildren();
     composerMentions.hidden = !pendingMentions.length;
+    updateSteerButton();
     for (const [index, item] of pendingMentions.entries()) {
       const chip = PiUI.element('span', 'mention-chip composer-mention-chip');
       chip.title = PiUI.shortPath(item.path);
       const icon = PiUI.element('span', 'ui-icon');
       icon.innerHTML = item.directory ? ICON.folder : ICON.file;
       const name = PiUI.element('span', 'mention-chip-name', item.relative || item.name);
-      const remove = PiUI.element('button', 'mention-chip-remove');
-      remove.type = 'button';
-      remove.innerHTML = ICON.close;
-      remove.title = remove.ariaLabel = t('common.remove');
+      const remove = PiUI.components.iconButton(t('common.remove'), {icon:ICON.close, size:'small', touch:true});
+      remove.classList.add('mention-chip-remove');
       remove.onclick = () => {
         if (!matchesDraft(target)) return;
         drafts.update(target, {mentions:pendingMentions.filter((_, position) => position !== index)});
@@ -88,9 +87,10 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   function renderQuote() {
     const target = activeDraft, {quote} = drafts.read(target);
     const box = $("#messageQuote"); box.hidden = !quote; box.replaceChildren();
+    updateSteerButton();
     if (!quote) return;
     const text = document.createElement('span'); text.textContent = plainPreview(quote.text);
-    const cancel = PiUI.element('button','ui-icon'); cancel.type = 'button'; cancel.innerHTML = ICON.close; cancel.title = cancel.ariaLabel = t('chat.cancelQuote');
+    const cancel = PiUI.components.iconButton(t('chat.cancelQuote'), {icon:ICON.close, touch:true});
     cancel.onclick = () => {
       if (!matchesDraft(target)) return;
       drafts.update(target, {quote:null});
@@ -133,6 +133,11 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const composer = $(".composer");
   const steerBtn = $("#steer");
   const stopBtn = $("#stopReply");
+  const sendHint = PiUI.components.notice();
+  sendHint.id = 'composer-send-hint';
+  sendHint.classList.add('composer-send-hint');
+  composer.before(sendHint);
+  let preparingSend = false;
   const queueDisplay = $("#queueDisplay");
   const queueStatus = $("#queueStatus");
   const resumeQueueBtn = /** @type {HTMLButtonElement} */ ($("#resumeQueue"));
@@ -164,6 +169,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     activeTarget:() => activeDraft,
     request,
     setStatus,
+    onChange:updateSteerButton,
   });
 
   const voiceUI = PiVoiceInput.create({input, request, session});
@@ -205,20 +211,38 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     return true;
   }
 
+  const liveSteering = () => !session.preview() && session.canSteer() && !!session.runId();
   function updateSteerButton() {
     const running = session.streaming() && !session.archived();
-    const live = !session.preview() && session.canSteer() && !!session.runId();
-    const busy = delivery.busy();
+    const ready = available();
+    const busy = ready && delivery.busy();
     const draft = currentDraft();
-    const canSupplement = live && !!draft.text.trim() && !busy && !draft.steerId;
+    const text = steeringText(draft);
+    const hint = !ready || !running ? '' : busy ? 'msg.sending'
+      : draft.steerId ? 'chat.steerUnknown' : !liveSteering() ? 'chat.steerUnavailable'
+      : text === null ? 'chat.steerTextOnly' : !text ? 'chat.steerNeedsText' : '';
+    const primarySteers = running && runningSendMode === 'steer';
+    const supplement = primarySteers ? sendBtn : steerBtn;
+    const regular = primarySteers ? steerBtn : sendBtn;
     steerBtn.hidden = !running;
     if (stopBtn) stopBtn.hidden = !running;
-    const primary = runningSendMode === 'steer' ? 'chat.steer' : 'chat.queueSend';
-    const secondary = runningSendMode === 'steer' ? 'chat.queueSend' : 'chat.steer';
-    sendBtn.textContent = t(running ? primary : 'chat.send');
-    steerBtn.textContent = t(secondary);
-    steerBtn.disabled = runningSendMode === 'steer' ? busy : !canSupplement;
-    steerBtn.title = busy ? t('msg.sending') : t(secondary);
+    const regularLabel = t(running ? 'chat.queueSend' : 'chat.send');
+    const supplementLabel = t('chat.steer');
+    if (regular.textContent !== regularLabel) regular.textContent = regularLabel;
+    if (supplement.textContent !== supplementLabel) supplement.textContent = supplementLabel;
+    regular.disabled = !ready || busy || preparingSend || !!draft.steerId ||
+      !(draft.text.trim() || draft.mentions.length || draft.attachments.length) || (running && !!activeDraft?.editing);
+    supplement.disabled = !running || !ready || !!hint;
+    regular.setAttribute('aria-busy', String(busy || preparingSend));
+    supplement.setAttribute('aria-busy', String(busy));
+    const message = hint && !(hint === 'chat.steerUnknown' && canResolveSteer(activeDraft)) ? t(hint) : '';
+    if (sendHint.textContent !== message) sendHint.textContent = message;
+    sendHint.hidden = !message;
+    supplement.title = hint ? t(hint) : supplementLabel;
+    regular.removeAttribute('title');
+    if (message) supplement.setAttribute('aria-describedby', sendHint.id);
+    else supplement.removeAttribute('aria-describedby');
+    regular.removeAttribute('aria-describedby');
     steerRecovery.hidden = !canResolveSteer(activeDraft);
   }
 
@@ -236,7 +260,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   async function steer() {
     const runId = session.runId();
-    if (session.preview() || !session.canSteer() || !runId || !canSubmit()) return;
+    if (!liveSteering() || !canSubmit()) return;
     const text = steeringText(currentDraft());
     if (text === null) return setStatus('notice', t('chat.steerTextOnly'));
     if (!text) return;
@@ -250,7 +274,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     updateSteerButton();
   }
 
-  let preparingSend = false;
   async function send(queued = false) {
     if ((!queued && session.streaming()) || !canSubmit()) return false;
     if (preparingSend) return false;
@@ -259,8 +282,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const before = currentDraft();
     if (before.attachments.some(item => item.state === 'deferred')) {
       preparingSend = true;
+      updateSteerButton();
       try { await attachments.uploadDeferred(target, before.attachments); }
-      finally { preparingSend = false; }
+      finally { preparingSend = false; updateSteerButton(); }
       if (!matchesDraft(target) || !canSubmit() || (!queued && session.streaming())) return false;
       const after = currentDraft();
       if (after.text !== before.text || after.quote !== before.quote || after.mentions !== before.mentions ||

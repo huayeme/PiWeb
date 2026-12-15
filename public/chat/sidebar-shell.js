@@ -1,8 +1,11 @@
 import { t } from '../../shared/i18n.js';
+import { activateDrawer, restoreFocus } from '../core/overlay.js';
+import { ICON } from '../core/icons.js';
 
 export function createSidebarShell({ openButton, closeButton, backdrop, side, onCloseNav }) {
   const narrow = matchMedia('(max-width: 820px)');
   let rail = false;
+  let dismissDrawer;
 
   function syncRailHandle() {
     const handle = document.getElementById('side-resizer');
@@ -12,20 +15,28 @@ export function createSidebarShell({ openButton, closeButton, backdrop, side, on
   }
 
   function syncNav() {
-    const expanded = narrow.matches ? document.body.classList.contains('nav') : !rail;
+    const expanded = narrow.matches ? !!dismissDrawer : !rail;
     openButton.setAttribute('aria-expanded', String(expanded));
+    if (narrow.matches) openButton.setAttribute('aria-haspopup', 'dialog');
+    else openButton.removeAttribute('aria-haspopup');
+    closeButton.classList.toggle('ui-touch', narrow.matches);
     openButton.title = openButton.ariaLabel = t('sidebar.expand');
+    closeButton.title = closeButton.ariaLabel = t(narrow.matches ? 'sidebar.close' : 'sidebar.collapse');
   }
 
-  function closeNav() {
+  function closeNav({restore = true} = {}) {
     onCloseNav?.();
+    if (!dismissDrawer) return false;
     document.body.classList.remove('nav');
+    const dismiss = dismissDrawer;
+    dismissDrawer = null;
     syncNav();
+    dismiss({restore});
+    return true;
   }
 
   function applyRail() {
     document.body.classList.toggle('rail', rail);
-    if (!narrow.matches) closeNav();
     syncNav();
     syncRailHandle();
   }
@@ -35,27 +46,31 @@ export function createSidebarShell({ openButton, closeButton, backdrop, side, on
     applyRail();
   };
 
+  const syncCloseIcon = () => { closeButton.innerHTML = narrow.matches ? ICON.close : ICON.sidebar; };
+  syncCloseIcon();
   applyRail();
-  narrow.addEventListener('change', applyRail);
+  narrow.addEventListener('change', () => {
+    syncCloseIcon();
+    if (!narrow.matches) closeNav({restore:rail});
+    else if (side.contains(document.activeElement)) restoreFocus(openButton);
+    applyRail();
+  });
 
-  function openNav() {
-    if (narrow.matches) {
-      document.body.classList.add('nav');
-      syncNav();
-    } else {
-      setRail(false);
-    }
-    closeButton.focus({ preventScroll: true });
+  function openDrawer() {
+    if (!narrow.matches || dismissDrawer) return;
+    document.body.classList.add('nav');
+    dismissDrawer = activateDrawer(side, {backdrop, focus:closeButton, invoker:openButton, requestClose:closeNav});
+    syncNav();
   }
-  openButton.onclick = () => openNav();
+  openButton.onclick = () => {
+    if (narrow.matches) openDrawer();
+    else { setRail(false); restoreFocus(closeButton); }
+  };
 
   closeButton.onclick = () => {
     if (narrow.matches) closeNav();
-    else setRail(true);
-    openButton.focus({ preventScroll: true });
+    else { setRail(true); restoreFocus(openButton); }
   };
-
-  backdrop.onclick = closeNav;
 
   const handle = document.createElement('div');
   handle.id = 'side-resizer';
@@ -122,5 +137,5 @@ export function createSidebarShell({ openButton, closeButton, backdrop, side, on
   addEventListener('resize', () => { if (!desktop.matches) finish(); applyWidth(); });
   applyWidth();
 
-  return Object.freeze({ closeNav });
+  return Object.freeze({ closeNav, openDrawer });
 }

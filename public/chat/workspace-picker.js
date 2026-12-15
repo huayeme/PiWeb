@@ -1,6 +1,7 @@
 import { apiAcknowledged, expectApiJson, readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
+import { listRow } from '../core/list-row.js';
 
 export function openWorkspacePicker({ ui, request: chatFetch, data: appData, workspace, closeNav, trigger, hiddenDirectories }) {
   const currentWorkspaceId = workspace.id;
@@ -65,13 +66,8 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     const items = data.entries || [];
     browseList.replaceChildren();
     for (const entry of items) {
-      const item = ui.element('button', 'workspace-browse-item ui-nav-row');
-      item.type = 'button';
+      const {button:item} = listRow({title:shortPath(entry.path), icon:ui.icons.folder, className:'workspace-browse-item'});
       item.disabled = busy;
-      const icon = ui.element('span', 'ui-icon');
-      icon.innerHTML = ui.icons.folder;
-      const label = ui.element('span', 'workspace-browse-name', shortPath(entry.path));
-      item.append(icon, label);
       item.title = entry.path;
       item.onclick = () => {
         if (busy) return;
@@ -233,25 +229,20 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
     const visible = query || expanded ? matches : matches.slice(0, limit);
     list.replaceChildren();
     for (const entry of visible) {
-      const row = ui.element('div', 'workspace-picker-row');
-      const select = c.button('', { disabled: busy, onClick: event => {
-        const action = event.currentTarget;
-        void openWorkspace(entry.dir, action);
-      }});
-      select.classList.add('workspace-picker-open', 'ui-nav-row');
-      const icon = ui.element('span', 'ui-icon');
-      icon.innerHTML = ui.icons.folder;
-      const text = ui.element('span', 'workspace-picker-text');
-      text.append(ui.element('span', 'workspace-picker-name', entry.label), ui.element('span', 'workspace-picker-path', shortPath(entry.dir)));
-      select.append(icon, text);
+      const row = ui.element('div', 'workspace-picker-row ui-list-entry');
+      const detail = ui.element('span', 'workspace-picker-path', shortPath(entry.dir));
+      detail.title = entry.dir;
+      const {button:select, label} = listRow({title:entry.label, detail, icon:ui.icons.folder, className:'workspace-picker-open'});
+      label.classList.add('workspace-picker-name');
+      select.disabled = busy;
+      select.onclick = () => void openWorkspace(entry.dir, select);
       row.append(select);
-      const actions = ui.element('div', 'workspace-picker-actions');
+      const actions = ui.element('div', 'ui-list-tail');
       if (entry.id) {
         const star = c.button('', {disabled:busy, onClick:() => void changeWorkspace(entry, 'star')});
         star.className = 'ui-icon workspace-picker-star';
-        star.title = star.ariaLabel = t(entry.starred ? 'workspace.unstar' : 'workspace.star');
-        star.setAttribute('aria-pressed', String(!!entry.starred));
-        star.innerHTML = ui.icons.star;
+        star.title = star.ariaLabel = t(entry.starred ? 'session.unstar' : 'session.star');
+        c.paintStar(star, entry.starred);
         actions.append(star);
       }
       if (entry.id === currentWorkspaceId) {
@@ -265,14 +256,14 @@ export function openWorkspacePicker({ ui, request: chatFetch, data: appData, wor
         hide.type = 'button';
         hide.title = hide.ariaLabel = t('workspace.hide');
         hide.disabled = busy;
-        hide.innerHTML = ui.icons.close;
+        hide.innerHTML = ui.icons.eyeOff;
         hide.onclick = () => void hideWorkspace(entry, hide);
         actions.append(hide);
         if (entry.id && entry.id !== defaultWorkspaceId) {
           const remove = c.button('', {disabled:busy, onClick:() => void changeWorkspace(entry, 'remove')});
           remove.className = 'ui-icon workspace-picker-remove';
           remove.title = remove.ariaLabel = t('workspace.remove');
-          remove.innerHTML = ui.icons.archive;
+          remove.innerHTML = ui.icons.minus;
           actions.append(remove);
         }
       }

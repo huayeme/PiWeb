@@ -14,7 +14,7 @@ const validSettings = data => kinds.every(kind => Array.isArray(data[kind]) && d
   (kind === 'tools' || (typeof item.path === 'string' && ['project', 'user'].includes(item.scope) &&
     (item.loaded === null || typeof item.loaded === 'boolean')))));
 
-export function createAgentSettings({ ui, request, currentWorkspaceId, status, openPackageSources = () => {},
+export function createAgentSettings({ ui, request, currentWorkspaceId, status, openPackageSources = () => {}, getHost = () => null,
   owner = 'global', leading = [] }) {
   const { button, field, group, section, toolbar, input:makeInput } = ui.components;
   const { element } = ui;
@@ -53,9 +53,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   backupInfo.setAttribute('role', 'status');
   backupInfo.hidden = true;
   if (!project) packages.append(button(t('resources.packageSources'), {onClick:() => {
-    if (writing) return;
-    view.dialog.close();
-    openPackageSources();
+    if (!writing) openPackageSources();
   }}));
   packages.append(packageRows, backupInfo);
 
@@ -68,7 +66,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   applyTools.hidden = true;
   const resetTools = button(t('resources.restoreInheritance'), {onClick:() => void writeToolEntries(true)});
   nativeTools.append(element('p', 'set-note', t('resources.nativeToolsNote')),
-    group(field(t('resources.nativeTools'), {control:rawTools}).item), toolbar(resetTools, applyTools));
+    group(field(t('resources.nativeTools'), {control:rawTools, associate:true, kind:'editor'}).item), toolbar(resetTools, applyTools));
   const toolsBody = element('div', 'agent-tools-body');
   toolsBody.append(toolFeedback, toolRows, toolPending, nativeTools);
   const toolsRow = field(t('settings.defaultTools.label'), {control:toolsBody}).item;
@@ -78,18 +76,9 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   inventory.querySelector('.set-sec-head').append(controls);
   inventory.querySelector('.set-group').before(loaded, pending, feedback);
   const sections = [...leading, inventory, packages, details, diagnostics];
-  const view = project ? null : ui.components.modal({title, className:'resource-dialog', onClose:() => {
-    if (!writing) view.dialog.close();
-  }});
-  const resourcePage = element('div', 'ui-preferences settings-content resource-content');
-  if (view) {
-    resourcePage.append(...sections);
-    view.body.append(resourcePage);
-    view.dialog.addEventListener('close', () => {
-      view.back.remove();
-      if (!visible) stopReading();
-    });
-  }
+  const resourcePage = element('div', 'ui-preferences settings-content resource-content ui-edit-surface');
+  if (!project) resourcePage.append(...sections);
+  let view;
   let toolBase = null, toolText = '';
   const dirty = () => !project && rawTools.value !== toolText;
   async function canClose() {
@@ -145,7 +134,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     visible = value;
     if (visible) {
       if (indexed?.workspaceId !== currentWorkspaceId()) void refresh();
-    } else if (!view?.dialog.open) stopReading();
+    } else if (!view) stopReading();
   }
 
   function stopReading() {
@@ -161,7 +150,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   }
 
   async function refresh(indexOnly = false) {
-    if (!visible && !view?.dialog.open && !indexOnly) { indexed = undefined; return; }
+    if (!visible && !view && !indexOnly) { indexed = undefined; return; }
     const workspaceId = currentWorkspaceId();
     if (workspaceId !== scope?.workspaceId) {
       clear();
@@ -195,7 +184,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     } catch (error) {
       if (reader !== controller || !isCurrent(target)) return;
       showFeedback(t('agentSettings.loadError', { message: error.message }), true);
-      if (retrying && document.activeElement === document.body) (view?.dialog.open ? retry : toolRetry).focus({ preventScroll: true });
+      if (retrying && document.activeElement === document.body) (view || project ? retry : toolRetry).focus({preventScroll:true});
     } finally {
       if (reader === controller) reader = null;
     }
@@ -314,17 +303,10 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     const id = JSON.stringify(['tools', entry.name]);
     const { input, control } = ui.components.switch(entry.name);
     const description = toolDescriptions.has(entry.name) ? t(toolDescriptions.get(entry.name)) : '';
-    const row = field('', { inline: true, control, description });
+    const row = field(entry.name, {inline:true, control, description, associate:true, kind:'preference'});
     row.item.dataset.settingKey = id;
     row.item.classList.add('agent-setting-row', 'agent-setting-tool');
-    const name = element('code', 'agent-setting-name', entry.name);
-    row.label.append(name);
-    const summary = row.item.querySelector('.set-desc');
-    if (summary) {
-      summary.id = 'agent-setting-description-' + switches.size;
-      input.setAttribute('aria-describedby', summary.id);
-      row.label.append(summary);
-    }
+    row.label.replaceChildren(element('code', 'agent-setting-name', entry.name));
     input.checked = entry.enabled;
     input.onchange = () => {
       void save(id, input, {kind:'tools', name:entry.name, enabled:input.checked}, () => { input.checked = entry.enabled; });
@@ -361,7 +343,8 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       removals.add(remove);
       actions.push(remove);
     }
-    const row = field(path, {description, control:toolbar(...actions)});
+    const row = field(name, {description, control:toolbar(...actions), kind:'operation'});
+    row.item.append(element('code', 'workspace-prompt-path agent-resource-path', path));
     row.item.dataset.settingKey = id;
     row.item.dataset.settingLabel = name;
     row.item.dataset.settingAliases = path;
@@ -439,16 +422,21 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     }
   }
 
-  function open(target = undefined) {
-    if (!view) return;
-    if (!view.dialog.open) {
-      view.open();
+  function open(target = undefined, invoker = undefined) {
+    const host = getHost();
+    if (project || !host) return;
+    if (!view) {
+      view = host.push({title, invoker, getExitState:() => ({busy:writing, labels:[]}), onClose:() => {
+        view = null;
+        if (!visible) stopReading();
+      }});
+      view.body.append(resourcePage);
       void refresh();
     }
     if (target) focusSettingsTarget(resourcePage, target, view.heading);
   }
   function searchEntries() {
-    if (!view) return [];
+    if (project) return [];
     return [{title, detail:t('settings.title'), section:true, open:() => open()},
       ...settingsTargets(resourcePage).map(({id, title:label, aliases, key, section}) => ({
         title:label, detail:title, aliases, key, section, open:() => open(id),

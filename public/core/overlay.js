@@ -3,8 +3,11 @@ import { closeSelect } from './select.js';
 
 const FOCUSABLE = 'a[href],button,input,select,textarea,summary,[tabindex]';
 const overlays = [];
+const drawers = [];
 const isolated = new Set();
 let overlayObserver;
+const topLayer = () => overlays.at(-1) ?? drawers.at(-1);
+export const hasOpenPopover = () => !!document.querySelector('[popover="auto"]:popover-open');
 
 const tabbableItems = root => [...root.querySelectorAll(FOCUSABLE)].filter(el =>
   el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') &&
@@ -20,20 +23,35 @@ export function trapFocus(root, event) {
 }
 
 function syncOverlayBackground() {
-  const top = overlays.at(-1)?.back;
-  for (const node of isolated) {
-    if (!top || node === top || node.parentElement !== document.body) {
-      node.inert = false;
-      isolated.delete(node);
+  const top = topLayer();
+  const keep = new Set();
+  const parents = new Set();
+  for (const branch of [top?.back, top?.backdrop]) {
+    for (let node = branch; node?.parentElement && node !== document.body; node = node.parentElement) {
+      keep.add(node);
+      parents.add(node.parentElement);
     }
   }
-  if (top) {
-    for (const node of document.body.children) {
-      if (node instanceof HTMLElement && node !== top && !node.inert) {
-        node.inert = true;
-        isolated.add(node);
+  const background = new Set();
+  overlayObserver?.disconnect();
+  for (const parent of parents) {
+    overlayObserver ??= new MutationObserver(syncOverlayBackground);
+    overlayObserver.observe(parent, {childList:true});
+    for (const node of parent.children) {
+      if (node instanceof HTMLElement && !keep.has(node) && !(top.backdrop && node.classList.contains('toast-host'))) {
+        background.add(node);
       }
     }
+  }
+  for (const node of isolated) {
+    if (background.has(node)) continue;
+    node.inert = false;
+    isolated.delete(node);
+  }
+  for (const node of background) {
+    if (node.inert) continue;
+    node.inert = true;
+    isolated.add(node);
   }
   document.body.classList.toggle('sheet-open', !!top);
 }
@@ -69,8 +87,6 @@ export function activateOverlay(back, focus, fallback) {
   back.hidden = false;
   const entry = { back, focus };
   overlays.push(entry);
-  overlayObserver ??= new MutationObserver(syncOverlayBackground);
-  overlayObserver.observe(document.body, { childList: true });
   PiToast.rehome();
   syncOverlayBackground();
   restoreFocus(focus);
@@ -85,11 +101,10 @@ export function activateOverlay(back, focus, fallback) {
     else back.hidden = true;
     PiToast.rehome();
     syncOverlayBackground();
-    if (!overlays.length) overlayObserver.disconnect();
     if (wasTop && !restoreFocus(previous)) {
-      const top = overlays.at(-1);
+      const top = topLayer();
       const candidates = top
-        ? [scope?.querySelector('.sheet-title,h1,h2'), top.focus]
+        ? [scope && top.back.contains(scope) ? scope.querySelector('.sheet-title,h1,h2') : null, top.focus]
         : [fallback?.(), scope?.querySelector('h1,h2'), scope, document.querySelector('main'), document.querySelector('header'), document.body];
       candidates.some(target => restoreFocus(target, true));
     }
@@ -97,21 +112,74 @@ export function activateOverlay(back, focus, fallback) {
   };
 }
 
+// Keep a covering drawer in its layout tree. Sheets still take precedence over it.
+export function activateDrawer(back, {backdrop, focus, invoker, requestClose, fallback = null}) {
+  const entry = {back, backdrop, focus};
+  const listeners = new AbortController();
+  const options = {signal:listeners.signal};
+  const isTop = () => topLayer() === entry;
+  // A docked panel that becomes a drawer on resize must not cover an already open drawer.
+  drawers.unshift(entry);
+  back.setAttribute('role', 'dialog');
+  back.setAttribute('aria-modal', 'true');
+  if (isTop()) { closeSelect(); closePopovers(); }
+  syncOverlayBackground();
+  const active = document.activeElement;
+  if (isTop() && (!back.contains(active) || !active.getClientRects().length)) restoreFocus(focus);
+  backdrop.addEventListener('mousedown', event => event.preventDefault(), options);
+  backdrop.addEventListener('click', () => { if (isTop()) requestClose(); }, options);
+  document.addEventListener('keydown', event => {
+    if (!isTop() || event.defaultPrevented) return;
+    if (event.key === 'Tab') trapFocus(back, event);
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || hasOpenPopover()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    requestClose();
+  }, options);
+  return ({restore = true} = {}) => {
+    const index = drawers.indexOf(entry);
+    if (index < 0) return;
+    const wasTop = isTop();
+    drawers.splice(index, 1);
+    listeners.abort();
+    back.removeAttribute('role');
+    back.removeAttribute('aria-modal');
+    if (wasTop) { closeSelect(); closePopovers(); }
+    syncOverlayBackground();
+    if (!wasTop) return;
+    const top = topLayer();
+    if (top) {
+      if (!top.back.contains(document.activeElement)) restoreFocus(top.focus, true);
+    } else if (restore) {
+      if (!restoreFocus(invoker)) restoreFocus(fallback || document.querySelector('main'), true);
+    }
+  };
+}
+
+export function bindOverlayControls(back, { root = back, requestClose, onEscape = requestClose, backdropEvent = '' }) {
+  back.addEventListener('keydown', event => {
+    if (event.defaultPrevented || back.hidden || back.inert) return;
+    if (event.key === 'Escape') {
+      if (hasOpenPopover()) return;
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      onEscape();
+    } else if (event.key === 'Tab') {
+      trapFocus(root, event);
+    }
+  });
+  if (backdropEvent === 'click') back.addEventListener('mousedown', event => {
+    if (event.target === back) event.preventDefault();
+  });
+  if (backdropEvent) back.addEventListener(backdropEvent, event => {
+    if (!back.hidden && !back.inert && event.target === back) requestClose();
+  });
+}
+
 export function showOverlay(back, { focus = null, onEscape = null, dismissOnBackdrop = false } = {}) {
   const deactivate = activateOverlay(back, focus || back.querySelector('[autofocus]') || back);
   const close = () => deactivate(true);
-  const escape = () => (onEscape || close)();
-  back.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      escape();
-    } else if (event.key === 'Tab') {
-      trapFocus(back, event);
-    }
-  });
-  if (dismissOnBackdrop) {
-    back.addEventListener('mousedown', event => { if (event.target === back) escape(); });
-  }
+  bindOverlayControls(back, {requestClose:onEscape || close, backdropEvent:dismissOnBackdrop ? 'mousedown' : ''});
   return { close };
 }

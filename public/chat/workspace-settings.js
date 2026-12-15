@@ -4,7 +4,6 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { createSettingsShell } from '../settings/settings-shell.js';
 import { createProjectPromptSettings } from '../settings/prompt-settings.js';
 import { createAgentSettings } from '../settings/agent-settings.js';
-import { confirmSettingsDiscard } from '../settings/settings-drafts.js';
 
 const trustSources = {
   web: 'resources.trustSource.web',
@@ -17,7 +16,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const controller = new AbortController();
   const active = () => view.dialog.open && isCurrent();
   const trustRoute = '/api/workspace/pi-resources?' + new URLSearchParams({workspace:workspace.id});
-  let busy = false, closing = false, trustLoading = false, policy = null, resourcesIndex;
+  let busy = false, trustLoading = false, policy = null, resourcesIndex;
 
   const general = c.section(t('workspace.generalCategory'));
   general.classList.add('workspace-general');
@@ -87,7 +86,8 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   trustSection.append(c.group(trustItem.item));
 
   const project = createProjectPromptSettings({
-    ui, request, workspaceId:workspace.id, workspaceDirectory:workspace.dir, isActive:active, signal:controller.signal,
+    ui, request, workspaceId:workspace.id, workspaceDirectory:workspace.dir,
+    workspaceName:workspace.label, isActive:active, signal:controller.signal,
   });
   const resources = createAgentSettings({
     ui, request, owner:'project', currentWorkspaceId:() => isCurrent() ? workspace.id : null,
@@ -96,8 +96,8 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   });
   const view = createSettingsShell({
     ui, title: t('workspace.settings'), className: 'workspace-settings-dialog',
-    onClose: () => { void closeSettings(); },
-    canLeaveCategory: () => !busy && !closing && !project.isBusy() && !resources.isBusy(),
+    canLeaveCategory: () => !isBusy(),
+    getExitState: () => ({busy:isBusy(), labels:dirtyLabels()}),
     onCategoryChange: id => {
       if (id === 'prompt') project.show();
       else project.hide();
@@ -108,22 +108,18 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
       ?? document.querySelector('#nav'),
     categories: [
       { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.settings, sections:[general] },
-      { id:'prompt', name:t('workspace.projectPrompt'), icon:ui.icons.file, sections:project.sections },
+      { id:'prompt', name:t('workspace.projectPrompt'), icon:ui.icons.file, sections:project.sections, footer:project.footer },
       { id:'resources', name:t('resources.category'), icon:ui.icons.settings,
         sections:resources.sections },
     ],
   });
 
+  const isBusy = () => busy || project.isBusy() || resources.isBusy();
   const dirtyLabels = () => [
     ...(dirtyName() ? [t('workspace.fieldName')] : []),
     ...(project.dirty() ? [t('workspace.projectPrompt')] : []),
+    ...resources.dirtyLabels(),
   ];
-  async function closeSettings() {
-    if (busy || closing || project.isBusy() || resources.isBusy()) return;
-    closing = true;
-    try { if (await confirmSettingsDiscard(ui, dirtyLabels())) view.close(); }
-    finally { closing = false; }
-  }
 
   function syncName() {
     rename.hidden = !dirtyName();
@@ -237,7 +233,10 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
         headers:{'content-type':'application/json'},
         body:JSON.stringify({workspaceId:workspace.id, name:next}),
       }), {fallback:'workspace.renameFailed', validate:apiAcknowledged});
-      if (active()) savedName = name.value = next;
+      if (active()) {
+        savedName = name.value = next;
+        project.setWorkspaceName(savedName);
+      }
       data.invalidate(['dirs']);
       await refreshSessions();
       if (active()) ui.showNotice(t('workspace.nameSaved'), {level:'success'});
@@ -251,12 +250,12 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     controller.abort();
     window.removeEventListener('beforeunload', warnOnUnload);
   }, {once:true});
-  view.dialog.close = () => { void closeSettings(); };
   function open(category, target) {
-    if (!isCurrent()) return;
+    if (!isCurrent()) return Promise.resolve(false);
     const alreadyOpen = view.dialog.open;
-    view.open(category, target);
+    const opened = view.open(category, target);
     if (!alreadyOpen) window.addEventListener('beforeunload', warnOnUnload);
+    return opened;
   }
   return Object.assign(view.dialog, {openSettings:open, async searchEntries() {
     resourcesIndex ??= resources.index();
