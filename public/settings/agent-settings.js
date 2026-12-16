@@ -73,8 +73,10 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   const applyTools = button(t('settings.saveToolList'), {onClick:() => void writeToolEntries(false)});
   applyTools.hidden = true;
   const resetTools = button(t('resources.restoreInheritance'), {onClick:() => void writeToolEntries(true)});
+  resetTools.hidden = true;
+  nativeTools.querySelector('.set-sec-head').append(toolbar(resetTools, applyTools));
   nativeTools.append(element('p', 'set-note', t('resources.nativeToolsNote')),
-    group(field(t('resources.nativeTools'), {control:rawTools}).item), toolbar(resetTools, applyTools));
+    group(field(t('resources.nativeTools'), {control:rawTools}).item));
   const toolsBody = element('div', 'agent-tools-body');
   toolsBody.append(toolFeedback, toolRows, toolPending, nativeTools);
   const toolsRow = field(t('settings.defaultTools.label'), {control:toolsBody}).item;
@@ -110,6 +112,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     rawTools.disabled = writing;
     applyTools.hidden = !dirty();
     applyTools.disabled = writing || !dirty();
+    resetTools.hidden = toolBase === null;
     resetTools.disabled = writing || toolBase === null;
   }
   rawTools.oninput = syncTools;

@@ -1736,6 +1736,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     const model = 'mobile-local-fixture';
     await add.getByLabel(i18n('custom.name'), {exact:true}).fill(name);
     await add.getByLabel(i18n('custom.baseUrl'), {exact:true}).fill(provider + '/custom/v1');
+    await add.getByRole('button', {name:i18n('common.back'), exact:true}).tap();
+    await add.getByRole('navigation').getByRole('button', {name:i18n('custom.models'), exact:true}).tap();
     await add.getByLabel(i18n('custom.modelId'), {exact:true}).fill(model);
     await add.getByRole('button', {name:i18n('common.save'), exact:true}).tap();
     await add.waitFor({state:'detached'});

@@ -1,16 +1,21 @@
 import {t} from '../../shared/i18n.js';
 import {confirmSettingsDiscard, settingsEditor} from './settings-drafts.js';
 import {apiAcknowledged, expectApiJson} from '../core/api-json.js';
+import {mountSettingsSections} from './settings-page-host.js';
 
 const route = '/api/settings/backups';
 const date = value => new Date(value).toLocaleString();
 
-export function createBackupSettings({ui, request}) {
+export function createBackupSettings({ui, request, openPage}) {
   const c = ui.components;
   const button = c.button(t('backup.open'), {onClick:open});
+  let active;
   function open() {
-    const panel = c.modal({title:t('backup.title'), className:'settings-detail-sheet settings-section-dialog',
-      onClose:() => void close()});
+    if (active) return;
+    const panel = openPage({title:t('backup.title'), instant:true, canClose, onClose:() => {
+      navigation.dispose();
+      active = null;
+    }});
     const restoreNotice = ui.element('p', 'set-note settings-editor-feedback');
     restoreNotice.setAttribute('role', 'status');
     const backupStatus = ui.element('p', 'set-note settings-editor-feedback');
@@ -28,34 +33,41 @@ export function createBackupSettings({ui, request}) {
     const keep = c.input({label:t('backup.keep')});
     keep.type = 'number'; keep.min = '1';
     const directory = c.input({label:t('backup.directory')});
-    const refresh = c.button(t('update.refresh'), {onClick:() => void reload()});
+    directory.classList.add('backup-directory');
+    const refresh = c.button(t('acc.refresh'), {onClick:() => void reload()});
     const {form, row, save, actions, feedback} = settingsEditor(ui, t('settings.saveBackupPlan'));
+    form.classList.add('backup-plan');
     const scheduleFields = c.group(row(t('backup.days'), days), row(t('backup.keep'), keep), row(t('backup.directory'), directory));
     form.append(c.group(row(t('backup.auto'), autoSwitch)), scheduleFields, actions, feedback);
     const manual = c.section(t('backup.manual'));
-    manual.append(ui.element('p', 'set-note', t('backup.scope')), c.toolbar(download));
+    manual.querySelector('.set-sec-head').append(c.toolbar(download));
+    manual.append(ui.element('p', 'set-note', t('backup.scope')));
     const schedule = c.section(t('backup.schedule'));
     schedule.querySelector('.set-sec-head').append(c.toolbar(refresh));
     schedule.append(form, backupStatus);
     const restoration = c.section(t('backup.restoreSection'));
     const preview = ui.element('div', 'backup-restore-preview');
     const linkFields = new Map();
-    let setting, staged, busyRestore = false, busySettings = false, deciding = false;
+    let setting, staged, busyRestore = false, busySettings = false, deciding = false, discardConfirmed = false;
     const apply = c.button(t('backup.confirmRestore'), {kind:'danger', onClick:() => void restore()});
     apply.hidden = true;
-    restoration.append(c.toolbar(importBackup), file, preview, c.toolbar(apply), restoreNotice);
+    const restoreActions = c.toolbar(apply);
+    restoreActions.classList.add('ui-actions-end');
+    restoration.querySelector('.set-sec-head').append(c.toolbar(importBackup));
+    restoration.append(file, preview, restoreActions, restoreNotice);
     const content = ui.element('div', 'settings-content settings-detail-content ui-preferences ui-preferences-flat');
     content.append(manual, schedule, restoration);
-    panel.body.append(content);
+    const navigation = mountSettingsSections(ui, panel, [
+      {id:'backup-manual', name:t('backup.manual'), page:manual, icon:ui.icons.download},
+      {id:'backup-schedule', name:t('backup.schedule'), page:schedule, icon:ui.icons.history},
+      {id:'backup-restore', name:t('backup.restoreSection'), page:restoration, icon:ui.icons.restore},
+    ], {content});
     const values = () => ({enabled:auto.checked, days:days.valueAsNumber, keep:keep.valueAsNumber, directory:directory.value.trim()});
     const dirty = () => !!setting && Object.entries(values()).some(([key, value]) => value !== setting[key]);
     const hasLinks = () => [...linkFields.values()].some(input => input.value.trim());
-    const warnOnUnload = event => { if (dirty() || hasLinks()) event.preventDefault(); };
-    window.addEventListener('beforeunload', warnOnUnload);
-    panel.dialog.addEventListener('close', () => {
-      window.removeEventListener('beforeunload', warnOnUnload);
-      panel.back.remove();
-    }, {once:true});
+    const dirtyLabels = () => [...(dirty() ? [t('backup.schedule')] : []), ...(hasLinks() ? [t('backup.restoreSection')] : [])];
+    const isBusy = () => busyRestore || busySettings || deciding;
+    active = {dirtyLabels, isBusy};
 
     function sync() {
       actions.hidden = !dirty();
@@ -65,13 +77,18 @@ export function createBackupSettings({ui, request}) {
       importBackup.disabled = apply.disabled = !setting || busyRestore || busySettings || deciding || !!setting.pending;
     }
 
-    async function close() {
-      if (busyRestore || busySettings || deciding) return;
+    function canClose() {
+      if (discardConfirmed) return true;
+      if (isBusy()) return false;
+      const labels = dirtyLabels();
+      if (!labels.length) return true;
       deciding = true;
-      try {
-        const labels = [...(dirty() ? [t('backup.schedule')] : []), ...(hasLinks() ? [t('backup.restoreSection')] : [])];
-        if (await confirmSettingsDiscard(ui, labels)) panel.dialog.close();
-      } finally { deciding = false; }
+      void confirmSettingsDiscard(ui, labels).then(allowed => {
+        if (!allowed) return;
+        discardConfirmed = true;
+        panel.close();
+      }).finally(() => { deciding = discardConfirmed = false; });
+      return false;
     }
 
     function showPlan() {
@@ -98,7 +115,10 @@ export function createBackupSettings({ui, request}) {
         if (!await confirmSettingsDiscard(ui, dirty() ? [t('backup.schedule')] : [], {closing:false})) return;
         await read();
         feedback.textContent = '';
-      } catch (error) { feedback.textContent = error.message; }
+      } catch (error) {
+        feedback.textContent = error.message;
+        if (!setting) restoreNotice.textContent = error.message;
+      }
       finally { busySettings = false; sync(); }
     }
     form.addEventListener('input', sync);
@@ -192,8 +212,8 @@ export function createBackupSettings({ui, request}) {
       } catch (error) { restoreNotice.textContent = error.message; }
       finally { busyRestore = false; sync(); }
     }
-    panel.open();
     void reload();
   }
-  return {row:c.field(t('backup.title'), {control:button, inline:true}).item};
+  return {row:c.field(t('backup.title'), {control:button, inline:true}).item,
+    dirtyLabels:() => active?.dirtyLabels() ?? [], isBusy:() => !!active?.isBusy()};
 }

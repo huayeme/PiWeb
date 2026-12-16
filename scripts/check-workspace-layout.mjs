@@ -1711,6 +1711,10 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     await block.getByText(i18n('custom.empty'), {exact:true}).waitFor();
     await add.click();
     const editor = page.getByRole('dialog', {name:i18n('custom.addProvider'),exact:true});
+    const openModels = async dialog => {
+      if (mobile) await dialog.getByRole('button', {name:i18n('common.back'),exact:true}).click();
+      await dialog.getByRole('navigation').getByRole('button', {name:i18n('custom.models'),exact:true}).click();
+    };
     await assertFits(editor.locator('.sheet-body'), width);
     const save = editor.getByRole('button', {name:i18n('common.save'),exact:true});
     assert.equal(await save.isDisabled(), true);
@@ -1726,6 +1730,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     const secret = editor.getByLabel(i18n('custom.optionalApiKey'), {exact:true});
     assert.equal(await secret.getAttribute('type'), 'password');
     await secret.fill('fixture-key');
+    await openModels(editor);
     const models = editor.locator('.custom-provider-model-card');
     const fillModel = async (card, model) => {
       await card.getByLabel(i18n('custom.modelId'), {exact:true}).fill(model.id);
@@ -1777,6 +1782,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     const edit = page.getByRole('dialog', {name:i18n('custom.editProvider'),exact:true});
     assert.equal(await edit.getByLabel(i18n('site.apiKey'), {exact:true}).inputValue(), '');
     await edit.getByText(i18n('custom.keepKey'), {exact:true}).waitFor();
+    await openModels(edit);
     const cards = edit.locator('.custom-provider-model-card');
     assert.equal(await cards.first().getByLabel(i18n('custom.modelId'), {exact:true}).isEditable(), false);
     assert.equal(await cards.first().getByRole('button', {name:i18n('custom.capImage'),exact:true}).getAttribute('aria-pressed'), 'true');

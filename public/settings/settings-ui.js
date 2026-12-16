@@ -79,9 +79,10 @@ export const PiSettingsUI = {
       const sections = settingsCatalog(ui);
       const rows = id => sections.get(id).rows;
       const refresh = () => shell?.refresh();
+      const openPage = options => host.push(options);
       const systemPrompt = createSystemPromptSettings({ui, request, openPage(options) {
         if (!shell.dialog.open) open('agent');
-        return host.push(options);
+        return openPage(options);
       }});
       const password = button(t('site.changePassword'), {
         onClick: () => { closePassword = openPasswordSettings({ ui, request, host, onClose: () => { closePassword = null; } }); },
@@ -94,8 +95,9 @@ export const PiSettingsUI = {
       );
       const updateSettings = createUpdateSettings({ui, request});
       rows('updates').append(updateSettings.element);
-      rows('system').append(createRuntimeSettings({ui, request}).row);
-      rows('backups').append(createBackupSettings({ui, request}).row);
+      const backups = createBackupSettings({ui, request, openPage});
+      rows('system').append(createRuntimeSettings({ui, request, openPage}).row);
+      rows('backups').append(backups.row);
       const maintenance = createMaintenanceSettings({ui, request});
       const voice = createVoiceSettings({ui, request});
       rows('history').append(maintenance.history);
@@ -112,7 +114,7 @@ export const PiSettingsUI = {
       rows('prompts').append(systemPrompt.row, preferences.projectContext);
       const profile = createAccountSettings({ui, request, rows:rows('account')});
       const customProviders = PiCustomProviders.create({
-        ui, request, onListChange:refresh,
+        ui, request, openPage, onListChange:refresh,
         reloadModels: () => Promise.all([accounts.refreshChat(), preferences?.refreshModels()]),
       });
       rows('customProviders').append(customProviders.row);
@@ -141,9 +143,11 @@ export const PiSettingsUI = {
       }
       shell.appendCategoryActions('advanced', advanced.actions);
       shell.prepare();
-      const draftEditors = [advanced, voice, maintenance, memory, systemPrompt, agentSettings];
-      canClose = () => !draftEditors.some(editor => editor.isBusy()) &&
-        confirmSettingsDiscard(ui, dirtySettingsLabels(draftEditors));
+      const draftEditors = [advanced, voice, maintenance, memory, systemPrompt, agentSettings, customProviders, backups];
+      canClose = async () => {
+        await voice.whenSaved();
+        return !draftEditors.some(editor => editor.isBusy()) && confirmSettingsDiscard(ui, dirtySettingsLabels(draftEditors));
+      };
       const warnOnUnload = event => { if (dirtySettingsLabels(draftEditors).length) event.preventDefault(); };
       window.addEventListener('beforeunload', warnOnUnload);
       shell.dialog.addEventListener('close', () => window.removeEventListener('beforeunload', warnOnUnload), {once:true});

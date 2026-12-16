@@ -1,6 +1,7 @@
 import { expectApiJson, readApiJson } from '../core/api-json.js';
 import { formatUserError } from '../../shared/error-format.js';
 import { t } from '../../shared/i18n.js';
+import { mountSettingsSections } from './settings-page-host.js';
 
 export const PiCustomProviders = (() => {
   const endpoint = '/api/custom-providers';
@@ -10,7 +11,7 @@ export const PiCustomProviders = (() => {
   ];
   const apiLabel = value => apiTypes.find(([id]) => id === value)?.[1] ?? value;
 
-  function create({ui, request, reloadModels, onListChange}) {
+  function create({ui, request, reloadModels, onListChange, openPage}) {
     const c = ui.components;
     const el = ui.element;
     const newProvider = c.button(t('custom.addProvider'), {onClick:() => editor(null)});
@@ -21,7 +22,7 @@ export const PiCustomProviders = (() => {
     const summary = el('p', 'set-note custom-provider-empty', t('common.loading'));
     summary.setAttribute('role', 'status');
     block.append(summary, listWrap);
-    let version = 0;
+    let version = 0, active;
 
     async function call(data, method = 'POST') {
       const response = await request(endpoint, data ? {
@@ -75,9 +76,16 @@ export const PiCustomProviders = (() => {
     }
 
     function editor(provider) {
-      let current = provider, busy = false, closing = false, baseline, fields = new Map(), modelInputs = [];
+      if (active) return;
+      let current = provider, busy = false, closing = false, discardConfirmed = false;
+      let baseline, fields = new Map(), modelInputs = [];
       const title = t(provider ? 'custom.editProvider' : 'custom.addProvider');
-      const view = c.modal({title, className:'settings-detail-sheet custom-provider-dialog', footer:true, onClose:close, dismissOnBackdrop:true});
+      const view = openPage({title, canClose, instant:true, onClose:() => {
+        navigation.dispose();
+        active = null;
+        const row = current && [...listWrap.children].find(node => node.dataset.providerId === current.id);
+        (row || newProvider).focus({preventScroll:true});
+      }});
       const form = el('form', 'ui-preferences ui-preferences-flat settings-content custom-provider-form');
       form.id = 'custom-provider-form';
       form.noValidate = true;
@@ -88,7 +96,7 @@ export const PiCustomProviders = (() => {
         const confirmed = await ui.confirmText(t('custom.deleteConfirm', {name:current.name, count:current.models.length}), {
           title:t('custom.deleteProvider'), okText:t('custom.deleteProvider'), danger:true,
         });
-        if (!confirmed || !view.dialog.open) return;
+        if (!confirmed || !view.el.isConnected) return;
         lock(true);
         let deleted = false;
         try {
@@ -102,17 +110,18 @@ export const PiCustomProviders = (() => {
         } finally {
           lock(false);
           if (deleted) {
-            view.dialog.close();
+            finish();
             ui.showNotice(t('custom.deleted'), { level: 'success' });
           }
         }
       }}) : null;
-      const cancel = c.button(t('ui.cancel'), {onClick:close});
+      const cancel = c.button(t('ui.cancel'), {onClick:() => view.close()});
       const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
       save.setAttribute('form', form.id);
-      view.body.append(form);
-      if (deleteBtn) view.foot.append(deleteBtn);
-      view.foot.append(note, cancel, save);
+      const footer = el('div', 'sheet-foot custom-provider-actions');
+      if (deleteBtn) footer.append(deleteBtn);
+      footer.append(note, cancel, save);
+      view.el.append(footer);
 
       function field(key, label, control, {hint = '', required = false, secret = false} = {}) {
         control.id = `custom-provider-${key}`;
@@ -193,7 +202,7 @@ export const PiCustomProviders = (() => {
         identityRow.append(grid(
           field('name', t('custom.name'), name, {required:true}).item,
           field('api', t('custom.api'), api, {required:true}).item));
-        section(t('custom.connection'),
+        const connection = section(t('custom.connection'),
           identityRow,
           field('baseUrl', t('custom.baseUrl'), baseUrl, {required:true}).item,
           field('apiKey', t(current?.hasKey ? 'site.apiKey' : 'custom.optionalApiKey'), apiKey, {secret:true, hint:current?.hasKey ? t('custom.keepKey') : undefined}).item);
@@ -287,6 +296,10 @@ export const PiCustomProviders = (() => {
         for (const model of current?.models ?? [null]) appendModel(model);
         baseline = JSON.stringify(draft());
         changed();
+        return [
+          {id:'custom-provider-connection', name:t('custom.connection'), page:connection, icon:ui.icons.connection},
+          {id:'custom-provider-models', name:t('custom.models'), page:models, icon:ui.icons.grid},
+        ];
       }
       function parseIntInput(raw) {
         const trimmed = raw.trim();
@@ -314,19 +327,28 @@ export const PiCustomProviders = (() => {
       form.oninput = form.onchange = onEdit;
       function lock(value) {
         busy = value;
-        view.dialog.setAttribute('aria-busy', String(busy));
+        view.el.setAttribute('aria-busy', String(busy));
         for (const control of form.querySelectorAll('input, select, button')) control.disabled = busy;
         addModel.disabled = busy || modelInputs.length >= 100;
         if (deleteBtn) deleteBtn.disabled = busy;
         cancel.disabled = busy;
-        view.close.disabled = busy;
+        view.closeButton.disabled = busy;
         changed();
       }
-      async function close() {
-        if (busy || closing) return;
+      function finish() {
+        discardConfirmed = true;
+        view.close();
+        discardConfirmed = false;
+      }
+      function canClose() {
+        if (discardConfirmed) return true;
+        if (busy || closing) return false;
+        if (!dirty()) return true;
         closing = true;
-        try { if (!dirty() || await ui.confirmText(t('custom.discardClose'), {title:t('custom.discardTitle'), okText:t('custom.discardOk'), cancelText:t('custom.keepEditing'), danger:true})) view.dialog.close(); }
-        finally { closing = false; }
+        void ui.confirmText(t('custom.discardClose'), {title:t('custom.discardTitle'), okText:t('custom.discardOk'),
+          cancelText:t('custom.keepEditing'), danger:true}).then(allowed => { if (allowed) finish(); })
+          .finally(() => { closing = false; });
+        return false;
       }
       form.onsubmit = async event => {
         event.preventDefault();
@@ -358,22 +380,20 @@ export const PiCustomProviders = (() => {
         } finally {
           lock(false);
           if (savedMessage) {
-            view.dialog.close();
+            finish();
             ui.showNotice(savedMessage, { level: savedLevel });
-          } else (invalidControl || view.heading).focus({preventScroll:!invalidControl});
+          } else if (invalidControl) {
+            const pane = panes.find(entry => entry.page.contains(invalidControl));
+            if (pane) navigation.select(pane, false);
+            invalidControl.focus();
+          } else view.heading.focus({preventScroll:true});
         }
       };
-      const beforeUnload = event => { if (dirty()) event.preventDefault(); };
-      window.addEventListener('beforeunload', beforeUnload);
-      view.dialog.addEventListener('close', () => {
-        window.removeEventListener('beforeunload', beforeUnload);
-        view.back.remove();
-        const row = current && [...listWrap.children].find(node => node.dataset.providerId === current.id);
-        (row || newProvider).focus({preventScroll:true});
-      }, {once:true});
-      render(); view.open();
+      const panes = render();
+      const navigation = mountSettingsSections(ui, view, panes, {content:form, openFirst:true});
+      active = {dirtyLabels:() => dirty() ? [title] : [], isBusy:() => busy || closing};
     }
-    return {row:block, load};
+    return {row:block, load, dirtyLabels:() => active?.dirtyLabels() ?? [], isBusy:() => !!active?.isBusy()};
   }
   return Object.freeze({create});
 })();

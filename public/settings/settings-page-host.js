@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n.js';
+import { settingsNavItem } from './settings-presentation.js';
 
 export function createSettingsPageHost(root, ui) {
   const stack = [];
@@ -54,9 +55,7 @@ export function createSettingsPageHost(root, ui) {
     back.onclick = close;
     closeButton.onclick = closeCurrent ? close : () => {
       if (entry.removed || stack.at(-1) !== entry || !entry.canClose()) return;
-      const closing = [...stack].reverse();
       removeAll();
-      for (const item of closing) item.onClose();
     };
     page.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -65,7 +64,7 @@ export function createSettingsPageHost(root, ui) {
       back.click();
     });
     name.focus({ preventScroll: true });
-    return {...entry, close};
+    return {...entry, close, heading:name, back, closeButton};
   }
 
   function pop() {
@@ -94,11 +93,72 @@ export function createSettingsPageHost(root, ui) {
   function removeAll() {
     if (!stack.length) return;
     const first = stack[0];
-    for (const entry of stack) { entry.removed = true; entry.el.remove(); }
-    stack.length = 0;
+    const closing = stack.splice(0).reverse();
+    for (const entry of closing) { entry.removed = true; entry.el.remove(); }
     setBehind(false);
     if (first.returnFocus?.isConnected) first.returnFocus.focus({ preventScroll: true });
+    for (const entry of closing) entry.onClose();
   }
 
   return { push, removeAll, get depth() { return stack.length; } };
+}
+
+export function mountSettingsSections(ui, view, panes, {content, openFirst = false}) {
+  const layout = ui.element('div', 'settings-layout');
+  const sidebar = ui.element('aside', 'settings-sidebar');
+  const nav = ui.element('nav', 'settings-nav');
+  nav.setAttribute('aria-label', t('settings.categories'));
+  sidebar.append(nav);
+  view.el.classList.add('settings-categorized-page');
+  view.body.before(layout);
+  layout.append(sidebar, view.body);
+  view.body.append(content);
+
+  const compact = matchMedia('(max-width:760px)');
+  const title = view.heading.textContent;
+  let selected = panes[0], detail = openFirst;
+  const items = new Map();
+  for (const pane of panes) {
+    const {page, name, id, icon} = pane;
+    page.id = id;
+    page.dataset.category = id;
+    const item = settingsNavItem(ui, {page, name, icon, onSelect:() => select(pane)});
+    items.set(pane, item);
+    nav.append(item);
+  }
+
+  function sync() {
+    const mobileDetail = compact.matches && detail;
+    layout.classList.toggle('settings-detail', mobileDetail);
+    view.heading.textContent = mobileDetail ? selected.name : title;
+    for (const pane of panes) {
+      pane.page.hidden = pane !== selected;
+      const item = items.get(pane);
+      if (pane === selected && (!compact.matches || mobileDetail)) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
+  }
+
+  function select(pane, focus = true) {
+    selected = pane;
+    detail = true;
+    sync();
+    view.body.scrollTop = 0;
+    if (focus && compact.matches) view.heading.focus({preventScroll:true});
+  }
+
+  view.back.onclick = () => {
+    if (!compact.matches || !detail) { view.close(); return; }
+    detail = false;
+    sync();
+    items.get(selected).focus({preventScroll:true});
+  };
+  const viewport = new AbortController();
+  compact.addEventListener('change', () => {
+    if (compact.matches && view.body.contains(document.activeElement)) detail = true;
+    sync();
+    if (compact.matches && detail && sidebar.contains(document.activeElement)) view.heading.focus({preventScroll:true});
+  }, {signal:viewport.signal});
+  sync();
+  return {select, dispose:() => viewport.abort(), get detailVisible() { return !compact.matches || detail; }};
 }

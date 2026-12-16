@@ -3,7 +3,7 @@ import { t } from '../../shared/i18n.js';
 import { PiPromptRules } from '../../shared/prompt-rules.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
 import { createPromptControls } from './prompt-controls.js';
-import { settingsNavItem } from './settings-presentation.js';
+import { mountSettingsSections } from './settings-page-host.js';
 
 const route = '/api/settings/system-prompt';
 const validSnapshot = value => typeof value.content === 'string' && typeof value.editPath === 'string' &&
@@ -13,13 +13,7 @@ const validSnapshot = value => typeof value.content === 'string' && typeof value
 export function createSystemPromptSettings({ui, request, openPage}) {
   const c = ui.components;
   const title = t('prompt.system');
-  const compact = matchMedia('(max-width:760px)');
   const form = ui.element('form', 'ui-preferences ui-preferences-flat settings-content system-prompt-form');
-  const layout = ui.element('div', 'settings-layout');
-  const sidebar = ui.element('aside', 'settings-sidebar');
-  const nav = ui.element('nav', 'settings-nav');
-  nav.setAttribute('aria-label', t('settings.categories'));
-  sidebar.append(nav);
   const section = c.section(t('prompt.content'));
   section.classList.add('prompt-edit-pane');
   const input = c.input({label:title, multiline:true});
@@ -70,46 +64,19 @@ export function createSystemPromptSettings({ui, request, openPage}) {
   section.append(feedback, fields, loading, input);
   form.append(readStatus, failure, section, addition, sourcesPane);
   const panes = [
-    {id:'content', name:t('prompt.content'), page:section, icon:ui.icons.file},
-    {id:'addition', name:t('prompt.addition'), page:addition, icon:ui.icons.plus},
-    {id:'sources', name:t('prompt.currentSource'), page:sourcesPane, icon:ui.icons.folder},
-  ].map(pane => {
-    pane.page.id = 'system-prompt-' + pane.id;
-    pane.page.dataset.category = pane.id;
-    const entry = {...pane, item:settingsNavItem(ui, {...pane, onSelect:() => selectPane(entry)})};
-    nav.append(entry.item);
-    return entry;
-  });
+    {id:'system-prompt-content', name:t('prompt.content'), page:section, icon:ui.icons.file},
+    {id:'system-prompt-addition', name:t('prompt.addition'), page:addition, icon:ui.icons.plus},
+    {id:'system-prompt-sources', name:t('prompt.currentSource'), page:sourcesPane, icon:ui.icons.folder},
+  ];
   const edit = c.button(t('prompt.editSystem'), {onClick:() => open()});
   edit.setAttribute('aria-haspopup', 'dialog');
   const row = c.field(title, {control:edit, inline:true}).item;
   row.dataset.settingKey = 'SYSTEM.md';
   row.dataset.settingAliases = t('prompt.systemTitle') + ' system prompt';
 
-  let view, heading, viewport, snapshot, baseline = '', reading = false, writing = false, confirming = false, edits = 0;
-  let selected = panes[0], detail = false;
+  let view, navigation, snapshot, baseline = '', reading = false, writing = false, confirming = false, edits = 0;
   const dirty = () => !!snapshot && (input.value !== baseline || controls.dirty(snapshot));
   const isBusy = () => reading || writing || confirming;
-
-  function syncPane() {
-    const mobileDetail = compact.matches && detail;
-    const showDetail = !compact.matches || mobileDetail;
-    layout.classList.toggle('settings-detail', mobileDetail);
-    heading.textContent = mobileDetail ? selected.name : title;
-    for (const pane of panes) {
-      pane.page.hidden = pane !== selected;
-      if (showDetail && pane === selected) pane.item.setAttribute('aria-current', 'page');
-      else pane.item.removeAttribute('aria-current');
-    }
-  }
-
-  function selectPane(pane, focus = true) {
-    selected = pane;
-    detail = true;
-    syncPane();
-    view.body.scrollTop = 0;
-    if (focus && compact.matches) heading.focus({preventScroll:true});
-  }
 
   function sync() {
     sources.hidden = additionalFields.hidden = fields.hidden = input.hidden = !snapshot;
@@ -195,7 +162,7 @@ export function createSystemPromptSettings({ui, request, openPage}) {
       saved = action === 'save';
       if (!saved) ui.showNotice(t('prompt.systemResetDone'), {level:'success'});
     } catch (error) {
-      if (compact.matches && !detail) ui.showNotice(error.message, {level:'error'});
+      if (!navigation.detailVisible) ui.showNotice(error.message, {level:'error'});
       else failure.textContent = error.message;
     } finally {
       writing = false;
@@ -210,7 +177,6 @@ export function createSystemPromptSettings({ui, request, openPage}) {
     const reader = openPage({title:t('prompt.preview'), closeCurrent:true, instant:true,
       onClose:() => requestController.abort()});
     reader.el.classList.add('system-prompt-reader');
-    reader.el.parentElement.addEventListener('close', () => requestController.abort(), {once:true, signal:requestController.signal});
     const status = ui.element('p', 'ui-loading', t('prompt.previewing'));
     status.setAttribute('role', 'status');
     reader.body.append(status);
@@ -262,7 +228,7 @@ export function createSystemPromptSettings({ui, request, openPage}) {
   }
 
   function onClose() {
-    viewport?.abort();
+    navigation.dispose();
     view = snapshot = null;
     baseline = input.value = '';
     feedback.textContent = failure.textContent = '';
@@ -273,38 +239,16 @@ export function createSystemPromptSettings({ui, request, openPage}) {
     if (!view) {
       view = openPage({title, canClose, onClose, instant:true});
       view.el.classList.add('system-prompt-page');
-      const head = view.el.querySelector('.sheet-head');
-      heading = head.querySelector('.sheet-title');
-      const back = head.querySelector('.back');
-      back.onclick = () => {
-        if (!compact.matches || !detail) { view.close(); return; }
-        detail = false;
-        syncPane();
-        selected.item.focus({preventScroll:true});
-      };
-      head.querySelector('.x').before(reload);
-      view.body.before(layout);
-      layout.replaceChildren(sidebar, view.body);
-      view.body.append(form);
+      view.closeButton.before(reload);
+      navigation = mountSettingsSections(ui, view, panes, {content:form});
       view.el.append(actions);
-      selected = panes[0];
-      detail = false;
-      syncPane();
-      viewport = new AbortController();
-      const options = {signal:viewport.signal};
-      compact.addEventListener('change', () => {
-        if (compact.matches && view.body.contains(document.activeElement)) detail = true;
-        syncPane();
-        if (compact.matches && detail && sidebar.contains(document.activeElement)) heading.focus({preventScroll:true});
-      }, options);
-      view.el.parentElement.addEventListener('close', () => viewport.abort(), {...options, once:true});
       void load();
     }
     if (target) {
       const entry = settingsTargets(form, {includeHidden:true}).find(item => item.id === target);
       const pane = entry && panes.find(item => item.page.contains(entry.node));
-      if (pane) selectPane(pane, false);
-      focusSettingsTarget(form, target, heading);
+      if (pane) navigation.select(pane, false);
+      focusSettingsTarget(form, target, view.heading);
     }
   }
   input.oninput = changed;
