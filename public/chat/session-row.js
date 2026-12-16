@@ -63,9 +63,6 @@ export function createSessionRowBuilder({
     if (session.current) button.setAttribute('aria-current', 'true');
     button.innerHTML = `<div class="t"><span class="session-title">${esc(session.title || t('session.untitled'))}</span></div>
         <div class="s"><span>${esc(relativeTime(session.modified))}</span><i>·</i><span>${esc(t('session.messageCount', { n: session.messageCount }))}</span></div>`;
-    if (session.draft || session.hasDraft) {
-      button.querySelector('.session-title').textContent = t('draft.label') + ' · ' + button.title;
-    }
     if (session.unread) {
       const indicator = ui.element('span', 'session-unread');
       indicator.setAttribute('role', 'img');

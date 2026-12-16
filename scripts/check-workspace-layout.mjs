@@ -437,7 +437,7 @@ test('deployed fonts render chat, input and settings while chat style survives a
   assert.deepEqual(await typography(settings.getByRole('button',{name:i18n('settings.page.general'),exact:true})), {size:'14px',weight:'400'});
   assert.deepEqual(await typography(settings.locator('.sheet-title')), {size:'17px',weight:'600'});
   assert.deepEqual(await typography(sizeSetting.locator('.set-label')), {size:'14px',weight:'400'});
-  assert.deepEqual(await typography(page.locator('#sidebarAccountName')), {size:'13px',weight:'500'});
+  assert.deepEqual(await typography(page.locator('#sidebarAccountName')), {size:'13px',weight:'400'});
   assert.deepEqual(await typography(message), {size:'16.875px',weight:'400'});
   assert.deepEqual(await typography(message.locator('b')), {size:'16.875px',weight:'700'});
   assert.deepEqual(await typography(input), {size:'16.875px',weight:'400'});

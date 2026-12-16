@@ -17,7 +17,7 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 .ui-button{
   display:inline-flex;align-items:center;justify-content:center;gap:var(--space-3);flex-shrink:0;
   min-height:var(--control-height);padding:var(--space-3) var(--space-6);border:1px solid transparent;border-radius:var(--radius-control);
-  background:var(--fill);color:var(--fg);font:500 var(--control-fs)/var(--lh-control) var(--font);text-decoration:none;
+  background:var(--fill);color:var(--fg);font:400 var(--control-fs)/var(--lh-control) var(--font);text-decoration:none;
   cursor:pointer;box-sizing:border-box;transition:background .18s var(--ease),opacity .18s var(--ease);
 }
 .ui-button:not(:disabled,[aria-disabled="true"]):hover{background:var(--hover)}
@@ -92,7 +92,7 @@ svg :is(path,circle,rect,line,polyline,polygon){vector-effect:non-scaling-stroke
 
 .sel{
   height:var(--control-height);padding:0 34px 0 var(--space-6);border-radius:var(--radius-control);border:1px solid transparent;
-  background-color:var(--fill);color:var(--fg);font:500 var(--control-fs)/var(--lh-control) var(--font);cursor:pointer;
+  background-color:var(--fill);color:var(--fg);font:400 var(--control-fs)/var(--lh-control) var(--font);cursor:pointer;
   -webkit-appearance:none;appearance:none;max-width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   transition:background-color .16s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease);
   background-image:url('data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22%2386868b%22 stroke-width=%221.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m6 8 4 4 4-4%22/%3E%3C/svg%3E');
@@ -156,7 +156,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
   white-space:normal;overflow-wrap:anywhere;text-align:center;
   transition:background .18s var(--ease),color .18s var(--ease);
 }
-.ui-segmented>button[aria-checked="true"]{background:var(--card);color:var(--fg);font-weight:500;box-shadow:var(--shadow-segment)}
+.ui-segmented>button[aria-checked="true"]{background:var(--card);color:var(--fg);font-weight:400;box-shadow:var(--shadow-segment)}
 @media(hover:hover){.ui-segmented>button:not(:disabled):hover{color:var(--fg)}}
 .ui-segmented>button:disabled{opacity:.5;cursor:default}
 @media(prefers-reduced-motion:reduce){.ui-segmented>button{transition:none}}
@@ -170,7 +170,7 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .ui-toolbar-kit-controls{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-6);padding-bottom:var(--space-8)}
 .ui-toolbar-kit .ui-button,.ui-toolbar-kit-select{box-sizing:border-box;height:var(--toolbar-height,var(--control-height));min-height:var(--toolbar-height,var(--control-height));border-radius:var(--toolbar-radius,var(--radius-control))}
 .ui-toolbar-kit .ui-button{padding:0 var(--space-6);white-space:nowrap}
-.ui-toolbar-kit-select{max-width:100%;min-width:0;font:500 var(--control-fs)/var(--lh-control) var(--font)}
+.ui-toolbar-kit-select{max-width:100%;min-width:0;font:400 var(--control-fs)/var(--lh-control) var(--font)}
 .ui-toolbar-kit button.ui-toolbar-kit-select{width:auto}
 .ui-toolbar-kit-select:focus-visible{outline:none;box-shadow:var(--ring)}
 .ui-toolbar-kit-select:disabled{opacity:.5;cursor:default}

@@ -38,7 +38,7 @@ main{position:relative;flex:1;display:flex;min-height:0}
   --sidebar-section-height:var(--action-size);
   --sidebar-line-height:1.4;
   --sidebar-radius:var(--radius-control);
-  --row-title-size:var(--fs-body);--row-line-height:1.4;
+  --row-title-size:var(--fs-label);--row-line-height:1.4;
   --row-hit-height:36px;--row-text-gap:var(--space-1);
   position:relative;flex:0 0 var(--sidebar-width,clamp(18rem,22vw,22.5rem));width:var(--sidebar-width,clamp(18rem,22vw,22.5rem));display:flex;flex-direction:column;min-height:0;
   border-right:1px solid color-mix(in srgb,var(--hair) 65%,transparent);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--side);padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box;
@@ -61,7 +61,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 #side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600;line-height:var(--lh-heading);color:var(--fg)}
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-4) var(--sidebar-gutter) var(--space-4)}
 .sidebar-controls button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
-.sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:600;background:var(--card);border-color:var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-surface);transition:background .16s var(--ease),border-color .16s var(--ease)}
+.sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:500;background:var(--card);border-color:var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-surface);transition:background .16s var(--ease),border-color .16s var(--ease)}
 .sidebar-controls #newChat:not(:disabled):hover{border-color:var(--line-strong)}
 .sidebar-controls button:not(:disabled):hover{background:var(--fill)}
 .sidebar-controls button:not(:disabled):active{background:var(--hover)}
@@ -94,7 +94,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .account-skeleton .ui-skeleton-bar:nth-child(n+3){width:var(--action-icon);height:var(--action-icon);margin-inline:calc((var(--action-size) - var(--action-icon))/2)}
 .sidebar-account-avatar{position:relative;display:grid;place-items:center;flex:none;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);color:var(--dim);font-weight:600}
 .sidebar-account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#sidebarAccountName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+#sidebarAccountName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
 @media(pointer:coarse){
   #side{--sidebar-section-height:max(2.75rem,44px);--sidebar-icon-gap:calc(var(--sidebar-section-height) - var(--action-size))}
   .sidebar-recent-more,.sidebar-account-actions button{position:relative}
@@ -124,7 +124,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 
 #sessions .session-row{position:relative;min-width:0}
 #sessions .sess{min-height:44px;padding:var(--space-3) calc(var(--control-height) + var(--space-4)) var(--space-3) var(--sidebar-inset);border-radius:var(--sidebar-radius)}
-#sessions .sess .t{font-weight:500}
+#sessions .sess .t{font-weight:400}
 #sessions .sess .s{margin-block-start:var(--space-1);font-size:var(--fs-caption);font-weight:400;color:var(--dim)}
 #sessions .sess .s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .session-more,.session-busy,.session-row>.session-archive-action{position:absolute;inset-block-start:50%;inset-inline-end:var(--sidebar-action-inset,var(--space-2));transform:translateY(-50%);width:var(--control-height);height:var(--control-height);color:var(--dim)}
