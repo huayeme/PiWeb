@@ -49,8 +49,6 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     const secondsLabel = t('chat.seconds', { n: elapsed % 60 });
     const text = ` · ${minutes ? `${t('chat.minutes', { n: minutes })} ` : ''}${secondsLabel}`;
     if (b.timer.textContent !== text) b.timer.textContent = text;
-    const short = b.stats.inlineDuration;
-    if (short && short.textContent !== text) short.textContent = text;
   }
 
   setInterval(() => {
@@ -67,9 +65,6 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     };
     if (b.time) add(fmtTime(b.time));
     if (b.stopped) add(t('chat.stoppedMarker'));
-    if (b.stats.inlineTime) b.stats.inlineTime.textContent = b.time
-      ? new Date(b.time).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '';
-    if (b.stats.inlineDuration) b.stats.inlineDuration.textContent = '';
     renderReplyTimer(b);
   }
 
@@ -99,11 +94,6 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     const stats = document.createElement('span');
     stats.className = 'stats';
     stats.hidden = true;
-    const inlineTiming = document.createElement('span');
-    inlineTiming.className = 'message-timing';
-    const inlineTime = PiUI.element('span', 'timing-time'), inlineDuration = PiUI.element('span', 'timing-duration');
-    inlineTiming.append(inlineTime, inlineDuration);
-    Object.assign(stats, {inlineTime, inlineDuration});
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'copy meta-more';
@@ -113,7 +103,7 @@ export function createMessageUsage({ totalEl, panels, getTurn, isStreaming }) {
     more.setAttribute('aria-controls', 'messageTimeDetails');
     more.innerHTML = ICON.moreVertical;
     more.onclick = () => toggleMessageDetails(more, stats);
-    meta.append(inlineTiming, btn, stats, more);
+    meta.append(btn, stats, more);
     (el.querySelector('.col') || el).appendChild(meta);
     return { meta, stats };
   }

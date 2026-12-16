@@ -224,6 +224,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   const end = PiUI.components.button('↓', {onClick:() => jump('latest')});
   end.title = end.ariaLabel = t('history.latest');
   const index = PiUI.components.button('', {onClick:() => void openIndex()});
+  index.title = t('history.questionDirectory');
   index.setAttribute('aria-haspopup', 'dialog');
   navigator.append(start, index, end);
   chat.after(navigator);
@@ -282,7 +283,7 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     historyNewer.disabled = olderLoading;
     historyNewer.textContent = t('history.loadNewer');
     index.textContent = t('history.questions', {count:reading?.count ?? 0});
-    navigator.hidden = !(reading?.count && (historyPaging?.hasMore || historyPaging?.after ||
+    navigator.hidden = !((reading?.count ?? 0) > 1 && (historyPaging?.hasMore || historyPaging?.after ||
       chat.scrollHeight > chat.clientHeight + 1));
   }
   chat.addEventListener('scroll', () => {

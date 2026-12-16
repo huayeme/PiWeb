@@ -69,6 +69,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       composerMentions.append(chip);
     }
     placeMentions();
+    updateSteerButton();
   }
   const plainPreview = raw => String(raw || '')
     .replace(/```[a-zA-Z0-9+-]*\n?([\s\S]*?)```/g, '$1')
@@ -88,7 +89,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   function renderQuote() {
     const target = activeDraft, {quote} = drafts.read(target);
     const box = $("#messageQuote"); box.hidden = !quote; box.replaceChildren();
-    if (!quote) return;
+    if (!quote) { updateSteerButton(); return; }
     const text = document.createElement('span'); text.textContent = plainPreview(quote.text);
     const cancel = PiUI.element('button','ui-icon'); cancel.type = 'button'; cancel.innerHTML = ICON.close; cancel.title = cancel.ariaLabel = t('chat.cancelQuote');
     cancel.onclick = () => {
@@ -99,6 +100,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     box.append(text, cancel);
 
     if (quote.images?.length) box.append(attachmentStrip(quote.images));
+    updateSteerButton();
   }
 
   function switchComposerSession(sessionId, workspaceId) {
@@ -164,6 +166,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     activeTarget:() => activeDraft,
     request,
     setStatus,
+    onChanged:() => updateSteerButton(),
   });
 
   const voiceUI = PiVoiceInput.create({input, request, session});
@@ -210,11 +213,15 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const live = !session.preview() && session.canSteer() && !!session.runId();
     const busy = delivery.busy();
     const draft = currentDraft();
-    const canSupplement = live && !!draft.text.trim() && !busy && !draft.steerId;
-    steerBtn.hidden = !running;
-    if (stopBtn) stopBtn.hidden = !running;
+    const hasText = !!draft.text.trim();
+    const hasDraft = hasText || draft.attachments.length > 0 || draft.mentions.length > 0;
+    const textOnly = hasText && !draft.attachments.length && !draft.mentions.length && !draft.quote;
+    const canSupplement = live && textOnly && !busy && !draft.steerId;
     const primary = runningSendMode === 'steer' ? 'chat.steer' : 'chat.queueSend';
     const secondary = runningSendMode === 'steer' ? 'chat.queueSend' : 'chat.steer';
+    sendBtn.hidden = running && !hasDraft;
+    steerBtn.hidden = !running || !hasDraft || (runningSendMode !== 'steer' && !canSupplement);
+    if (stopBtn) stopBtn.hidden = !running;
     sendBtn.textContent = t(running ? primary : 'chat.send');
     steerBtn.textContent = t(secondary);
     steerBtn.disabled = runningSendMode === 'steer' ? busy : !canSupplement;

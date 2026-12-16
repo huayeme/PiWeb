@@ -1062,6 +1062,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
   const send = async (page, text, workspace, sessionId) => {
     await page.bringToFront();
     assert.equal(await input(page).inputValue(), text);
+    const replies = await page.locator('.msg.assistant').count();
     const [response] = await Promise.all([
       page.waitForResponse(res => new URL(res.url()).pathname === '/api/prompt' && res.request().method() === 'POST'),
       page.locator('#send').click(),
@@ -1069,7 +1070,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     assert.equal(response.status(), 200, await response.text());
     assert.equal(new URL(response.url()).searchParams.get('workspace'), workspace);
     assert.deepEqual(response.request().postDataJSON().sessionId, sessionId);
-    await page.locator('.assistant .part').getByText('OK', {exact:true}).waitFor();
+    await page.waitForFunction(count => document.querySelectorAll('.msg.assistant').length > count, replies);
+    await page.locator('.assistant .part').getByText('OK', {exact:true}).last().waitFor();
     await page.waitForFunction(() => document.querySelector('#status').dataset.state === 'idle');
   };
   await left.goto(origin + workspaceRequest('/', aId));
@@ -1089,7 +1091,11 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       await input(page).fill(question);
       await send(page, question, aId, id);
       const navigator = page.locator('.history-navigator');
-      await navigator.getByRole('button', {name:i18n('history.questions', {count:1})}).waitFor({state:'visible'});
+      assert.equal(await navigator.isVisible(), false);
+      const followUp = 'Second navigation question.';
+      await input(page).fill(followUp);
+      await send(page, followUp, aId, id);
+      await navigator.getByRole('button', {name:i18n('history.questions', {count:2})}).waitFor({state:'visible'});
       await page.locator('#treePreviewToggle').click();
       await page.locator('.tree-message').first().click();
       await page.locator('body.tree-browsing').waitFor();
@@ -1958,7 +1964,7 @@ for (const skip of [false, true]) {
     const { values } = await settingsResponse.json();
     assert.deepEqual(values, {
       detectInputDevice:true, showThinking:true, toolPanelDefault:'collapsed', readParentAgents:true,
-      defaultThinkingLevel:null, imageAutoResize:true, runningSendMode:'queue', completionSound:false, expandThinking:false, showMessageTiming:false,
+      defaultThinkingLevel:null, imageAutoResize:true, runningSendMode:'queue', completionSound:false, expandThinking:false,
     });
     await t.test('advanced settings, system prompt and workspace history use authenticated settings routes', async () => {
       const advanced = '/api/settings/advanced';

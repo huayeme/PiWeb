@@ -204,9 +204,6 @@ html[data-style="bare"] .msg.assistant .body{flex-grow:1;background:none;border:
 html[data-style="bare"] .msg.user .meta{margin-right:0;justify-content:flex-end}
 html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 .msg .meta .stats{-webkit-user-select:text;user-select:text;flex:1 1 auto;min-width:0;line-height:1.5;overflow-wrap:normal;font-variant-numeric:tabular-nums}
-.message-timing{display:none;white-space:nowrap;font-variant-numeric:tabular-nums}
-html[data-show-message-timing="true"] .message-timing{display:inline-flex}
-@media (max-width:480px){.timing-time:has(+.timing-duration:not(:empty)){display:none}}
 .pop.meta-time{padding:var(--space-4) var(--space-5)}
 .meta-time .stats{white-space:nowrap;color:var(--dim);font-variant-numeric:tabular-nums}
 .msg .meta .copy{flex:0 0 auto;width:var(--action-size);height:var(--action-size);margin-left:0;padding:0;display:grid;place-items:center;touch-action:manipulation;border-radius:var(--radius-control);color:var(--dim);transition:background .18s var(--ease),color .18s var(--ease)}

@@ -294,7 +294,6 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   const display = [theme, style,
     preference(t('settings.showThinking.label'), 'showThinking', null, site),
     preference(t('chat.expandThinking'), 'expandThinking', null, site),
-    preference(t('chat.showMessageTiming'), 'showMessageTiming', null, site),
     preference(t('settings.toolPanelDefault.label'), 'toolPanelDefault', [
       ['collapsed', t('settings.toolPanelDefault.labels.collapsed')],
       ['expanded', t('settings.toolPanelDefault.labels.expanded')],

@@ -2520,9 +2520,10 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   });
   await page.goto(origin);
   const header = page.locator('body > header');
+  const statusBar = page.locator('#statusbar');
   const toolbar = page.locator('.composer .bar');
-  const thinking = toolbar.locator('#thinkingLevel');
-  const modelButton = toolbar.locator('#model');
+  const thinking = statusBar.locator('#thinkingLevel');
+  const modelButton = statusBar.locator('#model');
   const modelLabel = modelButton.locator('#modelName');
   const send = toolbar.locator('#send');
   await thinking.waitFor();
@@ -2536,25 +2537,29 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   assert.equal(await modelButton.getAttribute('title'), model.id);
   const centerY = box => box.y + box.height / 2;
   async function assertComposerRow() {
-    const [tools, level, model, submit] = await Promise.all(
-      [toolbar.locator('.tools'), thinking, modelButton, send].map(element => element.boundingBox()),
+    const [tools, level, model, submit, statusBox, usageBox] = await Promise.all(
+      [toolbar.locator('.tools'), thinking, modelButton, send, statusBar.locator('#status'), statusBar.locator('#total')]
+        .map(element => element.boundingBox()),
     );
     assert.ok(level.x + level.width <= model.x);
     assert.ok(Math.abs(centerY(level) - centerY(model)) < 1);
     assert.ok(Math.abs(centerY(tools) - centerY(submit)) < 1);
+    assert.ok(tools.x + tools.width <= submit.x);
     if (isMobile) {
-      assert.ok(level.y + level.height <= tools.y);
-      assert.ok(tools.x + tools.width <= submit.x);
+      assert.ok(statusBox.y + statusBox.height <= level.y);
+      assert.ok(usageBox.y + usageBox.height <= level.y);
     } else {
-      assert.ok(tools.x + tools.width <= level.x);
-      assert.ok(model.x + model.width <= submit.x);
-      assert.ok(Math.abs(centerY(level) - centerY(submit)) < 1);
+      assert.ok(statusBox.x + statusBox.width <= level.x);
+      assert.ok(model.x + model.width <= usageBox.x);
+      assert.ok(Math.abs(centerY(statusBox) - centerY(level)) < 1);
     }
     assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));
+    await assertFits(statusBar, width);
     await assertFits(toolbar, width);
   }
   await assertComposerRow();
   assert.equal(await header.locator('#model,#thinkingLevel').count(), 0);
+  assert.equal(await toolbar.locator('#model,#thinkingLevel').count(), 0);
   await assertFits(header, width);
   await activate(header.getByRole('button', {name:i18n('search.label'), exact:true}));
   const search = page.getByRole('dialog', {name:i18n('search.label'), exact:true});
@@ -2573,7 +2578,6 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await assertFits(modelMenu, width);
   await page.keyboard.press('Escape');
 
-  const statusBar = page.locator('#statusbar');
   const status = statusBar.locator('#status');
   const usage = statusBar.locator('#total');
   const summary = i18n(cost === null ? 'usage.summaryNoCost' : 'usage.summary', {
@@ -2647,11 +2651,16 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await thinking.getByText(high, {exact:true}).waitFor();
   assert.equal(await input.inputValue(), draft);
 
+  await input.fill('');
   await page.evaluate(() => window.fixtureEvents.receive({
     kind:'streaming', sequence:3, sessionId:'chat', value:true, runId:'fixture-run', canSteer:true,
   }));
   const steer = page.locator('#steer');
   const stop = page.locator('#stopReply');
+  await stop.waitFor();
+  assert.equal(await steer.isVisible(), false);
+  assert.equal(await send.isVisible(), false);
+  await input.fill(draft);
   await steer.waitFor();
   const [steerBox, queueBox, stopBox, toolsBox] = await Promise.all(
     [steer, send, stop, toolbar.locator('.tools')].map(locator => locator.boundingBox()));

@@ -141,7 +141,6 @@ function applyViewPreferences({values, effectiveImageAutoResize, uploadMode = 's
   updateInputDeviceSetting(values?.detectInputDevice);
   updateThinkingVisibility(values?.showThinking);
   document.documentElement.dataset.expandThinking = String(values?.expandThinking === true);
-  document.documentElement.dataset.showMessageTiming = String(values?.showMessageTiming === true);
   updateToolPanelDefault(values?.toolPanelDefault);
   composer.updateImageAutoResize(effectiveImageAutoResize ?? values?.imageAutoResize);
   composer.updateRunningSendMode(values?.runningSendMode);
@@ -273,7 +272,7 @@ function refreshHistory(){return workspaceUI.refreshHistory();}
 document.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
   if (!e.target.closest("#picker")) closeMenu();
-  if (!e.target.closest(".composer")) composer.closeCmds();
+  if (!e.target.closest(".composer, #thinkingLevel, #thinkingMenu")) composer.closeCmds();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeNav(); composer.closeCmds(); composer.closeEmoji(); } });
 

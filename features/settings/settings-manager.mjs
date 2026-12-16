@@ -6,7 +6,7 @@ import { t } from '../../core/i18n.mjs';
 import { advancedFields, validAdvancedValue } from './settings-schema.mjs';
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const viewSwitches = new Set(['showThinking', 'detectInputDevice', 'readParentAgents', 'completionSound', 'expandThinking', 'showMessageTiming']);
+const viewSwitches = new Set(['showThinking', 'detectInputDevice', 'readParentAgents', 'completionSound', 'expandThinking']);
 const invalidPreference = () => Object.assign(new Error(t('settings.error.invalidPreference')), {status:400});
 const settingsError = (key, status = 400, values = undefined) => Object.assign(new Error(t(key, values)), {status});
 const advanced = new Map(advancedFields.map(spec => [spec.key, spec]));
@@ -214,7 +214,7 @@ export function createSettingsManager({ piFile, localFile, pi, queueFile = undef
 
   function viewPreferences() {
     const {showThinking, toolPanelDefault, detectInputDevice, readParentAgents, runningSendMode, completionSound,
-      expandThinking, showMessageTiming} = readLocal();
+      expandThinking} = readLocal();
     const {defaultThinkingLevel, images} = proposedPi();
     return {
       showThinking: showThinking !== false,
@@ -224,7 +224,6 @@ export function createSettingsManager({ piFile, localFile, pi, queueFile = undef
       runningSendMode:runningSendMode === 'steer' ? 'steer' : 'queue',
       completionSound:completionSound === true,
       expandThinking:expandThinking === true,
-      showMessageTiming:showMessageTiming === true,
       defaultThinkingLevel: pi.thinkingLevels().includes(defaultThinkingLevel) ? defaultThinkingLevel : null,
       imageAutoResize: images?.autoResize !== false,
     };

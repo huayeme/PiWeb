@@ -5,6 +5,45 @@ import { PiUI } from '../core/ui-common.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 
 const inlineTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const MAX_DROPPED_FOLDER_FILES = 30;
+const IGNORED_FOLDER_FILES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
+
+function readDirectoryEntries(reader) {
+  return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+}
+
+function readEntryFile(entry) {
+  return new Promise((resolve, reject) => entry.file(resolve, reject));
+}
+
+async function collectDroppedFiles(entries) {
+  const files = [];
+  let overflow = false;
+  async function walk(entry) {
+    if (!entry || overflow) return;
+    if (entry.isFile) {
+      if (IGNORED_FOLDER_FILES.has(String(entry.name || '').toLowerCase())) return;
+      if (files.length >= MAX_DROPPED_FOLDER_FILES) { overflow = true; return; }
+      files.push(await readEntryFile(entry));
+      return;
+    }
+    if (!entry.isDirectory) return;
+    const reader = entry.createReader();
+    while (!overflow) {
+      const batch = await readDirectoryEntries(reader);
+      if (!batch.length) break;
+      for (const child of batch) {
+        await walk(child);
+        if (overflow) break;
+      }
+    }
+  }
+  for (const entry of entries) {
+    await walk(entry);
+    if (overflow) break;
+  }
+  return { files, overflow };
+}
 
 async function imagePayload(blob, mimeType, signal) {
   signal.throwIfAborted();
@@ -67,6 +106,7 @@ export function createComposerAttachments({
   activeTarget,
   request,
   setStatus,
+  onChanged = () => {},
 }) {
   let autoResize = true, uploadMode = 'select';
   function render() {
@@ -99,6 +139,7 @@ export function createComposerAttachments({
       },
     });
     attsEl.replaceChildren(...(items.length ? [pending] : []));
+    onChanged();
   }
 
   async function prepare(target, item) {
@@ -111,6 +152,16 @@ export function createComposerAttachments({
       let result;
       if (item.kind === 'image') result = await prepareImageAttachment(item.file, autoResize, controller.signal);
       else {
+        if (item.file.size === 0 && !item.file.type) {
+          try { await item.file.slice(0, 1).arrayBuffer(); }
+          catch {
+            if (drafts.replaceAttachment(target, pending, null) && isCurrent(target)) {
+              render();
+              setStatus('error', t('att.folderReadFailed'));
+            }
+            return;
+          }
+        }
         const params = new URLSearchParams({name:item.name, workspace:workspaceId});
         const response = await request('/api/upload?' + params, {
           method:'POST',
@@ -200,10 +251,36 @@ export function createComposerAttachments({
     if (event.relatedTarget === null) composer.classList.remove('drop');
   });
   document.addEventListener('drop', event => {
-    if (!event.dataTransfer?.files?.length) return;
+    const dt = event.dataTransfer;
+    if (!dt?.files?.length && !dt?.items?.length) return;
+    const entries = [...(dt.items || [])]
+      .filter(item => item.kind === 'file' && typeof item.webkitGetAsEntry === 'function')
+      .map(item => item.webkitGetAsEntry())
+      .filter(Boolean);
+    const fallbackFiles = [...(dt.files || [])];
+    if (!entries.length && !fallbackFiles.length) return;
     event.preventDefault();
     composer.classList.remove('drop');
-    addFiles([...event.dataTransfer.files]);
+    const target = activeTarget();
+    if (!canAdd(target)) return;
+    if (!entries.some(entry => entry.isDirectory)) {
+      addFiles(fallbackFiles, target);
+      return;
+    }
+    void collectDroppedFiles(entries).then(({ files, overflow }) => {
+      if (!canAdd(target)) return;
+      if (overflow) {
+        setStatus('warning', t('att.folderTooMany', { max: MAX_DROPPED_FOLDER_FILES }));
+        return;
+      }
+      if (!files.length) {
+        setStatus('notice', t('att.folderEmpty'));
+        return;
+      }
+      addFiles(files, target);
+    }).catch(() => {
+      if (canAdd(target)) setStatus('error', t('att.folderReadFailed'));
+    });
   });
   return Object.freeze({
     render, updateImageAutoResize:value => { autoResize = value !== false; },
