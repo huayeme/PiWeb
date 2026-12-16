@@ -154,6 +154,10 @@ body.session-readonly .composer-model{display:none}
  #model .name{max-width:none}
  #thinkingLevel .thinking-level-icon{display:block}
 }
+@container chatpanel (max-width:384px){
+ #statusbar{gap:var(--space-3) var(--space-2);padding-inline:var(--space-1)}
+ #total{font-size:var(--fs-micro);padding-inline:var(--space-3)}
+}
 @container composerlayout (max-width:600px){
  #send,#steer,#stopReply{padding-inline:var(--space-7)}
 }
