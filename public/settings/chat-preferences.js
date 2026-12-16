@@ -12,7 +12,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     const picker = select({label, options:[{value:'', text:t('common.loading')}]});
     picker.disabled = true;
     const row = field(label, {inline:true, control:picker});
-    row.item.classList.add('settings-model-row', 'settings-inline-row');
+    row.item.classList.add('settings-inline-row');
     row.item.dataset.settingKey = key;
     row.label.tabIndex = -1;
     return {...row, picker, trigger:enhanceSelect(picker)};

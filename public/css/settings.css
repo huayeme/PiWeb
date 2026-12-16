@@ -81,13 +81,15 @@
 .settings-sheet :is(.set-head,.set-sec-head)>.ui-button,.settings-sheet .set-ctl>.ui-button{white-space:normal;overflow-wrap:anywhere}
 .settings-sheet .set-head>.set-ctl{flex:0 1 auto}
 .settings-sheet .set-ctl>.custom-sel{width:auto;min-width:min(100%,190px);max-width:15rem}
-.system-settings .settings-model-row .set-ctl{flex:0 1 min(70%,17rem)}
-.system-settings .settings-model-row .custom-sel{width:100%;max-width:none}
+.system-settings .settings-page .set-head>.set-ctl:has(>.custom-sel){max-width:min(70%,15rem)}
+.system-settings .settings-page .set-head>.set-ctl>.custom-sel{min-width:0;max-width:100%}
+.system-settings .settings-page .set-head>.set-ctl:has(>input[type="number"]){flex-basis:6rem}
+.system-settings .settings-page .set-head>.set-ctl>input[type="number"]{width:100%}
 .settings-sheet .menu .item .label{white-space:normal;overflow-wrap:anywhere}
 .system-settings .acc-list .acc-empty{min-height:var(--control-height);align-items:flex-start;padding:var(--space-4) 0;text-align:start}
 .system-settings .acc-list>.ui-error{margin-block:var(--space-3) var(--space-5)}
 .settings-sheet .account-avatar-row{gap:var(--space-4)}
-.settings-sheet .account-name-row .set-ctl{flex:0 1 min(66%,16rem)}
+.settings-sheet .account-name-row .set-ctl{flex:0 1 min(66%,13rem)}
 .account-name-input{width:100%}
 .session-tool-list{display:grid;gap:var(--space-2);margin:0;padding:0;min-width:0;width:100%;max-height:12rem;overflow:auto;border:0}
 .session-tool-option{display:flex;align-items:center;gap:var(--space-3);min-height:1.75rem;font-size:var(--fs-control);overflow-wrap:anywhere}
