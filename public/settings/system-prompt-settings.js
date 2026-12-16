@@ -3,6 +3,7 @@ import { t } from '../../shared/i18n.js';
 import { PiPromptRules } from '../../shared/prompt-rules.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
 import { createPromptControls } from './prompt-controls.js';
+import { settingsNavItem } from './settings-presentation.js';
 
 const route = '/api/settings/system-prompt';
 const validSnapshot = value => typeof value.content === 'string' && typeof value.editPath === 'string' &&
@@ -12,7 +13,13 @@ const validSnapshot = value => typeof value.content === 'string' && typeof value
 export function createSystemPromptSettings({ui, request, openPage}) {
   const c = ui.components;
   const title = t('prompt.system');
-  const form = ui.element('form', 'ui-preferences ui-preferences-flat settings-content settings-detail-content system-prompt-form');
+  const compact = matchMedia('(max-width:760px)');
+  const form = ui.element('form', 'ui-preferences ui-preferences-flat settings-content system-prompt-form');
+  const layout = ui.element('div', 'settings-layout');
+  const sidebar = ui.element('aside', 'settings-sidebar');
+  const nav = ui.element('nav', 'settings-nav');
+  nav.setAttribute('aria-label', t('settings.categories'));
+  sidebar.append(nav);
   const section = c.section(t('prompt.content'));
   section.classList.add('prompt-edit-pane');
   const input = c.input({label:title, multiline:true});
@@ -27,8 +34,12 @@ export function createSystemPromptSettings({ui, request, openPage}) {
   const editPath = ui.element('span', 'workspace-prompt-path set-note');
   const workspaceRow = c.field(t('prompt.workspace'), {control:workspacePath}).item;
   const controls = createPromptControls(ui, changed, {preserveExpanded:true});
-  const fields = c.group(controls.enabledField, controls.additionalField);
+  const fields = c.group(controls.enabledField);
   fields.classList.add('system-prompt-fields');
+  const addition = c.section(t('prompt.addition'));
+  addition.classList.add('system-prompt-addition');
+  const additionalFields = c.group(controls.additionalField);
+  addition.append(additionalFields);
   const sourcesPane = c.section(t('prompt.currentSource'));
   sourcesPane.classList.add('prompt-sources');
   const sources = c.group(workspaceRow, c.field(t('prompt.editPath'), {control:editPath}).item, controls.sources);
@@ -48,25 +59,60 @@ export function createSystemPromptSettings({ui, request, openPage}) {
   reload.innerHTML = ui.icons.retry;
   reload.onclick = () => void load(true);
   const save = c.button(t('prompt.saveSystem'), {kind:'primary', type:'submit'});
-  const reset = c.button(t('prompt.systemReset'), {kind:'danger', onClick:() => void restore()});
-  const preview = c.button(t('prompt.preview'), {onClick:() => void write('preview')});
-  const actions = c.toolbar(reset, preview, save);
-  actions.classList.add('set-acts');
-  section.querySelector('.set-sec-head').append(actions);
-  section.append(readStatus, feedback, failure, loading, input, fields, controls.preview);
-  form.append(section, sourcesPane);
+  form.id = 'system-prompt-form';
+  save.setAttribute('form', form.id);
+  const reset = c.button(t('settings.resetDefault'), {kind:'danger', onClick:() => void restore()});
+  reset.title = reset.ariaLabel = t('prompt.systemReset');
+  const preview = c.button(t('prompt.preview'), {onClick:() => void openPreview()});
+  preview.setAttribute('aria-haspopup', 'dialog');
+  const actions = ui.element('div', 'sheet-foot system-prompt-actions');
+  actions.append(reset, preview, save);
+  section.append(feedback, fields, loading, input);
+  form.append(readStatus, failure, section, addition, sourcesPane);
+  const panes = [
+    {id:'content', name:t('prompt.content'), page:section, icon:ui.icons.file},
+    {id:'addition', name:t('prompt.addition'), page:addition, icon:ui.icons.plus},
+    {id:'sources', name:t('prompt.currentSource'), page:sourcesPane, icon:ui.icons.folder},
+  ].map(pane => {
+    pane.page.id = 'system-prompt-' + pane.id;
+    pane.page.dataset.category = pane.id;
+    const entry = {...pane, item:settingsNavItem(ui, {...pane, onSelect:() => selectPane(entry)})};
+    nav.append(entry.item);
+    return entry;
+  });
   const edit = c.button(t('prompt.editSystem'), {onClick:() => open()});
   edit.setAttribute('aria-haspopup', 'dialog');
   const row = c.field(title, {control:edit, inline:true}).item;
   row.dataset.settingKey = 'SYSTEM.md';
   row.dataset.settingAliases = t('prompt.systemTitle') + ' system prompt';
 
-  let view, snapshot, baseline = '', reading = false, writing = false, confirming = false, edits = 0;
+  let view, heading, viewport, snapshot, baseline = '', reading = false, writing = false, confirming = false, edits = 0;
+  let selected = panes[0], detail = false;
   const dirty = () => !!snapshot && (input.value !== baseline || controls.dirty(snapshot));
   const isBusy = () => reading || writing || confirming;
 
+  function syncPane() {
+    const mobileDetail = compact.matches && detail;
+    const showDetail = !compact.matches || mobileDetail;
+    layout.classList.toggle('settings-detail', mobileDetail);
+    heading.textContent = mobileDetail ? selected.name : title;
+    for (const pane of panes) {
+      pane.page.hidden = pane !== selected;
+      if (showDetail && pane === selected) pane.item.setAttribute('aria-current', 'page');
+      else pane.item.removeAttribute('aria-current');
+    }
+  }
+
+  function selectPane(pane, focus = true) {
+    selected = pane;
+    detail = true;
+    syncPane();
+    view.body.scrollTop = 0;
+    if (focus && compact.matches) heading.focus({preventScroll:true});
+  }
+
   function sync() {
-    sourcesPane.hidden = fields.hidden = input.hidden = !snapshot;
+    sources.hidden = additionalFields.hidden = fields.hidden = input.hidden = !snapshot;
     loading.hidden = !!snapshot || !reading;
     const progress = reading ? t('prompt.reading') : '';
     if (readStatus.textContent !== progress) readStatus.textContent = progress;
@@ -80,17 +126,13 @@ export function createSystemPromptSettings({ui, request, openPage}) {
 
   function changed() {
     edits++;
-    controls.preview.hidden = true;
     sync();
   }
 
   function show(value) {
     const updateSources = !snapshot || controls.data().selections.length > 0 ||
       JSON.stringify(snapshot.sources) !== JSON.stringify(value.sources);
-    if (input.value !== value.content) {
-      input.value = value.content;
-      controls.preview.hidden = true;
-    }
+    if (input.value !== value.content) input.value = value.content;
     if (updateSources || controls.dirty(value)) controls.set(value, updateSources);
     snapshot = value;
     baseline = value.content;
@@ -136,7 +178,6 @@ export function createSystemPromptSettings({ui, request, openPage}) {
 
   async function write(action) {
     if (reading || writing || !snapshot) return;
-    const wasDirty = dirty();
     let saved = false;
     writing = true;
     feedback.textContent = '';
@@ -149,22 +190,47 @@ export function createSystemPromptSettings({ui, request, openPage}) {
         method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body),
       });
       const value = await expectApiJson(response, {validate:result => apiAcknowledged(result) && validSnapshot(result)});
-      if (action === 'preview') {
-        controls.showPreview(value.preview, wasDirty);
-        controls.preview.focus({preventScroll:true});
-        controls.preview.scrollIntoView({block:'nearest'});
-        return;
-      }
       show(value);
-      controls.preview.hidden = true;
-      feedback.textContent = t(action === 'save' ? 'prompt.systemSaved' : 'prompt.systemResetDone');
+      feedback.textContent = snapshot.exists ? '' : t('prompt.systemDefault');
       saved = action === 'save';
+      if (!saved) ui.showNotice(t('prompt.systemResetDone'), {level:'success'});
     } catch (error) {
-      failure.textContent = error.message;
+      if (compact.matches && !detail) ui.showNotice(error.message, {level:'error'});
+      else failure.textContent = error.message;
     } finally {
       writing = false;
       sync();
       if (saved && view?.close()) ui.showNotice(t('prompt.systemSaved'), {level:'success'});
+    }
+  }
+
+  async function openPreview() {
+    if (isBusy() || !snapshot) return;
+    const requestController = new AbortController();
+    const reader = openPage({title:t('prompt.preview'), closeCurrent:true, instant:true,
+      onClose:() => requestController.abort()});
+    reader.el.classList.add('system-prompt-reader');
+    reader.el.parentElement.addEventListener('close', () => requestController.abort(), {once:true, signal:requestController.signal});
+    const status = ui.element('p', 'ui-loading', t('prompt.previewing'));
+    status.setAttribute('role', 'status');
+    reader.body.append(status);
+    const wasDirty = dirty();
+    const body = {action:'preview', revision:snapshot.revision, content:input.value, ...controls.data()};
+    try {
+      const response = await request(route, {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body), signal:requestController.signal,
+      });
+      const value = await expectApiJson(response, {validate:result => apiAcknowledged(result) && typeof result.preview?.text === 'string'});
+      if (!reader.el.isConnected) return;
+      status.remove();
+      if (wasDirty) reader.body.append(ui.element('p', 'set-note', t('prompt.unsavedPreview')));
+      reader.body.append(ui.element('p', 'set-note', t('prompt.previewRuntimeNote')),
+        ui.element('pre', 'system-prompt-preview-text', value.preview.text));
+    } catch (error) {
+      if (!reader.el.isConnected || requestController.signal.aborted) return;
+      const message = ui.element('p', 'ui-error', error.message);
+      message.setAttribute('role', 'alert');
+      status.replaceWith(message);
     }
   }
 
@@ -196,8 +262,8 @@ export function createSystemPromptSettings({ui, request, openPage}) {
   }
 
   function onClose() {
+    viewport?.abort();
     view = snapshot = null;
-    controls.preview.hidden = true;
     baseline = input.value = '';
     feedback.textContent = failure.textContent = '';
     sync();
@@ -207,17 +273,45 @@ export function createSystemPromptSettings({ui, request, openPage}) {
     if (!view) {
       view = openPage({title, canClose, onClose, instant:true});
       view.el.classList.add('system-prompt-page');
-      view.el.querySelector('.sheet-head .x').before(reload);
+      const head = view.el.querySelector('.sheet-head');
+      heading = head.querySelector('.sheet-title');
+      const back = head.querySelector('.back');
+      back.onclick = () => {
+        if (!compact.matches || !detail) { view.close(); return; }
+        detail = false;
+        syncPane();
+        selected.item.focus({preventScroll:true});
+      };
+      head.querySelector('.x').before(reload);
+      view.body.before(layout);
+      layout.replaceChildren(sidebar, view.body);
       view.body.append(form);
+      view.el.append(actions);
+      selected = panes[0];
+      detail = false;
+      syncPane();
+      viewport = new AbortController();
+      const options = {signal:viewport.signal};
+      compact.addEventListener('change', () => {
+        if (compact.matches && view.body.contains(document.activeElement)) detail = true;
+        syncPane();
+        if (compact.matches && detail && sidebar.contains(document.activeElement)) heading.focus({preventScroll:true});
+      }, options);
+      view.el.parentElement.addEventListener('close', () => viewport.abort(), {...options, once:true});
       void load();
     }
-    if (target) focusSettingsTarget(form, target, view.el.querySelector('.sheet-title'));
+    if (target) {
+      const entry = settingsTargets(form, {includeHidden:true}).find(item => item.id === target);
+      const pane = entry && panes.find(item => item.page.contains(entry.node));
+      if (pane) selectPane(pane, false);
+      focusSettingsTarget(form, target, heading);
+    }
   }
   input.oninput = changed;
   sync();
   return {row, open, dirtyLabels:() => dirty() ? [title] : [], isBusy, searchEntries:() => [
     {title, detail:t('settings.title'), key:'SYSTEM.md', aliases:row.dataset.settingAliases, open:() => open('SYSTEM.md')},
-    ...settingsTargets(form).filter(entry => entry.key !== 'SYSTEM.md').map(({id, title:label, aliases, key, section}) => ({
+    ...settingsTargets(form, {includeHidden:true}).filter(entry => entry.key !== 'SYSTEM.md').map(({id, title:label, aliases, key, section}) => ({
       title:label, detail:title, aliases, key, section, open:() => open(id),
     })),
   ]};

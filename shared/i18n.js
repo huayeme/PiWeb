@@ -570,6 +570,7 @@ export const PiI18n = (() => {
       'prompt.reading': '正在读取提示词…',
       'prompt.saving': '正在保存提示词…',
       'prompt.previewing': '正在生成预览…',
+      'prompt.previewRuntimeNote': '此预览根据当前设置生成，实际运行时的扩展、技能和工具状态可能补充或修改提示词。',
       'prompt.save': '保存项目提示词',
       'prompt.saved': '项目提示词已保存。',
       'prompt.discardTitle': '放弃提示词修改？',

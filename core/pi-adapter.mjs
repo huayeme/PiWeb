@@ -449,6 +449,17 @@ export function createPiAdapter(health = createModuleHealth()) {
     builtinTools() {
       return {names:[...toolNames()], defaults:[...toolSettings().DEFAULT_TOOL_NAMES]};
     },
+    renderSystemPrompt(cwd, agentDir, trusted, {customPrompt, appendSystemPrompt, contextFiles}) {
+      const settings = kernel().SettingsManager.create(cwd, agentDir, {projectTrusted:trusted});
+      const tools = nativeTools().createAllToolDefinitions(cwd);
+      const selectedTools = (settings.getDefaultTools() ?? toolSettings().DEFAULT_TOOL_NAMES)
+        .filter(name => Object.hasOwn(tools, name));
+      return sdkModule('core/system-prompt.js').buildSystemPrompt({
+        cwd, customPrompt, appendSystemPrompt, contextFiles, selectedTools,
+        toolSnippets:Object.fromEntries(selectedTools.map(name => [name, tools[name].promptSnippet])),
+        toolGuidelines:Object.fromEntries(selectedTools.map(name => [name, tools[name].promptGuidelines ?? []])),
+      });
+    },
     thinkingLevels: () => sdkModule('core/defaults.js').THINKING_LEVEL_OPTIONS,
     imageAutoResize(cwd, agentDir, trusted) {
       return kernel().SettingsManager.create(cwd, agentDir, {projectTrusted:trusted}).getImageAutoResize();

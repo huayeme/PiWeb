@@ -20,6 +20,7 @@ async function fixture(t) {
     workspaceId:workspace => new Map([[cwd, 'project'], [other, 'other']]).get(workspace),
     nativeSources:workspace => ({global:pi.promptSources(workspace, agentDir, false),
       effective:pi.promptSources(workspace, agentDir, trusted), context:loader.contextFiles(workspace), readParentAgents:false}),
+    renderSystemPreview:(workspace, prompt) => pi.renderSystemPrompt(workspace, agentDir, trusted, prompt),
   });
   return {cwd, other, agentDir, dir, settings, setTrusted:value => { trusted = value; }};
 }
@@ -66,6 +67,11 @@ test('preview is read-only, project writes are scoped, and reset leaves the nati
   const preview = settings.project.save(cwd, {action:'preview', revision:original.revision, content:'draft'}, 'role');
   assert.deepEqual(preview.preview.append.map(part => part.content), ['draft', 'role']);
   assert.equal(settings.project.read(cwd).revision, original.revision);
+  const system = settings.system.read(cwd);
+  const systemPreview = settings.system.save(cwd, {action:'preview', revision:system.revision, content:'System draft'});
+  assert.match(systemPreview.preview.text, /You are a coding assistant running inside pi/);
+  assert.match(systemPreview.preview.text, /<addendum>\nSystem draft\n<\/addendum>/);
+  assert.equal(settings.system.read(cwd).revision, system.revision);
   assert.throws(() => settings.project.save(cwd, {action:'save', revision:original.revision, content:'other',
     selections:[{path:join(other, 'AGENTS.md'), enabled:true}]}), {status:400});
   const saved = settings.project.save(cwd, {action:'save', revision:original.revision, content:'saved'});

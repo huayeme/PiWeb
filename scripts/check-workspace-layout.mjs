@@ -949,6 +949,7 @@ test('system settings categories, writes and focus work across viewports and the
           if (options?.method === 'POST') {
             const {action, content, revision} = JSON.parse(options.body);
             if (revision !== prompt.revision) return Response.json({error:'Prompt changed on disk'}, {status:409});
+            if (action === 'preview') return Response.json({ok:true,...prompt,preview:{text:'Full preview: ' + content}});
             prompt = {...prompt, revision:String(Number(revision) + 1), content:content ?? '', exists:action === 'save'};
           }
           if (options?.method !== 'POST' && window.holdPromptRead) {
@@ -1166,13 +1167,20 @@ test('system settings categories, writes and focus work across viewports and the
     await settings.locator('[data-settings-group="prompts"] .ui-button').first().click();
     const promptEditor = page.getByRole('dialog', {name:i18n('prompt.system'), exact:true});
     const prompt = promptEditor.getByRole('textbox', {name:i18n('prompt.system'), exact:true});
-    await promptEditor.locator('.prompt-sources').waitFor();
+    const promptNav = promptEditor.getByRole('navigation', {name:i18n('settings.categories')});
+    const promptBack = promptEditor.getByRole('button', {name:i18n('common.back'), exact:true});
+    const selectPromptPane = async name => {
+      if (mobile && !await promptNav.isVisible()) await promptBack.click();
+      await promptNav.getByRole('button', {name,exact:true}).click();
+    };
+    await selectPromptPane(i18n('prompt.currentSource'));
+    await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-sources .set-item')
+      .getByText(i18n('prompt.noSources'), {exact:true}).waitFor();
     assert.equal(await promptEditor.evaluate(el => el.parentElement.classList.contains('system-settings')), true);
     assert.deepEqual(await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-path').allTextContents(), [
       '/fixture/project', '/fixture/config/prompts.json',
     ]);
-    await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-sources .set-item')
-      .getByText(i18n('prompt.noSources'), {exact:true}).waitFor();
+    await selectPromptPane(i18n('prompt.content'));
     if (width === 1440) {
       const reload = promptEditor.getByRole('button', {name:i18n('prompt.systemReload'),exact:true});
       const originalBox = await prompt.boundingBox();
@@ -1190,10 +1198,17 @@ test('system settings categories, writes and focus work across viewports and the
       assert.equal(await prompt.inputValue(), 'Draft edited during refresh');
     }
     await prompt.fill('Latest prompt');
+    await promptEditor.getByRole('button', {name:i18n('prompt.preview'), exact:true}).click();
+    const promptReader = settings.getByRole('dialog', {name:i18n('prompt.preview'),exact:true});
+    await promptReader.getByText('Full preview: Latest prompt', {exact:true}).waitFor();
+    assert.equal(await promptReader.locator('details').count(), 0);
+    await promptReader.getByRole('button', {name:i18n('common.back'),exact:true}).click();
+    assert.equal(await prompt.inputValue(), 'Latest prompt');
     await promptEditor.getByRole('button', {name:i18n('prompt.saveSystem'), exact:true}).click();
     await page.getByText(i18n('prompt.systemSaved'), {exact:true}).waitFor();
     await promptEditor.waitFor({state:'hidden'});
     await settings.locator('[data-settings-group="prompts"] .ui-button').first().click();
+    if (mobile) await selectPromptPane(i18n('prompt.content'));
     await promptEditor.getByRole('button', {name:i18n('prompt.systemReset')}).click();
     await page.getByRole('dialog', {name:i18n('prompt.systemReset'), exact:true})
       .getByRole('button', {name:i18n('prompt.systemReset')}).click();

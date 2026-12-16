@@ -178,6 +178,7 @@ const settingsManager = createSettingsManager({
 const prompts = createPromptSettings({
   file:path.join(paths.configDir, 'prompts.json'), agentDir:paths.agentDir,
   workspaceId:workspaces.workspaceIdFor, nativeSources:cwd => agentSessions.nativePromptSources(cwd),
+  renderSystemPreview:(cwd, prompt) => pi.renderSystemPrompt(cwd, paths.agentDir, agentSessions.resources.trust(cwd).trusted, prompt),
 });
 const agentSessions = createAgentSessionService({
   pi, health, workspaces, paths, settings:settingsManager, createPiResources,

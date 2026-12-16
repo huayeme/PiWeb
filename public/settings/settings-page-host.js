@@ -5,7 +5,7 @@ export function createSettingsPageHost(root, ui) {
   const behind = () => [...root.children].filter(node => !node.classList.contains('sheet-page'));
   const setBehind = on => { for (const node of behind()) node.inert = on; };
 
-  function push({title, search = null, onClose = () => {}, canClose = () => true, instant = false}) {
+  function push({title, search = null, onClose = () => {}, canClose = () => true, instant = false, closeCurrent = false}) {
     const page = document.createElement('section');
     page.className = instant ? 'sheet-page settings-subpage sheet-page-instant' : 'sheet-page settings-subpage';
     page.setAttribute('role', 'dialog');
@@ -52,7 +52,7 @@ export function createSettingsPageHost(root, ui) {
       return true;
     }
     back.onclick = close;
-    closeButton.onclick = () => {
+    closeButton.onclick = closeCurrent ? close : () => {
       if (entry.removed || stack.at(-1) !== entry || !entry.canClose()) return;
       const closing = [...stack].reverse();
       removeAll();

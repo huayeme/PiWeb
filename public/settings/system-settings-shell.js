@@ -1,7 +1,7 @@
 import { closeSelect } from '../core/select.js';
 import { t } from '../../shared/i18n.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
-import { settingsGroups, settingsPages } from './settings-presentation.js';
+import { settingsGroups, settingsNavItem, settingsPages } from './settings-presentation.js';
 
 export function createSystemSettingsShell({ui, sections, onClose, onCategoryChange, fallback}) {
   const {element, icons} = ui;
@@ -59,16 +59,7 @@ export function createSystemSettingsShell({ui, sections, onClose, onCategoryChan
     page.dataset.category = id;
     const groups = settingsGroups.filter(group => group.page === id).map(group => ({...group, ...sections.get(group.id)}));
     page.append(...groups.map(group => group.section));
-    const item = button('');
-    item.className = 'settings-nav-item ui-nav-row';
-    item.dataset.category = id;
-    item.setAttribute('aria-controls', page.id);
-    const glyph = element('span', 'settings-nav-icon');
-    glyph.innerHTML = icons[icon];
-    const arrow = element('span', 'settings-nav-arrow');
-    arrow.innerHTML = icons.chevronRight;
-    item.append(glyph, element('span', 'settings-nav-label', name), arrow);
-    item.onclick = () => select(id, compact.matches);
+    const item = settingsNavItem(ui, {page, name, icon:icons[icon], onSelect:() => select(id, compact.matches)});
     nav.append(item);
     content.append(page);
     return {id, name, page, item, groups};

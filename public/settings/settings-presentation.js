@@ -1,5 +1,20 @@
 import { t } from '../../shared/i18n.js';
 
+export function settingsNavItem(ui, {page, name, icon, onSelect}) {
+  const {element, icons} = ui;
+  const item = element('button', 'settings-nav-item ui-nav-row');
+  item.type = 'button';
+  item.dataset.category = page.dataset.category;
+  item.setAttribute('aria-controls', page.id);
+  const glyph = element('span', 'settings-nav-icon');
+  glyph.innerHTML = icon;
+  const arrow = element('span', 'settings-nav-arrow');
+  arrow.innerHTML = icons.chevronRight;
+  item.append(glyph, element('span', 'settings-nav-label', name), arrow);
+  item.onclick = onSelect;
+  return item;
+}
+
 export const settingsPages = [
   {id:'appearance', title:'settings.page.general', icon:'systemTheme'},
   {id:'account', title:'settings.page.account', icon:'user'},

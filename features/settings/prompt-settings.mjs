@@ -15,7 +15,7 @@ function readNative(file) {
   catch (error) { if (error.code !== 'ENOENT') throw error; return ''; }
 }
 
-export function createPromptSettings({file, agentDir, workspaceId, nativeSources}) {
+export function createPromptSettings({file, agentDir, workspaceId, nativeSources, renderSystemPreview = undefined}) {
   const saved = () => readJsonFile(file, () => ({}));
 
   function layers(cwd, data, override = {}) {
@@ -75,8 +75,13 @@ export function createPromptSettings({file, agentDir, workspaceId, nativeSources
     const groups = layers(cwd, data, override);
     const {sources, selections, ...values} = groups[scope];
     const revision = createHash('sha256').update(JSON.stringify([values, selections])).digest('hex');
-    return {...values, sources, revision, exists:!!(values.content || values.append || Object.keys(selections).length || !values.enabled),
-      editPath:file, ...(override ? {preview:composition(groups, rolePrompt).preview} : {})};
+    const value = {...values, sources, revision,
+      exists:!!(values.content || values.append || Object.keys(selections).length || !values.enabled), editPath:file};
+    if (!override) return value;
+    const prompt = composition(groups, rolePrompt);
+    const preview = scope === 'system' && renderSystemPreview
+      ? {...prompt.preview, text:renderSystemPreview(cwd, prompt)} : prompt.preview;
+    return {...value, preview};
   }
 
   function editor(scope) {

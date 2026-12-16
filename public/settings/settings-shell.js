@@ -1,6 +1,7 @@
 import { closeSelect } from '../core/select.js';
 import { t } from '../../shared/i18n.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
+import { settingsNavItem } from './settings-presentation.js';
 
 export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, canLeaveCategory = undefined, fallback }) {
   const { button, sheet } = ui.components;
@@ -35,16 +36,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     page.id = className + '-page-' + id;
     page.dataset.category = id;
     page.append(...sections);
-    const item = element('button', 'settings-nav-item ui-nav-row');
-    item.type = 'button';
-    item.dataset.category = id;
-    item.setAttribute('aria-controls', page.id);
-    const glyph = element('span', 'settings-nav-icon');
-    glyph.innerHTML = icon;
-    const arrow = element('span', 'settings-nav-arrow');
-    arrow.innerHTML = icons.chevronRight;
-    item.append(glyph, element('span', 'settings-nav-label', name), arrow);
-    item.onclick = () => select(id, compact.matches);
+    const item = settingsNavItem(ui, {page, name, icon, onSelect:() => select(id, compact.matches)});
     nav.append(item);
     body.append(page);
     return { id, name, item, page };
