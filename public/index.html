@@ -79,16 +79,16 @@
         <div id="statusbar">
           <div class="ui-skeleton composer-status-skeleton" aria-hidden="true">
             <span class="ui-skeleton-bar composer-status-label"></span>
-            <span class="ui-skeleton-bar composer-status-model"></span>
             <span class="ui-skeleton-bar composer-status-action"></span>
+            <span class="ui-skeleton-bar composer-status-model"></span>
             <span class="ui-skeleton-bar composer-status-total"></span>
           </div>
           <span id="status" role="status" data-i18n="chat.idle"></span>
+          <button type="button" class="ghost" id="treePreviewToggle" aria-controls="treePreview" aria-expanded="false" data-i18n-title="tree.title" data-i18n-label="tree.title" data-ui-icon="tree" disabled></button>
           <div class="composer-model">
             <div class="picker" id="picker">
               <button type="button" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu" aria-describedby="modelName" data-i18n-label="chat.modelPicker" disabled>
                 <span class="name" id="modelName">…</span>
-                <span class="caret" data-ui-icon="caret"></span>
               </button>
               <div class="menu" id="modelMenu" role="listbox" data-i18n-label="chat.modelPicker"></div>
             </div>
@@ -98,10 +98,7 @@
             </button>
             <div class="menu thinking-menu" id="thinkingMenu" hidden role="listbox" data-i18n-label="cmd.desc.thinking" tabindex="-1"></div>
           </div>
-          <div class="conversation-actions">
-            <button type="button" class="ghost" id="treePreviewToggle" aria-controls="treePreview" aria-expanded="false" data-i18n-title="tree.title" data-i18n-label="tree.title" data-ui-icon="tree" disabled></button>
-            <button type="button" id="total" aria-expanded="false" aria-controls="usageDetails" hidden></button>
-          </div>
+          <button type="button" id="total" aria-expanded="false" aria-controls="usageDetails" hidden></button>
         </div>
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
         <div class="queue-display" id="queueDisplay" hidden aria-live="polite">

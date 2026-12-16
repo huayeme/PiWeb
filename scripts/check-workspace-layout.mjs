@@ -2324,10 +2324,10 @@ test('sidebar, conversation tools and branch nodes keep their original positions
 
     const button = page.locator('#statusbar #treePreviewToggle');
     const buttonBox = await button.boundingBox();
-    const usageBox = await page.locator('#total').boundingBox();
+    const neighborBox = await page.locator(mobile ? '#total' : '#statusbar #model').boundingBox();
     assert.equal(buttonBox.width, 26);
     assert.equal(buttonBox.height, 26);
-    assert.equal(usageBox.x - buttonBox.x - buttonBox.width, 8);
+    assert.equal(Math.round((neighborBox.x - buttonBox.x - buttonBox.width) * 10) / 10, 8);
     assert.equal(await button.locator('svg').evaluate(el => getComputedStyle(el).width), '16px');
     await button.click();
     const panel = page.getByRole('complementary',{name:i18n('tree.title')});
@@ -2544,9 +2544,9 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
       assert.ok(statusBox.y + statusBox.height <= model.y);
       assert.ok(usageBox.y + usageBox.height <= model.y);
     } else {
-      assert.ok(statusBox.x + statusBox.width <= model.x);
-      assert.ok(level.x + level.width <= treeBox.x);
-      assert.ok(treeBox.x + treeBox.width <= usageBox.x);
+      assert.ok(statusBox.x + statusBox.width <= treeBox.x);
+      assert.ok(treeBox.x + treeBox.width <= model.x);
+      assert.ok(level.x + level.width <= usageBox.x);
       assert.ok(Math.abs(centerY(statusBox) - centerY(model)) < 1);
     }
     assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));

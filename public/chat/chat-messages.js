@@ -123,7 +123,7 @@ export function createChatMessages({ stream, totalEl, katex, session, viewport, 
       edit.type = 'button';
       edit.className = 'copy edit-prompt';
       edit.title = edit.ariaLabel = t('chat.editPrompt');
-      edit.innerHTML = ICON.file;
+      edit.innerHTML = ICON.rename;
       edit.disabled = !entryId || session.archived();
       edit.onclick = () => actions.editPrompt({entryId:el.dataset.entryId, text:quoted.text,
         images:ownImages, quote:quoted.quote ? {text:quoted.quote.text, images:images.slice(0, quoted.imageCount)} : null});
