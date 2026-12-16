@@ -541,6 +541,7 @@ export const PiI18n = (() => {
       'prompt.systemResetConfirm': '清空 PiWeb 系统提示词并恢复原生来源的默认选择？',
       'prompt.systemResetDone': '系统提示词已重置。',
       'prompt.systemDiscardClose': '提示词尚未保存。是否放弃修改并关闭？',
+      'prompt.systemDiscardReload': '提示词尚未保存。是否放弃修改并重新读取？',
       'prompt.currentSource': '加载来源',
       'prompt.parentContext': '将上级目录说明加入对话上下文',
       'prompt.workspace': '工作区',

@@ -19,7 +19,7 @@ export function showPromptPreview(ui, panel, preview, dirty) {
   panel.hidden = false;
 }
 
-export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.enabled'), enabledDescription = ''} = {}) {
+export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.enabled'), enabledDescription = '', preserveExpanded = false} = {}) {
   const c = ui.components;
   const {input:enabled, control:enabledSwitch} = c.switch(enabledLabel);
   const enabledField = c.field(enabledLabel, {control:enabledSwitch, description:enabledDescription, inline:true}).item;
@@ -50,6 +50,7 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
 
   function setSources(entries, preserve = false) {
     const pending = new Map(preserve ? choices().map(choice => [choice.path, choice.enabled]) : []);
+    const expanded = new Set(preserveExpanded ? fields.filter(({details}) => details.open).map(({source}) => source.path) : []);
     fields = entries.map(source => {
       const value = pending.has(source.path) ? pending.get(source.path) : source.preference;
       const input = c.select({label:source.path, options:[
@@ -58,6 +59,7 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
       ], onChange:change});
       input.value = value == null ? 'inherit' : value ? 'on' : 'off';
       const details = ui.element('details', 'prompt-source');
+      details.open = expanded.has(source.path);
       const label = t(source.type === 'system' ? 'prompt.system' : source.type === 'append' ? 'resources.appendSource' : sourceLabels[source.scope]);
       const summary = ui.element('summary', '', label);
       summary.append(' ', ui.element('span', 'workspace-prompt-path', source.path));
@@ -65,7 +67,7 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
         ui.element('pre', 'prompt-source-content', source.content));
       const row = ui.element('div', 'set-item prompt-source-row');
       row.append(details, input);
-      return {source, input, row};
+      return {source, input, row, details};
     });
     sources.replaceChildren(...fields.map(field => field.row));
     if (!fields.length) {

@@ -79,7 +79,10 @@ export const PiSettingsUI = {
       const sections = settingsCatalog(ui);
       const rows = id => sections.get(id).rows;
       const refresh = () => shell?.refresh();
-      const systemPrompt = createSystemPromptSettings({ui, request});
+      const systemPrompt = createSystemPromptSettings({ui, request, openPage(options) {
+        if (!shell.dialog.open) open('agent');
+        return host.push(options);
+      }});
       const password = button(t('site.changePassword'), {
         onClick: () => { closePassword = openPasswordSettings({ ui, request, host, onClose: () => { closePassword = null; } }); },
       });

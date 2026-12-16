@@ -951,6 +951,9 @@ test('system settings categories, writes and focus work across viewports and the
             if (revision !== prompt.revision) return Response.json({error:'Prompt changed on disk'}, {status:409});
             prompt = {...prompt, revision:String(Number(revision) + 1), content:content ?? '', exists:action === 'save'};
           }
+          if (options?.method !== 'POST' && window.holdPromptRead) {
+            await new Promise(resolve => { window.finishPromptRead = resolve; });
+          }
           return Response.json({ok:true,...prompt});
         }
         if (path === '/api/settings/memory-limit') {
@@ -1164,11 +1167,28 @@ test('system settings categories, writes and focus work across viewports and the
     const promptEditor = page.getByRole('dialog', {name:i18n('prompt.system'), exact:true});
     const prompt = promptEditor.getByRole('textbox', {name:i18n('prompt.system'), exact:true});
     await promptEditor.locator('.prompt-sources').waitFor();
+    assert.equal(await promptEditor.evaluate(el => el.parentElement.classList.contains('system-settings')), true);
     assert.deepEqual(await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-path').allTextContents(), [
       '/fixture/project', '/fixture/config/prompts.json',
     ]);
     await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-sources .set-item')
       .getByText(i18n('prompt.noSources'), {exact:true}).waitFor();
+    if (width === 1440) {
+      const reload = promptEditor.getByRole('button', {name:i18n('prompt.systemReload'),exact:true});
+      const originalBox = await prompt.boundingBox();
+      await page.evaluate(() => { window.holdPromptRead = true; });
+      await reload.click();
+      await page.waitForFunction(() => !!window.finishPromptRead);
+      assert.deepEqual(await prompt.boundingBox(), originalBox);
+      assert.equal(await prompt.isEditable(), true);
+      await prompt.fill('Draft edited during refresh');
+      await page.evaluate(() => {
+        window.holdPromptRead = false;
+        window.finishPromptRead();
+      });
+      await page.waitForFunction(() => !document.querySelector('.system-prompt-page [aria-busy="true"]'));
+      assert.equal(await prompt.inputValue(), 'Draft edited during refresh');
+    }
     await prompt.fill('Latest prompt');
     await promptEditor.getByRole('button', {name:i18n('prompt.saveSystem'), exact:true}).click();
     await page.getByText(i18n('prompt.systemSaved'), {exact:true}).waitFor();

@@ -71,7 +71,7 @@
 .settings-nav-arrow{display:none;margin-inline-start:auto}
 .settings-nav-divider{height:1px;margin:var(--space-2) var(--space-4);background:var(--hair)}
 .settings-content{width:min(100%,39rem);margin-inline:auto}
-.settings-sheet .settings-layout>.sheet-body{padding:var(--space-10) var(--space-12)}
+.settings-sheet .settings-layout>.sheet-body,.system-prompt-page>.sheet-body{padding:var(--space-10) var(--space-12)}
 .settings-sheet .settings-content{width:100%}
 .settings-sheet .settings-page>.set-sec{margin-block-start:var(--space-12);padding-block-start:var(--space-8);border-block-start:1px solid var(--hair)}
 .settings-sheet .settings-page>.set-sec:nth-child(1 of .set-sec:not([hidden])){margin-block-start:0;padding-block-start:0;border-block-start:0}
@@ -120,7 +120,7 @@
 @media(min-width:761px){
  .settings-section-dialog{width:min(100%,38rem);height:auto;max-height:min(100%,48rem)}
  :is(.settings-sheet,.conversation-settings){box-shadow:var(--shadow)}
- :is(.settings-layout,.conversation-settings)>.sheet-body{
+ :is(.settings-layout,.conversation-settings,.system-prompt-page)>.sheet-body{
    scrollbar-width:thin;
    scrollbar-color:color-mix(in srgb,var(--dim) 55%,transparent) transparent;
    scrollbar-gutter:stable;
@@ -241,7 +241,7 @@
  .settings-sheet:has(>.settings-layout.settings-detail:not(.settings-searching))>.sheet-head .settings-window-title{display:none}
  .settings-sheet:has(>.settings-layout.settings-detail:not(.settings-searching))>.sheet-head .settings-detail-title{display:inline}
  .settings-sheet:has(>.settings-layout.settings-detail:not(.settings-searching))>.sheet-head .settings-back,.settings-nav-arrow{display:grid}
- .settings-sheet .settings-layout>.sheet-body{padding-inline:var(--space-8);padding-bottom:max(var(--space-10),env(safe-area-inset-bottom))}
+ .settings-sheet .settings-layout>.sheet-body,.system-prompt-page>.sheet-body{padding-inline:var(--space-8);padding-bottom:max(var(--space-10),env(safe-area-inset-bottom))}
  .settings-sheet .set-ctl>.custom-sel{min-width:0;max-width:100%}
  .settings-sheet .set-item>.set-ctl{width:100%}
 }
