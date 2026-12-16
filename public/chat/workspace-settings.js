@@ -6,12 +6,6 @@ import { createProjectPromptSettings } from '../settings/prompt-settings.js';
 import { createAgentSettings } from '../settings/agent-settings.js';
 import { confirmSettingsDiscard } from '../settings/settings-drafts.js';
 
-const trustSources = {
-  web: 'resources.trustSource.web',
-  runtime: 'resources.trustSource.runtime',
-  pi: 'resources.trustSource.pi',
-};
-
 export function createWorkspaceSettings({ ui, request, data, workspace, isCurrent, trigger, refreshSessions, onTrustChange }) {
   const c = ui.components;
   const controller = new AbortController();
@@ -32,6 +26,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   nameForm.onsubmit = event => { event.preventDefault(); void renameWorkspace(); };
   name.oninput = () => syncName();
   const nameField = c.field(t('workspace.fieldName'), {control:nameForm, inline:true});
+  nameField.item.classList.add('settings-inline-row', 'workspace-name-row');
   nameField.item.dataset.settingKey = 'workspaceName';
 
   const path = ui.element('div', 'workspace-directory', workspace.dir);
@@ -43,17 +38,19 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const pathRow = ui.element('div', 'workspace-directory-row');
   pathRow.append(path, copy);
   const pathField = c.field(t('workspace.fieldPath'), {control:pathRow, inline:true});
+  pathField.item.classList.add('settings-inline-row');
   pathField.item.dataset.settingKey = 'workspacePath';
-  general.append(c.group(nameField.item, pathField.item, c.field(t('workspace.fieldChats'), {
-    control:ui.element('span', '', String((workspace.sessions || []).length)), inline:true,
-  }).item));
+  const chatsField = c.field(t('workspace.fieldChats'), {
+    control:ui.element('span', 'set-note', String((workspace.sessions || []).length)), inline:true,
+  });
+  chatsField.item.classList.add('settings-inline-row');
+  general.append(c.group(nameField.item, pathField.item, chatsField.item));
 
   const trustDetails = ui.element('div', 'workspace-trust-summary');
   trustDetails.setAttribute('role', 'status');
   trustDetails.tabIndex = -1;
-  const trustStatus = ui.element('div', 'workspace-trust-status');
-  const trustSource = ui.element('p', 'workspace-trust-source set-desc');
-  trustDetails.append(trustStatus, trustSource);
+  const trustStatus = ui.element('p', 'workspace-trust-status set-desc');
+  trustDetails.append(trustStatus);
   const policyLabel = t('resources.trustPolicy');
   const trustPolicy = c.select({
     label:policyLabel,
@@ -74,7 +71,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const retryTrust = c.button(t('common.retry'), {onClick:loadTrust});
   failure.append(failureMessage, retryTrust);
   const trustItem = c.field(policyLabel, {control:trustPolicy, inline:true});
-  trustItem.item.classList.add('workspace-trust');
+  trustItem.item.classList.add('workspace-trust', 'settings-inline-row');
   trustItem.item.dataset.settingKey = 'workspaceTrust';
   trustItem.item.dataset.settingAliases = t('workspace.trustTitle');
   trustItem.control.classList.add('workspace-trust-choice');
@@ -105,9 +102,9 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     fallback: () => trigger?.isConnected ? trigger : document.querySelector('.workspace-settings-trigger')
       ?? document.querySelector('#nav'),
     categories: [
-      { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.settings, sections:[general] },
+      { id:'general', name:t('workspace.generalCategory'), icon:ui.icons.systemTheme, sections:[general] },
       { id:'prompt', name:t('workspace.projectPrompt'), icon:ui.icons.file, sections:project.sections },
-      { id:'resources', name:t('resources.category'), icon:ui.icons.settings,
+      { id:'resources', name:t('resources.category'), icon:ui.icons.grid,
         sections:resources.sections },
     ],
   });
@@ -154,10 +151,8 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     if (typeof policy?.trusted === 'boolean') {
       trustStatus.textContent = t(policy.trusted ? 'resources.trusted' : 'resources.blocked');
       trustStatus.dataset.trusted = String(policy.trusted);
-      trustSource.textContent = t(trustSources[policy.trustSource] ?? trustSources.pi);
     } else {
       trustStatus.textContent = trustLoading ? t('common.loading') : '';
-      trustSource.textContent = '';
       delete trustStatus.dataset.trusted;
     }
     legacy.hidden = !policy?.inheritedOverrides;
@@ -186,7 +181,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     if (retryFocused) trustDetails.focus({preventScroll:true});
     syncTrustChoice();
     try {
-      const result = await expectApiJson(await request(trustRoute, {signal:controller.signal}), {
+      const result = await expectApiJson(await request(trustRoute, {cache:'no-store', signal:controller.signal}), {
         validate: value => typeof value.trusted === 'boolean' &&
           (value.trustOverride === null || typeof value.trustOverride === 'boolean'),
       });

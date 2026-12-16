@@ -39,8 +39,9 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   const save = c.button(t('common.save'), {kind:'primary', type:'submit', title:t('prompt.save'), disabled:true});
   const preview = c.button(t('prompt.previewAction'), {title:t('prompt.preview'), disabled:true, onClick:() => void savePrompt('preview')});
   const controls = createPromptControls(ui, syncControls, {
-    enabledLabel:t('prompt.projectEnabled'), enabledDescription:t('prompt.projectEnabledNote'),
+    enabledLabel:t('prompt.projectEnabled'),
   });
+  controls.enabledField.classList.add('settings-inline-row');
   const actions = c.toolbar(preview, save);
   actions.classList.add('workspace-prompt-actions');
   const editGroup = ui.element('div', 'workspace-prompt-form');
@@ -74,6 +75,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   });
   override.disabled = true;
   const preferenceField = c.field(t('settings.readParentAgents.label'), {inline:true, control:override});
+  preferenceField.item.classList.add('settings-inline-row');
   preferenceField.item.dataset.settingKey = 'readParentAgents';
   preferenceField.item.append(preferenceError, preferenceRetry);
   ui.enhanceSelect(override);
@@ -111,7 +113,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     typeof value.readParentAgentsDefault === 'boolean' &&
     (value.readParentAgentsOverride === null || typeof value.readParentAgentsOverride === 'boolean');
   const readPrompt = async controller => expectApiJson(await request(promptRoute, {
-    signal:AbortSignal.any([signal, controller.signal]),
+    cache:'no-store', signal:AbortSignal.any([signal, controller.signal]),
   }), {validate:validPrompt});
   const write = async (route, payload, validate) => expectApiJson(await request(route, {
     method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload),
@@ -177,7 +179,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     syncControls();
     try {
       const value = await expectApiJson(await request(preferencesRoute, {
-        signal:AbortSignal.any([signal, controller.signal]),
+        cache:'no-store', signal:AbortSignal.any([signal, controller.signal]),
       }), {validate:validPreferences});
       if (isActive() && reads === controller) setPreferences(value);
     } catch (error) {

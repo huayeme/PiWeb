@@ -46,15 +46,11 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   toolPending.setAttribute('role', 'status');
   const controls = toolbar(scan, reload);
   controls.classList.add('resource-actions');
-  const actionsNote = element('p', 'set-note', t('resources.actionsNote'));
   const backupInfo = element('p', 'set-note');
   backupInfo.setAttribute('role', 'status');
   backupInfo.hidden = true;
-  if (project) inventory.append(controls, actionsNote, loaded, pending, feedback, resourceRows);
-  else {
-    inventory.querySelector('.set-sec-head').append(controls);
-    inventory.append(actionsNote, loaded, pending, feedback, resourceRows, backupInfo);
-  }
+  inventory.querySelector('.set-sec-head').append(controls);
+  inventory.append(loaded, pending, feedback, resourceRows, ...(project ? [] : [backupInfo]));
   const details = section(t('resources.effective'));
   const detailRows = group();
   details.append(detailRows);
@@ -240,7 +236,9 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
         action:'remove-package', scope:entry.scope, source:entry.source, uninstall:entry.uninstall,
       }, t(entry.uninstall ? 'resources.uninstallPackageConfirm' : 'resources.removeSourceConfirm', {source:entry.source, owner}));
       if (!remove.disabled) removals.add(remove);
-      packageRows.append(field(entry.source, {control:remove, description:owner}).item);
+      const pkgRow = field(entry.source, {inline:true, control:remove, description:owner});
+      pkgRow.item.classList.add('agent-package-row');
+      packageRows.append(pkgRow.item);
     }
     if (!project && !packageRows.childElementCount) packageRows.append(element('div', 'ui-empty', t('resources.packagesEmpty')));
     diagnosticRows.replaceChildren();
@@ -261,7 +259,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     for (const item of data.effective ?? []) {
       const labelKey = 'settings.' + item.key + '.label';
       const label = t(labelKey);
-      const row = renderDetail(label === labelKey ? item.key : label, item.value, t('resources.source.' + item.source));
+      const row = renderDetail(label === labelKey ? item.key : label, item.value);
       row.title = item.key;
       detailRows.append(row);
     }
@@ -389,8 +387,11 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       removals.add(remove);
       actions.push(remove);
     }
-    const row = field(path, {description, control:toolbar(...actions)});
-    row.control.before(row.item.querySelector('.set-desc'));
+    const row = field(path, {inline:true, description, control:toolbar(...actions)});
+    const copy = element('div', 'settings-row-copy');
+    const summary = row.item.querySelector('.set-desc');
+    copy.append(row.label, ...(summary ? [summary] : []));
+    row.head.prepend(copy);
     row.item.dataset.settingKey = id;
     row.item.dataset.settingLabel = name;
     row.item.dataset.settingAliases = path;

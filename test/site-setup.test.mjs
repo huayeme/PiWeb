@@ -1401,15 +1401,19 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       await openActions();
       await row.getByRole('button', {name:i18n('session.settings'), exact:true}).click();
       const settings = phone.getByRole('dialog', {name:i18n('session.settings')});
-      assert.deepEqual(await settings.locator('form .set-sec > .set-sec-head').allTextContents(),
+      const nav = settings.getByRole('navigation', {name:i18n('settings.categories'), exact:true});
+      assert.deepEqual(await nav.getByRole('button').allTextContents(),
         [i18n('session.identity'),i18n('session.modelSection'),i18n('session.tools'),i18n('session.promptSection')]);
       assert.deepEqual(await settings.locator('.sheet-foot button:visible').allTextContents(), [i18n('ui.cancel')]);
+      await nav.getByRole('button', {name:i18n('session.identity'), exact:true}).click();
       await settings.getByRole('textbox', {name:i18n('session.assistantName')}).fill('Phone assistant');
       const warnsOnUnload = () => phone.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true})));
       assert.equal(await warnsOnUnload(), true);
-      await settings.getByRole('checkbox', {name:'write', exact:true}).uncheck();
-      assert.equal(await settings.locator('select[aria-label="' + i18n('session.tools') + '"]').evaluate(select => select.value), 'custom');
       await settings.locator('input[type=file]').setInputFiles({name:'avatar.png', mimeType:'image/png', buffer:Buffer.from(testImage(8), 'base64')});
+      await settings.getByRole('button', {name:i18n('common.back'), exact:true}).click();
+      await nav.getByRole('button', {name:i18n('session.tools'), exact:true}).click();
+      await settings.getByRole('switch', {name:'write', exact:true}).uncheck();
+      assert.equal(await settings.locator('select[aria-label="' + i18n('session.tools') + '"]').evaluate(select => select.value), 'custom');
       await settings.getByRole('button', {name:i18n('session.saveConfiguration'), exact:true}).click();
       await settings.waitFor({state:'hidden'});
       assert.equal(await warnsOnUnload(), false);

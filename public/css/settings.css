@@ -81,8 +81,8 @@
 .settings-sheet :is(.set-head,.set-sec-head)>.ui-button,.settings-sheet .set-ctl>.ui-button{white-space:normal;overflow-wrap:anywhere}
 .settings-sheet .set-head>.set-ctl{flex:0 1 auto}
 .settings-sheet .set-ctl>.custom-sel{width:auto;min-width:min(100%,190px);max-width:15rem}
-.system-settings .settings-page .set-head>.set-ctl:has(>.custom-sel){max-width:min(70%,15rem)}
-.system-settings .settings-page .set-head>.set-ctl>.custom-sel{min-width:0;max-width:100%}
+.settings-sheet .settings-page .set-head>.set-ctl:has(>.custom-sel){max-width:min(70%,15rem)}
+.settings-sheet .settings-page .set-head>.set-ctl>.custom-sel{min-width:0;max-width:100%}
 .system-settings .settings-page .set-head>.set-ctl:has(>input[type="number"]){flex-basis:6rem}
 .system-settings .settings-page .set-head>.set-ctl>input[type="number"]{width:100%}
 .settings-sheet .menu .item .label{white-space:normal;overflow-wrap:anywhere}
@@ -91,8 +91,7 @@
 .settings-sheet .account-avatar-row{gap:var(--space-4)}
 .settings-sheet .account-name-row .set-ctl{flex:0 1 min(66%,10rem)}
 .account-name-input{width:100%}
-.session-tool-list{display:grid;gap:var(--space-2);margin:0;padding:0;min-width:0;width:100%;max-height:12rem;overflow:auto;border:0}
-.session-tool-option{display:flex;align-items:center;gap:var(--space-3);min-height:1.75rem;font-size:var(--fs-control);overflow-wrap:anywhere}
+.session-tool-list{margin:var(--space-5) 0 0;padding:0;min-width:0;width:100%}
 .settings-model-feedback{display:flex;align-items:baseline;gap:var(--space-5);flex-wrap:wrap;margin-block-start:var(--space-3)}
 .settings-model-feedback>.set-err{margin:0;flex:1 1 12rem}
 .update-status{display:flex;align-items:center;gap:var(--space-4);margin-block-start:var(--space-5);padding:var(--space-4) var(--space-6);border-radius:var(--radius-control);background:var(--fill);font-size:var(--fs-control);line-height:var(--lh-note)}
@@ -131,10 +130,10 @@
    scrollbar-color:color-mix(in srgb,var(--dim) 55%,transparent) transparent;
    scrollbar-gutter:stable;
  }
- :is(.settings-page[data-category="appearance"],[data-settings-group="account"],.workspace-settings-dialog [data-category="general"]>.set-sec){
+ :is(.settings-page[data-category="appearance"],[data-settings-group="account"],.workspace-settings-dialog [data-category="general"]>.set-sec,.conversation-settings .settings-page[data-category="identity"]){
    --control-height:2rem;
  }
- :is(.settings-page[data-category="appearance"],[data-settings-group="account"],.workspace-settings-dialog [data-category="general"]>.set-sec) .ui-button{
+ :is(.settings-page[data-category="appearance"],[data-settings-group="account"],.workspace-settings-dialog [data-category="general"]>.set-sec,.conversation-settings .settings-page[data-category="identity"]) .ui-button{
    padding-block:var(--space-2);
  }
  :is(.settings-sheet,.conversation-settings) :is(.sw,.settings-switch-track){width:2.375rem;height:1.375rem}
@@ -154,8 +153,8 @@
 .agent-settings-note{margin:0 0 var(--space-4)}
 .agent-setting-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent-setting-row .set-desc{margin-block-start:0}
-.system-settings .agent-setting-row .set-ctl{flex:none}
-.system-settings .set-group>.agent-setting-tool{padding-block:var(--space-2)}
+.settings-sheet .agent-setting-row .set-ctl{flex:none}
+.settings-sheet .set-group>.agent-setting-tool{padding-block:var(--space-2)}
 .agent-setting-tool .set-label{display:flex;flex:1;align-items:baseline;flex-wrap:wrap;gap:var(--space-1) var(--space-7)}
 .agent-setting-tool .agent-setting-name{flex:0 0 min(11ch,100%)}
 .agent-setting-tool .set-desc{flex:1 1 7rem;min-width:min(7rem,100%)}
@@ -271,8 +270,8 @@
 .system-settings .acc-list .acc-row{flex-wrap:wrap;border:0}
 .system-settings .acc-list .acc-row .an{flex:1 1 6rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-label);font-weight:500}
 .system-settings .acc-list .acc-row .src{font-size:var(--fs-caption);color:var(--dim)}
-.system-settings .account-avatar-preview{width:32px;height:32px;font-size:var(--fs-body)}
-.system-settings .account-avatar-row .set-acts{margin:0}
+.settings-sheet .account-avatar-preview{width:32px;height:32px;font-size:var(--fs-body)}
+.settings-sheet .account-avatar-row .set-acts{margin:0}
 .system-settings .settings-password-form{width:min(100%,34rem);margin-inline:auto}
 .system-settings.settings-sheet .settings-password-form .set-group{background:var(--card);border:1px solid var(--hair);border-radius:var(--radius-card)}
 .system-settings.settings-sheet .settings-password-form .set-item{padding:var(--space-6) var(--space-8);border:0}

@@ -3,13 +3,13 @@ import { t } from '../../shared/i18n.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
 import { settingsNavItem } from './settings-presentation.js';
 
-export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, canLeaveCategory = undefined, fallback }) {
+export function createSettingsShell({ ui, title, className, categories, onClose, onCategoryChange = (_id) => {}, canLeaveCategory = undefined, fallback, footer = false }) {
   const { button, sheet } = ui.components;
   const { element, icons } = ui;
   const compact = matchMedia('(max-width:760px)');
   const view = sheet({ title, className: 'settings-sheet ' + className, onClose });
-  const { sheet: dialog, body } = view;
-  view.foot.remove();
+  const { sheet: dialog, body, foot } = view;
+  if (!footer) foot.remove();
 
   const head = dialog.querySelector('.sheet-head');
   const heading = head.querySelector('.sheet-title');
@@ -99,7 +99,7 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
   function syncViewport() {
     const active = document.activeElement;
     const openPicker = body.querySelector('.custom-sel[aria-expanded="true"]');
-    if (compact.matches && (body.contains(active) || view.back.inert || openPicker)) detailOpen = true;
+    if (compact.matches && (body.contains(active) || view.back.inert || openPicker || dialog.querySelector('.sheet-page:not([inert])'))) detailOpen = true;
     if (openPicker) closeSelect();
     syncLayout();
     if (openPicker) openPicker.focus({ preventScroll: true });
@@ -147,5 +147,5 @@ export function createSettingsShell({ ui, title, className, categories, onClose,
     view.back.hidden = true;
     document.body.append(view.back);
   }
-  return { dialog, closeButton: head.querySelector('.x'), open, close, prepare, searchEntries };
+  return { dialog, closeButton: head.querySelector('.x'), foot: footer ? foot : null, open, close, prepare, searchEntries };
 }
