@@ -1405,8 +1405,15 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     const resources = page.getByRole('dialog', {name:i18n('resources.category'), exact:true});
     await openResources.click();
     await resources.waitFor();
+    assert.equal(await resources.evaluate(el => el.parentElement.classList.contains('system-settings')), true);
     const resourceBox = await resources.boundingBox();
-    assert.deepEqual([resourceBox.width, resourceBox.height], mobile ? [width,680] : [896,736]);
+    assert.deepEqual([resourceBox.width, resourceBox.height], mobile ? [width,680] : [894,734]);
+    const resourcesNav = resources.getByRole('navigation', {name:i18n('settings.categories')});
+    const resourcesBack = resources.getByRole('button', {name:i18n('common.back'), exact:true});
+    const selectResourcePane = async name => {
+      if (mobile && !await resourcesNav.isVisible()) await resourcesBack.click();
+      await resourcesNav.getByRole('button', {name, exact:true}).click();
+    };
     const extensionRow = resources.locator('.agent-resource-row').filter({hasText:extension.path});
     const skillRow = resources.locator('.agent-resource-row').filter({hasText:skill.path});
     assert.deepEqual(await resources.locator('.agent-resource-row .set-label').allTextContents(), [extension.path,skill.path]);
@@ -1426,9 +1433,11 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
       {workspace:workspaceId,body:{kind:'extensions',path:extension.path,scope:'user',enabled:false}},
       {workspace:workspaceId,body:{kind:'skills',path:skill.path,scope:'user',enabled:true}},
     ]);
+    await selectResourcePane(i18n('resources.packages'));
     await resources.getByRole('button', {name:i18n('resources.uninstallPackage'), exact:true}).click();
     await page.getByRole('dialog', {name:i18n('resources.uninstallPackage'), exact:true}).getByRole('button', {name:i18n('resources.uninstallPackage'), exact:true}).click();
     await resources.getByText('git:example/fixture', {exact:true}).waitFor({state:'hidden'});
+    await selectResourcePane(i18n('resources.inventory'));
     await extensionRow.getByRole('button', {name:i18n('resources.backupResource')}).click();
     await page.getByRole('dialog', {name:i18n('resources.backupResource'), exact:true}).getByRole('button', {name:i18n('resources.backupResource'), exact:true}).click();
     await resources.getByText('/fixture/resource-backups/notes.mjs', {exact:true}).waitFor();

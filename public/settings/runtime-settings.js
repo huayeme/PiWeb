@@ -8,10 +8,15 @@ const datetime = value => Number.isFinite(value) ? new Date(value).toLocaleStrin
 export function createRuntimeSettings({ui, request, openPage}) {
   const c = ui.components;
   const button = c.button(t('runtime.open'), {onClick:open});
+  button.setAttribute('aria-haspopup', 'dialog');
+  let active = false;
 
   function open() {
+    if (active) return;
+    active = true;
     const reader = new AbortController();
     const panel = openPage({title:t('runtime.title'), instant:true, onClose:() => {
+      active = false;
       clearInterval(timer);
       reader.abort();
       navigation.dispose();
@@ -74,13 +79,15 @@ export function createRuntimeSettings({ui, request, openPage}) {
     async function load() {
       if (busy || !panel.el.isConnected) return;
       busy = true;
+      refresh.setAttribute('aria-busy', 'true');
       refresh.setAttribute('aria-disabled', 'true');
       try {
         const data = await expectApiJson(await request('/api/runtime', {cache:'no-store',signal:reader.signal}));
         if (panel.el.isConnected) { show(data); progress.textContent = ''; }
-      } catch (failure) { if (panel.el.isConnected) progress.textContent = failure.message; }
+      } catch (failure) { if (panel.el.isConnected && !reader.signal.aborted) progress.textContent = failure.message; }
       finally {
         busy = false;
+        refresh.setAttribute('aria-busy', 'false');
         refresh.removeAttribute('aria-disabled');
       }
     }

@@ -321,7 +321,7 @@ export function createAdvancedSettings({ui, request, queuePreference, onReset, s
     }
     failure.textContent = '';
     reload.hidden = true;
-    reading = request(route).then(response => expectApiJson(response, {validate:validSnapshot})).then(render).catch(error => {
+    reading = request(route, {cache:'no-store'}).then(response => expectApiJson(response, {validate:validSnapshot})).then(render).catch(error => {
       failure.textContent = error.message;
       reload.hidden = false;
     }).finally(() => {

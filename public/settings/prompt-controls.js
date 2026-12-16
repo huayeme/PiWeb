@@ -67,6 +67,7 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
         ui.element('pre', 'prompt-source-content', source.content));
       const row = ui.element('div', 'set-item prompt-source-row');
       row.append(details, input);
+      ui.enhanceSelect(input);
       return {source, input, row, details};
     });
     sources.replaceChildren(...fields.map(field => field.row));
@@ -88,6 +89,7 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
     sync(disabled) {
       enabled.disabled = append.disabled = disabled;
       for (const {input} of fields) input.disabled = disabled;
+      ui.syncSelects(sources);
     },
     dirty:value => enabled.checked !== value.enabled || append.value !== value.append || choices().length > 0,
     data:() => ({enabled:enabled.checked, append:append.value, selections:choices()}),

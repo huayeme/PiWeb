@@ -36,6 +36,7 @@ export const PiAccountsUI = {
     function append(rows, options = {}) {
       onListChange = options.onListChange;
       add = button(t('acc.add'), {onClick:openPicker});
+      add.setAttribute('aria-haspopup', 'dialog');
       const refresh = button(t('acc.refresh'), {onClick:refreshAccounts});
       const {item} = ui.components.field(t('settings.providerAccounts'), {inline:true, control:ui.components.toolbar(add, refresh)});
       item.classList.add('settings-block-head');
@@ -170,8 +171,23 @@ export const PiAccountsUI = {
             item.onclick = () => {
               if (available.length === 1) return void startLogin(provider, available[0]);
               const methodPage = host.push({title:t('acc.loginProvider', {provider:provider.name}), instant:true});
-              methodPage.body.append(group(...available.map(kind =>
-                button(methods[kind], {onClick:() => void startLogin(provider, kind)}))));
+              methodPage.el.classList.add('provider-picker');
+              const wrap = element('div', 'settings-content settings-form-content');
+              const options = element('div', 'dlg-provider-list');
+              for (const kind of available) {
+                const choice = element('button', 'dlg-provider');
+                choice.type = 'button';
+                const choiceCopy = element('span', 'dlg-provider-copy');
+                choiceCopy.append(element('span', 'dlg-provider-name', methods[kind]));
+                const choiceArrow = element('span', 'dlg-provider-arrow');
+                choiceArrow.innerHTML = ui.icons.chevronRight;
+                choiceArrow.setAttribute('aria-hidden', 'true');
+                choice.append(choiceCopy, choiceArrow);
+                choice.onclick = () => void startLogin(provider, kind);
+                options.append(choice);
+              }
+              wrap.append(options);
+              methodPage.body.append(wrap);
             };
             rows.append(item);
           }

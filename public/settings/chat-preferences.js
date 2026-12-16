@@ -230,7 +230,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     const { item } = field(label, { inline: true, control });
     item.dataset.settingKey = key;
     const focusControl = toggle ? switchButton ?? input : segment ?? enhanceSelect(input);
-    if (store === site) item.classList.add('settings-inline-row');
+    item.classList.add('settings-inline-row');
 
     void store.ready().then(values => {
       if (!values || !item.isConnected) return;

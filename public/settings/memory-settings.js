@@ -62,7 +62,7 @@ export function createMemorySettings({ui, request, onLayoutChange}) {
     busy = true;
     sync();
     try {
-      show(await expectApiJson(await request(route), {validate:validState}));
+      show(await expectApiJson(await request(route, {cache:'no-store'}), {validate:validState}));
       failure.textContent = '';
       reload.hidden = true;
     } catch (error) {
@@ -91,6 +91,7 @@ export function createMemorySettings({ui, request, onLayoutChange}) {
         method:'POST', headers:{'content-type':'application/json'},
         body:JSON.stringify({limitMiB, base:state.limitMiB}),
       }), {validate:value => apiAcknowledged(value) && validState(value)}));
+      ui.showNotice(t('maintenance.saved'), {level:'success'});
     } catch (error) {
       failure.textContent = error.message;
       reload.hidden = error.status !== 409;

@@ -2,7 +2,7 @@ import { t } from '../../shared/i18n.js';
 
 export function openPasswordSettings({ui, request, host, onClose}) {
   const { button, field, group, input, section } = ui.components;
-  const view = host.push({title:t('site.changePassword'), canClose:() => !save.disabled, onClose});
+  const view = host.push({title:t('site.changePassword'), canClose:() => !save.disabled, onClose, instant:true});
   const form = ui.element('form', 'ui-preferences settings-content settings-form-content settings-password-form');
   form.id = 'site-password-form';
   form.method = 'post';

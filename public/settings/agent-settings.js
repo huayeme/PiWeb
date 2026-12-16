@@ -1,6 +1,7 @@
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
+import { mountSettingsSections } from './settings-page-host.js';
 
 const kinds = ['tools', 'extensions', 'skills'];
 const toolDescriptions = new Map([
@@ -15,7 +16,7 @@ const validSettings = data => kinds.every(kind => Array.isArray(data[kind]) && d
     (item.loaded === null || typeof item.loaded === 'boolean')))));
 
 export function createAgentSettings({ ui, request, currentWorkspaceId, status, openPackageSources = () => {},
-  owner = 'global', leading = [] }) {
+  openPage = undefined, owner = 'global', leading = [] }) {
   const { button, field, group, section, toolbar, input:makeInput } = ui.components;
   const { element } = ui;
   const project = owner === 'project';
@@ -46,7 +47,14 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   const controls = toolbar(scan, reload);
   controls.classList.add('resource-actions');
   const actionsNote = element('p', 'set-note', t('resources.actionsNote'));
-  inventory.append(controls, actionsNote, loaded, pending, feedback, resourceRows);
+  const backupInfo = element('p', 'set-note');
+  backupInfo.setAttribute('role', 'status');
+  backupInfo.hidden = true;
+  if (project) inventory.append(controls, actionsNote, loaded, pending, feedback, resourceRows);
+  else {
+    inventory.querySelector('.set-sec-head').append(controls);
+    inventory.append(actionsNote, loaded, pending, feedback, resourceRows, backupInfo);
+  }
   const details = section(t('resources.effective'));
   const detailRows = group();
   details.append(detailRows);
@@ -55,15 +63,14 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   diagnostics.append(diagnosticRows);
   const packages = section(t('resources.packages'));
   const packageRows = group();
-  const backupInfo = element('p', 'set-note');
-  backupInfo.setAttribute('role', 'status');
-  backupInfo.hidden = true;
-  if (!project) packages.append(button(t('resources.packageSources'), {onClick:() => {
-    if (writing) return;
-    view.dialog.close();
-    openPackageSources();
-  }}));
-  packages.append(packageRows, backupInfo);
+  if (!project) {
+    packages.querySelector('.set-sec-head').append(toolbar(button(t('resources.packageSources'), {onClick:() => {
+      if (writing) return;
+      view?.close();
+      openPackageSources();
+    }})));
+    packages.append(packageRows);
+  } else packages.append(packageRows, backupInfo);
 
   const nativeTools = section(t('resources.nativeTools'));
   const rawTools = makeInput({label:t('resources.nativeTools'), multiline:true});
@@ -75,8 +82,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   const resetTools = button(t('resources.restoreInheritance'), {onClick:() => void writeToolEntries(true)});
   resetTools.hidden = true;
   nativeTools.querySelector('.set-sec-head').append(toolbar(resetTools, applyTools));
-  nativeTools.append(element('p', 'set-note', t('resources.nativeToolsNote')),
-    group(field(t('resources.nativeTools'), {control:rawTools}).item));
+  nativeTools.append(element('p', 'set-note', t('resources.nativeToolsNote')), rawTools);
   const toolsBody = element('div', 'agent-tools-body');
   toolsBody.append(toolFeedback, toolRows, toolPending, nativeTools);
   const toolsRow = field(t('settings.defaultTools.label'), {control:toolsBody}).item;
@@ -84,18 +90,16 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   toolsRow.classList.add('agent-tools-row');
   const title = t('resources.category');
   const sections = [...leading, inventory, packages, details, diagnostics];
-  const view = project ? null : ui.components.modal({title, className:'resource-dialog', onClose:() => {
-    if (!writing) view.dialog.close();
-  }});
-  const resourcePage = element('div', 'ui-preferences settings-content resource-content');
-  if (view) {
-    resourcePage.append(...sections);
-    view.body.append(resourcePage);
-    view.dialog.addEventListener('close', () => {
-      view.back.remove();
-      if (!visible) stopReading();
-    });
-  }
+  const resourcePanes = [
+    {id:'resources-inventory', name:t('resources.inventory'), page:inventory, icon:ui.icons.grid},
+    {id:'resources-packages', name:t('resources.packages'), page:packages, icon:ui.icons.package},
+    {id:'resources-effective', name:t('resources.effective'), page:details, icon:ui.icons.settings},
+    {id:'resources-diagnostics', name:t('resources.diagnostics'), page:diagnostics, icon:ui.icons.alert},
+  ];
+  const resourcePage = element('div', 'ui-preferences ui-preferences-flat settings-content settings-detail-content resource-content');
+  if (!project) resourcePage.append(...sections);
+  let view = null, navigation = null;
+  const isOpen = () => !!view?.el.isConnected;
   let toolBase = null, toolText = '';
   const dirty = () => !project && rawTools.value !== toolText;
   async function canClose() {
@@ -137,7 +141,8 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     reader = null;
     switches.clear();
     removals.clear();
-    packages.hidden = backupInfo.hidden = details.hidden = diagnostics.hidden = nativeTools.hidden = true;
+    backupInfo.hidden = nativeTools.hidden = true;
+    if (project) packages.hidden = details.hidden = diagnostics.hidden = true;
     loaded.textContent = pending.textContent = toolPending.textContent = '';
     toolBase = null;
     toolText = rawTools.value = '';
@@ -154,7 +159,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     visible = value;
     if (visible) {
       if (indexed?.workspaceId !== currentWorkspaceId()) void refresh();
-    } else if (!view?.dialog.open) stopReading();
+    } else if (!isOpen()) stopReading();
   }
 
   function stopReading() {
@@ -170,7 +175,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   }
 
   async function refresh(indexOnly = false) {
-    if (!visible && !view?.dialog.open && !indexOnly) { indexed = undefined; return; }
+    if (!visible && !isOpen() && !indexOnly) { indexed = undefined; return; }
     const workspaceId = currentWorkspaceId();
     if (workspaceId !== scope?.workspaceId) {
       clear();
@@ -204,7 +209,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     } catch (error) {
       if (reader !== controller || !isCurrent(target)) return;
       showFeedback(t('agentSettings.loadError', { message: error.message }), true);
-      if (retrying && document.activeElement === document.body) (view?.dialog.open ? retry : toolRetry).focus({ preventScroll: true });
+      if (retrying && document.activeElement === document.body) (isOpen() ? retry : toolRetry).focus({ preventScroll: true });
     } finally {
       if (reader === controller) reader = null;
     }
@@ -237,13 +242,15 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       if (!remove.disabled) removals.add(remove);
       packageRows.append(field(entry.source, {control:remove, description:owner}).item);
     }
+    if (!project && !packageRows.childElementCount) packageRows.append(element('div', 'ui-empty', t('resources.packagesEmpty')));
     diagnosticRows.replaceChildren();
     for (const issue of data.issues ?? []) {
       diagnosticRows.append(field(issue.path ?? issue.source ?? t('resources.diagnostics'), {
         description:t(issue.type === 'error' ? 'resources.diagnosticError' : 'resources.diagnosticWarning', {message:issue.message}),
       }).item);
     }
-    diagnostics.hidden = !diagnosticRows.children.length;
+    if (project) diagnostics.hidden = !diagnosticRows.children.length;
+    else if (!diagnosticRows.childElementCount) diagnosticRows.append(element('div', 'ui-empty', t('resources.diagnosticsEmpty')));
     detailRows.replaceChildren();
     if (data.prompts) {
       detailRows.append(
@@ -258,7 +265,8 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       row.title = item.key;
       detailRows.append(row);
     }
-    details.hidden = !detailRows.children.length;
+    if (project) details.hidden = !detailRows.children.length;
+    else if (!detailRows.childElementCount) detailRows.append(element('div', 'ui-empty', t('resources.effectiveEmpty')));
     loaded.textContent = data.lastLoadedAt ? t(project ? 'resources.lastLoaded' : 'resources.lastLoadedWorkspace',
       {time:new Date(data.lastLoadedAt).toLocaleString()}) : t('resources.notLoaded');
     reloadAllowed = !project || data.trusted;
@@ -271,7 +279,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     }
     nativeTools.hidden = project;
     syncTools();
-    packages.hidden = project && !packageRows.childElementCount && backupInfo.hidden;
+    if (project) packages.hidden = !packageRows.childElementCount && backupInfo.hidden;
     showFeedback();
   }
 
@@ -461,17 +469,27 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   }
 
   function open(target = undefined) {
-    if (!view) return;
-    if (!view.dialog.open) {
-      view.open();
+    if (project || !openPage) return;
+    if (!view) {
+      view = openPage({title, instant:true, canClose:() => !writing, onClose:() => {
+        navigation?.dispose();
+        view = navigation = null;
+        if (!visible) stopReading();
+      }});
+      navigation = mountSettingsSections(ui, view, resourcePanes, {content:resourcePage, openFirst:true});
       void refresh();
     }
-    if (target) focusSettingsTarget(resourcePage, target, view.heading);
+    if (target) {
+      const entry = settingsTargets(resourcePage, {includeHidden:true}).find(item => item.id === target);
+      const pane = entry && resourcePanes.find(item => item.page.contains(entry.node));
+      if (pane) navigation.select(pane, false);
+      focusSettingsTarget(resourcePage, target, view.heading);
+    }
   }
   function searchEntries() {
-    if (!view) return [];
+    if (project) return [];
     return [{title, detail:t('settings.title'), section:true, open:() => open()},
-      ...settingsTargets(resourcePage).map(({id, title:label, aliases, key, section}) => ({
+      ...settingsTargets(resourcePage, {includeHidden:true}).map(({id, title:label, aliases, key, section}) => ({
         title:label, detail:title, aliases, key, section, open:() => open(id),
       })),
     ];

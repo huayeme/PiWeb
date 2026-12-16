@@ -22,18 +22,19 @@ export function createVoiceSettings({ui, request}) {
   endpoint.type = 'url';
   endpoint.placeholder = 'https://api.example.com/v1/audio/transcriptions';
   const model = c.input({label:t('voice.onlineModel')});
-  const account = ui.element('select', 'sel');
-  account.setAttribute('aria-label', t('voice.onlineAccount'));
+  const account = c.select({label:t('voice.onlineAccount')});
   const key = c.input({label:t('site.apiKey')});
   key.type = 'password';
   key.autocomplete = 'new-password';
+  const keyWrap = c.passwordToggle(key);
+  const keyToggle = /** @type {HTMLButtonElement} */ (keyWrap.querySelector('button'));
   const row = (label, control) => {
     const {item} = c.field(t(label), {control, inline:true});
     item.classList.add('settings-inline-row');
     return item;
   };
   const online = c.group(row('voice.endpoint', endpoint), row('voice.onlineModel', model),
-    row('voice.onlineAccount', account), row('site.apiKey', key));
+    row('voice.onlineAccount', account), row('site.apiKey', keyWrap));
   element.append(c.group(row('voice.mode', mode), row('voice.minutes', duration)), online, feedback);
   ui.enhanceSelects(element);
   let snapshot = null, reading = false, pending = null, queued = false;
@@ -47,7 +48,7 @@ export function createVoiceSettings({ui, request}) {
   function sync() {
     online.hidden = mode.value !== 'online';
     for (const control of [mode, duration, endpoint, model, account]) control.disabled = reading || !snapshot;
-    key.disabled = reading || !snapshot || !!account.value;
+    key.disabled = keyToggle.disabled = reading || !snapshot || !!account.value;
     ui.syncSelects(element);
   }
 
@@ -70,8 +71,8 @@ export function createVoiceSettings({ui, request}) {
     sync();
     try {
       const [value, models] = await Promise.all([
-        request(route).then(response => expectApiJson(response, {validate:validSnapshot})),
-        request('/api/models').then(response => expectApiJson(response)).catch(() => ({models:[]})),
+        request(route, {cache:'no-store'}).then(response => expectApiJson(response, {validate:validSnapshot})),
+        request('/api/models', {cache:'no-store'}).then(response => expectApiJson(response)).catch(() => ({models:[]})),
       ]);
       const entries = (models.models ?? []).map(item => [item.provider + '/' + item.id, item.name ?? item.id]);
       if (value.account && !entries.some(([id]) => id === value.account)) entries.push([value.account, value.account]);

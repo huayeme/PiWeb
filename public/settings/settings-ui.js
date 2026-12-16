@@ -23,6 +23,10 @@ export const PiSettingsUI = {
     const { button, field } = ui.components;
     const trigger = document.getElementById('settings');
     const agentSettings = createAgentSettings({ui, request, status, currentWorkspaceId,
+      openPage:options => {
+        if (!shell?.dialog.open) open('agent');
+        return host.push(options);
+      },
       openPackageSources:() => {
         open('advanced', 'packages');
       },
@@ -85,8 +89,12 @@ export const PiSettingsUI = {
         return openPage(options);
       }});
       const password = button(t('site.changePassword'), {
-        onClick: () => { closePassword = openPasswordSettings({ ui, request, host, onClose: () => { closePassword = null; } }); },
+        onClick: () => {
+          if (closePassword) return;
+          closePassword = openPasswordSettings({ ui, request, host, onClose: () => { closePassword = null; } });
+        },
       });
+      password.setAttribute('aria-haspopup', 'dialog');
       const logout = button(t('site.logout'), { kind: 'danger' });
       logout.onclick = () => logoutFromSite(logout);
       rows('security').append(
@@ -119,6 +127,7 @@ export const PiSettingsUI = {
       });
       rows('customProviders').append(customProviders.row);
       const openResources = button(t('resources.category'), {onClick:() => agentSettings.open()});
+      openResources.setAttribute('aria-haspopup', 'dialog');
       rows('resources').append(field(t('resources.category'), {inline:true, control:openResources}).item);
       rows('tools').append(agentSettings.toolsRow);
       shell = createSystemSettingsShell({

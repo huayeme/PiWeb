@@ -228,7 +228,7 @@ export async function deployRelease({
       });
       if (action) {
         if (!quiet) await serviceBackend.printDeploySummary({
-          rootDir:canonicalRoot, env, paths, appHost, appPort, pkgVersion, releaseId:path.basename(previousActive.rel), autostart, action,
+          rootDir:canonicalRoot, paths, appHost, appPort, pkgVersion, releaseId:path.basename(previousActive.rel), autostart, action,
         });
         return {release:previousActive.rel, version:pkgVersion, rootDir:canonicalRoot, mode, pruned:[]};
       }

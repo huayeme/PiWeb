@@ -9,10 +9,13 @@ const date = value => new Date(value).toLocaleString();
 export function createBackupSettings({ui, request, openPage}) {
   const c = ui.components;
   const button = c.button(t('backup.open'), {onClick:open});
+  button.setAttribute('aria-haspopup', 'dialog');
   let active;
   function open() {
     if (active) return;
+    const reader = new AbortController();
     const panel = openPage({title:t('backup.title'), instant:true, canClose, onClose:() => {
+      reader.abort();
       navigation.dispose();
       active = null;
     }});
@@ -34,7 +37,12 @@ export function createBackupSettings({ui, request, openPage}) {
     keep.type = 'number'; keep.min = '1';
     const directory = c.input({label:t('backup.directory')});
     directory.classList.add('backup-directory');
-    const refresh = c.button(t('acc.refresh'), {onClick:() => void reload()});
+    const refresh = ui.element('button', 'ui-icon');
+    refresh.type = 'button';
+    refresh.title = refresh.ariaLabel = t('backup.refresh');
+    refresh.innerHTML = ui.icons.retry;
+    refresh.onclick = () => void reload();
+    panel.closeButton.before(refresh);
     const {form, row, save, actions, feedback} = settingsEditor(ui, t('settings.saveBackupPlan'));
     form.classList.add('backup-plan');
     const scheduleFields = c.group(row(t('backup.days'), days), row(t('backup.keep'), keep), row(t('backup.directory'), directory));
@@ -43,7 +51,6 @@ export function createBackupSettings({ui, request, openPage}) {
     manual.querySelector('.set-sec-head').append(c.toolbar(download));
     manual.append(ui.element('p', 'set-note', t('backup.scope')));
     const schedule = c.section(t('backup.schedule'));
-    schedule.querySelector('.set-sec-head').append(c.toolbar(refresh));
     schedule.append(form, backupStatus);
     const restoration = c.section(t('backup.restoreSection'));
     const preview = ui.element('div', 'backup-restore-preview');
@@ -71,7 +78,9 @@ export function createBackupSettings({ui, request, openPage}) {
 
     function sync() {
       actions.hidden = !dirty();
-      auto.disabled = days.disabled = keep.disabled = directory.disabled = refresh.disabled = busySettings || busyRestore || deciding;
+      auto.disabled = days.disabled = keep.disabled = directory.disabled = busySettings || busyRestore || deciding;
+      refresh.setAttribute('aria-busy', String(busySettings));
+      refresh.setAttribute('aria-disabled', String(busySettings || busyRestore || deciding));
       if (!setting) auto.disabled = days.disabled = keep.disabled = directory.disabled = true;
       save.disabled = busySettings || busyRestore || deciding || !dirty();
       importBackup.disabled = apply.disabled = !setting || busyRestore || busySettings || deciding || !!setting.pending;
@@ -100,7 +109,9 @@ export function createBackupSettings({ui, request, openPage}) {
     }
 
     async function read() {
-      setting = await expectApiJson(await request(route, {cache:'no-store'}));
+      const value = await expectApiJson(await request(route, {cache:'no-store', signal:reader.signal}));
+      if (!panel.el.isConnected) return;
+      setting = value;
       showPlan();
       backupStatus.textContent = setting.backupError ??
         (setting.lastBackup ? t('backup.lastSuccess', {date:date(setting.lastBackup)}) : '');
@@ -108,14 +119,16 @@ export function createBackupSettings({ui, request, openPage}) {
     }
 
     async function reload() {
-      if (busySettings || busyRestore || deciding) return;
+      if (busySettings || busyRestore || deciding || !panel.el.isConnected) return;
       busySettings = true;
       sync();
       try {
         if (!await confirmSettingsDiscard(ui, dirty() ? [t('backup.schedule')] : [], {closing:false})) return;
+        if (!panel.el.isConnected) return;
         await read();
-        feedback.textContent = '';
+        if (panel.el.isConnected) feedback.textContent = '';
       } catch (error) {
+        if (!panel.el.isConnected || reader.signal.aborted) return;
         feedback.textContent = error.message;
         if (!setting) restoreNotice.textContent = error.message;
       }

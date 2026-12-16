@@ -8,21 +8,24 @@ export function createMaintenanceSettings({ui, request}) {
   const c = ui.components;
   const select = (label, options) => c.select({label:t(label), options:options.map(([value, key]) => ({value, text:t(key)}))});
   const number = label => {
-    const input = c.input({label:t(label), type:'number'});
+    const input = c.input({label:t(label)});
     input.type = 'number';
     input.min = '1';
     return input;
   };
-  const flag = () => { const input = ui.element('input'); input.type = 'checkbox'; return input; };
+  const toggle = label => c.switch(t(label));
   const retentionPresets = [7, 30, 90, 180];
   const retention = c.select({label:t('maintenance.days'), options:[
     ...retentionPresets.map(days => ({value:String(days), text:t('maintenance.daysPreset', {days})})),
     {value:'custom', text:t('maintenance.customDays')},
   ]});
+  const protectStarred = toggle('maintenance.protectStarred');
+  const archivedOnly = toggle('maintenance.archivedOnly');
   const history = {
     policy:select('maintenance.historyPolicy', [['keep','maintenance.keep'], ['archive','maintenance.archive'], ['delete','maintenance.delete']]),
-    days:number('maintenance.days'), protectStarred:flag(), archivedOnly:flag(),
+    days:number('maintenance.days'), protectStarred:protectStarred.input, archivedOnly:archivedOnly.input,
   };
+  const switchControls = new Map([[protectStarred.input, protectStarred.control], [archivedOnly.input, archivedOnly.control]]);
   const uploads = {
     mode:select('maintenance.uploadMode', [['select','maintenance.uploadOnSelect'], ['send','maintenance.uploadOnSend']]),
     days:number('maintenance.days'), maxGb:number('maintenance.capacity'),
@@ -35,11 +38,13 @@ export function createMaintenanceSettings({ui, request}) {
     const controls = Object.entries(fields).map(([key, control]) => {
       const labels = {policy:'maintenance.historyPolicy', mode:'maintenance.uploadMode', days:'maintenance.days',
         protectStarred:'maintenance.protectStarred', archivedOnly:'maintenance.archivedOnly', maxGb:'maintenance.capacity'};
-      return row(t(name === 'history' && key === 'days' ? 'maintenance.customDays' : labels[key]), control);
+      return row(t(name === 'history' && key === 'days' ? 'maintenance.customDays' : labels[key]),
+        switchControls.get(control) ?? control);
     });
     const presetRow = name === 'history' ? row(t('maintenance.days'), retention) : null;
     form.append(c.group(...controls), actions, notice);
     if (presetRow) controls[1].before(presetRow);
+    ui.enhanceSelects(form);
     let saved = null, saving = false;
     const values = (includeInactive = false) => Object.fromEntries(Object.entries(fields).map(([key, input]) => {
       const inactive = !includeInactive && name === 'history' && key !== 'policy' &&
@@ -103,7 +108,7 @@ export function createMaintenanceSettings({ui, request}) {
     dirtyLabels:() => editors.filter(editor => editor.dirty(true)).map(editor => editor.title),
     isBusy:() => editors.some(editor => editor.isBusy()), async load() {
     try {
-      const values = await expectApiJson(await request(route), {validate:value => !!value.history && !!value.uploads});
+      const values = await expectApiJson(await request(route, {cache:'no-store'}), {validate:value => !!value.history && !!value.uploads});
       for (const editor of editors) if (!editor.dirty(true) && !editor.isBusy()) editor.set(values[editor.name]);
     } catch (error) { for (const editor of editors) editor.error(error.message); }
   }};
