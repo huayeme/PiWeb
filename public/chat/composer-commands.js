@@ -158,7 +158,7 @@ export function createComposerCommands({
     thinkingMenu.hidden = false;
     thinkingTrigger.setAttribute('aria-expanded', 'true');
     placePanel(thinkingMenu, useTrigger ? thinkingTrigger : composer, {
-      above:true, align:'start',
+      above:true, align:useTrigger ? 'end' : 'start',
     });
     const current = options.find(option => option.getAttribute('aria-selected') === 'true') || options[0];
     if (current) current.tabIndex = 0;

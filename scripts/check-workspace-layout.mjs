@@ -2532,28 +2532,29 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await modelLabel.filter({hasText:model.id}).waitFor();
   const medium = i18n('session.thinking.medium');
   const high = i18n('session.thinking.high');
-  assert.match((await thinking.innerText()).trim(), new RegExp('^' + escapeRegex(i18n('chat.thinking')) + '\\s*·\\s*' + escapeRegex(medium) + '$'));
+  assert.equal((await thinking.innerText()).trim(), medium);
   assert.equal(await thinking.getAttribute('aria-label'), i18n('cmd.desc.thinking'));
   assert.equal(await thinking.getAttribute('aria-describedby'), 'thinkingLevelName');
   assert.equal(await thinking.locator('.thinking-level-icon').isVisible(), isMobile);
   assert.equal(await modelButton.getAttribute('title'), model.id);
   const centerY = box => box.y + box.height / 2;
   async function assertComposerRow() {
-    const [tools, level, model, submit, statusBox, usageBox] = await Promise.all(
-      [toolbar.locator('.tools'), thinking, modelButton, send, statusBar.locator('#status'), statusBar.locator('#total')]
+    const [tools, level, model, submit, statusBox, treeBox, usageBox] = await Promise.all(
+      [toolbar.locator('.tools'), thinking, modelButton, send, statusBar.locator('#status'), statusBar.locator('#treePreviewToggle'), statusBar.locator('#total')]
         .map(element => element.boundingBox()),
     );
-    assert.ok(level.x + level.width <= model.x);
+    assert.ok(model.x + model.width <= level.x);
     assert.ok(Math.abs(centerY(level) - centerY(model)) < 1);
     assert.ok(Math.abs(centerY(tools) - centerY(submit)) < 1);
     assert.ok(tools.x + tools.width <= submit.x);
     if (isMobile) {
-      assert.ok(statusBox.y + statusBox.height <= level.y);
-      assert.ok(usageBox.y + usageBox.height <= level.y);
+      assert.ok(statusBox.y + statusBox.height <= model.y);
+      assert.ok(usageBox.y + usageBox.height <= model.y);
     } else {
-      assert.ok(statusBox.x + statusBox.width <= level.x);
-      assert.ok(model.x + model.width <= usageBox.x);
-      assert.ok(Math.abs(centerY(statusBox) - centerY(level)) < 1);
+      assert.ok(statusBox.x + statusBox.width <= model.x);
+      assert.ok(level.x + level.width <= treeBox.x);
+      assert.ok(treeBox.x + treeBox.width <= usageBox.x);
+      assert.ok(Math.abs(centerY(statusBox) - centerY(model)) < 1);
     }
     assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));
     await assertFits(statusBar, width);
@@ -2660,6 +2661,8 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   const steer = page.locator('#steer');
   const stop = page.locator('#stopReply');
   await stop.waitFor();
+  assert.equal(await modelButton.isDisabled(), true);
+  assert.equal(await thinking.isDisabled(), true);
   assert.equal(await steer.isVisible(), false);
   assert.equal(await send.isVisible(), false);
   await input.fill(draft);
@@ -2674,6 +2677,8 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await assertFits(toolbar, width);
   await page.evaluate(() => window.fixtureEvents.receive({kind:'streaming',sequence:4,sessionId:'chat',value:false}));
   await stop.waitFor({state:'hidden'});
+  assert.equal(await modelButton.isDisabled(), false);
+  assert.equal(await thinking.isDisabled(), false);
   await input.fill('/thinking');
   await activate(send);
   await choices.getByRole('option', {name:high,exact:true}).waitFor();
@@ -2836,32 +2841,13 @@ async function checkChatPaging(t, viewport) {
   assert.equal(await page.locator('.msg[data-entry-id=reply]').getAttribute('data-unchanged-probe'), 'keep');
   assert.equal(await rows.count(), 4);
 
-  snapshot = {...snapshot, reading:{count:3, first:older.entryId}};
-  await page.evaluate(() => window.fixtureEvents.reconnect());
+  assert.equal(await page.locator('.history-navigator').count(), 0);
   await page.locator('#input').fill('Keep this draft while reading');
-  await page.getByRole('button', {name:i18n('history.questions', {count:3}), exact:true}).click();
-  await page.getByRole('dialog', {name:i18n('history.questionDirectory')}).getByRole('button', {name:'Earlier message', exact:true}).click();
-  await page.locator('.msg[data-entry-id=answer]').waitFor({state:'detached'});
-  assert.equal(await page.locator('#input').inputValue(), 'Keep this draft while reading');
-  const savedUsage = await page.locator('#total').textContent();
   const stopped = {...message('assistant','stopped',''), content:[], stopReason:'aborted',
     usage:{input:120,output:0,totalTokens:120,cost:{total:0}}};
   snapshot = {...snapshot, sequence:8, messages:[...snapshot.messages, message('user','last-user','Another question'), stopped],
-    historyUsage:{input:120,output:0,cacheRead:0,cacheWrite:0,total:120,cost:0,calls:1,priced:1}};
-  await page.evaluate(stopped => window.fixtureEvents.receive({sessionId:'chat', sequence:8, kind:'event',
-    event:{type:'message_end', entryId:stopped.entryId, message:stopped}}), stopped);
-  assert.notEqual(await page.locator('#total').textContent(), savedUsage);
-  assert.equal(await page.locator('.msg[data-entry-id=stopped]').count(), 0);
-  archiveAfterLatest = true;
-  await page.evaluate(() => {
-    const observer = new MutationObserver(() => {
-      if (!document.querySelector('.msg[data-entry-id=stopped]')) return;
-      observer.disconnect();
-      window.fixtureEvents.reconnect();
-    });
-    observer.observe(document.querySelector('#stream'), {subtree:true, childList:true});
-  });
-  await page.getByRole('button', {name:i18n('history.latest'), exact:true}).click();
+    historyUsage:{input:120,output:0,cacheRead:0,cacheWrite:0,total:120,cost:0,calls:1,priced:1}, archived:true};
+  await page.evaluate(() => window.fixtureEvents.reconnect());
   const stoppedReply = page.locator('.msg[data-entry-id=stopped]');
   await stoppedReply.waitFor();
   assert.match(await stoppedReply.locator('.body').textContent(), new RegExp(['chat.stoppedMarker', 'chat.stopped'].map(key => escapeRegex(i18n(key))).join('|')));

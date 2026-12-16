@@ -1090,12 +1090,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       const question = 'Long chat navigation fixture. '.repeat(130).trim();
       await input(page).fill(question);
       await send(page, question, aId, id);
-      const navigator = page.locator('.history-navigator');
-      assert.equal(await navigator.isVisible(), false);
-      const followUp = 'Second navigation question.';
-      await input(page).fill(followUp);
-      await send(page, followUp, aId, id);
-      await navigator.getByRole('button', {name:i18n('history.questions', {count:2})}).waitFor({state:'visible'});
+      assert.equal(await page.locator('.history-navigator').count(), 0);
       await page.locator('#treePreviewToggle').click();
       await page.locator('.tree-message').first().click();
       await page.locator('body.tree-browsing').waitFor();

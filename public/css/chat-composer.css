@@ -65,8 +65,8 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .app-booting .composer-status-skeleton{display:flex}
 :is(.app-booting,.chat-loading) #statusbar>:not(.composer-status-skeleton){visibility:hidden}
 .composer-status-label{width:3rem}
-.composer-status-model{width:min(26%,6rem);height:var(--space-5)}
-.composer-status-action{width:var(--action-icon);height:var(--action-icon);margin-inline-start:auto}
+.composer-status-model{width:min(26%,6rem);height:var(--space-5);margin-inline-start:auto}
+.composer-status-action{width:var(--action-icon);height:var(--action-icon)}
 .composer-status-total{width:min(34%,8rem);height:var(--space-5)}
 #status{display:flex;align-items:center;gap:var(--space-4);min-width:0;overflow-wrap:anywhere;font-size:var(--fs-caption);line-height:1.4;color:var(--dim);-webkit-user-select:none;user-select:none}
 #status::before{content:"";width:8px;height:8px;border-radius:var(--radius-circle);flex:0 0 auto;background:var(--status-color,var(--green));box-shadow:0 0 0 3px color-mix(in srgb,var(--status-color,var(--green)) 16%,transparent);transition:background .2s var(--ease),box-shadow .2s var(--ease)}
@@ -84,12 +84,13 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 #total{display:inline-flex;align-items:center;height:26px;padding:0 var(--space-4);border-radius:var(--radius-sm);font-size:var(--fs-micro);line-height:1;color:var(--dim);background:var(--fill);cursor:pointer;max-width:100%;overflow-wrap:anywhere;transition:color .16s var(--ease),background .16s var(--ease)}
 #total[hidden]{display:none}
 #total:is(:hover,[aria-expanded="true"]){color:var(--fg);background:var(--hover)}
-#statusbar .conversation-actions{display:flex;align-items:center;gap:var(--space-4);margin-inline-start:auto;max-width:100%;flex:none}
+#statusbar .conversation-actions{display:flex;align-items:center;gap:var(--space-4);max-width:100%;flex:none}
+body.session-readonly #statusbar .conversation-actions{margin-inline-start:auto}
 #statusbar #treePreviewToggle{margin:0;width:26px;height:26px;padding:0;border-radius:var(--radius-sm);flex:none;color:var(--dim)}
 #statusbar #treePreviewToggle svg{width:16px;height:16px}
 #statusbar #treePreviewToggle[aria-expanded="true"]{color:var(--blue);background:var(--fill)}
 
-.composer-model{display:flex;align-items:center;justify-content:flex-start;gap:var(--space-2);flex:0 1 auto;min-width:0;max-width:100%}
+.composer-model{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-inline-start:auto;flex:0 1 auto;min-width:0;max-width:100%}
 body.session-readonly .composer-model{display:none}
 .composer-model #picker{flex:0 1 auto;min-width:2.85rem;max-width:100%}
 :is(#model,#thinkingLevel){display:flex;align-items:center;gap:var(--space-3);height:26px;padding-inline:var(--space-5);border-radius:var(--radius-pill);background:var(--fill);color:var(--fg);font-size:var(--fs-caption);font-weight:500;transition:background .18s var(--ease);max-width:100%}
@@ -149,7 +150,8 @@ body.session-readonly .composer-model{display:none}
  .composer{--composer-send-height:30px}
 }
 @container chatpanel (max-width:600px){
- #statusbar .composer-model{order:3;flex:1 0 100%}
+ #statusbar .conversation-actions{margin-inline-start:auto}
+ #statusbar .composer-model{order:3;flex:1 0 100%;margin-inline-start:0;justify-content:flex-start}
 }
 @container chatpanel (max-width:480px){
  :is(#model,#thinkingLevel){min-height:var(--action-size);font-size:var(--fs-control)}

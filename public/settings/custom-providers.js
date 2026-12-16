@@ -115,12 +115,11 @@ export const PiCustomProviders = (() => {
           }
         }
       }}) : null;
-      const cancel = c.button(t('ui.cancel'), {onClick:() => view.close()});
       const save = c.button(t('common.save'), {kind:'primary', type:'submit'});
       save.setAttribute('form', form.id);
       const footer = el('div', 'sheet-foot custom-provider-actions');
       if (deleteBtn) footer.append(deleteBtn);
-      footer.append(note, cancel, save);
+      footer.append(note, save);
       view.el.append(footer);
 
       function field(key, label, control, {hint = '', required = false, secret = false} = {}) {
@@ -331,7 +330,6 @@ export const PiCustomProviders = (() => {
         for (const control of form.querySelectorAll('input, select, button')) control.disabled = busy;
         addModel.disabled = busy || modelInputs.length >= 100;
         if (deleteBtn) deleteBtn.disabled = busy;
-        cancel.disabled = busy;
         view.closeButton.disabled = busy;
         changed();
       }

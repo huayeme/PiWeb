@@ -199,6 +199,13 @@ function refreshViewPreferences() {
 }
 void loadViewPreferences();
 
+function syncModelControls() {
+  const locked = view.archived || running;
+  $("#model").disabled = locked;
+  $('#thinkingLevel').disabled = locked;
+  if (locked) closeMenu();
+}
+
 function setArchivedView(archived) {
   view.setArchived(archived);
   document.body.classList.toggle('session-readonly', view.archived);
@@ -206,9 +213,8 @@ function setArchivedView(archived) {
   $('.archive-readonly').hidden = !view.archived;
   $('.composer').hidden = view.archived;
   messages.updateArchived();
-  $("#model").disabled = view.archived;
-  $('#thinkingLevel').disabled = view.archived || messages.streaming;
-  if (view.archived) { composer.suspendVoice(); composer.closeCmds(); composer.closeEmoji(); closeMenu(); }
+  syncModelControls();
+  if (view.archived) { composer.suspendVoice(); composer.closeCmds(); composer.closeEmoji(); }
 }
 
 function reportModuleFault(fault) {
@@ -245,7 +251,7 @@ function setStreaming(value, runId = null, steer = false) {
   running = value;
   activeRunId = value ? runId : null;
   canSteer = value && steer;
-  $('#thinkingLevel').disabled = view.archived || value;
+  syncModelControls();
   messages.setStreaming(value && !historyView.preview);
   composer.setStreaming(value);
   if (value || statusEl.dataset.state !== 'error') setAIStatus(value ? 'running' : 'idle');

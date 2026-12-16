@@ -142,7 +142,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
   }
 
   const openMenu = async (query) => {
-    if (!canSelect || view.archived || !view.id || switching()) return;
+    if (!canSelect || view.archived || !view.id || switching() || $("#model").disabled) return;
     closeCommands();
     modelQuery = query || "";
     $("#picker").classList.add("open");

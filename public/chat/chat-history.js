@@ -144,7 +144,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     document.body.classList.toggle('tree-browsing', !!preview);
     viewActions.observeSnapshot(s);
     historyPaging = s.history || null;
-    reading = s.reading ?? null;
     serverEpoch = s.serverEpoch;
     updateHistoryMore();
     viewActions.selectSnapshot(s);
@@ -216,55 +215,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
   }
 
   let historyPaging = null, olderLoading = false, olderLoadToken = 0, serverEpoch = null;
-  let reading = null;
-  const navigator = PiUI.element('div', 'history-navigator');
-  navigator.hidden = true;
-  const start = PiUI.components.button('↑', {onClick:() => jump(reading?.first)});
-  start.title = start.ariaLabel = t('history.first');
-  const end = PiUI.components.button('↓', {onClick:() => jump('latest')});
-  end.title = end.ariaLabel = t('history.latest');
-  const index = PiUI.components.button('', {onClick:() => void openIndex()});
-  index.title = t('history.questionDirectory');
-  index.setAttribute('aria-haspopup', 'dialog');
-  navigator.append(start, index, end);
-  chat.after(navigator);
-
-  function jump(readingTarget) {
-    if (!readingTarget || loadingState || viewActions.pendingSelection()) return;
-    loadState({reason:'reading-position', readingTarget}).catch(stateLoadFailed);
-  }
-
-  async function openIndex() {
-    if (loadingState || !session.id()) return;
-    const sessionId = session.id(), leafId = preview?.leafId;
-    const panel = PiUI.components.modal({title:t('history.questionDirectory'), className:'reading-directory',
-      onClose:() => panel.dialog.close(), dismissOnBackdrop:true});
-    panel.dialog.addEventListener('close', () => { panel.back.remove(); restoreFocus(index); }, {once:true});
-    panel.body.textContent = t('common.loading');
-    panel.open();
-    try {
-      const params = new URLSearchParams({rounds:'1', sessionId, readingIndex:'1'});
-      if (preview) {
-        params.set('entryId', preview.entryId);
-        params.set('viewLeafId', preview.leafId);
-      }
-      const result = await appData.read('state', {scope:chatPanelId + ':reading-index', url:'/api/state?' + params});
-      if (!panel.dialog.open) return;
-      if (result.sessionId !== session.id() || leafId !== preview?.leafId) return panel.dialog.close();
-      const list = PiUI.element('ol', 'reading-index-list');
-      for (const entry of result.reading.entries) {
-        const item = PiUI.element('li');
-        item.append(PiUI.components.button(entry.text || t('history.imageQuestion'), {onClick:() => {
-          panel.dialog.close();
-          jump(entry.id);
-        }}));
-        list.append(item);
-      }
-      panel.body.replaceChildren(list);
-    } catch (error) {
-      if (panel.dialog.open) panel.body.textContent = error.message;
-    }
-  }
   const historyMore = PiUI.components.button(t('history.loadOlder'), {onClick:() => loadOlderHistory()});
   const historyNewer = PiUI.components.button(t('history.loadNewer'), {onClick:() => loadOlderHistory(undefined, true)});
   const returnCurrent = () => loadState({reason:'tree-return', clearPreview:true});
@@ -282,9 +232,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     historyNewer.hidden = !historyPaging?.after;
     historyNewer.disabled = olderLoading;
     historyNewer.textContent = t('history.loadNewer');
-    index.textContent = t('history.questions', {count:reading?.count ?? 0});
-    navigator.hidden = !((reading?.count ?? 0) > 1 && (historyPaging?.hasMore || historyPaging?.after ||
-      chat.scrollHeight > chat.clientHeight + 1));
   }
   chat.addEventListener('scroll', () => {
     if (performance.now() <= scrollIntentUntil && chat.scrollTop < 160 && !restoringScroll && !loadingState && !chatPaintHidden()) void loadOlderHistory();
@@ -300,7 +247,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     });
   }
   new ResizeObserver(scheduleHistoryFill).observe(chat);
-  new ResizeObserver(updateHistoryMore).observe(stream);
   window.addEventListener('workbenchresize', scheduleHistoryFill);
   /** @param {number} [rounds] */
   async function loadOlderHistory(rounds = PiChatRules.history.rounds, newer = false) {
@@ -405,12 +351,6 @@ export function createChatHistory({chat, stream, sendBtn, session, appData, chat
     observeConnection:historySync.connection,
     acceptEvent(event) { return historySync.event(event, {loading:loadingState,currentSessionId:session.id()}); },
     invalidateSnapshot() { historySync.invalidate(); },
-    noteUserMessage(entryId) {
-      if (!preview && reading && entryId) {
-        reading = {count:reading.count + 1, first:reading.first ?? entryId};
-        updateHistoryMore();
-      }
-    },
     get restoringScroll() { return restoringScroll; },
     scroll, schedule,
   });
