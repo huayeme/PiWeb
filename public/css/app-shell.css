@@ -18,14 +18,14 @@ header > .header-actions{flex:none;display:flex;align-items:center;gap:var(--spa
 .global-search-group{display:flex;flex-direction:column;gap:var(--space-2)}
 .global-search-group+.global-search-group{border-block-start:1px solid var(--hair);margin-block-start:var(--space-3);padding-block-start:var(--space-3)}
 .global-search-heading,.global-search-status{padding:var(--space-3) var(--space-5);color:var(--dim);font-size:var(--fs-caption)}
-.global-search-heading{font-weight:600}
+.global-search-heading{font-weight:var(--fw-heading)}
 .global-search-status{margin:0}
 .global-search-option{display:flex;align-items:center;gap:var(--space-5);width:100%}
 .global-search-symbol{display:grid;place-items:center;flex:none;color:var(--dim)}
 .global-search-symbol svg{width:var(--action-icon);height:var(--action-icon)}
 .global-search-copy{display:grid;gap:var(--space-1);min-width:0}
 .global-search-copy>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.global-search-copy>strong{font-weight:600}
+.global-search-copy>strong{font-weight:var(--fw-regular)}
 .global-search-copy>span{color:var(--dim);font-size:var(--fs-caption)}
 main{position:relative;flex:1;display:flex;min-height:0}
 
@@ -58,10 +58,10 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .app-booting :is(#nav,#sideToggle,#globalSearch){position:relative;visibility:hidden}
 .app-booting :is(#nav,#sideToggle,#globalSearch)::after{content:"";position:absolute;inset:0;margin:auto;width:var(--action-icon);height:var(--action-icon);border-radius:var(--radius-circle);background:var(--hover);visibility:visible;pointer-events:none;animation:ui-skeleton-pulse 1.6s var(--ease) infinite}
 #sideToggle{flex:none;color:var(--dim)}
-#side .workspace-identity .name{font-size:var(--fs-heading);font-weight:600;line-height:var(--lh-heading);color:var(--fg)}
+#side .workspace-identity .name{font-size:var(--fs-heading);font-weight:var(--fw-heading);line-height:var(--lh-heading);color:var(--fg)}
 .sidebar-controls{display:grid;gap:var(--space-2);flex:none;padding:var(--space-4) var(--sidebar-gutter) var(--space-4)}
 .sidebar-controls button{display:flex;align-items:center;gap:var(--space-4);min-height:var(--control-height);padding-inline:var(--sidebar-inset);border:1px solid transparent;border-radius:var(--sidebar-radius);color:var(--fg);text-align:start}
-.sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:500;background:var(--card);border-color:var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-surface);transition:background .16s var(--ease),border-color .16s var(--ease)}
+.sidebar-controls #newChat{display:grid;grid-template-columns:var(--action-icon) minmax(0,1fr) var(--action-icon);text-align:center;font-weight:var(--fw-regular);background:var(--card);border-color:var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-surface);transition:background .16s var(--ease),border-color .16s var(--ease)}
 .sidebar-controls #newChat:not(:disabled):hover{border-color:var(--line-strong)}
 .sidebar-controls button:not(:disabled):hover{background:var(--fill)}
 .sidebar-controls button:not(:disabled):active{background:var(--hover)}
@@ -79,7 +79,7 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .sidebar-loading-row .ui-skeleton-bar:first-child{width:65%}
 .sidebar-loading-row:nth-child(3) .ui-skeleton-bar:first-child{width:52%}
 .sidebar-loading-row .ui-skeleton-bar:last-child{width:33%;height:var(--space-3)}
-.sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-control);font-weight:600;line-height:var(--lh-control);color:var(--fg)}
+.sidebar-section-title{margin:0;padding:var(--space-2) var(--sidebar-inset) var(--space-4);font-size:var(--fs-control);font-weight:var(--fw-heading);line-height:var(--lh-control);color:var(--fg)}
 .sidebar-section-header{display:flex;align-items:center;justify-content:space-between;min-height:var(--sidebar-section-height);padding-inline-end:var(--sidebar-action-inset);margin-block-end:var(--space-1)}
 .sidebar-section-header .sidebar-section-title{padding-block:0}
 .sidebar-recent-more{width:var(--control-height);height:var(--action-size)}
@@ -92,9 +92,9 @@ body.rail #side{flex-basis:0;width:0;overflow:hidden;border-right-color:transpar
 .account-skeleton .ui-skeleton-bar{width:var(--action-size);height:var(--action-size);flex:none}
 .account-skeleton .ui-skeleton-bar:nth-child(2){width:min(28%,5rem);height:var(--space-5);margin-inline:var(--space-3) auto}
 .account-skeleton .ui-skeleton-bar:nth-child(n+3){width:var(--action-icon);height:var(--action-icon);margin-inline:calc((var(--action-size) - var(--action-icon))/2)}
-.sidebar-account-avatar{position:relative;display:grid;place-items:center;flex:none;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);color:var(--dim);font-weight:600}
+.sidebar-account-avatar{position:relative;display:grid;place-items:center;flex:none;width:var(--action-size);height:var(--action-size);border-radius:var(--radius-circle);overflow:hidden;background:var(--fill);color:var(--dim);font-weight:var(--fw-heading)}
 .sidebar-account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#sidebarAccountName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+#sidebarAccountName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--fw-regular)}
 @media(pointer:coarse){
   #side{--sidebar-section-height:max(2.75rem,44px);--sidebar-icon-gap:calc(var(--sidebar-section-height) - var(--action-size))}
   .sidebar-recent-more,.sidebar-account-actions button{position:relative}
@@ -124,8 +124,8 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 
 #sessions .session-row{position:relative;min-width:0}
 #sessions .sess{min-height:44px;padding:var(--space-3) calc(var(--control-height) + var(--space-4)) var(--space-3) var(--sidebar-inset);border-radius:var(--sidebar-radius)}
-#sessions .sess .t{font-weight:400}
-#sessions .sess .s{margin-block-start:var(--space-1);font-size:var(--fs-caption);font-weight:400;color:var(--dim)}
+#sessions .sess .t{font-weight:var(--fw-regular)}
+#sessions .sess .s{margin-block-start:var(--space-1);font-size:var(--fs-caption);font-weight:var(--fw-regular);color:var(--dim)}
 #sessions .sess .s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .session-more,.session-busy,.session-row>.session-archive-action{position:absolute;inset-block-start:50%;inset-inline-end:var(--sidebar-action-inset,var(--space-2));transform:translateY(-50%);width:var(--control-height);height:var(--control-height);color:var(--dim)}
 .session-busy{display:grid;place-items:center;pointer-events:none}
@@ -147,7 +147,7 @@ body.rail #side-resizer:focus-visible{outline:none;box-shadow:none}
 .session-menu button svg,.session-archive-action svg{width:var(--action-icon);height:var(--action-icon);flex:none}
 .session-menu .session-star-action[aria-pressed="true"] svg{color:var(--star);fill:currentColor}
 .workspace-identity .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.workspace-identity .dir-path{grid-column:1 / -1;grid-row:2;font-size:var(--fs-caption);font-weight:400;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-identity .dir-path{grid-column:1 / -1;grid-row:2;font-size:var(--fs-caption);font-weight:var(--fw-regular);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sessions .dir-list{gap:var(--space-3);padding-inline-start:0}
 .sess .t{display:flex;align-items:center}
 .session-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -219,10 +219,10 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 #chat details summary{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-5) var(--space-6);cursor:pointer;list-style:none;font-size:var(--fs-control);line-height:var(--lh-control);transition:background .16s var(--ease)}
 #chat details summary::-webkit-details-marker{display:none}
 #chat details summary:hover{background:var(--fill)}
-#chat details summary .badge{display:inline-flex;align-items:center;flex:0 0 auto;padding:var(--space-2) var(--space-4);border-radius:var(--radius-xs);font-size:var(--fs-caption);line-height:1;font-weight:500;font-family:var(--mono);background:var(--fill);color:var(--fg)}
+#chat details summary .badge{display:inline-flex;align-items:center;flex:0 0 auto;padding:var(--space-2) var(--space-4);border-radius:var(--radius-xs);font-size:var(--fs-caption);line-height:1;font-weight:var(--fw-regular);font-family:var(--mono);background:var(--fill);color:var(--fg)}
 #chat details summary .badge.badge-think{font-family:var(--font);color:var(--dim);background:color-mix(in srgb,var(--status-thinking) 10%,transparent)}
 #chat details summary .brief{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:var(--fs-caption);color:var(--dim)}
-#chat details summary .err{display:inline-flex;align-items:center;gap:var(--space-2);flex:0 0 auto;color:var(--red);font-size:var(--fs-caption);line-height:1;font-weight:500}
+#chat details summary .err{display:inline-flex;align-items:center;gap:var(--space-2);flex:0 0 auto;color:var(--red);font-size:var(--fs-caption);line-height:1;font-weight:var(--fw-regular)}
 #chat details summary .err svg{width:14px;height:14px;display:block;flex:none}
 #chat details pre{margin:0 var(--space-4) var(--space-4);padding:var(--space-5) var(--space-6);border:1px solid var(--hair);border-radius:var(--radius-sm);background:var(--code);max-height:300px;font-size:var(--fs-caption);line-height:var(--lh-note);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #chat details pre code{color:var(--dim)}
@@ -237,9 +237,9 @@ html[data-style="bare"] .msg.assistant .meta{margin-left:0}
 #chat details.step-group>.step-group-summary{justify-content:space-between;padding:var(--space-5) var(--space-7);color:var(--dim)}
 #chat details.step-group[open]>.step-group-summary{border-bottom:1px solid var(--hair)}
 #chat details.step-group .step-group-label{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-3);min-width:0;flex:1}
-#chat details.step-group .step-group-status{color:var(--fg);font-weight:500}
+#chat details.step-group .step-group-status{color:var(--fg);font-weight:var(--fw-regular)}
 #chat details.step-group .step-group-sep{color:var(--faint)}
-#chat details.step-group .step-group-errors{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--red);font-weight:500}
+#chat details.step-group .step-group-errors{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--red);font-weight:var(--fw-regular)}
 #chat details.step-group .step-group-errors[hidden],
 #chat details.step-group .step-group-sep[hidden]{display:none}
 #chat details.step-group .step-error-dot{width:7px;height:7px;border-radius:var(--radius-circle);background:var(--red);flex:0 0 auto}
@@ -295,9 +295,9 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .history-dialog .dir-empty{margin:0;padding:var(--space-3) var(--space-5)}
 :is(.history-list>.session-row,.workspace-picker-row){position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4);padding-inline-end:var(--space-2);border-radius:var(--radius-control)}
 :is(.history-list>.session-row,.workspace-picker-row):has(>button[aria-current="true"]){background:var(--fill)}
-.history-list .sess{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-1);min-height:44px;padding:var(--space-3) var(--space-5);font-size:var(--fs-body);line-height:1.4}
+.history-list .sess{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-1);min-height:44px;padding:var(--space-3) var(--space-5);font-size:var(--fs-label);line-height:1.4}
 .history-list .session-row:has(>.session-more)>.sess{padding-inline-end:var(--control-height)}
-.history-list .sess .t{font-weight:500}
+.history-list .sess .t{font-weight:var(--fw-regular)}
 .history-list .sess .s{margin-block-start:0;font-size:var(--fs-caption);color:var(--dim)}
 .history-list .session-row>:is(.session-archive-action,.session-busy){position:static;transform:none;width:calc(var(--control-height) + var(--space-4));height:calc(var(--control-height) + var(--space-4))}
 .history-list .session-more{inset-inline-end:calc(var(--control-height) + var(--space-8))}
@@ -314,7 +314,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
 .workspace-picker-open{justify-content:flex-start;gap:var(--space-6);min-width:0;padding:var(--space-4) var(--space-5);text-align:start;background:transparent}
 .workspace-picker-open .ui-icon{width:var(--action-icon);height:var(--action-icon);pointer-events:none}
 .workspace-picker-text{display:flex;min-width:0;flex-direction:column;gap:var(--space-1)}
-.workspace-picker-name{font-size:var(--fs-body);font-weight:500;overflow-wrap:anywhere}
+.workspace-picker-name{font-size:var(--fs-label);font-weight:var(--fw-regular);overflow-wrap:anywhere}
 .workspace-picker-path{font:var(--fs-caption)/1.5 var(--mono);color:var(--dim);overflow-wrap:anywhere}
 .workspace-picker-form{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4)}
 .workspace-picker-form>.txt{flex:1 1 12rem;min-width:0}

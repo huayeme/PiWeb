@@ -27,7 +27,7 @@
 }
 .system-prompt-form .ta{flex:1}
 .system-prompt-form .system-prompt-fields{margin-block-end:var(--space-6)}
-.system-prompt-form .system-prompt-fields .set-label{font-size:var(--fs-body);font-weight:600;line-height:var(--lh)}
+.system-prompt-form .system-prompt-fields .set-label{font-size:var(--fs-body);font-weight:var(--fw-heading);line-height:var(--lh)}
 .system-prompt-form .system-prompt-addition .set-item{padding:0}
 .system-prompt-addition .set-head{display:none}
 .system-prompt-addition .set-item>.set-ctl{flex:1;align-items:stretch;margin:0}
@@ -63,7 +63,7 @@
 .workspace-prompt-actions{justify-content:flex-end;margin:0}
 .workspace-prompt-reset{margin:0;padding-block-start:var(--space-8);border-block-start:1px solid var(--hair)}
 .prompt-sources{min-width:0}
-.prompt-sources-title{margin:0 0 var(--space-4);font-size:var(--fs-body);font-weight:600;line-height:var(--lh);overflow-wrap:anywhere}
+.prompt-sources-title{margin:0 0 var(--space-4);font-size:var(--fs-body);font-weight:var(--fw-heading);line-height:var(--lh);overflow-wrap:anywhere}
 .prompt-sources .workspace-prompt-sources>.set-item{padding:var(--preference-row-block) var(--preference-row-inline)}
 .prompt-source-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
 .prompt-source-row :is(select,.custom-sel,.ui-segmented){justify-self:start;width:auto}

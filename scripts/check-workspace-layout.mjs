@@ -446,7 +446,7 @@ test('deployed fonts render chat, input and settings while chat style survives a
   await page.waitForFunction(() => document.documentElement.dataset.textSize === 'standard');
   for (const file of [
     'inter-latin-wght-normal.woff2', 'jetbrains-mono-latin-wght-normal.woff2',
-    'HarmonyOS_Sans_SC_Regular.woff2', 'HarmonyOS_Sans_SC_Medium.woff2', 'HarmonyOS_Sans_SC_Bold.woff2',
+    'HarmonyOS_Sans_SC_Regular.woff2', 'HarmonyOS_Sans_SC_Bold.woff2',
   ]) {
     const response = fontResponses.get(file);
     assert.equal(response?.status(), 200, file);

@@ -145,6 +145,11 @@ function rawFontSize(value) {
   return /(?:^|[^a-z0-9.])(?:\d*\.?\d+)(?:px|rem)\b/i.test(stripped);
 }
 
+function rawFontWeight(value) {
+  const stripped = value.replace(/var\([^)]*\)/g, ' ');
+  return /(?:^|\s)(?:[1-9]00|bold|bolder|lighter)\b/i.test(stripped);
+}
+
 function rawSpacing(value) {
   const stripped = value.replace(/calc\((?:[^()]|\([^()]*\))*\)/g, ' ').replace(/var\([^)]*\)/g, ' ');
   return [...stripped.matchAll(/(\d*\.?\d+)px\b/g)].some(match => Number(match[1]) < SPACING_FLOOR);
@@ -158,6 +163,7 @@ function checkDeclarations(rule, file) {
     if (colorProperty && colorLiteral(value)) problems.push(`${file} ${rule.selectors.join(', ')} -> ${property}: ${value}`);
     if (RADIUS_PROPERTY.test(property) && rawRadius(value)) problems.push(`${file} ${rule.selectors.join(', ')} -> ${property}: ${value}`);
     if ((property === 'font-size' || property === 'font') && rawFontSize(value)) problems.push(`${file} ${rule.selectors.join(', ')} -> ${property}: ${value}`);
+    if ((property === 'font-weight' || property === 'font') && rawFontWeight(value)) problems.push(`${file} ${rule.selectors.join(', ')} -> ${property}: ${value}`);
     if (SPACING_PROPERTY.test(property) && rawSpacing(value)) problems.push(`${file} ${rule.selectors.join(', ')} -> ${property}: ${value}`);
   }
   return problems;

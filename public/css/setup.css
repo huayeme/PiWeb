@@ -8,7 +8,7 @@ body.onboarding{padding:4rem var(--space-12);--radius-control:.875rem;--control-
 .onboard-brand .logo svg{display:block;width:1.75rem;height:1.75rem}
 .onboarding .onboard-head .field-hint{max-width:100%;margin:var(--space-5) auto 0;font-size:var(--fs-body);line-height:var(--lh);color:var(--dim);text-wrap:balance}
 .onboarding form{gap:var(--space-8)}
-.onboarding label,.onboarding .field-label{font-size:var(--fs-label);font-weight:400;line-height:var(--lh-label);color:var(--fg)}
+.onboarding label,.onboarding .field-label{font-size:var(--fs-label);font-weight:var(--fw-regular);line-height:var(--lh-label);color:var(--fg)}
 
 .onboarding > .menu.dd{font:var(--fs)/var(--lh) var(--font);color:var(--fg)}
 :where(.onboarding > .menu.dd) .item{font-family:inherit;line-height:inherit;color:inherit;border:0;background:none;cursor:pointer}

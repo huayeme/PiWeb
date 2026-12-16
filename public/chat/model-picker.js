@@ -118,7 +118,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
         b.setAttribute("aria-checked", String(isCurrentModel(m)));
         b.innerHTML = `${ICON.tick}
           <span class="label">${esc(pretty(m))}</span>
-          <span class="meta">${m.reasoning ? esc("think · ") : ""}${shortCtx(m.contextWindow)}</span>`;
+          <span class="meta">${m.reasoning ? esc(t('chat.thinking') + ' · ') : ""}${shortCtx(m.contextWindow)}</span>`;
         b.onclick = async () => {
           if (!b.isConnected || view.archived || switching() || catalogScope !== dataScope() || catalogRevision !== appData.revision('models')) return;
           closeMenu();

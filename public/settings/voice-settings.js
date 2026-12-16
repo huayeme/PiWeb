@@ -75,9 +75,9 @@ export function createVoiceSettings({ui, request}) {
         request(route, {cache:'no-store'}).then(response => expectApiJson(response, {validate:validSnapshot})),
         request('/api/models', {cache:'no-store'}).then(response => expectApiJson(response)).catch(() => ({models:[]})),
       ]);
-      const entries = (models.models ?? []).map(item => [item.provider + '/' + item.id, item.name ?? item.id]);
+      const entries = (models.models ?? []).map(item => [item.provider + '/' + item.id, `${item.providerName || item.provider} / ${item.name || item.id}`]);
       if (value.account && !entries.some(([id]) => id === value.account)) entries.push([value.account, value.account]);
-      account.replaceChildren(new Option(t('voice.separateKey'), ''), ...entries.map(([id, name]) => new Option(name + ' · ' + id, id)));
+      account.replaceChildren(new Option(t('voice.separateKey'), ''), ...entries.map(([id, label]) => new Option(label, id)));
       feedback.textContent = '';
       show(value);
     } catch (error) { feedback.textContent = error.message; }
