@@ -1286,8 +1286,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
 
       await left.locator('#globalSearch').click();
       await box.fill('AGENTS.md');
-      await option(i18n('workspace.projectPrompt')).first().click();
-      await assertFocused('.workspace-settings-dialog [data-setting-key="AGENTS.md"]:focus');
+      await option(i18n('prompt.projectContent')).click();
+      await assertFocused('.workspace-settings-dialog [data-setting-key="AGENTS.md"] textarea:focus');
       await project.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
       assert.deepEqual(requests.filter(([,method]) => method !== 'GET'), []);
     } finally {

@@ -1,6 +1,6 @@
 import { restoreFocus } from '../core/overlay.js';
 
-const searchable = '.set-sec,.set-item,[data-setting-label]';
+const searchable = ':is(.set-sec,.set-item,[data-setting-label]):not([data-setting-readonly])';
 const control = 'input:not([type=hidden]),textarea,select,.custom-sel,button,[href],[tabindex="0"]';
 const sectionHeading = ':scope > .set-sec-head > .st';
 const nodeText = element => element?.textContent?.trim() || '';

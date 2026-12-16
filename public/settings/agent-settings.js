@@ -252,8 +252,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       const labelKey = 'settings.' + item.key + '.label';
       const label = t(labelKey);
       const row = renderDetail(label === labelKey ? item.key : label, item.value, t('resources.source.' + item.source));
-      row.dataset.settingKey = item.key;
-      row.dataset.settingAliases = item.key;
+      row.title = item.key;
       detailRows.append(row);
     }
     details.hidden = !detailRows.children.length;
@@ -277,6 +276,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     const text = value == null ? t('resources.unset') : typeof value === 'string' ? value : JSON.stringify(value);
     const row = field(label, {inline:true, description, control:element('code', 'resource-value', text)}).item;
     row.classList.add('resource-effective-row');
+    row.dataset.settingReadonly = '';
     return row;
   }
 
