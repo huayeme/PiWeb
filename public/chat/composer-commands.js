@@ -3,6 +3,12 @@ import { readApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiUI } from '../core/ui-common.js';
 
+export function thinkingLevelLabel(level) {
+  const key = `session.thinking.${level}`;
+  const label = t(key);
+  return label === key ? level : label;
+}
+
 export function createComposerCommands({
   input,
   cmdEl,
@@ -138,7 +144,7 @@ export function createComposerCommands({
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', String(level === thinkingTrigger.dataset.level));
       option.innerHTML = PiUI.icons.tick;
-      option.append(document.createTextNode(level));
+      option.append(document.createTextNode(thinkingLevelLabel(level)));
       option.onclick = () => {
         closeThinkingMenu(true);
         if (scope === dataScope() && !session.streaming() && !session.archived() && !session.loading()) {

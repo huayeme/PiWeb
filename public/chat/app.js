@@ -16,6 +16,7 @@ import { PiSettingsUI } from '../settings/settings-ui.js';
 
 import { createChatMessages } from './chat-messages.js';
 import { createChatComposer } from './chat-composer.js';
+import { thinkingLevelLabel } from './composer-commands.js';
 import { createChatHistory, isChatHidden } from './chat-history.js';
 import { createSessionTree } from './session-tree.js';
 import { mountGlobalSearch } from './global-search.js';
@@ -50,7 +51,7 @@ updateToolPanelDefault();
 const appearance = PiAppearance.create();
 
 const chatPaintHidden = () => isChatHidden(chat);
-const { placePanel, forgetPanel, resizeInput, refreshViewport } = createViewportLayout({
+const { placePanel, forgetPanel, repositionPanels, resizeInput, refreshViewport } = createViewportLayout({
   chatPane: $("#chat-pane"),
   chat,
   footer: $("footer"),
@@ -234,8 +235,7 @@ function applyThinkingLevel({thinkingLevel}) {
   const thinking = $('#thinkingLevel');
   thinking.hidden = !thinkingLevel;
   thinking.dataset.level = thinkingLevel || '';
-  $('#thinkingLevelName').textContent = thinkingLevel || '';
-  thinking.ariaDescription = thinkingLevel || null;
+  $('#thinkingLevelName').textContent = thinkingLevel ? thinkingLevelLabel(thinkingLevel) : '';
 }
 $('#thinkingLevel').onclick = () => {
   if ($('#thinkingLevel').getAttribute('aria-expanded') === 'true') composer.closeCmds();
@@ -438,7 +438,10 @@ mountGlobalSearch({
 })();
 
 refreshViewport();
-const composerObserver = new ResizeObserver(() => resizeInput());
+const composerObserver = new ResizeObserver(() => {
+  resizeInput();
+  repositionPanels();
+});
 composerObserver.observe($(".bar"));
 composerObserver.observe($("#statusbar"));
 composerObserver.observe($('#steerRecovery'));

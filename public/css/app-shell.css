@@ -365,6 +365,7 @@ html[data-show-thinking="false"] #chat details.thinking{display:none}
   #chat-pane .wrap{padding:0 3%}
 }
 @media (max-width:560px){
+  .workspace-browse-name{overflow-wrap:anywhere;white-space:normal}
   header{padding:0 var(--space-5);gap:var(--space-2)}
   header button.ghost{width:var(--action-size)}
   header>.header-actions{gap:var(--space-1)}

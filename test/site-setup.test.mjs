@@ -1568,7 +1568,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       settings.getByRole('button', {name:i18n('resources.category'), exact:true}).click(),
     ]);
     assert.equal(new URL(policy.url()).searchParams.get('workspace'), aId);
-    await settings.locator('.workspace-trust [data-trust]:not([hidden]):not(:disabled)').first().waitFor();
+    const trustPolicy = settings.locator('.workspace-trust').getByRole('button', {
+      name:i18n('resources.trustPolicy'), exact:true, disabled:false,
+    });
+    await trustPolicy.waitFor();
     await settings.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
   });
 

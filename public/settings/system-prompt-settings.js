@@ -24,13 +24,13 @@ export function createSystemPromptSettings({ui, request}) {
   input.maxLength = PiPromptRules.maxLength;
   input.spellcheck = false;
   const sourceRow = (label, value) => c.field(label, {
-    control:ui.element('span', 'set-note', value), inline:true,
+    control:ui.element('span', 'workspace-prompt-path set-note', value),
   }).item;
   const sourcesPane = ui.element('section', 'prompt-sources');
   const sources = c.group();
   const controls = createPromptControls(ui, sync);
   sourcesPane.append(controls.enabledField, controls.additionalField,
-    ui.element('h3', 'prompt-sources-title', t('prompt.currentSource')), sources, controls.sources);
+    ui.element('h3', 'prompt-sources-title', t('prompt.currentSource')), sources);
   const loading = ui.element('div', 'ui-skeleton prompt-editor-skeleton');
   loading.setAttribute('aria-hidden', 'true');
   for (let row = 0; row < 4; row++) loading.append(ui.element('span', 'ui-skeleton-bar'));
@@ -77,7 +77,7 @@ export function createSystemPromptSettings({ui, request}) {
     baseline = input.value;
     sources.replaceChildren();
     if (typeof value.workspaceDirectory === 'string') sources.append(sourceRow(t('prompt.workspace'), value.workspaceDirectory));
-    sources.append(sourceRow(t('prompt.editPath'), value.editPath));
+    sources.append(sourceRow(t('prompt.editPath'), value.editPath), controls.sources);
     controls.set(value);
   }
 

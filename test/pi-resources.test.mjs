@@ -15,13 +15,20 @@ test('workspace trust changes preserve existing resource choices and cannot edit
   };
   await writeFile(file, JSON.stringify(initial));
   const changes = [];
+  let report = null;
   const resources = createPiResources({
     file, workspaceId:cwd => cwd,
     changed:cwd => changes.push(cwd), busy:cwd => cwd === 'B',
     settings:null,
-    pi:{projectTrust:() => false, resourceReport:() => null},
+    pi:{projectTrust:() => false, resourceReport:() => report},
   });
-  assert.equal(resources.trust('A').trusted, false);
+  assert.deepEqual(resources.trust('A'), {
+    trusted:false, trustOverride:null, inheritedOverrides:true, trustSource:'pi',
+  });
+  report = {trusted:true};
+  assert.deepEqual(resources.trust('A'), {
+    trusted:true, trustOverride:null, inheritedOverrides:true, trustSource:'runtime',
+  });
   assert.throws(() => resources.saveTrust('B', {action:'trust', value:false}), {status:409});
   for (const action of ['remove-package', 'enable', 'delete']) {
     assert.throws(() => resources.saveTrust('A', {action, value:true}), {status:400});
@@ -30,8 +37,13 @@ test('workspace trust changes preserve existing resource choices and cannot edit
   assert.deepEqual(resources.policy('A'), {
     trust:true, extensions:{demo:false}, skills:{}, project:{extensions:{}, skills:{one:false}},
   });
+  resources.saveTrust('A', {action:'trust', value:false});
+  assert.deepEqual(resources.trust('A'), {
+    trusted:false, trustOverride:false, inheritedOverrides:true, trustSource:'web',
+  });
   resources.saveTrust('A', {action:'trust', value:null});
-  assert.deepEqual(changes, ['A','A']);
+  assert.deepEqual(changes, ['A','A','A']);
+  assert.equal(resources.trust('A').trusted, true);
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), initial);
 });
 

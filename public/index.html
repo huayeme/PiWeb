@@ -106,7 +106,7 @@
         <div class="composer">
           <div class="ui-skeleton composer-input-skeleton" aria-hidden="true">
             <span class="ui-skeleton-bar"></span>
-            <div class="composer-loading-row">
+            <div class="composer-toolbar">
               <div class="tools">
                 <span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span><span class="ui-skeleton-bar"></span>
               </div>
@@ -119,7 +119,7 @@
           <div class="menu cmd-menu" id="mentionMenu" hidden role="listbox" data-i18n-label="chat.mentionLabel"></div>
           <div class="menu cmd-menu" id="cmdMenu" hidden role="listbox" data-i18n-label="chat.commandLabel"></div>
           <textarea id="input" rows="1" data-i18n-label="chat.messageInput" data-i18n-placeholder="chat.placeholder"></textarea>
-          <div class="bar">
+          <div class="bar composer-toolbar">
             <div class="tools">
               <button class="tool" id="pickImage" data-i18n-title="chat.attachImage" data-ui-icon="image">
               </button>
@@ -130,27 +130,25 @@
               <button class="tool" id="voice" data-i18n-title="chat.voice" data-ui-icon="mic">
               </button>
             </div>
-            <div class="right">
-              <div class="composer-model">
-                <button id="thinkingLevel" type="button" hidden aria-haspopup="listbox" aria-expanded="false" aria-controls="thinkingMenu" data-i18n-title="cmd.desc.thinking">
-                  <span class="thinking-level-prefix" aria-hidden="true"><span data-i18n="chat.thinking"></span> ·</span>
-                  <span class="thinking-level-icon" aria-hidden="true" data-ui-icon="ai"></span>
-                  <span id="thinkingLevelName"></span>
+            <div class="composer-model">
+              <button id="thinkingLevel" type="button" hidden aria-haspopup="listbox" aria-expanded="false" aria-controls="thinkingMenu" aria-describedby="thinkingLevelName" data-i18n-title="cmd.desc.thinking">
+                <span class="thinking-level-icon" aria-hidden="true" data-ui-icon="ai"></span>
+                <span class="thinking-level-prefix" aria-hidden="true"><span data-i18n="chat.thinking"></span> ·</span>
+                <span id="thinkingLevelName"></span>
+              </button>
+              <div class="menu thinking-menu" id="thinkingMenu" hidden role="listbox" data-i18n-label="cmd.desc.thinking" tabindex="-1"></div>
+              <div class="picker" id="picker">
+                <button type="button" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu" aria-describedby="modelName" data-i18n-label="chat.modelPicker" disabled>
+                  <span class="name" id="modelName">…</span>
+                  <span class="caret" data-ui-icon="caret"></span>
                 </button>
-                <div class="menu thinking-menu" id="thinkingMenu" hidden role="listbox" data-i18n-label="cmd.desc.thinking" tabindex="-1"></div>
-                <div class="picker" id="picker">
-                  <button type="button" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu" aria-describedby="modelName" data-i18n-title="chat.modelPicker" disabled>
-                    <span class="name" id="modelName">…</span>
-                    <span class="caret" data-ui-icon="caret"></span>
-                  </button>
-                  <div class="menu" id="modelMenu" role="listbox" data-i18n-label="chat.modelPicker"></div>
-                </div>
+                <div class="menu" id="modelMenu" role="listbox" data-i18n-label="chat.modelPicker"></div>
               </div>
-              <div class="composer-actions">
-                <button type="button" id="steer" hidden disabled data-i18n="chat.steer"></button>
-                <button id="send" disabled data-i18n="chat.send"></button>
-                <button type="button" id="stopReply" hidden data-i18n="chat.stop"></button>
-              </div>
+            </div>
+            <div class="composer-actions">
+              <button type="button" id="steer" hidden disabled data-i18n="chat.steer"></button>
+              <button id="send" disabled data-i18n="chat.send"></button>
+              <button type="button" id="stopReply" hidden data-i18n="chat.stop"></button>
             </div>
           </div>
         </div>

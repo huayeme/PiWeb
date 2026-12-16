@@ -644,7 +644,7 @@ for (const [mode, viewport, isMobile, theme] of [
       const styles = getComputedStyle(head), heading = getComputedStyle(head.querySelector('.sheet-title'));
       return [styles.padding, styles.gap, heading.fontSize, Number.parseFloat(heading.lineHeight).toFixed(2)];
     }), [isMobile ? '6px 16px 6px 4px' : '6px 16px',isMobile ? '4px' : '10px','17px','24.00']);
-    assert.equal(await workspaceBody.evaluate(body => getComputedStyle(body).padding), '20px 24px');
+    assert.equal(await workspaceBody.evaluate(body => getComputedStyle(body).padding), isMobile ? '20px 16px' : '20px 24px');
     const general = workspaceDialog.locator('.workspace-general');
     assert.deepEqual(await general.locator('.set-label').allTextContents(), [i18n('account.name'),i18n('workspace.fieldPath'),i18n('workspace.fieldChats')]);
     assert.ok((await general.textContent()).includes(cwd));
@@ -678,23 +678,39 @@ for (const [mode, viewport, isMobile, theme] of [
     await activate(resourcesCategory);
     assert.equal(await general.isVisible(), false);
     const trust = workspaceDialog.locator('.workspace-trust');
+    const resources = workspaceDialog.locator('.settings-page[data-category="resources"]');
+    const reloadResources = resources.getByRole('button', {name:i18n('resources.reloadProject'), exact:true});
+    await resources.getByText(i18n('resources.notLoaded'), {exact:true}).waitFor();
+    assert.equal(await reloadResources.isDisabled(), true);
     await trust.getByText(i18n('workspace.legacyOverrides'), {exact:true}).waitFor();
-    const trustButton = trust.locator('[data-trust="true"]');
-    await activate(trustButton);
+    const trustControl = trust.getByRole('button', {name:i18n('resources.trustPolicy'), exact:true});
+    const trustPolicy = trust.locator('select');
+    const chooseTrust = async () => {
+      await activate(trustControl);
+      const options = workspaceDialog.getByRole('listbox');
+      assert.deepEqual(await options.locator('[role="option"] .label').allTextContents(),
+        [i18n('resources.inherit'), i18n('resources.trustOption'), i18n('resources.blockOption')]);
+      await activate(options.getByRole('option', {name:i18n('resources.trustOption'), exact:true}));
+    };
+    assert.equal(await trustPolicy.inputValue(), 'inherit');
+    await chooseTrust();
     const confirm = page.getByRole('dialog', {name:i18n('workspace.trustTitle'), exact:true});
     await activate(confirm.getByRole('button', {name:i18n('ui.cancel'), exact:true}));
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites), [
       {pathname:'/api/dirs/rename', queryWorkspace:null, payload:{workspaceId, name:newName}},
     ]);
-    await activate(trustButton);
+    await trustControl.getByText(i18n('resources.inherit'), {exact:true}).waitFor();
+    assert.equal(await trustPolicy.inputValue(), 'inherit');
+    assert.equal(await trustControl.evaluate(control => control === document.activeElement), true);
+    await chooseTrust();
     await activate(confirm.getByRole('button', {name:i18n('resources.trust'), exact:true}));
     await trust.getByText(i18n('resources.trusted'), {exact:true}).waitFor();
-    assert.equal(await trustButton.isHidden(), true);
-    await trust.getByRole('button', {name:i18n('resources.inherit'), exact:true}).waitFor();
+    await trustControl.getByText(i18n('resources.trustOption'), {exact:true}).waitFor();
+    assert.equal(await trustPolicy.inputValue(), 'true');
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
       pathname:'/api/workspace/pi-resources', queryWorkspace:workspaceId, payload:{action:'trust',value:true},
     });
-    const resources = workspaceDialog.locator('.settings-page[data-category="resources"]');
+    await resources.getByRole('button', {name:i18n('resources.reloadProject'), exact:true, disabled:false}).waitFor();
     await resources.getByRole('button', {name:i18n('resources.disable') + ' Example project skill', exact:true}).waitFor();
     assert.deepEqual(await resources.locator('.agent-resource-row .set-label').allTextContents(), [cwd + '/.pi/skills/fixture/SKILL.md']);
     await assertFits(workspaceBody, viewport.width);
@@ -770,7 +786,7 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     const settings = page.getByRole('dialog', {name:i18n('workspace.settings'),exact:true});
     const category = settings.getByRole('navigation').getByRole('button', {name:i18n('workspace.projectPrompt'),exact:true});
     const close = settings.getByRole('button', {name:i18n('ui.close'),exact:true});
-    const editor = settings.getByRole('textbox', {name:i18n('workspace.projectPrompt'),exact:true});
+    const editor = settings.getByRole('textbox', {name:i18n('prompt.projectContent'),exact:true});
     const save = settings.getByRole('button', {name:i18n('prompt.save'),exact:true});
     const discard = page.getByRole('dialog', {name:i18n('prompt.discardTitle'),exact:true});
 
@@ -789,10 +805,21 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await activate(category);
     await editor.waitFor();
     assert.equal(await editor.inputValue(), 'Existing project instructions');
+    if (mobile) {
+      await settings.locator('.sheet-title').getByText(i18n('workspace.projectPrompt'), {exact:true}).waitFor();
+      assert.equal(await settings.locator('.sheet-body').getByText(i18n('workspace.projectPrompt'), {exact:true}).count(), 0);
+    }
     assert.equal(await settings.locator('.prompt-sources .set-item').filter({hasText:i18n('prompt.editPath')}).locator('.set-note').textContent(), '/fixture/config/prompts.json');
-    assert.deepEqual(await settings.locator('.prompt-editor-head button').allTextContents(), [i18n('workspace.resetPrompt'),i18n('prompt.preview'),i18n('prompt.save')]);
-    const [editorBox, actionsBox] = await Promise.all([editor.boundingBox(), settings.locator('.prompt-editor-head').boundingBox()]);
-    assert.ok(actionsBox.y + actionsBox.height < editorBox.y);
+    const actions = settings.locator('.workspace-prompt-actions');
+    const sources = settings.locator('.prompt-sources');
+    const reset = settings.locator('.workspace-prompt-reset').getByRole('button', {name:i18n('workspace.resetPrompt'), exact:true});
+    assert.deepEqual(await actions.getByRole('button').allTextContents(), [i18n('prompt.previewAction'), i18n('common.save')]);
+    const addition = settings.getByRole('textbox', {name:i18n('prompt.addition'), exact:true});
+    const [editorBox, additionBox, actionsBox, sourcesBox, resetBox] = await Promise.all(
+      [editor, addition, actions, sources, reset].map(locator => locator.boundingBox()));
+    assert.deepEqual([editorBox.x, editorBox.width], [additionBox.x, additionBox.width]);
+    assert.ok(additionBox.y + additionBox.height < actionsBox.y);
+    assert.ok(sourcesBox.y + sourcesBox.height < resetBox.y);
     await assertFits(settings.locator('.sheet-body'), width);
     await editor.fill('My conflicting edit');
     const inheritance = settings.locator('.workspace-prompt-inheritance');
@@ -820,7 +847,7 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await settings.locator('.prompt-preview').getByText('Save after resolving the conflict', {exact:true}).waitFor();
     await settings.getByText(i18n('prompt.unsavedPreview'), {exact:true}).waitFor();
     await activate(save);
-    await settings.getByText(i18n('prompt.saved'), {exact:true}).waitFor();
+    await page.getByText(i18n('prompt.saved'), {exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
       pathname:'/api/workspace/project-prompt', queryWorkspace:workspaceId,
       payload:{action:'save', revision:'fixture-prompt-external', content:'Save after resolving the conflict', enabled:true, append:'', selections:[]},
@@ -880,9 +907,7 @@ test('system settings categories, writes and focus work across viewports and the
       advancedValues.extensions = 42;
       const resetGroups = {all:Object.keys(advancedValues)};
       let prompt = {editPath:'/fixture/config/prompts.json', revision:'1', content:'Old prompt', exists:true,
-        workspaceDirectory:'/fixture/project', enabled:true, append:'',
-        sources:[{path:'/fixture/agent/SYSTEM.md', type:'system', scope:'agent', content:'Native prompt',
-          preference:null, defaultEnabled:true}]};
+        workspaceDirectory:'/fixture/project', enabled:true, append:'', sources:[]};
       let limitMiB = 512;
       window.settingsWrites = [];
       window.appliedPreferences = [];
@@ -991,7 +1016,7 @@ test('system settings categories, writes and focus work across viewports and the
         assert.equal(await item.getAttribute('aria-current'), 'page');
       }
       await assertFits(sheetBody, width);
-      assert.equal(await sheetBody.evaluate(el => getComputedStyle(el).padding), '20px 24px');
+      assert.equal(await sheetBody.evaluate(el => getComputedStyle(el).padding), mobile ? '20px 16px' : '20px 24px');
       return item;
     };
     const rowStacks = async key => {
@@ -1130,9 +1155,11 @@ test('system settings categories, writes and focus work across viewports and the
     const promptEditor = page.getByRole('dialog', {name:i18n('prompt.system'), exact:true});
     const prompt = promptEditor.getByRole('textbox', {name:i18n('prompt.system'), exact:true});
     await promptEditor.locator('.prompt-sources').waitFor();
-    assert.deepEqual(await promptEditor.locator('.prompt-sources .set-note').allTextContents(), [
+    assert.deepEqual(await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-path').allTextContents(), [
       '/fixture/project', '/fixture/config/prompts.json',
     ]);
+    await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-sources .set-item')
+      .getByText(i18n('prompt.noSources'), {exact:true}).waitFor();
     await prompt.fill('Latest prompt');
     await promptEditor.getByRole('button', {name:i18n('prompt.saveSystem'), exact:true}).click();
     await page.getByText(i18n('prompt.systemSaved'), {exact:true}).waitFor();
@@ -2436,25 +2463,29 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   const send = toolbar.locator('#send');
   await thinking.waitFor();
   await modelLabel.filter({hasText:model.id}).waitFor();
-  assert.match((await thinking.innerText()).trim(), isMobile ? /^medium$/ : new RegExp('^' + escapeRegex(i18n('chat.thinking')) + '\\s*·\\s*medium$'));
+  const medium = i18n('session.thinking.medium');
+  const high = i18n('session.thinking.high');
+  assert.match((await thinking.innerText()).trim(), new RegExp('^' + escapeRegex(i18n('chat.thinking')) + '\\s*·\\s*' + escapeRegex(medium) + '$'));
   assert.equal(await thinking.getAttribute('aria-label'), i18n('cmd.desc.thinking'));
+  assert.equal(await thinking.getAttribute('aria-describedby'), 'thinkingLevelName');
+  assert.equal(await thinking.locator('.thinking-level-icon').isVisible(), isMobile);
+  assert.equal(await modelButton.getAttribute('title'), model.id);
   const centerY = box => box.y + box.height / 2;
   async function assertComposerRow() {
     const [tools, level, model, submit] = await Promise.all(
       [toolbar.locator('.tools'), thinking, modelButton, send].map(element => element.boundingBox()),
     );
+    assert.ok(level.x + level.width <= model.x);
+    assert.ok(Math.abs(centerY(level) - centerY(model)) < 1);
+    assert.ok(Math.abs(centerY(tools) - centerY(submit)) < 1);
     if (isMobile) {
-      const inputBox = await page.locator('#input').boundingBox();
-      assert.equal(level.width, 30);
-      assert.ok(level.y >= inputBox.y - 1 && level.y < tools.y && level.x + level.width <= inputBox.x + inputBox.width + 1);
-      assert.ok(tools.x + tools.width <= model.x);
+      assert.ok(level.y + level.height <= tools.y);
+      assert.ok(tools.x + tools.width <= submit.x);
     } else {
       assert.ok(tools.x + tools.width <= level.x);
-      assert.ok(level.x + level.width <= model.x);
+      assert.ok(model.x + model.width <= submit.x);
       assert.ok(Math.abs(centerY(level) - centerY(submit)) < 1);
     }
-    assert.ok(model.x + model.width <= submit.x, JSON.stringify({tools, level, model, submit}));
-    assert.ok([tools, model].every(box => Math.abs(centerY(box) - centerY(submit)) < 1));
     assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));
     await assertFits(toolbar, width);
   }
@@ -2469,6 +2500,7 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await activate(modelButton);
   const modelMenu = page.locator('#modelMenu');
   await modelMenu.getByRole('option').first().waitFor();
+  assert.ok(await modelMenu.locator('.item .label').first().evaluate(label => label.clientWidth >= label.scrollWidth));
   const modelBox = await modelButton.boundingBox();
   const modelMenuBox = await modelMenu.boundingBox();
   assert.ok(Math.abs(modelBox.y - modelMenuBox.y - modelMenuBox.height - 6) < 1);
@@ -2518,8 +2550,8 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await input.fill(draft);
   await activate(thinking);
   const choices = page.locator('#thinkingMenu');
-  await choices.getByRole('option', {name:'medium',exact:true}).waitFor();
-  assert.equal(await choices.getByRole('option', {name:'medium',exact:true}).getAttribute('aria-selected'), 'true');
+  await choices.getByRole('option', {name:medium,exact:true}).waitFor();
+  assert.equal(await choices.getByRole('option', {name:medium,exact:true}).getAttribute('aria-selected'), 'true');
   await assertFits(choices, width);
   const thinkingBox = await thinking.boundingBox();
   const menuBox = await choices.boundingBox();
@@ -2533,12 +2565,12 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await page.evaluate(() => { document.documentElement.dataset.textSize = 'large'; });
   await assertComposerRow();
   await thinking.press('Enter');
-  await choices.getByRole('option', {name:'medium',exact:true}).waitFor();
+  await choices.getByRole('option', {name:medium,exact:true}).waitFor();
   await assertFits(header, width);
   await assertFits(choices, width);
   await assertFits(statusBar, width);
   await page.keyboard.press('ArrowDown');
-  assert.equal(await choices.getByRole('option', {name:'high',exact:true}).evaluate(el => el === document.activeElement), true);
+  assert.equal(await choices.getByRole('option', {name:high,exact:true}).evaluate(el => el === document.activeElement), true);
   await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname === '/api/command'),
     page.keyboard.press('Enter'),
@@ -2548,7 +2580,7 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await page.evaluate(() => window.fixtureEvents.receive({
     kind:'thinking', sequence:2, sessionId:'chat', thinkingLevel:'high', contextPercent:24,
   }));
-  await thinking.filter({hasText:/high/}).waitFor();
+  await thinking.getByText(high, {exact:true}).waitFor();
   assert.equal(await input.inputValue(), draft);
 
   await page.evaluate(() => window.fixtureEvents.receive({
@@ -2557,9 +2589,11 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   const steer = page.locator('#steer');
   const stop = page.locator('#stopReply');
   await steer.waitFor();
-  const [steerBox, stopBox] = await Promise.all([steer.boundingBox(), stop.boundingBox()]);
-  assert.ok(steerBox.x + steerBox.width <= stopBox.x && stopBox.x + stopBox.width <= width);
-  assert.equal(centerY(steerBox), centerY(stopBox));
+  const [steerBox, queueBox, stopBox, toolsBox] = await Promise.all(
+    [steer, send, stop, toolbar.locator('.tools')].map(locator => locator.boundingBox()));
+  assert.ok(steerBox.x + steerBox.width <= queueBox.x && queueBox.x + queueBox.width <= stopBox.x);
+  assert.ok([steerBox, queueBox].every(box => Math.abs(centerY(box) - centerY(stopBox)) < 1));
+  if (isMobile) assert.ok(toolsBox.y + toolsBox.height <= steerBox.y);
   assert.equal(await steer.isEnabled(), true);
   assert.equal(await input.inputValue(), draft);
   await assertFits(toolbar, width);
@@ -2567,7 +2601,7 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   await stop.waitFor({state:'hidden'});
   await input.fill('/thinking');
   await activate(send);
-  await choices.getByRole('option', {name:'high',exact:true}).waitFor();
+  await choices.getByRole('option', {name:high,exact:true}).waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   if (width === 320) {

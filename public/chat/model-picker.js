@@ -30,7 +30,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
       const index = models.findIndex(m => m.id === id && m.provider === provider);
       if (index >= 0) models[index] = {...models[index], ...model};
     }
-    $("#modelName").textContent = modelLabel();
+    renderModelLabel();
     renderModelMenu();
     return selectionChanged;
   }
@@ -40,6 +40,11 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     if (currentModel) return pretty((catalogCurrent() && models.find(isCurrentModel)) || {id:currentModel, name:currentModelName});
     return unavailableModel ? t('model.unavailableShort', { model:unavailableModel.id }) : t('model.none');
   };
+  function renderModelLabel() {
+    const label = modelLabel();
+    $("#modelName").textContent = label;
+    $("#model").title = label;
+  }
   const shortCtx = (n) => (!n ? "" : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
 
   let modelQuery = "";
@@ -182,7 +187,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
         currentProvider = d.currentProvider || null;
         unavailableModel = d.unavailableModel || null;
       }
-      $("#modelName").textContent = modelLabel();
+      renderModelLabel();
       renderModelMenu();
     } catch (error) {
       if (isLatest() && error.name !== 'AbortError') {
@@ -200,7 +205,7 @@ export function createModelPicker({view, request, appData, dataScope, canSelect,
     currentModel = state.model || null;
     currentProvider = state.modelProvider || null;
     unavailableModel = state.unavailableModel || null;
-    $("#modelName").textContent = modelLabel();
+    renderModelLabel();
     renderModelMenu();
     if (canSelect && view.id && !catalogCurrent()) void loadModels();
   }

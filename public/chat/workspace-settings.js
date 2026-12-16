@@ -52,38 +52,36 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   trustDetails.setAttribute('role', 'status');
   trustDetails.tabIndex = -1;
   const trustStatus = ui.element('div', 'workspace-trust-status');
-  trustStatus.textContent = t('workspace.trustTitle');
   const trustSource = ui.element('p', 'workspace-trust-source set-desc');
-  trustDetails.append(trustStatus);
-  /** @type {Array<[boolean|null, string]>} */
-  const trustChoices = [
-    [true, t('resources.trust')],
-    [false, t('resources.block')],
-    [null, t('resources.inherit')],
-  ];
-  const trustButtons = trustChoices.map(([value, label]) => {
-    const button = c.button(label, {onClick:() => saveTrust(value)});
-    button.dataset.trust = value === null ? 'inherit' : String(value);
-    button.dataset.settingLabel = label;
-    button.dataset.settingDescription = t('workspace.trustTitle');
-    return {value, button};
+  trustDetails.append(trustStatus, trustSource);
+  const policyLabel = t('resources.trustPolicy');
+  const trustPolicy = c.select({
+    label:policyLabel,
+    options:[
+      {value:'inherit', text:t('resources.inherit')},
+      {value:'true', text:t('resources.trustOption')},
+      {value:'false', text:t('resources.blockOption')},
+    ],
+    onChange:value => queueMicrotask(() => void saveTrust(value === 'inherit' ? null : value === 'true')),
   });
-  const trustActions = c.toolbar(...trustButtons.map(({button}) => button));
+  trustPolicy.disabled = true;
   const legacy = ui.element('p', 'workspace-trust-legacy set-desc', t('workspace.legacyOverrides'));
   legacy.hidden = true;
   const failure = ui.element('div', 'workspace-trust-error ui-error');
   failure.hidden = true;
   const failureMessage = ui.element('p');
   failureMessage.setAttribute('role', 'alert');
-  failure.append(failureMessage, c.button(t('common.retry'), {onClick:loadTrust}));
-  const trustItem = c.field(t('workspace.trustTitle'), {control:trustActions});
+  const retryTrust = c.button(t('common.retry'), {onClick:loadTrust});
+  failure.append(failureMessage, retryTrust);
+  const trustItem = c.field(policyLabel, {control:trustPolicy, inline:true});
   trustItem.item.classList.add('workspace-trust');
   trustItem.item.dataset.settingKey = 'workspaceTrust';
-  trustItem.item.dataset.settingLabel = t('workspace.trustTitle');
-  trustItem.label.replaceChildren(trustDetails);
-  trustItem.item.append(trustSource, legacy, failure);
-  const trustSection = c.section('');
-  trustSection.querySelector('.set-sec-head').hidden = true;
+  trustItem.item.dataset.settingAliases = t('workspace.trustTitle');
+  trustItem.control.classList.add('workspace-trust-choice');
+  trustItem.control.hidden = true;
+  const trustChoice = ui.enhanceSelect(trustPolicy);
+  trustItem.item.append(trustDetails, legacy, failure);
+  const trustSection = c.section(t('workspace.trustTitle'));
   trustSection.append(c.group(trustItem.item));
 
   const project = createProjectPromptSettings({
@@ -145,13 +143,24 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     }
   }
 
-  function updateTrustActions() {
-    trustActions.hidden = !policy;
-    for (const {value, button} of trustButtons) {
-      const selected = policy?.trustOverride === value;
-      button.hidden = selected;
-      button.disabled = busy || trustLoading;
+  function syncTrustChoice() {
+    trustItem.control.hidden = !policy;
+    trustPolicy.value = String(policy?.trustOverride ?? 'inherit');
+    trustPolicy.disabled = busy || trustLoading || !policy;
+    ui.syncSelects(trustItem.control);
+  }
+
+  function showTrustStatus() {
+    if (typeof policy?.trusted === 'boolean') {
+      trustStatus.textContent = t(policy.trusted ? 'resources.trusted' : 'resources.blocked');
+      trustStatus.dataset.trusted = String(policy.trusted);
+      trustSource.textContent = t(trustSources[policy.trustSource] ?? trustSources.pi);
+    } else {
+      trustStatus.textContent = trustLoading ? t('common.loading') : '';
+      trustSource.textContent = '';
+      delete trustStatus.dataset.trusted;
     }
+    legacy.hidden = !policy?.inheritedOverrides;
   }
 
   function setBusy(value) {
@@ -159,21 +168,23 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     name.disabled = value;
     syncName();
     view.closeButton.disabled = value;
-    updateTrustActions();
+    syncTrustChoice();
   }
 
-  function showTrustError(error) {
+  function showTrustError(error, canRetry) {
     failureMessage.textContent = error.message;
     failure.hidden = false;
+    retryTrust.hidden = !canRetry;
   }
 
   async function loadTrust() {
     if (!active() || trustLoading) return;
-    if (failure.contains(document.activeElement)) trustDetails.focus({preventScroll:true});
+    const retryFocused = failure.contains(document.activeElement);
     failure.hidden = true;
     trustLoading = true;
-    if (!policy) trustStatus.textContent = t('common.loading');
-    updateTrustActions();
+    showTrustStatus();
+    if (retryFocused) trustDetails.focus({preventScroll:true});
+    syncTrustChoice();
     try {
       const result = await expectApiJson(await request(trustRoute, {signal:controller.signal}), {
         validate: value => typeof value.trusted === 'boolean' &&
@@ -181,28 +192,35 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
       });
       if (!active()) return;
       policy = result;
-      trustStatus.textContent = t(policy.trusted ? 'resources.trusted' : 'resources.blocked');
-      trustStatus.dataset.trusted = String(policy.trusted);
-      trustSource.textContent = t(trustSources[policy.trustSource] ?? trustSources.pi);
-      legacy.hidden = !policy.inheritedOverrides;
     } catch (error) {
       if (!active()) return;
-      if (!policy) trustStatus.textContent = '';
-      showTrustError(error);
+      showTrustError(error, true);
     } finally {
       trustLoading = false;
-      if (active()) updateTrustActions();
+      if (active()) {
+        showTrustStatus();
+        syncTrustChoice();
+      }
     }
   }
 
   async function saveTrust(value) {
-    if (!active() || busy || trustLoading || !policy || policy.trustOverride === value) return;
+    if (!active() || busy || trustLoading || !policy || policy.trustOverride === value) {
+      syncTrustChoice();
+      return;
+    }
+    const returnFocus = document.activeElement === trustChoice;
+    let focusAfterConfirmation;
     setBusy(true);
     failure.hidden = true;
     try {
-      if (value === true && !await ui.confirmText(t('resources.trustConfirm'), {
-        title:t('workspace.trustTitle'), okText:t('resources.trust'),
-      })) return;
+      if (value === true) {
+        const accepted = await ui.confirmText(t('resources.trustConfirm'), {
+          title:t('workspace.trustTitle'), okText:t('resources.trust'),
+        });
+        focusAfterConfirmation = document.activeElement;
+        if (!accepted) return;
+      }
       if (!active()) return;
       await expectApiJson(await request(trustRoute, {
         method:'POST',
@@ -210,17 +228,19 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
         body:JSON.stringify({action:'trust', value}),
       }), {validate:apiAcknowledged});
       if (!active()) return;
+      policy = {...policy, trustOverride:value, trusted:value, trustSource:value === null ? null : 'web'};
       void onTrustChange();
       void resources.refresh();
-      if (!trustItem.item.closest('[hidden]')) trustDetails.focus({preventScroll:true});
-      policy = null;
-      trustSource.textContent = '';
-      delete trustStatus.dataset.trusted;
-      legacy.hidden = true;
       await loadTrust();
     } catch (error) {
-      if (active()) showTrustError(error);
-    } finally { setBusy(false); }
+      if (active()) showTrustError(error, false);
+    } finally {
+      setBusy(false);
+      if (active() && returnFocus && [document.body, focusAfterConfirmation].includes(document.activeElement) &&
+          !trustItem.item.closest('[hidden]')) {
+        trustChoice?.focus({preventScroll:true});
+      }
+    }
   }
 
   async function renameWorkspace() {

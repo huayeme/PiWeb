@@ -20,9 +20,9 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   const { element } = ui;
   const project = owner === 'project';
   const toolRows = group();
-  const resourceRows = element('div', 'agent-resource-rows');
+  const resourceRows = group();
+  resourceRows.classList.add('agent-resource-rows');
   const inventory = section(t('resources.inventory'));
-  inventory.append(group(resourceRows));
   const feedback = element('div', 'agent-settings-feedback');
   const message = element('p');
   const retry = button(t('common.retry'), { onClick: () => void refresh() });
@@ -31,16 +31,22 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   const toolMessage = element('p');
   const toolRetry = button(t('common.retry'), {onClick:() => void refresh()});
   toolFeedback.append(toolMessage, toolRetry);
-  const scan = button(t('resources.scan'), {onClick:async () => {
+  const scan = button(t('resources.scanAction'), {title:t('resources.scan'), onClick:async () => {
     if (await canClose()) void refresh();
   }});
-  const reload = button(t(project ? 'resources.reloadProject' : 'resources.reloadGlobal'), {onClick:() => void reloadResources()});
+  const reload = button(t('resources.reloadAction'), {
+    kind:'primary', title:t(project ? 'resources.reloadProject' : 'resources.reloadGlobal'),
+    disabled:true, onClick:() => void reloadResources(),
+  });
   const loaded = element('p', 'set-note');
   const pending = element('p', 'set-note');
   const toolPending = element('p', 'set-note');
   pending.setAttribute('role', 'status');
   toolPending.setAttribute('role', 'status');
   const controls = toolbar(scan, reload);
+  controls.classList.add('resource-actions');
+  const actionsNote = element('p', 'set-note', t('resources.actionsNote'));
+  inventory.append(controls, actionsNote, loaded, pending, feedback, resourceRows);
   const details = section(t('resources.effective'));
   const detailRows = group();
   details.append(detailRows);
@@ -75,8 +81,6 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   toolsRow.dataset.settingKey = 'defaultTools';
   toolsRow.classList.add('agent-tools-row');
   const title = t('resources.category');
-  inventory.querySelector('.set-sec-head').append(controls);
-  inventory.querySelector('.set-group').before(loaded, pending, feedback);
   const sections = [...leading, inventory, packages, details, diagnostics];
   const view = project ? null : ui.components.modal({title, className:'resource-dialog', onClose:() => {
     if (!writing) view.dialog.close();
@@ -111,6 +115,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   rawTools.oninput = syncTools;
 
   let visible = false, scope = null, reader = null, writing = false, refreshAfterWrite = false, indexed;
+  let reloadAllowed = false, reloading = false;
   const switches = new Map();
   const removals = new Set();
   const isCurrent = target => target === scope && target.workspaceId === currentWorkspaceId();
@@ -133,6 +138,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     loaded.textContent = pending.textContent = toolPending.textContent = '';
     toolBase = null;
     toolText = rawTools.value = '';
+    reloadAllowed = false;
     reload.disabled = true;
     backupInfo.replaceChildren();
     packageRows.replaceChildren();
@@ -216,7 +222,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       if (!data.tools.length) toolRows.append(element('div', 'ui-empty', t('agentSettings.noTools')));
     }
     const resources = kinds.slice(1).flatMap(kind => data[kind].map(item => renderResource(kind, item)));
-    if (!resources.length) resources.push(field(t('resources.empty')).item);
+    if (!resources.length) resources.push(element('div', 'ui-empty', t('resources.empty')));
     resourceRows.replaceChildren(...resources);
     packageRows.replaceChildren();
     for (const entry of data.packages ?? []) {
@@ -238,22 +244,23 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     detailRows.replaceChildren();
     if (data.prompts) {
       detailRows.append(
-        field(t('resources.systemSource'), {description:data.prompts.system ?? t('resources.unset')}).item,
-        field(t('resources.appendSource'), {description:data.prompts.append ?? t('resources.unset')}).item,
+        renderDetail(t('resources.systemSource'), data.prompts.system),
+        renderDetail(t('resources.appendSource'), data.prompts.append),
       );
     }
     for (const item of data.effective ?? []) {
-      const key = 'settings.' + item.key + '.label';
-      const title = t(key);
-      const value = item.value === null ? t('resources.unset') : typeof item.value === 'string' ? item.value : JSON.stringify(item.value);
-      detailRows.append(field(title === key ? item.key : title, {
-        description:t('resources.source.' + item.source), control:element('code', 'resource-value', value),
-      }).item);
+      const labelKey = 'settings.' + item.key + '.label';
+      const label = t(labelKey);
+      const row = renderDetail(label === labelKey ? item.key : label, item.value, t('resources.source.' + item.source));
+      row.dataset.settingKey = item.key;
+      row.dataset.settingAliases = item.key;
+      detailRows.append(row);
     }
     details.hidden = !detailRows.children.length;
     loaded.textContent = data.lastLoadedAt ? t(project ? 'resources.lastLoaded' : 'resources.lastLoadedWorkspace',
-      {time:new Date(data.lastLoadedAt).toLocaleString()}) : '';
-    reload.disabled = project && !data.trusted;
+      {time:new Date(data.lastLoadedAt).toLocaleString()}) : t('resources.notLoaded');
+    reloadAllowed = !project || data.trusted;
+    reload.disabled = reloading || !reloadAllowed;
     showPending(data.pending);
     if (!project && rawTools.value === toolText) {
       toolBase = data.toolEntries ?? null;
@@ -266,6 +273,13 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     showFeedback();
   }
 
+  function renderDetail(label, value, description = '') {
+    const text = value == null ? t('resources.unset') : typeof value === 'string' ? value : JSON.stringify(value);
+    const row = field(label, {inline:true, description, control:element('code', 'resource-value', text)}).item;
+    row.classList.add('resource-effective-row');
+    return row;
+  }
+
   function showPending(state) {
     const affected = state?.keys?.includes('defaultTools');
     toolPending.textContent = pending.textContent = !affected ? '' : state.conflicts.includes('defaultTools') ? t('settings.pendingConflict', {keys:'defaultTools'})
@@ -275,7 +289,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
   async function reloadResources() {
     if (writing || !scope || !isCurrent(scope) || reload.disabled) return;
     const target = scope;
-    reload.disabled = true;
+    reloading = scan.disabled = reload.disabled = true;
     try {
       const response = await request(route(target), {method:'POST', headers:{'content-type':'application/json'},
         body:JSON.stringify({action:'reload'})});
@@ -285,7 +299,10 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
         showFeedback(t('resources.reloadQueued'));
       }
     } catch (error) { if (isCurrent(target)) showFeedback(error.message, true); }
-    finally { if (isCurrent(target)) reload.disabled = false; }
+    finally {
+      reloading = scan.disabled = false;
+      reload.disabled = !reloadAllowed;
+    }
   }
 
   async function writeToolEntries(reset) {
@@ -362,6 +379,7 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       actions.push(remove);
     }
     const row = field(path, {description, control:toolbar(...actions)});
+    row.control.before(row.item.querySelector('.set-desc'));
     row.item.dataset.settingKey = id;
     row.item.dataset.settingLabel = name;
     row.item.dataset.settingAliases = path;

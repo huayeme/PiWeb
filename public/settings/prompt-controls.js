@@ -19,17 +19,23 @@ export function showPromptPreview(ui, panel, preview, dirty) {
   panel.hidden = false;
 }
 
-export function createPromptControls(ui, onChange) {
+export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.enabled'), enabledDescription = ''} = {}) {
   const c = ui.components;
-  const enabled = ui.element('input');
-  enabled.type = 'checkbox';
-  const enabledField = c.field(t('prompt.enabled'), {control:enabled, inline:true}).item;
+  const {input:enabled, control:enabledSwitch} = c.switch(enabledLabel);
+  const enabledField = c.field(enabledLabel, {control:enabledSwitch, description:enabledDescription, inline:true}).item;
+  if (enabledDescription) {
+    const description = enabledField.querySelector('.set-desc');
+    description.id = 'project-prompt-body-help';
+    enabled.setAttribute('aria-describedby', description.id);
+  }
   const append = c.input({label:t('prompt.addition'), multiline:true});
   append.maxLength = PiPromptRules.maxLength;
   append.rows = 3;
   const additionalField = c.field(t('prompt.addition'), {control:append}).item;
   const sources = ui.element('div', 'workspace-prompt-sources');
   const preview = ui.element('section', 'prompt-preview');
+  preview.setAttribute('aria-label', t('prompt.preview'));
+  preview.tabIndex = -1;
   preview.hidden = true;
   let fields = [];
 
@@ -53,14 +59,20 @@ export function createPromptControls(ui, onChange) {
       input.value = value == null ? 'inherit' : value ? 'on' : 'off';
       const details = ui.element('details', 'prompt-source');
       const label = t(source.type === 'system' ? 'prompt.system' : source.type === 'append' ? 'resources.appendSource' : sourceLabels[source.scope]);
-      details.append(ui.element('summary', '', label + ' · ' + source.path),
+      const summary = ui.element('summary', '', label);
+      summary.append(' ', ui.element('span', 'workspace-prompt-path', source.path));
+      details.append(summary,
         ui.element('pre', 'prompt-source-content', source.content));
-      const row = ui.element('div', 'prompt-source-row');
-      row.append(input, details);
+      const row = ui.element('div', 'set-item prompt-source-row');
+      row.append(details, input);
       return {source, input, row};
     });
     sources.replaceChildren(...fields.map(field => field.row));
-    if (!fields.length) sources.append(ui.element('p', 'set-note', t('prompt.noSources')));
+    if (!fields.length) {
+      const empty = ui.element('div', 'set-item');
+      empty.append(ui.element('p', 'set-note', t('prompt.noSources')));
+      sources.append(empty);
+    }
   }
 
   return {
