@@ -4,6 +4,7 @@ import { connectHostFor } from './health.mjs';
 
 export const HOST_SERVER_LOG_PREFIX = '[PiWeb host] Starting server PID ';
 const CODE_LINE = /^Signet one-time setup code \(valid for 15 minutes\): ([\w-]{43})\r?$/m;
+const CODE_LIFETIME_MS = 15 * 60_000;
 
 export function setupCodeFromLog(log) {
   return CODE_LINE.exec(log)?.[1] ?? null;
@@ -41,10 +42,14 @@ export async function deploymentSetupLine({host, port, dataDir, readCode, fetche
     return null;
   }
 
+  const expired = Date.now() - Date.parse(instance.startedAt) >= CODE_LIFETIME_MS;
   let code;
-  try { code = readCode(instance.pid); } catch {}
+  if (!expired) {
+    try { code = readCode(instance.pid); } catch {}
+  }
   const current = readInstanceLock(dataDir);
   if (!current?.alive || current.pid !== instance.pid || current.startedAt !== instance.startedAt) return null;
+  if (expired) return 'Site password setup is required. Run node deploy.mjs --restart to generate a new installation code.';
   return code && /^[\w-]{43}$/.test(code)
     ? `Signet one-time setup code (valid for 15 minutes): ${code}`
     : 'Site password setup is required. See the service log for the installation code.';

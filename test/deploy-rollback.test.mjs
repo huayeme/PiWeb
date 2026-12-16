@@ -38,6 +38,7 @@ import {
   stopService,
 } from '../deploy.mjs';
 import { readHostLock } from '../deploy/service-host.mjs';
+import { releaseMatchesSource } from '../deploy/package-release.mjs';
 
 function makeTempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'piweb-deploy-test-'));
@@ -107,6 +108,22 @@ test('checkPackage verifies all required unified deploy files and version sync',
     assert.throws(() => checkPackage(dir), new RegExp(`Incomplete release: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is missing`));
     writeFileSync(full, saved);
   }
+});
+
+test('release reuse notices edits and removed files at the same package version', t => {
+  const root = makeTempDir(t);
+  const source = join(root, 'source');
+  const release = join(root, 'release');
+  createFakeSource(source);
+  const stylesheet = join(source, 'public', 'example.css');
+  writeFileSync(stylesheet, 'a{color:red}');
+  fs.cpSync(source, release, {recursive:true});
+  assert.equal(releaseMatchesSource(source, release), true);
+
+  writeFileSync(stylesheet, 'b{color:red}');
+  assert.equal(releaseMatchesSource(source, release), false);
+  rmSync(stylesheet);
+  assert.equal(releaseMatchesSource(source, release), false);
 });
 
 test('buildWindowsAutostartCommand stays well below 260-char Run limit and quotes args properly', () => {

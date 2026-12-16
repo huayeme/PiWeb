@@ -1,5 +1,6 @@
 import net from 'node:net';
 import { readInstanceLock } from '../core/instance-config.mjs';
+import { sameFilesystemPath } from '../core/instance-paths.mjs';
 
 export function connectHostFor(host) {
   if (!host || host === '0.0.0.0') return '127.0.0.1';
@@ -12,6 +13,7 @@ export async function waitServerHealthy({
   port,
   dataDir,
   expectedVersion = null,
+  expectedAppDir = null,
   previousPid = null,
   timeoutMs = 30_000,
   intervalMs = 500,
@@ -29,7 +31,8 @@ export async function waitServerHealthy({
       const lock = readInstanceLock(dataDir);
       const pidMatches = !previousPid || (lock?.alive && lock.pid !== previousPid);
       const versionMatches = !expectedVersion || lock?.appVersion === expectedVersion;
-      if (pidMatches && versionMatches) {
+      const appMatches = !expectedAppDir || (lock?.alive && lock.appDir && sameFilesystemPath(lock.appDir, expectedAppDir));
+      if (pidMatches && versionMatches && appMatches) {
         const setup = await fetcher(`${origin}/setup.html`, { signal: AbortSignal.timeout(2000), redirect: 'manual' });
         await setup.body?.cancel();
         if (setup.status === 200) {

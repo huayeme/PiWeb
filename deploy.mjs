@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { cp, mkdir, mkdtemp } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -32,6 +32,7 @@ import {
   pruneOldReleases,
   quoteWindowsArg,
   RELEASE_DIRS,
+  releaseMatchesSource,
   REQUIRED_FILES,
   runNpmCi,
   sha256File,
@@ -73,6 +74,7 @@ export {
 };
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DEPLOYMENT_CONFIG_RECEIPT = '.deployment-config';
 
 function fail(message) {
   throw new Error(message);
@@ -139,6 +141,11 @@ function initializeInstanceLayout({ dataDir }) {
   fs.mkdirSync(path.join(dataDir, 'agent', 'extensions'), { recursive: true, mode: 0o700 });
 }
 
+function deploymentConfigMatches(dir, fingerprint) {
+  try { return fs.readFileSync(path.join(dir, DEPLOYMENT_CONFIG_RECEIPT), 'utf8').trim() === fingerprint; }
+  catch { return false; }
+}
+
 export async function deployRelease({
   sourceDir = THIS_DIR,
   rootDir = null,
@@ -155,6 +162,7 @@ export async function deployRelease({
   systemctlRunner = runSystemctl,
   onRestart = null,
   quiet = false,
+  reuseInstalled = false,
 } = {}) {
   const resolvedSource = path.resolve(sourceDir);
   const canonicalSource = canonicalizePath(resolvedSource);
@@ -193,7 +201,6 @@ export async function deployRelease({
     }
     const serviceBackend = createBackend(mode, { systemctlRunner, autostartApi });
     serviceBackend.validateEnvironment({ allowRoot });
-    stage = await mkdtemp(path.join(canonicalRoot, '.piweb-deploy-'));
     const oldTarget = previousActive?.rel || '';
     if (otaBase && oldTarget !== otaBase) {
       fail(`Installed release changed while update was preparing (expected ${otaBase}, found ${oldTarget || 'none'}).`);
@@ -208,8 +215,28 @@ export async function deployRelease({
     }
 
     const nodeDigest = sha256File(nodeExec);
+    const reuseDependencies = previousActive && canReuseNodeModules(previousActive.dir, resolvedSource, nodeDigest, { uid });
+    const configFingerprint = process.platform === 'win32' && mode === 'managed'
+      ? crypto.createHash('sha256').update(JSON.stringify([config, path.resolve(nodeExec)])).digest('hex')
+      : null;
+    if (reuseInstalled && !otaBase && !onRestart && reuseDependencies && configFingerprint &&
+        previousActive.backend === 'managed' && 'startInstalled' in serviceBackend &&
+        deploymentConfigMatches(previousActive.dir, configFingerprint) &&
+        releaseMatchesSource(canonicalSource, previousActive.dir)) {
+      const action = await serviceBackend.startInstalled({
+        rootDir:canonicalRoot, config, nodeExec, env, active:previousActive, pkgVersion, waitHealthy, inspected,
+      });
+      if (action) {
+        if (!quiet) await serviceBackend.printDeploySummary({
+          rootDir:canonicalRoot, env, paths, appHost, appPort, pkgVersion, releaseId:path.basename(previousActive.rel), autostart, action,
+        });
+        return {release:previousActive.rel, version:pkgVersion, rootDir:canonicalRoot, mode, pruned:[]};
+      }
+    }
+
+    stage = await mkdtemp(path.join(canonicalRoot, '.piweb-deploy-'));
     let npmSourceDir;
-    if (previousActive && canReuseNodeModules(previousActive.dir, resolvedSource, nodeDigest, { uid })) {
+    if (reuseDependencies) {
       npmSourceDir = path.join(previousActive.dir, 'node_modules');
       if (!quiet) console.log('PiWeb: reusing unchanged npm dependencies.');
     } else {
@@ -230,6 +257,7 @@ export async function deployRelease({
     await mkdir(releaseDir, { recursive: true, mode: 0o755 });
 
     await copyReleaseFiles(resolvedSource, releaseDir, npmSourceDir, nodeExec, nodeDigest);
+    if (configFingerprint) await writeFile(path.join(releaseDir, DEPLOYMENT_CONFIG_RECEIPT), `${configFingerprint}\n`, 'utf8');
 
     const lockBefore = readInstanceLock(dataDir);
     const baselinePid = lockBefore?.alive ? lockBefore.pid : null;
@@ -329,7 +357,7 @@ export function statusService({ rootDir = THIS_DIR, env = process.env, systemctl
 
 function usage() {
   console.log([
-    'Usage: node deploy.mjs [--status | --restart | --stop | --uninstall | --check-package | --recovery-code]',
+    'Usage: node deploy.mjs [--deploy | --status | --restart | --stop | --uninstall | --check-package | --recovery-code]',
     'Edit piweb.config.json to configure this installation.',
   ].join('\n'));
 }
@@ -351,8 +379,8 @@ if (isEntrypoint(import.meta.url)) {
     if (action === '--stop') { await stopService({ rootDir }); return; }
     if (action === '--restart') { await restartService({ rootDir }); return; }
     if (action === '--uninstall') { await uninstallService({ rootDir }); return; }
-    if (action !== undefined) fail(`Unknown option: ${action}. Configure PiWeb in piweb.config.json.`);
-    await deployRelease({ sourceDir: THIS_DIR, rootDir });
+    if (action !== undefined && action !== '--deploy') fail(`Unknown option: ${action}. Configure PiWeb in piweb.config.json.`);
+    await deployRelease({ sourceDir: THIS_DIR, rootDir, reuseInstalled: action === undefined });
   })().catch(error => {
     console.error(`PiWeb: ${error.message}`);
     process.exit(1);

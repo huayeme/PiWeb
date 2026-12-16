@@ -9,7 +9,7 @@ import { removeDirWithRetries } from '../core/json-store.mjs';
 export const SIGNET_ARCHIVE = 'node-signet-1.0.0.tgz';
 export const KEEP_RELEASES = 3;
 export const RELEASE_DIRS = Object.freeze(['core', 'features', 'public', 'routes', 'shared', 'vendor', 'deploy']);
-export const REQUIRED_FILES = Object.freeze([
+const RELEASE_ROOT_FILES = Object.freeze([
   'package.json',
   'package-lock.json',
   'server.mjs',
@@ -17,6 +17,9 @@ export const REQUIRED_FILES = Object.freeze([
   'deploy.cmd',
   'deploy.sh',
   'piweb.config.example.json',
+]);
+export const REQUIRED_FILES = Object.freeze([
+  ...RELEASE_ROOT_FILES,
   `vendor/${SIGNET_ARCHIVE}`,
   'deploy/nginx.conf',
   'deploy/health.mjs',
@@ -194,16 +197,7 @@ export async function copyReleaseFiles(sourceDir, releaseDir, npmSourceDir, node
   for (const dir of RELEASE_DIRS) {
     await cp(path.join(sourceDir, dir), path.join(releaseDir, dir), { recursive: true });
   }
-  const rootFiles = [
-    'package.json',
-    'package-lock.json',
-    'server.mjs',
-    'deploy.mjs',
-    'deploy.cmd',
-    'deploy.sh',
-    'piweb.config.example.json',
-  ];
-  for (const file of rootFiles) {
+  for (const file of RELEASE_ROOT_FILES) {
     const from = path.join(sourceDir, file);
     if (fs.existsSync(from)) await cp(from, path.join(releaseDir, file));
   }
@@ -218,6 +212,28 @@ export async function copyReleaseFiles(sourceDir, releaseDir, npmSourceDir, node
       try { fs.chmodSync(path.join(releaseDir, exe), 0o755); } catch {}
     }
     try { fs.chmodSync(releaseDir, 0o755); } catch {}
+  }
+}
+
+export function releaseMatchesSource(sourceDir, releaseDir) {
+  if (sourceDir === releaseDir) return true;
+  function matches(source, release) {
+    const from = fs.lstatSync(source);
+    const to = fs.lstatSync(release);
+    if (from.isDirectory() && to.isDirectory()) {
+      const names = fs.readdirSync(source).sort();
+      if (!isDeepStrictEqual(names, fs.readdirSync(release).sort())) return false;
+      return names.every(name => matches(path.join(source, name), path.join(release, name)));
+    }
+    return from.isFile() && to.isFile() && from.size === to.size &&
+      fs.readFileSync(source).equals(fs.readFileSync(release));
+  }
+
+  try {
+    return [...RELEASE_ROOT_FILES, ...RELEASE_DIRS].every(name =>
+      matches(path.join(sourceDir, name), path.join(releaseDir, name)));
+  } catch {
+    return false;
   }
 }
 

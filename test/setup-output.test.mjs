@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireInstanceLock, initializeConfigFile, loadInstanceConfig } from '../core/instance-config.mjs';
+import { resolveInstancePaths } from '../core/instance-paths.mjs';
 import { startServiceHost } from '../deploy/service-host.mjs';
 import { deploymentSetupLine, HOST_SERVER_LOG_PREFIX, setupCodeFromHostLog } from '../deploy/setup-output.mjs';
 
@@ -76,5 +77,11 @@ test('deployment prints a code only while the active site needs a password', asy
   assert.equal(await deploymentSetupLine(options), codeLine);
   setupRequired = false;
   assert.equal(await deploymentSetupLine(options), null);
+  setupRequired = true;
+  const {lockFile} = resolveInstancePaths(dataDir);
+  const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+  lock.startedAt = new Date(Date.now() - 16 * 60_000).toISOString();
+  fs.writeFileSync(lockFile, JSON.stringify(lock));
+  assert.match(await deploymentSetupLine(options), /--restart to generate a new installation code/);
   assert.equal(reads, 1);
 });

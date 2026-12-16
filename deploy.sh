@@ -42,7 +42,7 @@ find_node_bin() {
 }
 
 case "${1:-}" in
-  ""|--status|--restart|--stop|--uninstall|--check-package|--help|-h) ;;
+  ""|--deploy|--status|--restart|--stop|--uninstall|--check-package|--help|-h) ;;
   *) fail 'Configure PiWeb in piweb.config.json.' ;;
 esac
 (( $# <= 1 )) || fail 'Expected one action. Configure PiWeb in piweb.config.json.'

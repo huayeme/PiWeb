@@ -7,7 +7,7 @@ import path from 'node:path';
 import { readActiveRelease, readInstanceLock, rootServiceId, writeActiveRelease } from '../../core/instance-config.mjs';
 import { sameFilesystemPath } from '../../core/instance-paths.mjs';
 import { writeTextFileAtomic } from '../../core/json-store.mjs';
-import { connectHostFor, waitProcessGone } from '../health.mjs';
+import { checkPortFree, connectHostFor, waitProcessGone } from '../health.mjs';
 import { quoteWindowsArg } from '../package-release.mjs';
 import { readHostLock } from '../service-host.mjs';
 import { deploymentSetupLine, setupCodeFromHostLog } from '../setup-output.mjs';
@@ -155,6 +155,31 @@ export function createHostBackend({ autostartApi = null } = {}) {
     inspect({ paths }) {
       const hostLock = readHostLock(paths.hostLockFile);
       return { wasActive: Boolean(hostLock?.alive), hostLock };
+    },
+
+    async startInstalled({rootDir, config, nodeExec, env, active, pkgVersion, waitHealthy, inspected}) {
+      const {host, port, dataDir, paths} = config;
+      const hostScript = path.join(active.dir, 'deploy', 'service-host.mjs');
+      const lock = readInstanceLock(dataDir);
+      const {hostLock, wasActive} = inspected;
+      if (wasActive && (!hostLock.hostScript || !sameFilesystemPath(hostLock.hostScript, hostScript))) return null;
+      if (lock?.alive && (!wasActive || !lock.appDir || !sameFilesystemPath(lock.appDir, active.dir))) return null;
+
+      let spawned = false;
+      try {
+        if (!wasActive) {
+          await checkPortFree(host, port);
+          await spawnHostProcess({nodeExec, hostScript, rootDir, env});
+          spawned = true;
+        }
+        const healthy = await waitHealthy({host, port, dataDir, expectedVersion:pkgVersion,
+          expectedAppDir:active.dir, intervalMs:100});
+        if (!healthy) fail('The installed PiWeb release did not pass its local HTTP check. See the service log or use --deploy to reinstall.');
+        return lock?.alive ? 'already running' : 'started';
+      } catch (error) {
+        if (spawned) await stopHostIfAlive(paths).catch(() => {});
+        throw error;
+      }
     },
 
     async activate({
@@ -336,7 +361,7 @@ export function createHostBackend({ autostartApi = null } = {}) {
       return { root: rootDir, mode: 'managed', active: active?.rel || null, running, pid: lock?.pid ?? null, version: lock?.appVersion ?? null };
     },
 
-    async printDeploySummary({ rootDir, paths, appHost, appPort, pkgVersion, releaseId, autostart }) {
+    async printDeploySummary({ rootDir, paths, appHost, appPort, pkgVersion, releaseId, autostart, action = 'deployed' }) {
       const setupLine = await deploymentSetupLine({
         host:appHost, port:appPort, dataDir:paths.dataDir,
         readCode:pid => setupCodeFromHostLog(paths.serviceLogFile, pid),
@@ -346,7 +371,7 @@ export function createHostBackend({ autostartApi = null } = {}) {
         : autostart && process.platform === 'darwin'
           ? ` (LaunchAgent: ${macOsLaunchAgentLabel(rootDir)})`
           : '';
-      console.log(`\nPiWeb v${pkgVersion} deployed at ${rootDir} (${releaseId})`);
+      console.log(`\nPiWeb v${pkgVersion} ${action} at ${rootDir} (${releaseId})`);
       console.log(`URL: http://${connectHostFor(appHost)}:${appPort}`);
       if (setupLine) console.log(setupLine);
       console.log(`Service: persistent background host${autostartInfo}`);
