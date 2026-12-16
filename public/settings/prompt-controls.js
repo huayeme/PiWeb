@@ -58,11 +58,15 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
     const expanded = new Set(preserveExpanded ? fields.filter(({details}) => details.open).map(({source}) => source.path) : []);
     fields = entries.map(source => {
       const value = pending.has(source.path) ? pending.get(source.path) : source.preference;
-      const input = c.select({label:source.path, options:[
-        {value:'inherit', text:t(source.defaultEnabled ? 'prompt.inheritOn' : 'prompt.inheritOff')},
-        {value:'on', text:t('common.on')}, {value:'off', text:t('common.off')},
-      ], onChange:change});
-      input.value = value == null ? 'inherit' : value ? 'on' : 'off';
+      const input = c.segmented({
+        label:source.path,
+        value:value == null ? 'inherit' : value ? 'on' : 'off',
+        options:[
+          {value:'inherit', text:t(source.defaultEnabled ? 'prompt.inheritOn' : 'prompt.inheritOff')},
+          {value:'on', text:t('common.on')}, {value:'off', text:t('common.off')},
+        ],
+        onChange:change,
+      });
       const details = ui.element('details', 'prompt-source');
       details.open = expanded.has(source.path);
       const label = t(source.type === 'system' ? 'prompt.system' : source.type === 'append' ? 'resources.appendSource' : sourceLabels[source.scope]);
@@ -72,7 +76,6 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
         ui.element('pre', 'prompt-source-content', source.content));
       const row = ui.element('div', 'set-item prompt-source-row');
       row.append(details, input);
-      ui.enhanceSelect(input);
       return {source, input, row, details};
     });
     sources.replaceChildren(...fields.map(field => field.row));
@@ -89,8 +92,7 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
     },
     sync(disabled) {
       enabled.disabled = append.disabled = disabled;
-      for (const {input} of fields) input.disabled = disabled;
-      ui.syncSelects(sources);
+      for (const {input} of fields) input.setDisabled(disabled);
     },
     dirty:value => enabled.checked !== value.enabled || append.value !== value.append || choices().length > 0,
     data:() => ({enabled:enabled.checked, append:append.value, selections:choices()}),

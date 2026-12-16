@@ -431,9 +431,7 @@ test('deployed fonts render chat, input and settings while chat style survives a
     .some(font => font.isCustomFont && font.postScriptName === 'HarmonyOS_Sans_SC'));
   assert.deepEqual(await typography(settings.locator('.sheet-title')), {size:'17px',weight:'600'});
   const sizeSetting = settings.locator('[data-setting-key="textSize"]');
-  const sizeButton = sizeSetting.getByRole('button',{name:i18n('settings.textSize'),exact:true});
-  await sizeButton.click();
-  await page.getByRole('option',{name:i18n('settings.large'),exact:true}).click();
+  await sizeSetting.getByRole('radio',{name:i18n('settings.large'),exact:true}).click();
   await page.waitForFunction(() => document.documentElement.dataset.textSize === 'large');
   assert.equal(appearance.read().textSize, 'large');
   assert.deepEqual(await typography(settings.getByRole('button',{name:i18n('settings.page.general'),exact:true})), {size:'14px',weight:'400'});
@@ -444,8 +442,7 @@ test('deployed fonts render chat, input and settings while chat style survives a
   assert.deepEqual(await typography(message.locator('b')), {size:'16.875px',weight:'700'});
   assert.deepEqual(await typography(input), {size:'16.875px',weight:'400'});
   await checkHeadingSizes();
-  await sizeButton.click();
-  await page.getByRole('option',{name:i18n('settings.standard'),exact:true}).click();
+  await sizeSetting.getByRole('radio',{name:i18n('settings.standard'),exact:true}).click();
   await page.waitForFunction(() => document.documentElement.dataset.textSize === 'standard');
   for (const file of [
     'inter-latin-wght-normal.woff2', 'jetbrains-mono-latin-wght-normal.woff2',
@@ -683,30 +680,25 @@ for (const [mode, viewport, isMobile, theme] of [
     await resources.getByText(i18n('resources.notLoaded'), {exact:true}).waitFor();
     assert.equal(await reloadResources.isDisabled(), true);
     await trust.getByText(i18n('workspace.legacyOverrides'), {exact:true}).waitFor();
-    const trustControl = trust.getByRole('button', {name:i18n('resources.trustPolicy'), exact:true});
-    const trustPolicy = trust.locator('select');
-    const chooseTrust = async () => {
-      await activate(trustControl);
-      const options = workspaceDialog.getByRole('listbox');
-      assert.deepEqual(await options.locator('[role="option"] .label').allTextContents(),
-        [i18n('resources.inherit'), i18n('resources.trustOption'), i18n('resources.blockOption')]);
-      await activate(options.getByRole('option', {name:i18n('resources.trustOption'), exact:true}));
-    };
-    assert.equal(await trustPolicy.inputValue(), 'inherit');
-    await chooseTrust();
+    const trustGroup = trust.getByRole('radiogroup', {name:i18n('resources.trustPolicy'), exact:true});
+    const inheritRadio = trustGroup.getByRole('radio', {name:i18n('resources.inherit'), exact:true});
+    const trustRadio = trustGroup.getByRole('radio', {name:i18n('resources.trustOption'), exact:true});
+    assert.deepEqual(await trustGroup.getByRole('radio').allTextContents(),
+      [i18n('resources.inherit'), i18n('resources.trustOption'), i18n('resources.blockOption')]);
+    assert.equal(await inheritRadio.isChecked(), true);
+    await activate(trustRadio);
     const confirm = page.getByRole('dialog', {name:i18n('workspace.trustTitle'), exact:true});
     await activate(confirm.getByRole('button', {name:i18n('ui.cancel'), exact:true}));
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites), [
       {pathname:'/api/dirs/rename', queryWorkspace:null, payload:{workspaceId, name:newName}},
     ]);
-    await trustControl.getByText(i18n('resources.inherit'), {exact:true}).waitFor();
-    assert.equal(await trustPolicy.inputValue(), 'inherit');
-    assert.equal(await trustControl.evaluate(control => control === document.activeElement), true);
-    await chooseTrust();
+    await inheritRadio.waitFor();
+    assert.equal(await inheritRadio.isChecked(), true);
+    assert.equal(await inheritRadio.evaluate(control => control === document.activeElement), true);
+    await activate(trustRadio);
     await activate(confirm.getByRole('button', {name:i18n('resources.trust'), exact:true}));
     await trust.getByText(i18n('resources.trusted'), {exact:true}).waitFor();
-    await trustControl.getByText(i18n('resources.trustOption'), {exact:true}).waitFor();
-    assert.equal(await trustPolicy.inputValue(), 'true');
+    assert.equal(await trustRadio.isChecked(), true);
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
       pathname:'/api/workspace/pi-resources', queryWorkspace:workspaceId, payload:{action:'trust',value:true},
     });
@@ -823,12 +815,13 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await assertFits(settings.locator('.sheet-body'), width);
     await editor.fill('My conflicting edit');
     const inheritance = settings.locator('.workspace-prompt-inheritance');
-    await activate(inheritance.getByRole('button', {name:i18n('settings.readParentAgents.label'),exact:true}));
-    const inheritanceOptions = page.getByRole('listbox');
-    await inheritanceOptions.getByRole('option', {name:i18n('prompt.inheritOn'),exact:true}).waitFor();
-    await activate(inheritanceOptions.getByRole('option', {name:i18n('ui.close'),exact:true}));
-    await inheritance.locator('select[aria-label="/fixture/AGENTS.md"] option[value="inherit"]').filter({hasText:i18n('prompt.inheritOff')}).waitFor({state:'attached'});
-    assert.equal(await inheritance.locator('select[aria-label="' + i18n('settings.readParentAgents.label') + '"]').inputValue(), 'off');
+    const parentGroup = inheritance.getByRole('radiogroup', {name:i18n('settings.readParentAgents.label'), exact:true});
+    await parentGroup.getByRole('radio', {name:i18n('prompt.inheritOn'), exact:true}).waitFor();
+    const parentOff = parentGroup.getByRole('radio', {name:i18n('workspace.promptOff'), exact:true});
+    await activate(parentOff);
+    await inheritance.getByRole('radiogroup', {name:'/fixture/AGENTS.md', exact:true})
+      .getByRole('radio', {name:i18n('prompt.inheritOff'), exact:true}).waitFor();
+    assert.equal(await parentOff.isChecked(), true);
 
     assert.equal(await editor.inputValue(), 'My conflicting edit');
     await activate(save);

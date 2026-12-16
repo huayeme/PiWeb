@@ -309,7 +309,7 @@ export const PiI18n = (() => {
       'att.draftChanged': '上传时输入已变化，请检查后再次发送。',
       'voice.settings': '语音输入',
       'voice.mode': '识别方式',
-      'voice.local': '服务器本地识别',
+      'voice.local': '本地识别',
       'voice.online': '在线识别',
       'voice.minutes': '单次录音上限（分钟）',
       'voice.endpoint': '转写接口地址',

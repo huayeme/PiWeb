@@ -65,21 +65,21 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   preferenceError.hidden = true;
   const preferenceRetry = c.button(t('common.retry'), {onClick:() => preferences ? refreshSources() : loadPreferences()});
   preferenceRetry.hidden = true;
-  const override = c.select({
+  const override = c.segmented({
     label:t('settings.readParentAgents.label'),
+    value:'inherit',
+    disabled:true,
     options:[
       {value:'inherit', text:t('workspace.useGlobalDefault')},
       {value:'on', text:t('workspace.promptOn')},
       {value:'off', text:t('workspace.promptOff')},
     ],
-    onChange:value => savePreferences(value),
+    onChange:value => void savePreferences(value),
   });
-  override.disabled = true;
   const preferenceField = c.field(t('settings.readParentAgents.label'), {inline:true, control:override});
   preferenceField.item.classList.add('settings-inline-row');
   preferenceField.item.dataset.settingKey = 'readParentAgents';
   preferenceField.item.append(preferenceError, preferenceRetry);
-  ui.enhanceSelect(override);
   const sourceGroup = c.group(
     sourceRow(t('prompt.workspace'), ui.element('span', 'workspace-prompt-path set-note', workspaceDirectory)),
     sourceRow(t('prompt.editPath'), editPath), preferenceField.item, controls.sources,
@@ -103,8 +103,8 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
 
   function setPreferences(value) {
     preferences = value;
-    override.options[0].text = t(value.readParentAgentsDefault ? 'prompt.inheritOn' : 'prompt.inheritOff');
-    override.value = inheritanceValue(value);
+    override.setOptionText('inherit', t(value.readParentAgentsDefault ? 'prompt.inheritOn' : 'prompt.inheritOff'));
+    override.setValue(inheritanceValue(value));
   }
 
   const validPrompt = value => typeof value?.content === 'string' && typeof value.editPath === 'string' &&
@@ -128,9 +128,8 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     preview.disabled = editor.disabled || savingPreferences;
     controls.sync(editor.disabled || savingPreferences);
     retry.disabled = reading || saving;
-    override.disabled = loadingPreferences || savingPreferences || saving || !preferences;
+    override.setDisabled(loadingPreferences || savingPreferences || saving || !preferences);
     preferenceRetry.disabled = loadingPreferences || savingPreferences;
-    ui.syncSelects(sourceGroup);
   }
 
   async function confirmDiscard() {
@@ -231,7 +230,7 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
       void refreshSources();
     } catch (error) {
       if (isActive()) {
-        override.value = inheritanceValue(preferences);
+        override.setValue(inheritanceValue(preferences));
         preferenceError.textContent = error.message;
         preferenceError.hidden = false;
       }

@@ -66,7 +66,7 @@
 .prompt-sources-title{margin:0 0 var(--space-4);font-size:var(--fs-body);font-weight:600;line-height:var(--lh);overflow-wrap:anywhere}
 .prompt-sources .workspace-prompt-sources>.set-item{padding:var(--preference-row-block) var(--preference-row-inline)}
 .prompt-source-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
-.prompt-source-row :is(select,.custom-sel){justify-self:start;width:auto}
+.prompt-source-row :is(select,.custom-sel,.ui-segmented){justify-self:start;width:auto}
 .prompt-source{min-width:0;overflow-wrap:anywhere}
 .prompt-source-content{max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .prompt-preview{min-width:0}
@@ -110,7 +110,7 @@
 }
 @media(max-width:480px){
  .prompt-sources .set-head>.set-ctl,.workspace-trust .set-head>.set-ctl{flex:1 1 100%;margin-inline-start:0}
- .prompt-sources .set-ctl>.sel,.prompt-source-row .custom-sel,.workspace-trust .set-ctl>.sel{width:100%}
+ .prompt-sources .set-ctl>:is(.sel,.ui-segmented),.prompt-source-row :is(.custom-sel,.ui-segmented),.workspace-trust .set-ctl>:is(.sel,.ui-segmented){width:100%}
  :is(.workspace-prompt-actions,.resource-actions){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
  .resource-effective-row .set-head{grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
  .resource-effective-row .set-head>.set-ctl{justify-content:flex-start}

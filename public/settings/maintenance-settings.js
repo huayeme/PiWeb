@@ -6,7 +6,10 @@ const route = '/api/settings/maintenance';
 
 export function createMaintenanceSettings({ui, request}) {
   const c = ui.components;
-  const select = (label, options) => c.select({label:t(label), options:options.map(([value, key]) => ({value, text:t(key)}))});
+  const segmented = (label, options, onChange) => c.segmented({
+    label:t(label), value:options[0][0], disabled:true,
+    options:options.map(([value, key]) => ({value, text:t(key)})), onChange,
+  });
   const number = label => {
     const input = c.input({label:t(label)});
     input.type = 'number';
@@ -21,13 +24,14 @@ export function createMaintenanceSettings({ui, request}) {
   ]});
   const protectStarred = toggle('maintenance.protectStarred');
   const archivedOnly = toggle('maintenance.archivedOnly');
+  let syncHistory = () => {}, syncUploads = () => {};
   const history = {
-    policy:select('maintenance.historyPolicy', [['keep','maintenance.keep'], ['archive','maintenance.archive'], ['delete','maintenance.delete']]),
+    policy:segmented('maintenance.historyPolicy', [['keep','maintenance.keep'], ['archive','maintenance.archive'], ['delete','maintenance.delete']], () => syncHistory()),
     days:number('maintenance.days'), protectStarred:protectStarred.input, archivedOnly:archivedOnly.input,
   };
   const switchControls = new Map([[protectStarred.input, protectStarred.control], [archivedOnly.input, archivedOnly.control]]);
   const uploads = {
-    mode:select('maintenance.uploadMode', [['select','maintenance.uploadOnSelect'], ['send','maintenance.uploadOnSend']]),
+    mode:segmented('maintenance.uploadMode', [['select','maintenance.uploadOnSelect'], ['send','maintenance.uploadOnSend']], () => syncUploads()),
     days:number('maintenance.days'), maxGb:number('maintenance.capacity'),
   };
   uploads.maxGb.step = 'any';
@@ -66,16 +70,22 @@ export function createMaintenanceSettings({ui, request}) {
         controls[3].hidden = history.policy.value !== 'delete';
         retention.disabled = saving || !saved;
       }
-      for (const control of Object.values(fields)) control.disabled = saving || !saved;
+      for (const control of Object.values(fields)) {
+        if ('setDisabled' in control) control.setDisabled(saving || !saved);
+        else control.disabled = saving || !saved;
+      }
       actions.hidden = !dirty();
       button.disabled = saving || !dirty();
       ui.syncSelects(form);
     }
+    if (name === 'history') syncHistory = sync;
+    else syncUploads = sync;
     function set(data) {
       saved = data;
       if (presetRow) retention.value = retentionPresets.includes(data.days) ? String(data.days) : 'custom';
       for (const [key, control] of Object.entries(fields)) {
         if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = data[key];
+        else if ('setValue' in control) control.setValue(String(data[key]));
         else control.value = String(data[key]);
       }
       sync();

@@ -53,8 +53,10 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const trustStatus = ui.element('p', 'workspace-trust-status set-desc');
   trustDetails.append(trustStatus);
   const policyLabel = t('resources.trustPolicy');
-  const trustPolicy = c.select({
+  const trustPolicy = c.segmented({
     label:policyLabel,
+    value:'inherit',
+    disabled:true,
     options:[
       {value:'inherit', text:t('resources.inherit')},
       {value:'true', text:t('resources.trustOption')},
@@ -62,7 +64,6 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
     ],
     onChange:value => queueMicrotask(() => void saveTrust(value === 'inherit' ? null : value === 'true')),
   });
-  trustPolicy.disabled = true;
   const legacy = ui.element('p', 'workspace-trust-legacy set-desc', t('workspace.legacyOverrides'));
   legacy.hidden = true;
   const failure = ui.element('div', 'workspace-trust-error ui-error');
@@ -77,7 +78,6 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   trustItem.item.dataset.settingAliases = t('workspace.trustTitle');
   trustItem.control.classList.add('workspace-trust-choice');
   trustItem.control.hidden = true;
-  const trustChoice = ui.enhanceSelect(trustPolicy);
   trustItem.item.append(trustDetails, legacy, failure);
   const trustSection = c.section(t('workspace.trustTitle'));
   trustSection.append(c.group(trustItem.item));
@@ -146,9 +146,8 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
 
   function syncTrustChoice() {
     trustItem.control.hidden = !policy;
-    trustPolicy.value = String(policy?.trustOverride ?? 'inherit');
-    trustPolicy.disabled = busy || trustLoading || !policy;
-    ui.syncSelects(trustItem.control);
+    trustPolicy.setValue(String(policy?.trustOverride ?? 'inherit'));
+    trustPolicy.setDisabled(busy || trustLoading || !policy);
   }
 
   function showTrustStatus() {
@@ -208,7 +207,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
       syncTrustChoice();
       return;
     }
-    const returnFocus = document.activeElement === trustChoice;
+    const returnFocus = trustPolicy.contains(document.activeElement);
     let focusAfterConfirmation;
     setBusy(true);
     failure.hidden = true;
@@ -237,7 +236,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
       setBusy(false);
       if (active() && returnFocus && [document.body, focusAfterConfirmation].includes(document.activeElement) &&
           !trustItem.item.closest('[hidden]')) {
-        trustChoice?.focus({preventScroll:true});
+        /** @type {HTMLElement|null} */ (trustPolicy.querySelector('button[tabindex="0"]'))?.focus({preventScroll:true});
       }
     }
   }

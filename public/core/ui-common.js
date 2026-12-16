@@ -377,7 +377,17 @@ const components = Object.freeze({
       next.click();
     };
     paint();
-    return Object.assign(group, { setDisabled, setValue(next) { current = next; paint(); } });
+    return Object.assign(group, {
+      setDisabled,
+      setValue(next) { current = next; paint(); },
+      setOptionText(optionValue, text) {
+        const index = options.findIndex(option => Object.is(option.value, optionValue));
+        if (index >= 0) {
+          options[index].text = text;
+          buttons[index].textContent = text;
+        }
+      },
+    });
   },
   /** @param {{label?:string, value?:string|number, min?:number, max?:number, step?:number, fallback?:number, onChange?:(value:number)=>void}} [config] */
   stepper({ label, value, min, max, step = 1, fallback = 0, onChange } = {}) {

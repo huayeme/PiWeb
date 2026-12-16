@@ -1208,12 +1208,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       await thinking.uncheck();
       await observer.locator('html[data-show-thinking="false"]').waitFor();
       assert.equal(await observed.getByRole('switch', {name:i18n('settings.showThinking.label'), exact:true}).isChecked(), false);
-      const size = source.locator('[data-setting-key="textSize"] button').first();
-      await size.click();
-      await left.getByRole('option', {name:i18n('settings.large'), exact:true}).click();
+      const size = source.locator('[data-setting-key="textSize"]');
+      await size.getByRole('radio', {name:i18n('settings.large'), exact:true}).click();
       await observer.locator('html[data-text-size="large"]').waitFor();
-      await size.click();
-      await left.getByRole('option', {name:i18n('settings.standard'), exact:true}).click();
+      await size.getByRole('radio', {name:i18n('settings.standard'), exact:true}).click();
       await observer.locator('html[data-text-size="standard"]').waitFor();
       await thinking.check();
       await observer.locator('html[data-show-thinking="true"]').waitFor();
@@ -1573,8 +1571,8 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       settings.getByRole('button', {name:i18n('resources.category'), exact:true}).click(),
     ]);
     assert.equal(new URL(policy.url()).searchParams.get('workspace'), aId);
-    const trustPolicy = settings.locator('.workspace-trust').getByRole('button', {
-      name:i18n('resources.trustPolicy'), exact:true, disabled:false,
+    const trustPolicy = settings.locator('.workspace-trust').getByRole('radio', {
+      name:i18n('resources.inherit'), exact:true, disabled:false,
     });
     await trustPolicy.waitFor();
     await settings.getByRole('button', {name:i18n('ui.close'), exact:true}).click();

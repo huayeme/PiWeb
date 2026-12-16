@@ -48,6 +48,15 @@ test('project prompt preview, immediate inheritance and reset keep their save sc
       input:({label}) => Object.assign(element('textarea'), {label, value:''}),
       button:(label, {title, onClick, disabled} = {}) => Object.assign(element('button', '', label), {title, onClick, disabled}),
       select:({label, options, onChange}) => Object.assign(element('select'), {label, options, onChange}),
+      segmented:({label, options, value, onChange, disabled = false}) => Object.assign(element('div', 'ui-segmented'), {
+        label, options, value, onChange, disabled,
+        setValue(next) { this.value = next; },
+        setDisabled(next) { this.disabled = next; },
+        setOptionText(optionValue, text) {
+          const entry = this.options.find(item => item.value === optionValue);
+          if (entry) entry.text = text;
+        },
+      }),
       switch:label => { const input = Object.assign(element('input'), {label}); return {input, control:group(input)}; },
       group, toolbar:group,
       field:(label, {control, description}) => ({item:group(element('span', '', label), control,

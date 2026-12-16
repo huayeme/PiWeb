@@ -301,12 +301,12 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   ];
   const textSize = preference(t('settings.textSize'), 'textSize', [
     ['standard', t('settings.standard')], ['large', t('settings.large')],
-  ]);
+  ], appearance, true);
   const input = [
     preference(t('settings.detectInputDevice.label'), 'detectInputDevice', null, site),
     preference(t('chat.runningSendMode'), 'runningSendMode', [
       ['queue', t('chat.queueSend')], ['steer', t('chat.steer')],
-    ], site),
+    ], site, true),
     preference(t('settings.showVoice'), 'showVoice'),
     preference(t('chat.completionSound'), 'completionSound', null, site),
   ];

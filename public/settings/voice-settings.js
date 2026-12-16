@@ -11,9 +11,9 @@ export function createVoiceSettings({ui, request}) {
   element.noValidate = true;
   const feedback = ui.element('p', 'set-note settings-editor-feedback');
   feedback.setAttribute('role', 'status');
-  const mode = c.select({label:t('voice.mode'), options:[
+  const mode = c.segmented({label:t('voice.mode'), value:'local', disabled:true, options:[
     {value:'local', text:t('voice.local')}, {value:'online', text:t('voice.online')},
-  ]});
+  ], onChange:() => { sync(); void save(); }});
   const duration = c.input({label:t('voice.minutes')});
   duration.type = 'number';
   duration.min = '1';
@@ -47,14 +47,15 @@ export function createVoiceSettings({ui, request}) {
 
   function sync() {
     online.hidden = mode.value !== 'online';
-    for (const control of [mode, duration, endpoint, model, account]) control.disabled = reading || !snapshot;
+    mode.setDisabled(reading || !snapshot);
+    for (const control of [duration, endpoint, model, account]) control.disabled = reading || !snapshot;
     key.disabled = keyToggle.disabled = reading || !snapshot || !!account.value;
     ui.syncSelects(element);
   }
 
   function show(value) {
     snapshot = value;
-    mode.value = value.mode;
+    mode.setValue(value.mode);
     duration.value = String(value.seconds / 60);
     endpoint.value = value.endpoint;
     model.value = value.model;
