@@ -766,6 +766,8 @@ export const PiI18n = (() => {
       'settings.defaultThinkingLevel.labels.max': '最高',
       'settings.modelSaved': '已保存新对话的默认模型',
       'settings.autoModel': '自动选择可用模型',
+      'settings.chooseDefaultModel': '请选择模型',
+      'settings.defaultProviderUnavailable': '当前服务商不可用',
       'settings.connectFirst': '请先连接服务商账号或添加自定义服务商',
       'settings.defaultUnavailable': '当前默认模型不可用（{model}）',
       'settings.appearance': '外观与输入',

@@ -1740,8 +1740,10 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
     await add.getByRole('button', {name:i18n('common.save'), exact:true}).tap();
     await add.waitFor({state:'detached'});
 
+    await settings.getByRole('button', {name:i18n('settings.defaultProvider.label'), exact:true}).tap();
+    await settings.getByRole('option', {name, exact:true}).tap();
     await settings.getByRole('button', {name:i18n('settings.defaultModel.label'), exact:true}).tap();
-    await settings.getByRole('option', {name:new RegExp(name + '.*' + model)}).waitFor();
+    await settings.getByRole('option', {name:model, exact:true}).waitFor();
     await page.keyboard.press('Escape');
     await settings.getByRole('button', {name:i18n('ui.close'), exact:true}).tap();
     await page.locator('#sideToggle').tap();

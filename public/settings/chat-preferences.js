@@ -7,15 +7,20 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   const { button, field, select } = ui.components;
   const { element, enhanceSelect, syncSelects } = ui;
   const endpoint = '/api/settings/default-model';
-  const modelLabel = t('settings.defaultModel.label');
-  const picker = select({ label: modelLabel, options: [{ value: '', text: t('common.loading') }] });
-  picker.disabled = true;
-  const model = field(modelLabel, { inline: true, control: picker });
-  model.item.classList.add('settings-model-row', 'settings-inline-row');
-  model.item.dataset.settingKey = 'defaultModel';
-  model.label.tabIndex = -1;
+  function defaultChoice(key) {
+    const label = t('settings.' + key + '.label');
+    const picker = select({label, options:[{value:'', text:t('common.loading')}]});
+    picker.disabled = true;
+    const row = field(label, {inline:true, control:picker});
+    row.item.classList.add('settings-model-row', 'settings-inline-row');
+    row.item.dataset.settingKey = key;
+    row.label.tabIndex = -1;
+    return {...row, picker, trigger:enhanceSelect(picker)};
+  }
+
+  const provider = defaultChoice('defaultProvider');
+  const model = defaultChoice('defaultModel');
   model.item.dataset.settingAliases = t('settings.defaultModel');
-  const modelButton = enhanceSelect(picker);
   const feedback = element('div', 'settings-model-feedback');
   const modelPending = element('p', 'set-note');
   modelPending.setAttribute('role', 'status');
@@ -25,7 +30,7 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
   feedback.append(failure, retry);
   feedback.hidden = true;
   model.item.append(feedback, modelPending);
-  const modelRows = [model.item];
+  const modelRows = [provider.item, model.item];
 
   let siteRead;
   const siteControls = new Set();
@@ -84,7 +89,33 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     imagePending.textContent = label(['images.autoResize']);
   }
 
-  let version = 0, savingModel = false, availableModels = [];
+  let version = 0, savingModel = false, availableModels = [], currentModel = null, browsingProvider = '';
+  const openChoice = () => [provider, model].find(choice => choice.trigger.getAttribute('aria-expanded') === 'true');
+
+  function paintModelPicker() {
+    const providerId = provider.picker.value;
+    const models = availableModels.filter(entry => entry.provider === providerId);
+    const currentId = currentModel?.provider === providerId ? currentModel.id : '';
+    const options = models.map(({id, name}) => new Option(name || id, id));
+    if (!models.some(entry => entry.id === currentId)) {
+      const text = currentId ? t('settings.defaultUnavailable', {model:currentId})
+        : t(providerId ? 'settings.chooseDefaultModel' : 'ui.notSet');
+      const placeholder = new Option(text, currentId);
+      placeholder.disabled = true;
+      options.unshift(placeholder);
+    }
+    model.picker.replaceChildren(...options);
+    model.picker.value = currentId;
+    model.picker.disabled = !models.length;
+    syncSelects(model.item);
+  }
+
+  function focusChoice(preferred = provider) {
+    const enabled = [preferred, provider].find(choice => !choice.picker.disabled);
+    const target = model.picker.hidden ? retry : enabled?.trigger ?? provider.label;
+    target.focus({preventScroll:true});
+  }
+
   async function refreshModels() {
     if (savingModel || !model.item.isConnected) return;
     const pending = ++version;
@@ -94,36 +125,40 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
       const response = await request(endpoint, { cache: 'no-store' });
       const { current, models, pending:queued } = await expectApiJson(response, { validate: data => Array.isArray(data.models) });
       if (pending !== version || !model.item.isConnected) return;
-      const menuOpen = modelButton.getAttribute('aria-expanded') === 'true';
-      if (menuOpen) closeSelect();
+      const active = openChoice();
+      if (active) closeSelect();
       availableModels = models;
-      const currentIndex = models.findIndex(m => m.provider === current?.provider && m.id === current?.id);
-      const options = [new Option(t('settings.autoModel'), 'auto'), ...models.map(({ provider, providerName, id, name }, index) =>
-        new Option((providerName || provider) + ' / ' + (name || id), String(index)))];
-      if (current && currentIndex < 0) {
-        const text = t('settings.defaultUnavailable', {model:[current.providerName, current.id].filter(Boolean).join(' / ')});
-        const placeholder = new Option(text, 'unavailable');
+      currentModel = current ?? null;
+      const names = new Map(models.map(entry => [entry.provider, entry.providerName || entry.provider]));
+      if (!names.has(browsingProvider)) browsingProvider = '';
+      const options = [new Option(t('settings.autoModel'), ''), ...Array.from(names, ([id, name]) => new Option(name, id))];
+      if (current && !names.has(current.provider)) {
+        const placeholder = new Option(current.providerName || t('settings.defaultProviderUnavailable'), current.provider);
         placeholder.disabled = true;
-        options.unshift(placeholder);
+        options.push(placeholder);
       }
-      picker.replaceChildren(...options);
-      picker.value = currentIndex >= 0 ? String(currentIndex) : current ? 'unavailable' : 'auto';
-      picker.hidden = false;
-      picker.disabled = !models.length && !current;
+      provider.picker.replaceChildren(...options);
+      provider.picker.value = browsingProvider || current?.provider || '';
+      provider.picker.disabled = !models.length && !current;
+      provider.item.hidden = false;
+      model.picker.hidden = false;
+      syncSelects(provider.item);
+      paintModelPicker();
       showPending(queued);
       feedback.hidden = true;
-      syncSelects(model.item);
-      if (menuOpen || (retrying && [retry, document.body].includes(document.activeElement))) {
-        (picker.disabled ? model.label : modelButton).focus({ preventScroll: true });
+      if (active || (retrying && [retry, document.body].includes(document.activeElement))) {
+        focusChoice(active);
       }
     } catch (error) {
       if (pending !== version || !model.item.isConnected) return;
-      const menuOpen = modelButton.getAttribute('aria-expanded') === 'true';
-      if (menuOpen) closeSelect();
-      picker.hidden = true;
+      const active = openChoice();
+      const restoreFocus = active || [provider.trigger, model.trigger].includes(document.activeElement);
+      if (active) closeSelect();
+      provider.item.hidden = true;
+      model.picker.hidden = true;
       failure.textContent = error.message;
       feedback.hidden = false;
-      if (menuOpen || document.activeElement === modelButton || (retrying && [retry, document.body].includes(document.activeElement))) {
+      if (restoreFocus || (retrying && [retry, document.body].includes(document.activeElement))) {
         retry.disabled = false;
         retry.focus({ preventScroll: true });
       }
@@ -132,18 +167,19 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     }
   }
 
-  picker.onchange = async () => {
-    const choice = picker.value === 'auto' ? {provider:null, id:null} : availableModels[Number(picker.value)];
-    if (!choice || picker.disabled) return;
-    const returnFocus = modelButton.getAttribute('aria-expanded') === 'true';
+  async function saveModel(choice, source) {
+    const returnFocus = source.trigger.getAttribute('aria-expanded') === 'true';
     ++version;
-    savingModel = picker.disabled = true;
+    savingModel = provider.picker.disabled = model.picker.disabled = true;
+    syncSelects(provider.item);
+    syncSelects(model.item);
     try {
       const result = await request(endpoint, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ provider: choice.provider, id: choice.id }),
       });
       const saved = await expectApiJson(result, { validate: apiAcknowledged });
+      browsingProvider = '';
       showPending(saved.pending);
       status('notice', t(saved.pending?.keys?.includes('defaultModel') ? 'settings.pending' : 'settings.modelSaved'));
     } catch (error) {
@@ -151,10 +187,26 @@ export function createChatPreferences({ ui, request, status, appearance, onPrefe
     } finally {
       savingModel = false;
       await refreshModels();
-      if (returnFocus && document.activeElement === document.body) {
-        (picker.hidden ? retry : picker.disabled ? model.label : modelButton).focus({ preventScroll: true });
-      }
+      if (returnFocus && model.item.isConnected && document.activeElement === document.body) focusChoice(source);
     }
+  }
+
+  provider.picker.onchange = () => {
+    if (provider.picker.disabled) return;
+    const providerId = provider.picker.value;
+    if (!providerId) {
+      browsingProvider = '';
+      void saveModel({provider:null, id:null}, provider);
+      return;
+    }
+    browsingProvider = providerId === currentModel?.provider ? '' : providerId;
+    paintModelPicker();
+  };
+
+  model.picker.onchange = () => {
+    if (model.picker.disabled) return;
+    const choice = availableModels.find(entry => entry.provider === provider.picker.value && entry.id === model.picker.value);
+    if (choice) void saveModel(choice, model);
   };
 
   function preference(label, key, options = null, store = appearance, useSegment = false) {

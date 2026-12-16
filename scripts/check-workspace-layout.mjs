@@ -416,7 +416,7 @@ test('deployed fonts render chat, input and settings while chat style survives a
     if (page.viewportSize().width < 761 && await page.locator('#nav').getAttribute('aria-expanded') !== 'true') await page.locator('#nav').click();
     await trigger.click();
     const category = settings.getByRole('button',{name:i18n('settings.page.general'),exact:true});
-    assert.deepEqual(await typography(category), {size:'13px',weight:'400'});
+    assert.deepEqual(await typography(category), {size:'14px',weight:'400'});
     await category.click();
     return settings.getByRole('radiogroup',{name:i18n('appearance.chatStyle'),exact:true});
   };
@@ -436,7 +436,7 @@ test('deployed fonts render chat, input and settings while chat style survives a
   await page.getByRole('option',{name:i18n('settings.large'),exact:true}).click();
   await page.waitForFunction(() => document.documentElement.dataset.textSize === 'large');
   assert.equal(appearance.read().textSize, 'large');
-  assert.deepEqual(await typography(settings.getByRole('button',{name:i18n('settings.page.general'),exact:true})), {size:'13px',weight:'400'});
+  assert.deepEqual(await typography(settings.getByRole('button',{name:i18n('settings.page.general'),exact:true})), {size:'14px',weight:'400'});
   assert.deepEqual(await typography(settings.locator('.sheet-title')), {size:'17px',weight:'600'});
   assert.deepEqual(await typography(sizeSetting.locator('.set-label')), {size:'14px',weight:'400'});
   assert.deepEqual(await typography(page.locator('#sidebarAccountName')), {size:'13px',weight:'500'});
@@ -999,7 +999,12 @@ test('system settings categories, writes and focus work across viewports and the
       height:el.getBoundingClientRect().height,
       font:getComputedStyle(el.querySelector('.sheet-title')).fontSize,
     })), {height:45,font:'17px'});
-    assert.equal(await nav.getByRole('button').first().evaluate(el => el.getBoundingClientRect().height), 36);
+    const [navRow, searchField] = await Promise.all([
+      nav.getByRole('button').first().boundingBox(),
+      settings.locator('.settings-sidebar').getByRole('searchbox').boundingBox(),
+    ]);
+    assert.equal(navRow.height, 36);
+    assert.deepEqual([searchField.x, searchField.width, searchField.height], [navRow.x, navRow.width, navRow.height]);
     assert.equal(await nav.locator('svg').count(), 14);
     assert.equal(await sheetBody.isVisible(), !mobile, 'phones initially show the settings categories');
     if (!mobile) {
@@ -1031,14 +1036,18 @@ test('system settings categories, writes and focus work across viewports and the
 
     const accounts = await openCategory(i18n('settings.page.models'));
     await settings.getByText(provider, {exact:true}).waitFor();
+    const defaultProvider = settings.getByRole('button', {name:i18n('settings.defaultProvider.label'),exact:true});
     const model = settings.getByRole('button', {name:i18n('settings.defaultModel.label'),exact:true});
+    const thinking = settings.getByRole('button', {name:i18n('settings.defaultThinkingLevel.label'),exact:true});
+    const edges = await Promise.all([defaultProvider, model, thinking].map(control =>
+      control.evaluate(element => element.getBoundingClientRect().right)));
+    assert.ok(edges.every(edge => Math.abs(edge - edges[0]) <= 1));
     await model.click();
     const modelMenu = settings.getByRole('listbox');
     await assertFits(modelMenu, width);
-    await modelMenu.getByRole('option', {name:'fixture / ' + modelName,exact:true}).click();
-    await model.getByText('fixture / ' + modelName, {exact:true}).waitFor();
+    await modelMenu.getByRole('option', {name:modelName,exact:true}).click();
+    await model.getByText(modelName, {exact:true}).waitFor();
     await assertFits(sheetBody, width);
-    const thinking = settings.getByRole('button', {name:i18n('settings.defaultThinkingLevel.label'),exact:true});
     await thinking.click();
     await settings.getByRole('option', {name:i18n('settings.defaultThinkingLevel.labels.low'),exact:true}).click();
     await thinking.getByText(i18n('settings.defaultThinkingLevel.labels.low'), {exact:true}).waitFor();
@@ -1660,9 +1669,10 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     const settings = await openAccounts();
     const block = settings.locator('.custom-provider-block');
     const add = block.getByRole('button', {name:i18n('custom.addProvider'),exact:true});
+    const defaultProvider = settings.getByRole('button', {name:i18n('settings.defaultProvider.label'),exact:true});
     const defaultModel = settings.getByRole('button', {name:i18n('settings.defaultModel.label'),exact:true});
-    await settings.getByText('Fixture Built-in', {exact:true}).waitFor();
-    await defaultModel.getByText('Fixture Built-in / Fixture base', {exact:true}).waitFor();
+    await defaultProvider.getByText('Fixture Built-in', {exact:true}).waitFor();
+    await defaultModel.getByText('Fixture base', {exact:true}).waitFor();
     await block.getByText(i18n('custom.empty'), {exact:true}).waitFor();
     await add.click();
     const editor = page.getByRole('dialog', {name:i18n('custom.addProvider'),exact:true});
@@ -1709,10 +1719,14 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
       models:[primaryModel,secondaryModel],
     }});
     assert.equal(await row.evaluate(el => el === document.activeElement), true);
+    await defaultProvider.click();
+    await settings.getByRole('option', {name:customName,exact:true}).click();
+    await defaultModel.getByText(i18n('settings.chooseDefaultModel'), {exact:true}).waitFor();
+    assert.deepEqual(modelWrites, []);
     await defaultModel.click();
-    const customOption = settings.getByRole('option', {name:customName + ' / Fixture Chat',exact:true});
+    const customOption = settings.getByRole('option', {name:'Fixture Chat',exact:true});
     await customOption.click();
-    await defaultModel.getByText(customName + ' / Fixture Chat', {exact:true}).waitFor();
+    await defaultModel.getByText('Fixture Chat', {exact:true}).waitFor();
     assert.ok(refreshes.slice(refreshFrom).includes('/api/models'));
     assert.ok(refreshes.slice(refreshFrom).includes('/api/auth'));
 
@@ -1755,12 +1769,12 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark']]) {
     await defaultModel.getByText(i18n('settings.defaultUnavailable', {model:'fixture-chat'}), {exact:true}).waitFor();
     assert.doesNotMatch(await defaultModel.textContent(), /piweb-custom-/);
     assert.equal(await add.evaluate(el => el === document.activeElement), true);
-    await defaultModel.click();
+    await defaultProvider.click();
     const savedAuto = page.waitForResponse(response => new URL(response.url()).pathname === '/api/settings/default-model' &&
       response.request().method() === 'POST' && response.ok());
     await settings.getByRole('option', {name:i18n('settings.autoModel'),exact:true}).click();
     await savedAuto;
-    await defaultModel.getByText(i18n('settings.autoModel'), {exact:true}).waitFor();
+    await defaultProvider.getByText(i18n('settings.autoModel'), {exact:true}).waitFor();
     assert.deepEqual(modelWrites, [{provider:customId,id:primaryModel.id},{provider:null,id:null}]);
     assert.deepEqual(errors, []);
   });
