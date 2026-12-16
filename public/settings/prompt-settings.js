@@ -1,11 +1,11 @@
 import { t } from '../../shared/i18n.js';
 import { PiPromptRules } from '../../shared/prompt-rules.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
-import { createPromptControls } from './prompt-controls.js';
+import { createPromptControls, renderPromptPreview } from './prompt-controls.js';
 
 const inheritanceValue = data => data.readParentAgentsOverride === null ? 'inherit' : data.readParentAgentsOverride ? 'on' : 'off';
 
-export function createProjectPromptSettings({ui, request, workspaceId, workspaceDirectory, isActive, signal}) {
+export function createProjectPromptSettings({ui, request, workspaceId, workspaceDirectory, isActive, signal, openPage = undefined}) {
   const c = ui.components;
   const query = '?' + new URLSearchParams({workspace:workspaceId});
   const promptRoute = '/api/workspace/project-prompt' + query;
@@ -37,7 +37,8 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
   retry.hidden = true;
   status.append(feedback, loadError, retry);
   const save = c.button(t('common.save'), {kind:'primary', type:'submit', title:t('prompt.save'), disabled:true});
-  const preview = c.button(t('prompt.previewAction'), {title:t('prompt.preview'), disabled:true, onClick:() => void savePrompt('preview')});
+  const preview = c.button(t('prompt.previewAction'), {title:t('prompt.preview'), disabled:true, onClick:() => void (openPage ? openPreview() : savePrompt('preview'))});
+  if (openPage) preview.setAttribute('aria-haspopup', 'dialog');
   const controls = createPromptControls(ui, syncControls, {
     enabledLabel:t('prompt.projectEnabled'),
   });
@@ -267,6 +268,34 @@ export function createProjectPromptSettings({ui, request, workspaceId, workspace
     }
     if (accepted && isActive() && snapshot === previous && !reset.disabled) {
       await savePrompt('reset');
+    }
+  }
+
+  async function openPreview() {
+    if (!openPage || !isActive() || preview.disabled || !snapshot) return;
+    const previewController = new AbortController();
+    const reader = openPage({title:t('prompt.preview'), closeCurrent:true, instant:true,
+      onClose:() => previewController.abort()});
+    reader.el.classList.add('system-prompt-reader');
+    const loadingText = ui.element('p', 'ui-loading', t('prompt.previewing'));
+    loadingText.setAttribute('role', 'status');
+    reader.body.append(loadingText);
+    const wasDirty = dirty();
+    const body = {action:'preview', revision:snapshot.revision, content:editor.value, ...controls.data()};
+    try {
+      const response = await request(promptRoute, {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body),
+        signal:AbortSignal.any([signal, previewController.signal]),
+      });
+      const result = await expectApiJson(response, {validate:value => apiAcknowledged(value) && validPrompt(value) && !!value.preview});
+      if (!reader.el.isConnected || !isActive()) return;
+      loadingText.remove();
+      renderPromptPreview(ui, reader.body, result.preview, wasDirty);
+    } catch (error) {
+      if (!reader.el.isConnected || previewController.signal.aborted) return;
+      const message = ui.element('p', 'ui-error', error.message);
+      message.setAttribute('role', 'alert');
+      loadingText.replaceWith(message);
     }
   }
 

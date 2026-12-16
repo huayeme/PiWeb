@@ -71,6 +71,9 @@ export function createPromptSettings({file, agentDir, workspaceId, nativeSources
       preview:{base:bases[0] ?? null, append:appendSections, contextFiles}};
   }
 
+  const previewWithText = (cwd, prompt) => renderSystemPreview
+    ? {...prompt.preview, text:renderSystemPreview(cwd, prompt)} : prompt.preview;
+
   function snapshot(cwd, scope, data, override = undefined, rolePrompt = '') {
     const groups = layers(cwd, data, override);
     const {sources, selections, ...values} = groups[scope];
@@ -79,9 +82,7 @@ export function createPromptSettings({file, agentDir, workspaceId, nativeSources
       exists:!!(values.content || values.append || Object.keys(selections).length || !values.enabled), editPath:file};
     if (!override) return value;
     const prompt = composition(groups, rolePrompt);
-    const preview = scope === 'system' && renderSystemPreview
-      ? {...prompt.preview, text:renderSystemPreview(cwd, prompt)} : prompt.preview;
-    return {...value, preview};
+    return {...value, preview:previewWithText(cwd, prompt)};
   }
 
   function editor(scope) {
@@ -128,5 +129,8 @@ export function createPromptSettings({file, agentDir, workspaceId, nativeSources
   }
 
   return {system:editor('system'), project:editor('project'),
-    resolve:(cwd, rolePrompt = '') => composition(layers(cwd, saved()), rolePrompt)};
+    resolve(cwd, rolePrompt = '') {
+      const prompt = composition(layers(cwd, saved()), rolePrompt);
+      return {...prompt, preview:previewWithText(cwd, prompt)};
+    }};
 }

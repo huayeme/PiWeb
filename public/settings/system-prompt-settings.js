@@ -2,7 +2,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { t } from '../../shared/i18n.js';
 import { PiPromptRules } from '../../shared/prompt-rules.js';
 import { focusSettingsTarget, settingsTargets } from './settings-search.js';
-import { createPromptControls } from './prompt-controls.js';
+import { createPromptControls, renderPromptPreview } from './prompt-controls.js';
 import { mountSettingsSections } from './settings-page-host.js';
 
 const route = '/api/settings/system-prompt';
@@ -189,9 +189,7 @@ export function createSystemPromptSettings({ui, request, openPage}) {
       const value = await expectApiJson(response, {validate:result => apiAcknowledged(result) && typeof result.preview?.text === 'string'});
       if (!reader.el.isConnected) return;
       status.remove();
-      if (wasDirty) reader.body.append(ui.element('p', 'set-note', t('prompt.unsavedPreview')));
-      reader.body.append(ui.element('p', 'set-note', t('prompt.previewRuntimeNote')),
-        ui.element('pre', 'system-prompt-preview-text', value.preview.text));
+      renderPromptPreview(ui, reader.body, value.preview, wasDirty);
     } catch (error) {
       if (!reader.el.isConnected || requestController.signal.aborted) return;
       const message = ui.element('p', 'ui-error', error.message);

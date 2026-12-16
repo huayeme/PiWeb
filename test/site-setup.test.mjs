@@ -1410,7 +1410,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
       const nav = settings.getByRole('navigation', {name:i18n('settings.categories'), exact:true});
       assert.deepEqual(await nav.getByRole('button').allTextContents(),
         [i18n('session.identity'),i18n('session.modelSection'),i18n('session.tools'),i18n('session.promptSection')]);
-      assert.deepEqual(await settings.locator('.sheet-foot button:visible').allTextContents(), [i18n('ui.cancel')]);
+      assert.deepEqual(await settings.locator('.sheet-foot button:visible').allTextContents(), []);
       await nav.getByRole('button', {name:i18n('session.identity'), exact:true}).click();
       await settings.getByRole('textbox', {name:i18n('session.assistantName')}).fill('Phone assistant');
       const warnsOnUnload = () => phone.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true})));

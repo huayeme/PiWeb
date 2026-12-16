@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n.js';
 import { PiChatRules } from '../../shared/chat-rules.js';
 import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { createSettingsShell } from '../settings/settings-shell.js';
+import { createSettingsPageHost } from '../settings/settings-page-host.js';
 import { createProjectPromptSettings } from '../settings/prompt-settings.js';
 import { createAgentSettings } from '../settings/agent-settings.js';
 import { confirmSettingsDiscard } from '../settings/settings-drafts.js';
@@ -81,8 +82,10 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   const trustSection = c.section(t('workspace.trustTitle'));
   trustSection.append(c.group(trustItem.item));
 
+  let host;
   const project = createProjectPromptSettings({
     ui, request, workspaceId:workspace.id, workspaceDirectory:workspace.dir, isActive:active, signal:controller.signal,
+    openPage:options => host.push(options),
   });
   const resources = createAgentSettings({
     ui, request, owner:'project', currentWorkspaceId:() => isCurrent() ? workspace.id : null,
@@ -108,6 +111,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
         sections:resources.sections },
     ],
   });
+  host = createSettingsPageHost(view.dialog, ui);
 
   const dirtyLabels = () => [
     ...(dirtyName() ? [t('workspace.fieldName')] : []),
@@ -116,7 +120,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   async function closeSettings() {
     if (busy || closing || project.isBusy() || resources.isBusy()) return;
     closing = true;
-    try { if (await confirmSettingsDiscard(ui, dirtyLabels())) view.close(); }
+    try { if (await confirmSettingsDiscard(ui, dirtyLabels())) { host.removeAll(); view.close(); } }
     finally { closing = false; }
   }
 
@@ -264,6 +268,7 @@ export function createWorkspaceSettings({ ui, request, data, workspace, isCurren
   function warnOnUnload(event) { if (dirtyLabels().length) event.preventDefault(); }
   view.dialog.addEventListener('close', () => {
     controller.abort();
+    host.removeAll();
     window.removeEventListener('beforeunload', warnOnUnload);
   }, {once:true});
   view.dialog.close = () => { void closeSettings(); };

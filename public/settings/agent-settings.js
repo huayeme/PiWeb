@@ -226,7 +226,6 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
       if (!data.tools.length) toolRows.append(element('div', 'ui-empty', t('agentSettings.noTools')));
     }
     const resources = kinds.slice(1).flatMap(kind => data[kind].map(item => renderResource(kind, item)));
-    if (!resources.length) resources.push(element('div', 'ui-empty', t('resources.empty')));
     resourceRows.replaceChildren(...resources);
     packageRows.replaceChildren();
     for (const entry of data.packages ?? []) {
@@ -265,8 +264,9 @@ export function createAgentSettings({ ui, request, currentWorkspaceId, status, o
     }
     if (project) details.hidden = !detailRows.children.length;
     else if (!detailRows.childElementCount) detailRows.append(element('div', 'ui-empty', t('resources.effectiveEmpty')));
-    loaded.textContent = data.lastLoadedAt ? t(project ? 'resources.lastLoaded' : 'resources.lastLoadedWorkspace',
+    const loadedText = data.lastLoadedAt ? t(project ? 'resources.lastLoaded' : 'resources.lastLoadedWorkspace',
       {time:new Date(data.lastLoadedAt).toLocaleString()}) : t('resources.notLoaded');
+    loaded.textContent = resources.length ? loadedText : `${loadedText.replace(/。$/, '')} · ${t('resources.empty')}`;
     reloadAllowed = !project || data.trusted;
     reload.disabled = reloading || !reloadAllowed;
     showPending(data.pending);

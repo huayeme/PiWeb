@@ -4,18 +4,23 @@ import {PiPromptRules} from '../../shared/prompt-rules.js';
 const sourceLabels = {agent:'prompt.sourceAgent', parent:'prompt.sourceParent', project:'prompt.sourceProject',
   system:'prompt.system', role:'session.rolePrompt'};
 
+function previewTextOf(preview) {
+  if (typeof preview?.text === 'string') return preview.text;
+  const sections = [preview?.base || {scope:'agent', content:t('prompt.nativeDefault')}, ...(preview?.append || []),
+    ...(preview?.contextFiles || []).map(file => ({...file, scope:'project'}))];
+  return sections.map(section => section.content).filter(Boolean).join('\n\n');
+}
+
+export function renderPromptPreview(ui, container, preview, dirty) {
+  const nodes = [];
+  if (dirty) nodes.push(ui.element('p', 'set-note', t('prompt.unsavedPreview')));
+  nodes.push(ui.element('p', 'set-note', t('prompt.previewRuntimeNote')),
+    ui.element('pre', 'system-prompt-preview-text', previewTextOf(preview)));
+  container.replaceChildren(...nodes);
+}
+
 export function showPromptPreview(ui, panel, preview, dirty) {
-  const sections = [preview.base || {scope:'agent', content:t('prompt.nativeDefault')}, ...preview.append,
-    ...preview.contextFiles.map(file => ({...file, scope:'project'}))];
-  panel.replaceChildren(ui.element('h3', 'prompt-sources-title', t('prompt.preview')));
-  if (dirty) panel.append(ui.element('p', 'set-note', t('prompt.unsavedPreview')));
-  for (const section of sections) {
-    const details = ui.element('details', 'prompt-source');
-    details.open = true;
-    details.append(ui.element('summary', '', section.path || t(sourceLabels[section.scope])),
-      ui.element('pre', 'prompt-source-content', section.content));
-    panel.append(details);
-  }
+  renderPromptPreview(ui, panel, preview, dirty);
   panel.hidden = false;
 }
 
@@ -71,11 +76,7 @@ export function createPromptControls(ui, onChange, {enabledLabel = t('prompt.ena
       return {source, input, row, details};
     });
     sources.replaceChildren(...fields.map(field => field.row));
-    if (!fields.length) {
-      const empty = ui.element('div', 'set-item');
-      empty.append(ui.element('p', 'set-note', t('prompt.noSources')));
-      sources.append(empty);
-    }
+    sources.hidden = !fields.length;
   }
 
   return {

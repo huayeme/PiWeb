@@ -844,8 +844,11 @@ for (const [width, mobile] of [[320, true], [1280, false]]) {
     await page.waitForFunction(() => document.querySelector('.workspace-prompt textarea').value === 'Latest instructions on disk');
     await editor.fill('Save after resolving the conflict');
     await activate(settings.getByRole('button', {name:i18n('prompt.preview'),exact:true}));
-    await settings.locator('.prompt-preview').getByText('Save after resolving the conflict', {exact:true}).waitFor();
-    await settings.getByText(i18n('prompt.unsavedPreview'), {exact:true}).waitFor();
+    const previewPage = settings.locator('.system-prompt-reader');
+    await previewPage.locator('.system-prompt-preview-text').filter({hasText:'Save after resolving the conflict'}).waitFor();
+    await previewPage.getByText(i18n('prompt.unsavedPreview'), {exact:true}).waitFor();
+    await activate(previewPage.getByRole('button', {name:i18n('common.back'),exact:true}));
+    await previewPage.waitFor({state:'hidden'});
     await activate(save);
     await page.getByText(i18n('prompt.saved'), {exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(() => window.workspaceWrites.at(-1)), {
@@ -1174,8 +1177,7 @@ test('system settings categories, writes and focus work across viewports and the
       await promptNav.getByRole('button', {name,exact:true}).click();
     };
     await selectPromptPane(i18n('prompt.currentSource'));
-    await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-sources .set-item')
-      .getByText(i18n('prompt.noSources'), {exact:true}).waitFor();
+    assert.equal(await promptEditor.locator('.prompt-sources .workspace-prompt-sources').isVisible(), false);
     assert.equal(await promptEditor.evaluate(el => el.parentElement.classList.contains('system-settings')), true);
     assert.deepEqual(await promptEditor.locator('.prompt-sources .set-group .workspace-prompt-path').allTextContents(), [
       '/fixture/project', '/fixture/config/prompts.json',
@@ -1467,7 +1469,7 @@ for (const [width, theme] of [[1280, 'light'], [320, 'dark'], [390, 'light']]) {
     await detail.getByRole('switch', {name:'ls', exact:true}).waitFor();
     assert.deepEqual(await detail.locator('.agent-setting-tool code').allTextContents(), ['ls']);
     await openResources.click();
-    await resources.getByText(i18n('resources.empty'), {exact:true}).waitFor();
+    await resources.getByText(i18n('resources.empty')).waitFor();
     await resources.getByRole('button', {name:i18n('ui.close'), exact:true}).click();
     const doneReading = reads.length;
     await settings.getByRole('button', {name:i18n('ui.close'),exact:true}).click();

@@ -5,7 +5,7 @@ import { apiAcknowledged, expectApiJson } from '../core/api-json.js';
 import { avatarFileTypes, cropAvatar } from '../core/avatar-image.js';
 import { createSettingsShell } from '../settings/settings-shell.js';
 import { createSettingsPageHost } from '../settings/settings-page-host.js';
-import { showPromptPreview } from '../settings/prompt-controls.js';
+import { renderPromptPreview } from '../settings/prompt-controls.js';
 import { confirmSettingsDiscard } from '../settings/settings-drafts.js';
 
 const paramsFor = (sessionId, workspace, more = {}) => new URLSearchParams({sessionId, workspace, ...more});
@@ -152,8 +152,8 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
   error.setAttribute('role', 'status');
   const save = c.button(t('session.saveConfiguration'), {kind:'primary', type:'submit'});
   save.setAttribute('form', form.id);
-  const cancel = c.button(t('ui.cancel'), {onClick:() => { void close(); }});
-  foot.append(form, error, cancel, save);
+  dialog.append(form);
+  foot.append(error, save);
 
   const fields = {name, prompt, model, thinking, toolMode};
   const toolInputs = () => [...toolList.querySelectorAll('input')];
@@ -197,10 +197,10 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
     for (const input of toolInputs()) input.disabled = disabled || (input.dataset.unavailable === 'true' && !input.checked);
     clear.disabled = disabled || !avatar;
     thinking.disabled = disabled || model.value !== baseline?.values.model || !thinking.options.length;
-    cancel.disabled = busy;
     const dirty = !!Object.keys(changes()).length;
     save.hidden = !dirty;
     save.disabled = disabled || !dirty;
+    foot.hidden = !dirty && !error.textContent;
     picture.set({name:name.value || PiChatRules.aiName, src:avatar});
     ui.syncSelects(dialog);
   }
@@ -224,6 +224,7 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
     const patch = changes();
     if (streaming() && Object.keys(patch).some(key => !['prompt', 'promptEnabled', 'promptAppend'].includes(key))) {
       error.textContent = t('error.stopReplyFirst');
+      foot.hidden = false;
       return;
     }
     busy = true;
@@ -258,10 +259,13 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
       if (!reader.el.isConnected || !current()) return;
       loading.remove();
       const role = [promptEnabled.checked ? prompt.value : '', promptAppend.value].filter(value => value.trim()).join('\n\n');
-      const append = role ? [...result.promptPreview.append, {scope:'role', content:role}] : result.promptPreview.append;
-      const panel = ui.element('section', 'prompt-preview');
-      showPromptPreview(ui, panel, {...result.promptPreview, append}, wasDirty);
-      reader.body.append(panel);
+      const baseText = typeof result.promptPreview.text === 'string' ? result.promptPreview.text : null;
+      const previewData = {
+        ...result.promptPreview,
+        ...(baseText !== null ? {text:role ? `${baseText}\n\n${role}` : baseText} : {}),
+        ...(role ? {append:[...result.promptPreview.append, {scope:'role', content:role}]} : {}),
+      };
+      renderPromptPreview(ui, reader.body, previewData, wasDirty);
     } catch (failure) {
       if (!reader.el.isConnected || previewController.signal.aborted) return;
       const message = ui.element('p', 'ui-error', failure.message);
@@ -303,13 +307,13 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
   sync();
   view.open();
   error.textContent = t('chat.loading');
+  foot.hidden = false;
   void Promise.all([
     request(endpoint, {cache:'no-store', signal:controller.signal}).then(response => expectApiJson(response, {validate})),
     request('/api/models', {cache:'no-store', signal:controller.signal}).then(response => expectApiJson(response)).catch(() => ({models:[]})),
   ]).then(([settings, {models}]) => {
     if (!dialog.open || !current()) return view.close();
-    const automatic = t('session.automaticModel');
-    model.replaceChildren(new Option(settings.currentModel ? `${automatic} · ${settings.currentModel}` : automatic, ''));
+    model.replaceChildren(new Option(t('session.automaticModel'), ''));
     for (const entry of Array.isArray(models) ? models : []) {
       model.add(new Option(`${entry.providerName || entry.provider} / ${entry.name || entry.id}`, `${entry.provider}/${entry.id}`));
     }
@@ -328,6 +332,6 @@ function openSessionSettings({ui, request, params, trigger, current, streaming, 
     paintTools();
     error.textContent = '';
     sync();
-  }).catch(failure => { if (dialog.open && !controller.signal.aborted) error.textContent = failure.message; });
+  }).catch(failure => { if (dialog.open && !controller.signal.aborted) { error.textContent = failure.message; foot.hidden = false; } });
   return Object.assign(dialog, {closeIfStale:() => { if (!current()) { host.removeAll(); view.close(); } }});
 }

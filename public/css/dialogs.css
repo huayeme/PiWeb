@@ -1,6 +1,6 @@
 .workspace-settings-dialog .workspace-name-form{display:flex;flex-wrap:wrap;gap:var(--space-4);width:100%}
-.workspace-settings-dialog.settings-sheet .set-head:has(.workspace-name-form)>.set-ctl{flex:0 1 min(66%,14rem)}
-.workspace-settings-dialog.settings-sheet .set-head:has(.workspace-name-form>.ui-button:not([hidden]))>.set-ctl{flex:0 1 min(72%,21rem)}
+.workspace-settings-dialog.settings-sheet .set-head:has(.workspace-name-form)>.set-ctl{flex:0 0 min(66%,var(--settings-input-sm))}
+.workspace-settings-dialog.settings-sheet .set-head:has(.workspace-name-form>.ui-button:not([hidden]))>.set-ctl{flex:0 1 min(72%,var(--settings-input-md))}
 .workspace-settings-dialog .set-head:has(.workspace-directory-row)>.set-ctl{max-width:min(72%,30rem);flex:0 1 auto}
 .workspace-settings-dialog .set-sec-head{align-items:center;justify-content:space-between}
 .workspace-name-form>.txt{flex:1 1 9rem;width:auto;min-width:0}
