@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(DIR, 'public');
 const HOST = process.env.HOST || '127.0.0.1';
-const PORT = Number(process.env.PORT || 5599);
+const PORT = Number(process.env.PORT || 5600);
 
 // 严格隔离：所有配置、凭据、会话与工作区均只保存在当前项目目录内，禁止读取任何全局配置
 const DATA_DIR = path.join(DIR, 'data');
