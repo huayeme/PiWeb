@@ -1,521 +1,368 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import { t } from './core/i18n.mjs';
-import { sendJson } from './core/http-response.mjs';
-import { acquireInstanceLock, assertInstanceSchema, assertSignetCompatibility, initializeConfigFile, loadInstanceConfig, readActiveRelease, rootServiceId, verifyInstanceSchema } from './core/instance-config.mjs';
-import { sameFilesystemPath } from './core/instance-paths.mjs';
-import { createLogger, setTraceEnabled } from './core/logger.mjs';
-import { createModuleHealth } from './core/module-health.mjs';
-import { createPiAdapter } from './core/pi-adapter.mjs';
-import { createPiResources } from './features/workspace/pi-resources.mjs';
-import { createPromptSettings } from './features/settings/prompt-settings.mjs';
-import { createMemoryLimit, readActiveMemoryLimit } from './features/settings/memory-limit.mjs';
-import { createAgentSessionService } from './core/agent-session-service.mjs';
-import { createSessionUnread } from './features/chat/session-unread.mjs';
-import { createSessionImport } from './features/chat/session-import.mjs';
-import { createMaintenanceSettings } from './features/settings/maintenance-settings.mjs';
-import { createVoiceSettings } from './features/voice/voice-settings.mjs';
-import { createRuntimeStatus } from './core/runtime-status.mjs';
-import { createBackups } from './features/settings/backups.mjs';
-import { effectiveRolePrompt, readSessionPreferences } from './core/session-preferences.mjs';
-import { readJson } from './core/request-json.mjs';
-import { createRuntimeRegistry } from './core/runtime-registry.mjs';
-import { createStaticFileHandler } from './core/static-files.mjs';
-import { sweepUploads } from './core/uploads-cleanup.mjs';
-
-import { createProviderAuthService } from './features/auth/provider-auth.mjs';
-import { createSessionApi } from './features/chat/session-api.mjs';
-import { createSessionArchive } from './features/chat/session-archive.mjs';
-import { canReopenSession, createSessionFiles } from './features/chat/session-files.mjs';
-import { createSessionDrafts } from './features/chat/session-drafts.mjs';
-import { createSessionIndex } from './features/chat/session-index.mjs';
-import { createSessionRegistry } from './features/chat/session-registry.mjs';
-import { createSessionSearch, searchText } from './features/chat/session-search.mjs';
-import { createSessionService } from './features/chat/session-service.mjs';
-import { isManagedProvider } from './features/settings/custom-providers.mjs';
-import { createSettingsManager } from './features/settings/settings-manager.mjs';
-import { createSiteAccess } from './features/settings/site-access.mjs';
-import { createUpdates } from './features/updates/service.mjs';
-import { createWorkspaceService } from './features/workspace/workspace-service.mjs';
-
-import { createRequestDispatcher, panelOf } from './routes/request-dispatch.mjs';
-import { createGlobalRequestHandler } from './routes/global-routes.mjs';
-import { createIndependentRequestHandler } from './routes/independent-routes.mjs';
-import { createUpdateRequestHandler } from './routes/update-routes.mjs';
+import {
+  createAgentSession,
+  ModelRuntime,
+  SessionManager,
+  sessionEntryToContextMessages,
+} from '@earendil-works/pi-coding-agent';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8')).version || '0.0.0';
-let instanceConfig;
-try {
-  initializeConfigFile(DIR);
-  instanceConfig = loadInstanceConfig(DIR);
-  assertInstanceSchema(instanceConfig.dataDir);
-} catch (error) {
-  console.error(`[PiWeb] Invalid configuration: ${error.message}`);
-  process.exit(1);
-}
+const PUBLIC_DIR = path.join(DIR, 'public');
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || 5599);
+const DATA_DIR = path.resolve(process.env.PIWEB_DATA_DIR || path.join(DIR, 'data'));
+const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
+const CWD = path.resolve(process.env.PIWEB_CWD || path.join(DATA_DIR, 'workspace'));
 
-const { host: HOST, port: PORT, paths, cookies } = instanceConfig;
-const backups = createBackups({paths, version:APP_VERSION});
-let releaseInstanceLock = () => {};
-try {
-  releaseInstanceLock = acquireInstanceLock(paths.dataDir, {
-    host:HOST, port:PORT, appDir:DIR, appVersion:APP_VERSION, rootDir:instanceConfig.rootDir,
-  });
-  verifyInstanceSchema(paths.dataDir, {appVersion:APP_VERSION});
-  await backups.applyPending();
-} catch (error) {
-  console.error(`[PiWeb] Startup failed: ${error.message}`);
-  releaseInstanceLock();
-  process.exit(1);
-}
-process.once('exit', () => releaseInstanceLock());
+fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+fs.mkdirSync(CWD, { recursive: true });
 
-let listeningPort = PORT;
-setTraceEnabled(instanceConfig.trace);
-process.env.PI_CODING_AGENT_DIR = paths.agentDir;
-
-const health = createModuleHealth();
-const pi = createPiAdapter(health);
-const { sessionEntryToContextMessages, ModelRuntime, SessionManager, findExactModelReferenceMatch } = pi;
-try { fs.mkdirSync(paths.workspaceDir, { recursive: true }); }
-catch (error) { health.record('workspaces', error); }
-try { fs.mkdirSync(path.join(paths.agentDir, 'skills'), { recursive: true }); }
-catch (error) { health.record('piKernel', error); }
-
-const json = sendJson;
-const serverEpoch = crypto.randomUUID();
-const startedAt = Date.now();
-const runtimeStatus = createRuntimeStatus({paths, version:APP_VERSION, startedAt, appDir:instanceConfig.appDir,
-  onError:error => health.recordTransient('runtimeStatus', error)});
-const MAX_LOG_ENTRIES = 100;
-const log = [];
-const pushLog = entry => {
-  log.push(entry);
-  if (log.length > MAX_LOG_ENTRIES) log.splice(0, log.length - MAX_LOG_ENTRIES);
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json; charset=utf-8',
 };
-let activeShutdown = null;
 
-const sessionArchive = createSessionArchive(paths.sessionArchiveFile, {
-  onError: error => health.recordTransient('sessionArchive', error),
-});
-const sessionStars = createSessionArchive(paths.sessionStarsFile, {
-  onError: error => health.recordTransient('sessionStars', error),
-});
-const unread = createSessionUnread(path.join(paths.configDir, 'session-unread.json'));
-const maintenance = createMaintenanceSettings(path.join(paths.configDir, 'maintenance.json'));
-const runtimeRegistry = createRuntimeRegistry();
-const serverLog = createLogger('http');
-const isArchivedSession = async id => (await sessionArchive.list()).has(id);
+/** @type {Map<string, {session: any, file: string | null, streaming: boolean, unsub: () => void}>} */
+const active = new Map();
+/** @type {Set<http.ServerResponse>} */
+const sseClients = new Set();
 
-let sessionRegistry, updates, supervised = false;
-const send = payload => sessionRegistry.deliver(payload);
-const broadcast = payload => sessionRegistry.broadcast(payload);
-
-const workspaces = createWorkspaceService({
-  dirsFile: paths.directoriesFile,
-  defaultWorkspace: paths.workspaceDir,
-  getPanelCwd: panel => sessionRegistry.application.readPanelContext(panel).cwd,
-  onDirectoriesChanged: () => sessionIndex.remapWorkspaces(),
-  onListChanged:() => broadcast({kind:'workspace-list'}),
-  beforeRemove(cwd) {
-    agentSessions.resources.assertAvailable(cwd);
-    if (sessionRegistry.hasBusySessions(cwd) || sessionRegistry.hasActiveRequests(cwd)) {
-      throw Object.assign(new Error(t('settings.error.busy')), {status:409});
-    }
-  },
-  onRemoved(cwd) {
-    try { agentSessions.reloadResources(cwd); }
-    catch (error) { health.recordTransient('piResources', error); }
-  },
-  readJson,
-  json,
-});
-
-const sessionIndex = createSessionIndex(paths.sessionsDir, paths.sessionIndexFile, {
-  defaultWorkspace: workspaces.defaultCwd(),
-  resolveWorkspace: workspaces.resolveDirectory,
-  onError: error => health.recordTransient('sessionIndex', error),
-});
-const sessionFiles = createSessionFiles({
-  index: sessionIndex,
-  archive: sessionArchive,
-  managers: SessionManager,
-  directory: paths.sessionsDir,
-});
-
-const draftStore = createSessionDrafts({
-  file:path.join(paths.configDir, 'session-drafts.json'), managers:SessionManager, directory:paths.sessionsDir,
-  allowed:workspaces.dirs, readPreferences:pi.readDraftPreferences, restorePreferences:pi.restoreDraftPreferences,
-});
-
-const settingsManager = createSettingsManager({
-  piFile: paths.settingsFile,
-  localFile: paths.localSettingsFile,
-  queueFile: path.join(paths.configDir, 'queued-pi-settings.json'),
-  canApply: (turnBoundary = false) => {
-    if (!turnBoundary && (sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests())) return false;
-    try { agentSessions.resources.assertAvailable(undefined); }
-    catch (error) { if (error.status === 409) return false; throw error; }
-    return true;
-  },
-  onApplied: keys => {
-    if (keys.some(key => !['defaultProvider', 'defaultModel', 'defaultThinkingLevel'].includes(key))) {
-      agentSessions.reloadResources();
-    } else {
-      sessionRegistry.newChatDefaultsChanged();
-      broadcast({kind:'view-settings'});
-    }
-  },
-  onPending: pending => broadcast({kind:'pending-settings', pending}),
-  pi,
-});
-
-const prompts = createPromptSettings({
-  file:path.join(paths.configDir, 'prompts.json'), agentDir:paths.agentDir,
-  workspaceId:workspaces.workspaceIdFor, nativeSources:cwd => agentSessions.nativePromptSources(cwd),
-  renderSystemPreview:(cwd, prompt) => pi.renderSystemPrompt(cwd, paths.agentDir, agentSessions.resources.trust(cwd).trusted, prompt),
-});
-const agentSessions = createAgentSessionService({
-  pi, health, workspaces, paths, settings:settingsManager, createPiResources,
-  getRegistry:() => sessionRegistry,
-  getModelRuntime:() => providerAuth.sessionRuntime(), resolvePrompts:prompts.resolve,
-});
-
-function applyPendingSettings(turnBoundary = false) {
-  try { settingsManager.applyPending(turnBoundary); }
-  catch (error) { health.recordTransient('settings', error); }
-}
-
-const providerAuth = createProviderAuthService({
-  agentDir: paths.agentDir,
-  modelsFile: paths.modelsFile,
-  ModelRuntime,
-  getSessionRegistry: () => sessionRegistry,
-  deviceId: settingsManager.deviceId,
-  send,
-  broadcast,
-  sendToPanel: (panel, payload) => sessionRegistry.sendToPanel(panel, payload),
-  readJson,
-  json,
-});
-
-sessionRegistry = createSessionRegistry({
-  unread,
-  resolvePrompts:prompts.resolve,
-  applyPendingSettings,
-  commandsQuery: { fallbackCwd: workspaces.defaultCwd },
-  reloadResources: agentSessions.reloadResources,
-  serverEpoch,
-  modelsQuery: {
-    available: async session => (session?.modelRuntime ?? await providerAuth.runtime()).getAvailable(),
-    nameFor: async id => (isManagedProvider(id) ? (await providerAuth.runtime()).getProvider(id)?.name : undefined),
-  },
-  stateQuery: {
-    sessionEntryToContextMessages,
-    archived: isArchivedSession,
-    workspaceIdFor: workspaces.workspaceIdFor,
-  },
-  archived: isArchivedSession,
-  commandModels: { match: (value, available) => findExactModelReferenceMatch(value, available) },
-  existingSessionNames: async cwd => (await sessionIndex.list(cwd)).map(session => session.name).filter(Boolean),
-  onTranscriptChanged: file => sessionIndex.markFile(file),
-  buildSession:async (manager, cwd) => {
-    const finish = updates?.beginWork();
-    try { return await agentSessions.build(manager, cwd); }
-    finally { finish?.(); }
-  },
-  files: sessionFiles,
-  getCurrentCwd: workspaces.defaultCwd,
-  allowsWorkspace:workspaces.allows,
-  managers: SessionManager,
-  directory: paths.sessionsDir,
-  attachmentDir: paths.uploadsDir,
-  canReopen: canReopenSession,
-  draftStore,
-  onRecoveryError: error => serverLog.error('session-recovery', { message: error?.message || String(error) }),
-  onReady: record => {
-    pushLog('session ready');
-    console.log('[PiWeb]', record.session.model?.id, 'in', record.session.sessionManager.getCwd());
-  },
-});
-
-const sessionService = createSessionService({
-  unread,
-  historyPolicy:() => maintenance.read().history,
-  markSessionFile:sessionIndex.markFile,
-  runtime:sessionRegistry.application,
-  sessionIndex,
-  sessionArchive,
-  sessionStars,
-  searchSession:createSessionSearch({
-    readHistory:sessionRegistry.application.readSearchHistory,
-    resolveDirectory:workspaces.resolveDirectory,
-    defaultWorkspace:workspaces.defaultCwd(),
-  }),
-  searchText,
-  workspaces,
-  moduleStatus:() => health.status().modules,
-  serverEpoch,
-  log,
-  syncModels: providerAuth.syncModels,
-});
-const sessionApi = createSessionApi({service:sessionService, readJson, json});
-
-const serveStatic = createStaticFileHandler({
-  dir: DIR, publicDir: path.join(DIR, 'public'),
-});
-
-const independentRequest = await createIndependentRequestHandler({
-  configDirectory: paths.configDir,
-  onAppearanceChanged: () => broadcast({kind:'appearance'}),
-  voiceCacheDir: paths.voiceCacheDir,
-  voiceSettings:createVoiceSettings({file:path.join(paths.configDir, 'voice-settings.json'), getModelRuntime:providerAuth.runtime}),
-  memoryLimit:createMemoryLimit(instanceConfig.rootDir,
-    readActiveMemoryLimit('piweb-' + rootServiceId(instanceConfig.rootDir) + '.service')),
-  readJson,
-  json,
-  health,
-});
-
-try {
-  const active = readActiveRelease(instanceConfig.rootDir);
-  const mode = active && sameFilesystemPath(active.dir, instanceConfig.appDir) ? active.backend : 'unmanaged';
-  supervised = mode === 'managed' || mode === 'systemd';
-  updates = await createUpdates({
-    version: APP_VERSION,
-    mode,
-    rootDir: instanceConfig.rootDir,
-    lockFile: paths.updateLockFile,
-    statusFile: paths.updateStatusFile,
-    hasActiveWork: () => {
-      const voice = independentRequest.voiceRuntimeInfo();
-      return sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests() || !!(voice?.busy || voice?.preparing);
-    },
-  });
-} catch (error) {
-  health.recordTransient('updates', error);
-}
-const updateRequest = createUpdateRequestHandler({ updates, json, readJson, log: serverLog });
-
-const globalRequest = createGlobalRequestHandler({
-  maintenance,
-  backups,
-  restartAfterRestore(res) {
-    if (!supervised) return false;
-    res.once('finish', () => {
-      const restart = () => {
-        const voice = independentRequest.voiceRuntimeInfo();
-        if (sessionRegistry.hasBusySessions() || sessionRegistry.hasActiveRequests() || voice?.busy || voice?.preparing) {
-          setTimeout(restart, 500).unref();
-        } else void activeShutdown?.(75, 'restore');
-      };
-      restart();
-    });
-    return true;
-  },
-  importSession:createSessionImport({directory:paths.sessionsDir, markFile:sessionIndex.markFile}),
-  currentRolePrompt(req, cwd) {
-    const panel = req.headers['x-chat-panel'];
-    const requested = req.headers['x-session-id'];
-    if (!panel || !requested) return '';
-    const bound = sessionRegistry.application.readPanelContext(panel);
-    if (bound.cwd !== cwd || bound.sessionId !== requested) return '';
-    const history = sessionRegistry.application.readSearchHistory(bound.sessionId, cwd);
-    return history ? effectiveRolePrompt(readSessionPreferences({getEntries:() => history.entries})) : '';
-  },
-  json,
-  readJson,
-  piResources:agentSessions.resources,
-  projectPrompts:prompts.project,
-  systemPrompts:prompts.system,
-  projectPreferences:agentSessions.projectPreferences,
-  workspaces,
-  providerAuth,
-  sessionApi,
-  settings:settingsManager,
-  onViewChanged: () => broadcast({kind:'view-settings'}),
-  settingsLayers:cwd => pi.settingsLayers(cwd, paths.agentDir, agentSessions.resources.trust(cwd).trusted),
-  effectiveImageAutoResize:cwd => {
-    const trusted = pi.projectTrust(cwd, paths.agentDir, agentSessions.resources.policy(cwd).trust);
-    return pi.imageAutoResize(cwd, paths.agentDir, trusted);
-  },
-  panelOf,
-});
-
-async function bootstrap() {
-  for (const name of Object.keys(process.env)) {
-    if (name.toUpperCase().startsWith('SIGNET_')) delete process.env[name];
+function broadcast(payload) {
+  const frame = `data: ${JSON.stringify(payload)}\n\n`;
+  for (const res of sseClients) {
+    if (!res.writableEnded) res.write(frame);
   }
-  process.env.SIGNET_TRUSTED_PROXIES = instanceConfig.trustedProxies.join(',');
-  process.env.SIGNET_COOKIE_SECURE = instanceConfig.secureCookies ? '1' : '0';
-  const { createSignet } = await import('node-signet');
+}
+
+function json(res, body, status = 200) {
+  const data = Buffer.from(JSON.stringify(body));
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': data.length,
+    'cache-control': 'no-store',
+  });
+  res.end(data);
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return raw ? JSON.parse(raw) : {};
+}
+
+function modelInfo(model) {
+  if (!model || !model.id || model.id === 'unknown') return null;
+  return { id: model.id, name: model.name || model.id, provider: model.provider };
+}
+
+function extractToolText(result) {
+  if (!result) return '';
+  if (typeof result === 'string') return result;
+  if (Array.isArray(result.content)) {
+    return result.content
+      .filter(part => part?.type === 'text' && typeof part.text === 'string')
+      .map(part => part.text)
+      .join('\n');
+  }
+  try { return JSON.stringify(result, null, 2); } catch { return String(result); }
+}
+
+function serializeMessages(session) {
+  const entries = session.sessionManager.getBranch();
+  const messages = [];
+  const toolResults = {};
+  for (const entry of entries) {
+    const converted = sessionEntryToContextMessages(entry) || [];
+    for (const msg of converted) {
+      if (msg.role === 'toolResult' && msg.toolCallId) {
+        toolResults[msg.toolCallId] = {
+          output: extractToolText(msg),
+          isError: !!msg.isError,
+        };
+      } else if (msg.role === 'user' || msg.role === 'assistant') {
+        messages.push({
+          role: msg.role,
+          content: msg.content,
+          timestamp: msg.timestamp ?? null,
+          errorMessage: msg.errorMessage || null,
+        });
+      }
+    }
+  }
+  const live = session.agent?.state?.streamingMessage;
+  if (live?.role === 'assistant') {
+    messages.push({
+      role: 'assistant',
+      content: live.content,
+      timestamp: live.timestamp ?? Date.now(),
+      streaming: true,
+    });
+  }
+  return { messages, toolResults };
+}
+
+function sessionTitle(session) {
+  const named = session.sessionManager.getSessionName?.();
+  if (named) return named;
+  const firstUser = session.sessionManager.getBranch().find(e => e.type === 'message' && e.message?.role === 'user');
+  if (!firstUser) return '新对话';
+  const content = firstUser.message.content;
+  const text = typeof content === 'string'
+    ? content
+    : Array.isArray(content) ? content.find(b => b.type === 'text')?.text || '' : '';
+  return text.trim().split(/\r?\n/, 1)[0].slice(0, 60) || '新对话';
+}
+
+function attachSession(session, file = null) {
+  const id = session.sessionId;
+  const record = { session, file, streaming: !!session.isStreaming, unsub: () => {} };
+  record.unsub = session.subscribe(event => {
+    if (event.type === 'agent_start') {
+      record.streaming = true;
+      broadcast({ type: 'status', sessionId: id, streaming: true });
+    } else if (event.type === 'agent_end') {
+      record.streaming = false;
+      record.file = session.sessionManager.getSessionFile?.() || record.file;
+      broadcast({ type: 'status', sessionId: id, streaming: false });
+      broadcast({ type: 'sessions' });
+    } else if (event.type === 'message_update') {
+      const sub = event.assistantMessageEvent;
+      if (!sub) return;
+      if (sub.type === 'text_delta' && sub.delta) {
+        broadcast({ type: 'delta', sessionId: id, text: sub.delta });
+      } else if (sub.type === 'thinking_delta' && sub.delta) {
+        broadcast({ type: 'thinking_delta', sessionId: id, text: sub.delta });
+      } else if (sub.type === 'error') {
+        broadcast({ type: 'error', sessionId: id, message: sub.error?.errorMessage || '生成失败' });
+      }
+    } else if (event.type === 'tool_execution_start') {
+      broadcast({
+        type: 'tool_start',
+        sessionId: id,
+        toolCallId: event.toolCallId,
+        name: event.toolName,
+        args: event.args,
+      });
+    } else if (event.type === 'tool_execution_end') {
+      broadcast({
+        type: 'tool_end',
+        sessionId: id,
+        toolCallId: event.toolCallId,
+        name: event.toolName,
+        isError: !!event.isError,
+        output: extractToolText(event.result),
+      });
+    } else if (event.type === 'message_end' && (event.message?.role === 'user' || event.message?.role === 'assistant')) {
+      broadcast({ type: 'message_end', sessionId: id, role: event.message.role });
+      if (event.message.role === 'user') broadcast({ type: 'sessions' });
+    }
+  });
+  active.set(id, record);
+  return record;
+}
+
+async function listSessions() {
+  const saved = await SessionManager.list(CWD, SESSIONS_DIR);
+  const byId = new Map();
+  for (const item of saved) {
+    byId.set(item.id, {
+      id: item.id,
+      title: item.name || item.firstMessage?.trim().split(/\r?\n/, 1)[0].slice(0, 60) || '新对话',
+      modified: new Date(item.modified).getTime(),
+      streaming: active.get(item.id)?.streaming ?? false,
+      path: item.path,
+    });
+  }
+  for (const [id, rec] of active) {
+    if (!byId.has(id)) {
+      byId.set(id, {
+        id,
+        title: sessionTitle(rec.session),
+        modified: Date.now(),
+        streaming: rec.streaming,
+        path: rec.file,
+      });
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.modified - a.modified);
+}
+
+async function openSession(id) {
+  if (active.has(id)) return active.get(id);
+  const saved = await SessionManager.list(CWD, SESSIONS_DIR);
+  const info = saved.find(item => item.id === id);
+  if (!info) return null;
+  const sessionManager = SessionManager.open(info.path, SESSIONS_DIR);
+  const { session } = await createAgentSession({ cwd: CWD, sessionManager });
+  return attachSession(session, info.path);
+}
+
+async function createNewSession() {
+  const sessionManager = SessionManager.create(CWD, SESSIONS_DIR);
+  const { session } = await createAgentSession({ cwd: CWD, sessionManager });
+  return attachSession(session, sessionManager.getSessionFile?.() || null);
+}
+
+async function listModels() {
+  const first = active.values().next().value;
+  const runtime = first?.session?.modelRuntime || await ModelRuntime.create();
+  const available = await runtime.getAvailable();
+  return available.map(m => ({
+    id: m.id,
+    name: m.name || m.id,
+    provider: m.provider,
+  }));
+}
+
+function serveStatic(req, res, pathname) {
+  const target = pathname === '/' ? '/index.html' : pathname;
+  const filePath = path.resolve(PUBLIC_DIR, '.' + target);
+  if (!filePath.startsWith(PUBLIC_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    return false;
+  }
+  const ext = path.extname(filePath);
+  const content = fs.readFileSync(filePath);
+  res.writeHead(200, {
+    'content-type': MIME[ext] || 'application/octet-stream',
+    'content-length': content.length,
+    'cache-control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+  res.end(content);
+  return true;
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const { pathname } = url;
+
   try {
-    assertSignetCompatibility(createSignet);
+    if (req.method === 'GET' && pathname === '/api/events') {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+      });
+      res.write(':ok\n\n');
+      sseClients.add(res);
+      const timer = setInterval(() => { if (!res.writableEnded) res.write(':ping\n\n'); }, 20000);
+      timer.unref();
+      req.on('close', () => { clearInterval(timer); sseClients.delete(res); });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/models') {
+      return json(res, { models: await listModels() });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/sessions') {
+      const sessions = (await listSessions()).map(({ path: _p, ...rest }) => rest);
+      return json(res, { sessions });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/sessions') {
+      const record = await createNewSession();
+      broadcast({ type: 'sessions' });
+      return json(res, {
+        id: record.session.sessionId,
+        title: sessionTitle(record.session),
+        model: modelInfo(record.session.model),
+        streaming: false,
+        messages: [],
+        toolResults: {},
+      }, 201);
+    }
+
+    const sessionMatch = /^\/api\/sessions\/([^/]+)(?:\/(prompt|abort|model))?$/.exec(pathname);
+    if (sessionMatch) {
+      const id = decodeURIComponent(sessionMatch[1]);
+      const action = sessionMatch[2];
+
+      if (req.method === 'GET' && !action) {
+        const record = await openSession(id);
+        if (!record) return json(res, { error: '会话不存在' }, 404);
+        const { messages, toolResults } = serializeMessages(record.session);
+        return json(res, {
+          id,
+          title: sessionTitle(record.session),
+          model: modelInfo(record.session.model),
+          streaming: record.streaming,
+          messages,
+          toolResults,
+        });
+      }
+
+      if (req.method === 'DELETE' && !action) {
+        const record = active.get(id);
+        let filePath = record?.file || null;
+        if (record) {
+          record.unsub();
+          if (record.streaming) await record.session.abort().catch(() => {});
+          record.session.dispose?.();
+          active.delete(id);
+        }
+        if (!filePath) {
+          const saved = await SessionManager.list(CWD, SESSIONS_DIR);
+          filePath = saved.find(item => item.id === id)?.path || null;
+        }
+        if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        broadcast({ type: 'sessions' });
+        return json(res, { ok: true });
+      }
+
+      if (req.method === 'POST' && action === 'prompt') {
+        const record = await openSession(id);
+        if (!record) return json(res, { error: '会话不存在' }, 404);
+        if (record.streaming) return json(res, { error: '当前正在生成中' }, 409);
+        const { text } = await readBody(req);
+        const message = String(text || '').trim();
+        if (!message) return json(res, { error: '消息不能为空' }, 400);
+        if (!modelInfo(record.session.model)) return json(res, { error: '请先选择可用模型' }, 400);
+        record.streaming = true;
+        broadcast({ type: 'status', sessionId: id, streaming: true });
+        void record.session.prompt(message).catch(error => {
+          record.streaming = false;
+          broadcast({ type: 'status', sessionId: id, streaming: false });
+          broadcast({ type: 'error', sessionId: id, message: error?.message || '发送失败' });
+        });
+        return json(res, { ok: true }, 202);
+      }
+
+      if (req.method === 'POST' && action === 'abort') {
+        const record = active.get(id);
+        if (record) await record.session.abort();
+        return json(res, { ok: true });
+      }
+
+      if (req.method === 'POST' && action === 'model') {
+        const record = await openSession(id);
+        if (!record) return json(res, { error: '会话不存在' }, 404);
+        const { provider, id: modelId } = await readBody(req);
+        const target = record.session.modelRuntime.getModel(provider, modelId);
+        if (!target) return json(res, { error: '找不到指定模型' }, 404);
+        await record.session.setModel(target);
+        const current = modelInfo(record.session.model);
+        broadcast({ type: 'model', sessionId: id, model: current });
+        return json(res, { ok: true, model: current });
+      }
+    }
+
+    if (req.method === 'GET' && serveStatic(req, res, pathname)) return;
+    json(res, { error: 'Not Found' }, 404);
   } catch (error) {
-    console.error(`[PiWeb] Startup failed: ${error.message}`);
-    releaseInstanceLock();
-    process.exit(1);
+    console.error('[PiWeb]', error);
+    if (!res.headersSent) json(res, { error: error?.message || '服务器错误' }, 500);
   }
-  fs.mkdirSync(paths.siteAuthDir, { recursive: true, mode: 0o700 });
-  const signet = createSignet({
-    dbPath: paths.siteAuthDb,
-    mode: 'single',
-    sessionCookie: cookies.session,
-    csrfCookie: cookies.csrf,
-  });
-  const site = createSiteAccess({
-    signet,
-    readAppearance: independentRequest.readAppearance,
-    csrfCookie: cookies.csrf,
-    setupFile: paths.siteSetupFile,
-    readJson,
-    runtime: providerAuth.runtime,
-    saveDefault: settingsManager.saveDefault,
-    refreshModels: providerAuth.refreshModelState,
-  });
-
-  const dispatch = createRequestDispatcher({
-    independentRequest, globalRequest, updateRequest, beginWork: updates?.beginWork, site, serveStatic, cookies, serverLog, health, json,
-    paths, runtimeRegistry, startedAt, sessionApi, sessionService, providerAuth,
-    assertResourcesAvailable:agentSessions.resources.assertAvailable, applyPendingSettings,
-    recordWorkspaceVisit:workspaces.recordVisit, runtimeStatus,
-  });
-
-  const server = http.createServer((req, res) => {
-    dispatch(req, res).catch(error => {
-      serverLog.error('dispatch-failed', { message: error?.message || String(error) });
-      if (!res.headersSent) res.writeHead(500).end();
-      else res.end();
-    });
-  });
-
-  server.on('error', error => {
-    if ('code' in error && error.code === 'EADDRINUSE') {
-      console.error(`[PiWeb] Port ${HOST}:${PORT} is already in use. Update "port" in ${instanceConfig.configPath} and try again.`);
-      releaseInstanceLock();
-      process.exit(1);
-    }
-    console.error('[PiWeb] listen failed:', error.message);
-  });
-
-  let idleSweep, uploadSweep, resourceSweep, historySweep, firstUpdateCheck, updateSweep, backupSweep;
-  runtimeRegistry.register('sessions', { metrics: () => sessionRegistry.metrics(), shutdown: () => sessionRegistry.shutdown() });
-  runtimeRegistry.register('sessionIndex', { shutdown: () => sessionIndex.close() });
-  runtimeRegistry.register('voice', { metrics: () => independentRequest.voiceRuntimeInfo?.() ?? null, shutdown: () => independentRequest.shutdown?.() });
-
-  server.listen(PORT, HOST, () => {
-    runtimeStatus.event('start');
-    const address = server.address();
-    if (address && typeof address !== 'string') listeningPort = address.port;
-    idleSweep = setInterval(async () => {
-      try { await sessionRegistry.sweepIdle(); }
-      catch (error) { health.recordTransient('sessionRegistry', error); }
-    }, 30_000);
-    idleSweep.unref();
-    const cleanUploads = async () => {
-      try {
-        const {days, maxGb} = maintenance.read().uploads;
-        await sweepUploads(paths.uploadsDir, {maxAgeMs:days * 86_400_000, maxBytes:maxGb * 1_000_000_000,
-          protects:sessionRegistry.protectsUpload});
-      } catch (error) { health.recordTransient('uploadsCleanup', error); }
-    };
-    void cleanUploads();
-    uploadSweep = setInterval(cleanUploads, 60 * 60_000);
-    uploadSweep.unref();
-    const cleanHistory = () => sessionService.sweepHistory().catch(error => health.recordTransient('sessionCleanup', error));
-    void cleanHistory();
-    historySweep = setInterval(cleanHistory, 60 * 60_000);
-    historySweep.unref();
-    const sweepResources = () => {
-      applyPendingSettings();
-      sessionRegistry.stopIdleResources();
-    };
-    sweepResources();
-    resourceSweep = setInterval(sweepResources, 500);
-    resourceSweep.unref();
-    if (updates) {
-      const checkRelease = async () => {
-        try {
-          const {latest, newer} = await updates.check();
-          broadcast({kind:'update-available', latest:newer ? latest : null});
-        } catch (error) { health.recordTransient('updates', error); }
-      };
-      firstUpdateCheck = setTimeout(checkRelease, 60_000).unref();
-      updateSweep = setInterval(checkRelease, 6 * 60 * 60_000).unref();
-    }
-    const sweepBackups = () => backups.sweep().catch(error => health.recordTransient('backups', error));
-    void sweepBackups();
-    backupSweep = setInterval(sweepBackups, 60 * 60_000).unref();
-    console.log(`[PiWeb] http://${HOST}:${listeningPort} (v${APP_VERSION}, root: ${instanceConfig.rootDir})`);
-  });
-
-  let shuttingDown = false;
-  const shutdown = async (code = 0, reason = code ? 'error' : 'shutdown') => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    const forceExit = setTimeout(() => {
-      releaseInstanceLock();
-      process.exit(code);
-    }, 5_000);
-    forceExit.unref();
-    clearInterval(idleSweep);
-    clearInterval(uploadSweep);
-    clearInterval(historySweep);
-    clearInterval(resourceSweep);
-    clearTimeout(firstUpdateCheck);
-    clearInterval(updateSweep);
-    clearInterval(backupSweep);
-    runtimeStatus.event('stop', reason);
-    try { await runtimeRegistry.shutdownAll(); } catch {}
-    try { if ('close' in signet && typeof signet.close === 'function') signet.close(); } catch {}
-    try { server.closeIdleConnections?.(); } catch {}
-    await new Promise(resolve => server.close(() => resolve(undefined)));
-    clearTimeout(forceExit);
-    releaseInstanceLock();
-    process.exit(code);
-  };
-  activeShutdown = shutdown;
-  process.once('SIGTERM', () => void shutdown(0));
-  process.once('SIGINT', () => void shutdown(0));
-  process.on('message', message => {
-    if (message && typeof message === 'object' && 'type' in message && message.type === 'piweb:shutdown') {
-      void shutdown(0);
-    }
-  });
-}
-
-function startFallback() {
-  const server = http.createServer((_req, res) => {
-    json(res, { error: t('error.serviceUnavailable'), code: 'STARTUP_FAILED' }, 503);
-  });
-  server.on('error', error => console.error('[PiWeb] fallback server failed:', error.message));
-  server.listen(PORT, HOST, () => console.log(`[PiWeb] fallback mode http://${HOST}:${PORT}`));
-}
-
-process.on('uncaughtException', error => {
-  console.error('[PiWeb] uncaughtException:', error);
-  health.recordTransient('process', error);
-  if (activeShutdown) void activeShutdown(1);
-});
-process.on('unhandledRejection', reason => {
-  const error = reason instanceof Error ? reason : new Error(String(reason));
-  console.error('[PiWeb] unhandledRejection:', error);
-  health.recordTransient('process', error);
 });
 
-health.subscribe(entry => {
-  try { broadcast({ kind: 'module-error', module: entry.module, message: entry.message, at: entry.at }); }
-  catch {}
-});
-
-bootstrap().catch(error => {
-  releaseInstanceLock();
-  console.error('[PiWeb] startup failed:', error);
-  health.record('startup', error);
-  startFallback();
+server.listen(PORT, HOST, () => {
+  console.log(`PiWeb running at http://${HOST}:${PORT}`);
+  console.log(`Workspace: ${CWD}`);
 });

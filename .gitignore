@@ -1,14 +1,4 @@
-data/
-releases/
-runtime/
-current
-current.json
-.piweb-run/
-.deploy.lock
-piweb.config.json
 node_modules/
-deploy/url.txt
-server.log
+data/
+.codex-attachments/
 *.log
-*.log.*
-.runtime/
