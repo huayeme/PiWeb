@@ -146,6 +146,14 @@ document.addEventListener('keydown', event => {
     trigger.focus();
   }
 });
+window.addEventListener('resize', () => {
+  if (activeMenu) closeMenu();
+});
+document.addEventListener('scroll', event => {
+  if (!activeMenu) return;
+  if (event.target instanceof Node && activeMenu.menu.contains(event.target)) return;
+  closeMenu();
+}, true);
 
 export function openPopoverMenu({ trigger, groups, value, searchable = false, searchPlaceholder = '搜索…', above = false, onSelect }) {
   if (activeMenu?.trigger === trigger) { closeMenu(); return; }

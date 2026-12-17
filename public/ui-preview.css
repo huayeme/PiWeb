@@ -161,13 +161,13 @@
   height: 34px;
   padding: 0 10px;
   border-radius: var(--r-md);
-  background: var(--bg-control);
+  background: transparent;
   color: var(--fg);
   font-size: var(--fs-body);
   font-weight: var(--fw-medium);
   transition: background var(--dur) var(--ease);
 }
-.pv-side-new:hover { background: var(--bg-control-hover); }
+.pv-side-new:hover { background: var(--bg-control); }
 .pv-side-new svg { width: 16px; height: 16px; color: var(--fg-secondary); }
 .pv-side-group {
   padding: 6px 8px 2px;

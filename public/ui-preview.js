@@ -543,9 +543,9 @@ function section(title, rightControl = null) {
 
       const s2 = el('div', 'ui-section');
       s2.append(el('h4', 'ui-section-title', '修改密码'));
-      const oldPw = createPasswordInput({ placeholder: '当前密码' });
-      const newPw = createPasswordInput({ placeholder: '新密码' });
-      const confirmPw = createPasswordInput({ placeholder: '确认新密码' });
+      const oldPw = createPasswordInput();
+      const newPw = createPasswordInput();
+      const confirmPw = createPasswordInput();
       const submitRow = el('div', 'pv-form-actions');
       submitRow.append(createButton('更新密码', { variant: 'primary', onClick: () => showToast('密码已更新', 'success') }));
       s2.append(
