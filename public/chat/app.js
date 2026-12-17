@@ -102,7 +102,6 @@ const messages = createChatMessages({stream, totalEl, katex, session:sessionView
     regenerate:row => { if (row.isConnected) void tree.retry(row.dataset.entryId); }},
 });
 const composer = createChatComposer({stream, input, sendBtn, session:sessionView, request:chatFetch,
-  outboxKey:'pi-chat-outbox:v2',
   data:appData, dataScope, capabilities:chatTransport.capabilities, mentions:chatTransport.mentions, panels, messages, randomId,
   actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query), closeModel:() => closeMenu(),
     openTree:() => tree.open(),
@@ -271,7 +270,7 @@ const workspaceUI = PiWorkspaceUI.create({ui:PiUI, request:chatFetch, data:appDa
   onSessionAction:sessionManagement.action,
   onTrustChange:() => Promise.all([loadCommands(), refreshViewPreferences()]),
   listDrafts:composer.listDrafts, currentSession:() => view.id, currentDraft:() => currentDraft && !view.archived,
-  currentWorkspaceId:() => view.workspaceId, recoverableDrafts:composer.recoverableDrafts, recoverDraft:composer.recoverDraft, createSession,
+  currentWorkspaceId:() => view.workspaceId, createSession,
 });
 const closeNav = workspaceUI.closeNav;
 function refreshSessions(){return workspaceUI.refresh();}
@@ -453,4 +452,3 @@ const composerObserver = new ResizeObserver(() => {
 composerObserver.observe($(".bar"));
 composerObserver.observe($("#statusbar"));
 composerObserver.observe($("#queueDisplay"));
-composerObserver.observe($('#steerRecovery'));

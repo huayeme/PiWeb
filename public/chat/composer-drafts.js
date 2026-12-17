@@ -1,5 +1,4 @@
-const emptyDraft = Object.freeze({text:'', quote:null, mentions:Object.freeze([]), attachments:Object.freeze([]),
-  incomplete:false, steerId:null});
+const emptyDraft = Object.freeze({text:'', quote:null, mentions:Object.freeze([]), attachments:Object.freeze([])});
 const keyFor = ({sessionId, workspaceId}) => sessionId && workspaceId && JSON.stringify([workspaceId, sessionId]);
 const hasContent = ({text, quote, mentions, attachments}) => !!(text.trim() || quote || mentions.length || attachments.length);
 
@@ -9,59 +8,10 @@ export function steeringText({text, quote, mentions, attachments}) {
   return message;
 }
 
-export function createComposerDrafts({key, storage = /** @type {Storage} */ (null), warn = () => {}}) {
+export function createComposerDrafts() {
   const drafts = new Map();
   const edits = new Map();
   const records = target => target?.editing ? edits : drafts;
-  let closed = false, dirty = false, warned = false, revision = 0, timer;
-  try {
-    storage ??= globalThis.sessionStorage;
-    for (const row of JSON.parse(storage.getItem(key) || '[]')) {
-      if (typeof row?.id !== 'string' || typeof row.workspaceId !== 'string' || typeof row.text !== 'string'
-        || !Array.isArray(row.mentions) || !Array.isArray(row.attachments)) continue;
-      drafts.set(keyFor({sessionId:row.id, workspaceId:row.workspaceId}), {
-        ...emptyDraft, ...row, revision:++revision,
-      });
-    }
-  } catch {}
-
-  function save(compactOnError) {
-    clearTimeout(timer);
-    if (!dirty || closed) return !closed;
-    const rows = [...drafts.values()].map(({revision:_revision, ...row}) => {
-      const attachments = row.attachments.filter(item => item.state === 'ready')
-        .map(({kind, name, path, data, mimeType}) => ({kind, name, path, data, mimeType, state:'ready'}));
-      return {...row, attachments, incomplete:row.incomplete || attachments.length !== row.attachments.length};
-    });
-    try {
-      if (rows.length) storage.setItem(key, JSON.stringify(rows));
-      else storage.removeItem(key);
-      dirty = warned = false;
-      return true;
-    } catch {
-      try {
-        if (compactOnError) {
-          const compact = rows.map(row => {
-            const attachments = row.attachments.filter(item => item.kind === 'file');
-            const quote = row.quote && {...row.quote, images:[]};
-            return {...row, attachments, quote, incomplete:row.incomplete ||
-              attachments.length !== row.attachments.length || !!row.quote?.images?.length};
-          });
-          storage.setItem(key, JSON.stringify(compact));
-        }
-      } catch {}
-      if (!warned) warn();
-      warned = true;
-      return false;
-    }
-  }
-  const flush = () => save(true);
-
-  function schedule() {
-    dirty = true;
-    clearTimeout(timer);
-    timer = setTimeout(flush, 300);
-  }
 
   function read(target) {
     return target && records(target).get(keyFor(target)) || emptyDraft;
@@ -69,12 +19,11 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
 
   function update(target, patch) {
     const key = target && keyFor(target);
-    if (closed || !key) return false;
-    const row = {...read(target), ...patch, id:target.sessionId, workspaceId:target.workspaceId, modified:Date.now(), revision:++revision};
+    if (!key) return false;
+    const row = {...read(target), ...patch, id:target.sessionId, workspaceId:target.workspaceId, modified:Date.now()};
     const targetRecords = records(target);
     if (hasContent(row)) targetRecords.set(key, row);
     else if (!targetRecords.delete(key)) return false;
-    if (targetRecords === drafts) schedule();
     return true;
   }
 
@@ -96,47 +45,6 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
     const row = targetRecords.get(key);
     if (!targetRecords.delete(key)) return;
     for (const item of row.attachments) item.controller?.abort();
-    if (targetRecords === drafts) {
-      dirty = true;
-      flush();
-    }
-  }
-
-  function canRecover(source, steerId = null) {
-    const row = read(source);
-    return !closed && row.steerId === steerId && row.attachments.every(item => item.state === 'ready') && hasContent(row);
-  }
-
-  function recover(source, target, steerId = null) {
-    if (!canRecover(source, steerId) || source.workspaceId !== target?.workspaceId) return false;
-    const destination = keyFor(target);
-    if (!destination || drafts.has(destination)) return false;
-    const row = read(source);
-    const sourceKey = keyFor(source);
-    drafts.set(destination, {...row, id:target.sessionId, steerId:null, modified:Date.now(), revision:++revision});
-    drafts.delete(sourceKey);
-    dirty = true;
-    if (save(false)) return true;
-    drafts.set(sourceKey, row);
-    drafts.delete(destination);
-    schedule();
-    return false;
-  }
-
-  function importDraft(target, patch) {
-    const destination = target && keyFor(target);
-    if (!destination || drafts.has(destination) || !update(target, patch)) return false;
-    if (save(false)) return true;
-    drafts.delete(destination);
-    schedule();
-    return false;
-  }
-
-  function warnIncomplete(target) {
-    const row = read(target);
-    if (!row.incomplete) return false;
-    if (!hasContent(row)) discard(target);
-    return true;
   }
 
   function list(workspaceId) {
@@ -148,39 +56,18 @@ export function createComposerDrafts({key, storage = /** @type {Storage} */ (nul
       }));
   }
 
-  function releaseSteer(target, id, discardText = false) {
-    if (!id || read(target).steerId !== id) return false;
-    if (!update(target, discardText ? {text:'', steerId:null} : {steerId:null})) return false;
-    flush();
-    return true;
-  }
-
   return {
-    read, update, replaceAttachment, flush, discard, list, canRecover, recover, importDraft, warnIncomplete, releaseSteer,
+    read, update, replaceAttachment, discard, list,
     updateText(target, text) {
-      const previous = read(target);
-      if (previous.text === text || !update(target, {text, steerId:null})) return null;
-      return previous.steerId;
-    },
-    beginSteer(target, requestId) {
-      if (read(target).steerId || !update(target, {steerId:requestId})) return false;
-      flush();
-      return true;
-    },
-    settleSteer(item) {
-      const accepted = item.state === 'accepted' || item.state === 'handled';
-      if (!accepted && item.state !== 'failed') return false;
-      return releaseSteer(item, item.id, accepted);
+      if (read(target).text === text) return false;
+      return update(target, {text});
     },
     clear() {
-      closed = true;
-      clearTimeout(timer);
       for (const row of drafts.values()) {
         for (const item of row.attachments) item.controller?.abort();
       }
       drafts.clear();
       edits.clear();
-      try { storage.removeItem(key); } catch {}
     },
   };
 }

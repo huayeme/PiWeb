@@ -3,7 +3,6 @@ import { formatUserError } from '../../shared/error-format.js';
 import { t } from '../../shared/i18n.js';
 import { createComposerDrafts, steeringText } from './composer-drafts.js';
 import { createComposerDelivery } from './composer-delivery.js';
-import { createComposerRecovery, readyImages } from './composer-recovery.js';
 import { PiUI } from '../core/ui-common.js';
 import { PiInputKeyboard } from '../core/input-keyboard.js';
 import { PiChatQuote } from './chat-quote.js';
@@ -13,34 +12,27 @@ import { attachmentStrip } from './message-attachments.js';
 import { createComposerAttachments } from './composer-attachments.js';
 import { createComposerCommands } from './composer-commands.js';
 
-export function createChatComposer({stream, input, sendBtn, session, request, outboxKey, data, dataScope, capabilities,
+export function createChatComposer({stream, input, sendBtn, session, request, data, dataScope, capabilities,
   mentions, panels, messages, actions, randomId}) {
   const $ = selector => document.querySelector(selector);
   const {icons:ICON} = PiUI;
+  const readyImages = images => (images || []).map(image => ({...image, kind:'image', name:t('att.image'), state:'ready'}));
   const {place: placePanel, forget: forgetPanel} = panels;
   const inputKeyboard = PiInputKeyboard.create(input);
   const {enterCreatesNewline, composingInput} = inputKeyboard;
   const {status: setStatus, activity: setAIStatus, resize: resizeInput} = actions;
   const {captureReplyStop} = messages;
 
-  const drafts = createComposerDrafts({
-    key:outboxKey + ':drafts', warn:() => setStatus('warning', t('draft.storageLimited')),
-  });
+  const drafts = createComposerDrafts();
   let activeDraft = null, pendingDraftFocus = null;
   const matchesDraft = target => !!activeDraft && !!target &&
     target.sessionId === activeDraft.sessionId && target.workspaceId === activeDraft.workspaceId &&
     !!target.editing === !!activeDraft.editing;
   const currentDraft = () => drafts.read(activeDraft);
   const updateText = () => {
-    const detached = drafts.updateText(activeDraft, input.value);
-    if (detached) {
-      drafts.flush();
-      delivery.abandonSteer(activeDraft, detached);
-    }
+    drafts.updateText(activeDraft, input.value);
     updateSteerButton();
   };
-  window.addEventListener('pagehide', drafts.flush);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) drafts.flush(); });
   const composerMentions = PiUI.element('div', 'composer-mentions');
   composerMentions.hidden = true;
   input.before(composerMentions);
@@ -109,11 +101,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     voiceUI.switchSession(sessionId);
     closeMentions();
     attachments.closeMenu();
-    drafts.flush();
     activeDraft = target;
     setQueue();
     renderDraft();
-    if (drafts.warnIncomplete(target)) setStatus('warning', t('draft.incomplete'));
     if (matchesDraft(pendingDraftFocus)) {
       pendingDraftFocus = null;
       return true;
@@ -138,9 +128,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   const queueStatus = $("#queueStatus");
   const queueList = $("#queueList");
   const resumeQueueBtn = /** @type {HTMLButtonElement} */ ($("#resumeQueue"));
-  const discardBlockedQueueBtn = /** @type {HTMLButtonElement} */ ($("#discardBlockedQueueItem"));
   let runningSendMode = 'queue', queueState, resumingQueue = false, queueExpanded = true;
-  const steerRecovery = $("#steerRecovery");
   const commands = createComposerCommands({
     input,
     cmdEl: $("#cmdMenu"),
@@ -177,8 +165,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   function suspendVoice(){voiceUI.switchSession(session.id());}
 
   const delivery = createComposerDelivery({
-    request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus,
-    steerChanged, retainsSteer:item => drafts.read(item).steerId === item.id, onChanged:updateSteerButton,
+    request, session, messages, stream, setAIStatus,
+    steerChanged, onChanged:updateSteerButton,
     onBranchSent:actions.branchSent,
     onFailed(item) {
       setStatus('error', item.error ? `${t('msg.sendFailed')} · ${formatUserError(item.error)}` : t('msg.sendFailed'));
@@ -190,34 +178,20 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       }
     },
   });
-  const recovery = createComposerRecovery({drafts, delivery});
 
   function steerChanged(item) {
-    const settled = drafts.settleSteer(item);
     if (!matchesDraft(item)) return;
-    if (settled && (item.state === 'accepted' || item.state === 'handled')) {
-      input.value = currentDraft().text;
+    if (item.state === 'accepted' || item.state === 'handled') {
+      drafts.update(activeDraft, {text:''});
+      input.value = '';
       resizeInput();
     }
     if (item.state === 'failed') setStatus('error', item.error || t('error.sendFailed'));
   }
 
-  function reconcileSteer(requestId, state, error) {
-    if (!requestId || requestId !== currentDraft().steerId) return;
-    steerChanged({...activeDraft, id:requestId, state, error});
-    updateSteerButton();
-  }
-
   const available = () => !!activeDraft?.sessionId && !!activeDraft.workspaceId &&
     !session.archived() && session.started() && !session.loading() && !session.switching();
-  function canSubmit() {
-    if (!available() || delivery.busy()) return false;
-    if (currentDraft().steerId) {
-      setStatus('warning', t('chat.steerUnknown'));
-      return false;
-    }
-    return true;
-  }
+  const canSubmit = () => available() && !delivery.busy();
 
   function canSteerDraft() {
     const running = session.streaming() && !session.archived();
@@ -225,7 +199,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     const draft = currentDraft();
     const text = draft.text.trim();
     return running && live && !!text && !text.startsWith('/') && !draft.attachments.length &&
-      !draft.mentions.length && !draft.quote && !delivery.busy() && !draft.steerId;
+      !draft.mentions.length && !draft.quote && !delivery.busy();
   }
 
   function updateSteerButton() {
@@ -236,20 +210,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     sendBtn.hidden = running && !hasDraft;
     if (stopBtn) stopBtn.hidden = !running;
     sendBtn.textContent = t(running ? primary : 'chat.send');
-    steerRecovery.hidden = !canResolveSteer(activeDraft);
     renderQueue();
-  }
-
-  function canResolveSteer(target) {
-    const id = drafts.read(target).steerId;
-    return !!id && delivery.canAbandonSteer(target, id);
-  }
-
-  function resolveUncertainSteer(target, discardText = false) {
-    const id = drafts.read(target).steerId;
-    if (!id || !delivery.abandonSteer(target, id) || !drafts.releaseSteer(target, id, discardText)) return false;
-    if (matchesDraft(target)) renderDraft();
-    return true;
   }
 
   async function steer() {
@@ -260,7 +221,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     if (!text) return;
     const target = activeDraft;
     const item = {id:randomId(), text, images:[], steer:true, runId, ...target, timestamp:Date.now(), state:'sending'};
-    if (!drafts.beginSteer(target, item.id)) return;
     delivery.track(item, undefined, voiceUI.releaseOnSend());
     commands.close();
     closeMentions();
@@ -306,7 +266,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       extension = route === "server";
       if (route === "builtin") {
         drafts.updateText(activeDraft, '');
-        drafts.flush();
         input.value = '';
         input.style.height = "auto";
         commands.close();
@@ -371,10 +330,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     if (value.error && !items.some(item => item.blocked)) queueStatus.textContent += ' · ' + formatUserError(value.error);
     resumeQueueBtn.hidden = !value.paused;
     resumeQueueBtn.disabled = resumingQueue;
-    if (discardBlockedQueueBtn) {
-      discardBlockedQueueBtn.hidden = !value.blockedId;
-      discardBlockedQueueBtn.disabled = resumingQueue;
-    }
     if (queueToggle) queueToggle.setAttribute('aria-expanded', String(queueExpanded));
     if (!queueList) return;
     queueList.hidden = !queueExpanded || !items.length;
@@ -432,14 +387,9 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     resumingQueue = true;
     renderQueue();
     try {
-      if (action === 'discard-blocked' && !await PiUI.confirmText(t('chat.discardBlockedQueueConfirm'), {
-        title:t('chat.discardBlockedQueueItem'), okText:t('chat.remove'), danger:true,
-      })) return;
-      if (!matchesDraft(target) || (action === 'discard-blocked' && requestId !== queueState?.blockedId)) return;
       const before = queueState;
       const endpoint = {
         resume: '/api/queue/resume',
-        'discard-blocked': '/api/queue/discard-blocked',
         remove: '/api/queue/remove',
         steer: '/api/queue/steer',
       }[action];
@@ -462,7 +412,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
   if (queueToggle) queueToggle.onclick = () => { queueExpanded = !queueExpanded; renderQueue(); };
   if (resumeQueueBtn) resumeQueueBtn.onclick = () => void mutateQueue('resume');
-  if (discardBlockedQueueBtn) discardBlockedQueueBtn.onclick = () => void mutateQueue('discard-blocked', queueState?.blockedId);
 
   function cancelEdit() {
     if (!activeDraft?.editing) return;
@@ -483,12 +432,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     renderDraft();
     input.focus();
   }
-  function resolveCurrentSteer(discardText) {
-    if (session.loading() || session.switching()) return;
-    if (resolveUncertainSteer(activeDraft, discardText) && !session.archived()) input.focus();
-  }
-  $("#keepSteerDraft").onclick = () => resolveCurrentSteer(false);
-  $("#discardSteerDraft").onclick = () => resolveCurrentSteer(true);
   input.addEventListener("keydown", (e) => {
     if (composingInput(e) || (e.key === "Enter" && enterCreatesNewline())) return;
     if (!session.streaming() && commands.handleKeydown(e)) return;
@@ -617,16 +560,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     if (drafts.read(target).modified) return false;
     if (!drafts.update(target, {text, attachments:readyImages(images)})) return false;
     pendingDraftFocus = target;
-    drafts.flush();
-    return true;
-  }
-
-  function recoverDraft(source, target, choice) {
-    if (!available() || !matchesDraft(target) || target.sessionId !== session.id() ||
-      target.workspaceId !== session.workspaceId() || input.value || !recovery.move(source, target, choice)) return false;
-    renderDraft();
-    if (currentDraft().incomplete) setStatus('warning', t('draft.incomplete'));
-    input.focus();
     return true;
   }
 
@@ -637,7 +570,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   return Object.freeze({
     closeCmds: commands.close, closeAttach:attachments.closeMenu, suspendVoice, loadCommands: commands.load, updateSteerButton,
-    seedDraft, recoverableDrafts:recovery.choices, recoverDraft,
+    seedDraft,
     seedCurrentDraft(target, draft) {
       if (!matchesDraft(target) || !seedDraft(target, draft)) return false;
       pendingDraftFocus = null;
@@ -657,22 +590,12 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     updateUploadMode: attachments.updateUploadMode,
     receiveUser(message, paint = true) {
       delivery.receiveUser(message, paint);
-      reconcileSteer(message.requestId, 'accepted');
     },
     receiveDelivery(receipt, sessionId) {
-      if (!delivery.receiveDelivery(receipt, sessionId) && sessionId === activeDraft?.sessionId && receipt.steer) {
-        reconcileSteer(receipt.requestId, receipt.status, receipt.error);
-      }
+      delivery.receiveDelivery(receipt, sessionId);
     },
     reconcileOutgoing(messages, receipts = [], streaming = false) {
       delivery.reconcile(messages, receipts, streaming);
-      const id = currentDraft().steerId;
-      if (!id) return;
-      if (messages.some(message => message.requestId === id)) reconcileSteer(id, 'accepted');
-      else {
-        const receipt = receipts.find(receipt => receipt.requestId === id && receipt.steer);
-        if (receipt && ['accepted', 'handled', 'failed'].includes(receipt.status)) reconcileSteer(id, receipt.status, receipt.error);
-      }
     },
     openThinking() {
       if (session.archived() || session.streaming() || session.loading() || session.switching()) return;

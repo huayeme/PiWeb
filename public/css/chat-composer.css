@@ -1,7 +1,4 @@
 footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
-.steer-recovery{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);margin-block-end:var(--space-3);font-size:var(--fs-caption);color:var(--dim)}
-.steer-recovery>span{flex:1 1 12rem}
-.steer-recovery[hidden],.chat-loading .steer-recovery{display:none}
 .composer{
   --composer-padding:var(--space-5) var(--space-5) var(--space-4) var(--space-7);
   --composer-send-height:31px;
@@ -62,7 +59,6 @@ footer{flex:0 0 auto;padding:var(--space-3) 0 var(--space-7)}
 .queue-head-btn,.queue-item-steer{display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 var(--space-4);border-radius:var(--radius-sm);background:var(--fill);color:var(--fg);font-size:var(--fs-caption);font-weight:var(--fw-regular);line-height:1;white-space:nowrap;transition:background .16s var(--ease),color .16s var(--ease)}
 .queue-head-btn:not(:disabled):hover,.queue-item-steer:not(:disabled):hover{background:var(--hover)}
 .queue-head-btn:disabled,.queue-item-steer:disabled,.queue-item-remove:disabled{opacity:.5;cursor:default}
-.queue-head-danger{color:var(--red)}
 .queue-list{display:flex;flex-direction:column;max-height:11rem;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--hair);scrollbar-width:none}
 .queue-list::-webkit-scrollbar{display:none}
 .queue-item{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-4) var(--space-4) var(--space-4) var(--space-6)}

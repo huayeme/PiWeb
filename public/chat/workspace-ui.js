@@ -11,13 +11,12 @@ import { restoreFocus } from '../core/overlay.js';
 export const PiWorkspaceUI = { create };
 
 function create({ui, request, data, panelId, capabilities, onArchive, onSessionAction, onTrustChange, status,
-  listDrafts, currentSession, currentDraft = () => false, currentWorkspaceId, recoverableDrafts, recoverDraft, createSession}) {
+  listDrafts, currentSession, currentDraft = () => false, currentWorkspaceId, createSession}) {
   const $ = selector => document.querySelector(selector);
   const sessionList = $('#sessions');
   const workspaceInfo = $('#workspace-info');
   let workspace = null, workspaceSettings = null, archivedSessions = null;
   let summaryVersion = 0;
-  let recoveringDraft = false;
   const hiddenDirectories = new Set();
 
   function closeSessionMenus() {
@@ -35,45 +34,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
     onCloseNav: closeSessionMenus,
   });
 
-  async function chooseDraft(choices) {
-    const title = t('draft.expired');
-    const verify = t('draft.recover');
-    const warning = choices.some(choice => choice.state === 'unknown') ? t('draft.recoverUncertain') : '';
-    const hint = t('draft.recoverHint');
-    const labelFor = choice => {
-      const state = {unsent:'draft.label', failed:'msg.sendFailed', unknown:'msg.sendUnknown'}[choice.state];
-      const preview = choice.text.replace(/\s+/g, ' ').trim().slice(0, 60) || t('att.image');
-      return t(state) + ' · ' + preview;
-    };
-    if (choices.length === 1) {
-      const choice = choices[0];
-      return await ui.confirmText([labelFor(choice), hint, warning].filter(Boolean).join('\n'), {title, okText:verify})
-        ? choice : null;
-    }
-    return new Promise(resolve => {
-      const {body, foot, dialog, back, open} = ui.components.modal({title, footer:true});
-      const select = ui.components.select({
-        label:t('draft.recoverChoice'),
-        options:choices.map((choice, index) => ({
-          value:String(index), text:labelFor(choice) + ' · ' + new Date(choice.timestamp).toLocaleString(),
-        })),
-      });
-      body.append(ui.element('p', 'tip', hint));
-      if (warning) body.append(ui.element('p', 'tip', warning));
-      body.append(select);
-      let choice = null;
-      foot.append(ui.components.toolbar(ui.components.button(verify, {kind:'primary', onClick:() => {
-        choice = choices[Number(select.value)];
-        dialog.close();
-      }})));
-      dialog.addEventListener('close', () => { back.remove(); resolve(choice); }, {once:true});
-      open();
-    });
-  }
-
   async function openSession(session) {
-    const source = {sessionId:session.id, workspaceId:session.workspaceId};
-    const before = currentSession();
     try {
       await expectApiJson(await request('/api/session', {
         method: 'POST',
@@ -85,22 +46,7 @@ function create({ui, request, data, panelId, capabilities, onArchive, onSessionA
       if (session.archived) restoreFocus($('.archive-readonly'), true);
       return true;
     } catch (error) {
-      if (error.status !== 404) return status('error', error.message);
-      if (recoveringDraft) return;
-      const choices = recoverableDrafts(source);
-      if (!choices.length) return status('error', error.message);
-      recoveringDraft = true;
-      try {
-        const choice = await chooseDraft(choices);
-        if (!choice || currentWorkspaceId() !== source.workspaceId || currentSession() !== before) return;
-        const target = await createSession(source.workspaceId);
-        if (target.sessionId !== currentSession() || !recoverDraft(source, target, choice)) {
-          return status('warning', t('draft.notMoved'));
-        }
-        closeNav();
-        await refreshSessions();
-      } catch (failure) { status('error', failure.message); }
-      finally { recoveringDraft = false; }
+      return status('error', error.message);
     }
   }
 

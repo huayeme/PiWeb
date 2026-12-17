@@ -1,8 +1,8 @@
 import { t } from '../../shared/i18n.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
 
-export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus,
-  steerChanged, retainsSteer, onChanged, onBranchSent, onFailed = () => {}}) {
+export function createComposerDelivery({stream, messages, session, request, setAIStatus,
+  steerChanged, onChanged, onBranchSent, onFailed = () => {}}) {
   const {addUser} = messages;
   const sentActions = new WeakMap();
   const confirmSent = item => {
@@ -14,19 +14,18 @@ export function createComposerDelivery({stream, messages, session, request, stor
   const forget = item => outbox.forget(item.id, item.sessionId, item.workspaceId);
   const busy = () => outbox.busy(session.id(), session.workspaceId());
   const outbox = PiChatOutbox.create({
-    request, storageKey,
-    storageWarning:textSaved => setStatus('warning', t(textSaved ? 'msg.outboxImagesMemoryOnly' : 'msg.outboxMemoryOnly')),
+    request,
     changed:item => {
       if (item.state === 'accepted') confirmSent(item);
       if (item.steer) {
-        steerChanged(item);
-        if (item.state === 'unknown' && !retainsSteer(item)) {
-          outbox.abandonSteer(item.id, item.sessionId, item.workspaceId);
-        } else if (['accepted', 'handled', 'failed'].includes(item.state)) forget(item);
+        if (['accepted', 'handled', 'failed'].includes(item.state)) {
+          steerChanged(item);
+          forget(item);
+        }
         if (current(item)) onChanged();
         return;
       }
-      if (item.state === 'handled' || item.state === 'queued' || item.state === 'unknown') {
+      if (item.state === 'handled' || item.state === 'queued') {
         item.el?.remove();
         forget(item);
         if (current(item) && !session.loading()) {
@@ -50,17 +49,13 @@ export function createComposerDelivery({stream, messages, session, request, stor
       if (current(item)) onChanged();
     },
   });
-  for (const item of outbox.values()) {
-    if (!item.steer || retainsSteer(item)) continue;
-    if (item.state === 'unknown') outbox.abandonSteer(item.id, item.sessionId, item.workspaceId);
-    else forget(item);
-  }
+
   function paintOutgoing(item) {
     if (!current(item) || item.steer) return;
     if (item.queue && ['sending', 'received'].includes(item.state)) return;
     const preview = session.preview();
     if (preview && preview.leafId !== item.branchLeafId) return;
-    if (['handled', 'queued', 'unknown', 'failed'].includes(item.state)) { item.el?.remove(); return; }
+    if (['handled', 'queued', 'failed'].includes(item.state)) { item.el?.remove(); return; }
     if (!item.el?.isConnected) {
       stream.querySelector('.empty')?.remove();
       item.el = addUser(item.text, item.images, item.timestamp, null);
@@ -75,12 +70,14 @@ export function createComposerDelivery({stream, messages, session, request, stor
     if (!pending) return;
     status.textContent = t('msg.sending');
   }
+
   async function deliverOutgoing(item) {
     if (session.archived() || session.loading() || session.switching() || !current(item)) return;
     const sent = await outbox.deliver(item);
     if (sent && (item.branchLeafId || item.editEntryId) && !item.queue) await onBranchSent(item);
     return sent;
   }
+
   function receiveDelivery(delivery, sessionId) {
     return outbox.receive(delivery, sessionId, session.workspaceId());
   }
@@ -95,9 +92,6 @@ export function createComposerDelivery({stream, messages, session, request, stor
       if (ids.has(item.id) || item.state === 'accepted') {
         confirmSent(item);
         if (item.steer) steerChanged({...item, state:'accepted'});
-        forget(item);
-      } else if (item.steer && (item.state === 'handled' || item.state === 'failed')) {
-        steerChanged(item);
         forget(item);
       } else if (!streaming && !receipts.has(item.id)) {
         item.el?.remove();
@@ -133,10 +127,6 @@ export function createComposerDelivery({stream, messages, session, request, stor
     pending:workspaceId => [...outbox.values()].filter(item => !item.steer && item.workspaceId === workspaceId &&
       !['accepted', 'queued'].includes(item.state))
       .map(item => ({id:item.sessionId, workspaceId, title:item.text.slice(0,60), modified:item.timestamp, messageCount:0, draft:true})),
-    canAbandonSteer:({sessionId, workspaceId}, id) => outbox.canAbandonSteer(id, sessionId, workspaceId),
-    abandonSteer:({sessionId, workspaceId}, id) => outbox.abandonSteer(id, sessionId, workspaceId),
-    recoverable:outbox.recoverable,
-    recover:outbox.recover,
     clear:() => outbox.clear(),
     busy,
     track(item, releaseDraft, onSent = undefined) {
