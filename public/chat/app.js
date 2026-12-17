@@ -104,7 +104,7 @@ const messages = createChatMessages({stream, totalEl, katex, session:sessionView
 const composer = createChatComposer({stream, input, sendBtn, session:sessionView, request:chatFetch,
   outboxKey:'pi-chat-outbox:v2',
   data:appData, dataScope, capabilities:chatTransport.capabilities, mentions:chatTransport.mentions, panels, messages, randomId,
-  actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query),
+  actions:{status:setStatus, activity:setAIStatus, resize:resizeInput, openModel:query => openMenu(query), closeModel:() => closeMenu(),
     openTree:() => tree.open(),
     branchSent:item => {
       if (item.editEntryId && view.id === item.sessionId && view.workspaceId === item.workspaceId) {
@@ -133,7 +133,7 @@ const tree = createSessionTree({trigger:$('#treePreviewToggle'), host:$('#chat-p
 
 const modelPicker = createModelPicker({
   view, request:chatFetch, appData, dataScope, panels, canSelect:chatTransport.capabilities.modelSelection,
-  closeCommands:composer.closeCmds, switching:() => operations.switching,
+  closeCommands:() => { composer.closeCmds(); composer.closeAttach(); }, switching:() => operations.switching,
 });
 const {open:openMenu, close:closeMenu, load:loadModels, applySelectedModel} = modelPicker;
 
@@ -214,7 +214,7 @@ function setArchivedView(archived) {
   $('.composer').hidden = view.archived;
   messages.updateArchived();
   syncModelControls();
-  if (view.archived) { composer.suspendVoice(); composer.closeCmds(); composer.closeEmoji(); }
+  if (view.archived) { composer.suspendVoice(); composer.closeCmds(); composer.closeAttach(); }
 }
 
 function reportModuleFault(fault) {
@@ -243,6 +243,8 @@ function applyThinkingLevel({thinkingLevel}) {
   $('#thinkingLevelName').textContent = thinkingLevel ? thinkingLevelLabel(thinkingLevel) : '';
 }
 $('#thinkingLevel').onclick = () => {
+  closeMenu();
+  composer.closeAttach();
   if ($('#thinkingLevel').getAttribute('aria-expanded') === 'true') composer.closeCmds();
   else void composer.openThinking();
 };
@@ -278,9 +280,10 @@ function refreshHistory(){return workspaceUI.refreshHistory();}
 document.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
   if (!e.target.closest("#picker")) closeMenu();
+  if (!e.target.closest("#attachTrigger, #attachMenu")) composer.closeAttach();
   if (!e.target.closest(".composer, #thinkingLevel, #thinkingMenu")) composer.closeCmds();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeNav(); composer.closeCmds(); composer.closeEmoji(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector('.session-menu:popover-open')) { closeMenu(); closeNav(); composer.closeCmds(); composer.closeAttach(); } });
 
 function observeSnapshot(snapshot) {
   view.observe(snapshot, snapshot.draft === false);

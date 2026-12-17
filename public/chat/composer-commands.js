@@ -158,7 +158,7 @@ export function createComposerCommands({
     thinkingMenu.hidden = false;
     thinkingTrigger.setAttribute('aria-expanded', 'true');
     placePanel(thinkingMenu, useTrigger ? thinkingTrigger : composer, {
-      above:true, align:useTrigger ? 'end' : 'start',
+      above:true, align:'start',
     });
     const current = options.find(option => option.getAttribute('aria-selected') === 'true') || options[0];
     if (current) current.tabIndex = 0;
@@ -198,6 +198,12 @@ export function createComposerCommands({
     const next = event.relatedTarget;
     if (!next || next === thinkingTrigger || thinkingMenu.contains(/** @type {Node} */ (next))) return;
     closeThinkingMenu();
+  });
+  document.addEventListener('pointerdown', event => {
+    const target = /** @type {Node|null} */ (event.target);
+    if (!thinkingMenu.hidden && !thinkingTrigger.contains(target) && !thinkingMenu.contains(target)) {
+      closeThinkingMenu();
+    }
   });
 
   async function runBuiltin(text, {fromThinkingButton = false} = {}) {

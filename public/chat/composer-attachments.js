@@ -98,6 +98,8 @@ export function createComposerAttachments({
   attsEl,
   imgInput,
   fileInput,
+  attachTrigger,
+  attachMenu,
   pickImageBtn,
   pickFileBtn,
   input,
@@ -106,6 +108,8 @@ export function createComposerAttachments({
   activeTarget,
   request,
   setStatus,
+  panels,
+  dismissMenus,
   onChanged = () => {},
 }) {
   let autoResize = true, uploadMode = 'select';
@@ -214,10 +218,59 @@ export function createComposerAttachments({
     }
   }
 
+  function closeMenu(restoreFocus = false) {
+    if (!attachMenu || attachMenu.hidden) return false;
+    attachMenu.hidden = true;
+    attachTrigger?.setAttribute('aria-expanded', 'false');
+    panels?.forget(attachMenu);
+    if (restoreFocus) attachTrigger?.focus({preventScroll:true});
+    return true;
+  }
+
+  if (attachTrigger && attachMenu) {
+    const menuItems = () => /** @type {HTMLButtonElement[]} */ ([...attachMenu.querySelectorAll('[role="menuitem"]:not(:disabled)')]);
+    attachTrigger.onclick = event => {
+      event.stopPropagation();
+      if (closeMenu() || !canAdd(activeTarget())) return;
+      dismissMenus?.();
+      attachMenu.hidden = false;
+      attachTrigger.setAttribute('aria-expanded', 'true');
+      panels?.place(attachMenu, attachTrigger, {above:true});
+      if (event.detail === 0) menuItems()[0]?.focus({preventScroll:true});
+    };
+    document.addEventListener('pointerdown', event => {
+      const target = /** @type {Node|null} */ (event.target);
+      if (!attachTrigger.contains(target) && !attachMenu.contains(target)) closeMenu();
+    });
+    attachMenu.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu(true);
+        return;
+      }
+      const items = menuItems();
+      if (!items.length || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      const current = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+      let next = 0;
+      if (event.key === 'End') next = items.length - 1;
+      else if (event.key === 'ArrowUp') next = (current + items.length - 1) % items.length;
+      else if (event.key === 'ArrowDown') next = (current + 1) % items.length;
+      event.preventDefault();
+      items[next]?.focus();
+    });
+    attachMenu.addEventListener('focusout', event => {
+      const next = /** @type {Node|null} */ (event.relatedTarget);
+      if (!next || next === attachTrigger || attachMenu.contains(next)) return;
+      closeMenu();
+    });
+  }
+
   /** @param {HTMLButtonElement} button @param {HTMLInputElement} picker @param {(file: File) => boolean} [filter] */
   function bindPicker(button, picker, filter = () => true) {
     let target;
     button.onclick = () => {
+      closeMenu();
       target = activeTarget();
       if (canAdd(target)) picker.click();
     };
@@ -283,7 +336,7 @@ export function createComposerAttachments({
     });
   });
   return Object.freeze({
-    render, updateImageAutoResize:value => { autoResize = value !== false; },
+    render, closeMenu, updateImageAutoResize:value => { autoResize = value !== false; },
     updateUploadMode:value => { uploadMode = value === 'send' ? 'send' : 'select'; },
     uploadDeferred:(target, items) => Promise.all(items.filter(item => item.state === 'deferred').map(item => prepare(target, item))),
   });

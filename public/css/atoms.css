@@ -227,9 +227,6 @@ button.sel.custom-sel>span{min-width:0;overflow:hidden;text-overflow:ellipsis;wh
 .menu .model-search{flex:none;margin:var(--space-1) var(--space-1) var(--space-3)}
 .menu .list{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--space-2)}
 .menu .list .none,.menu .none{padding:var(--space-5);font-size:var(--fs-control);color:var(--dim)}
-.menu.emoji-menu{display:grid;grid-template-columns:repeat(8,1fr);gap:var(--space-1);width:308px;min-width:0;max-height:240px;padding:var(--space-4)}
-.menu.emoji-menu button{font-size:var(--fs-title);line-height:1;padding:var(--space-2) 0;border-radius:var(--radius-sm);transition:background .14s var(--ease)}
-.menu.emoji-menu button:hover{background:var(--fill)}
 
 :where(.sheet-body,.modal-content,.ui-toolbar-scroll,.menu,.menu .list,.pop,.history-list,.tree-scroll,#sessions,#member-list,#member-editor,.composer-quote > .atts,.message-quote > div){scrollbar-width:none}
 :where(.sheet-body,.modal-content,.ui-toolbar-scroll,.menu,.menu .list,.pop,.history-list,.tree-scroll,#sessions,#member-list,#member-editor,.composer-quote > .atts,.message-quote > div)::-webkit-scrollbar{display:none}

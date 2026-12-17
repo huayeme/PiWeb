@@ -12,7 +12,6 @@ import { PiVoiceInput } from './voice-input.js';
 import { attachmentStrip } from './message-attachments.js';
 import { createComposerAttachments } from './composer-attachments.js';
 import { createComposerCommands } from './composer-commands.js';
-import { createComposerEmoji } from './composer-emoji.js';
 
 export function createChatComposer({stream, input, sendBtn, session, request, outboxKey, data, dataScope, capabilities,
   mentions, panels, messages, actions, randomId}) {
@@ -109,7 +108,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     cancelEdit();
     voiceUI.switchSession(sessionId);
     closeMentions();
-    emoji.close();
+    attachments.closeMenu();
     drafts.flush();
     activeDraft = target;
     setQueue();
@@ -158,6 +157,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     attsEl: $("#atts"),
     imgInput: $("#imgInput"),
     fileInput: $("#fileInput"),
+    attachTrigger: $("#attachTrigger"),
+    attachMenu: $("#attachMenu"),
     pickImageBtn: $("#pickImage"),
     pickFileBtn: $("#pickFile"),
     input,
@@ -166,6 +167,8 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     activeTarget:() => activeDraft,
     request,
     setStatus,
+    panels,
+    dismissMenus() { commands.close(); closeMentions(); actions.closeModel?.(); },
     onChanged:() => updateSteerButton(),
   });
 
@@ -197,8 +200,6 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
 
   const available = () => !!activeDraft?.sessionId && !!activeDraft.workspaceId &&
     !session.archived() && session.started() && !session.loading() && !session.switching();
-  const emoji = createComposerEmoji({input, trigger:$('#emoji'), menu:$('#emojiMenu'), panels, available,
-    dismissMenus() { commands.close(); closeMentions(); }});
   function canSubmit() {
     if (!available() || delivery.busy()) return false;
     if (currentDraft().steerId) {
@@ -559,7 +560,7 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   return Object.freeze({
-    closeCmds: commands.close, closeEmoji:emoji.close, suspendVoice, loadCommands: commands.load, updateSteerButton,
+    closeCmds: commands.close, closeAttach:attachments.closeMenu, suspendVoice, loadCommands: commands.load, updateSteerButton,
     seedDraft, recoverableDrafts:recovery.choices, recoverDraft,
     seedCurrentDraft(target, draft) {
       if (!matchesDraft(target) || !seedDraft(target, draft)) return false;

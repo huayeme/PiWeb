@@ -1145,6 +1145,7 @@ async function checkWorkspaceTabs(t, chromium, origin, a, aId, b, {provider, req
 
         await phone.bringToFront();
         await waitForQueue(phone, 1, false);
+        await phone.locator('#attachTrigger').tap();
         const [picker] = await Promise.all([phone.waitForEvent('filechooser'), phone.locator('#pickFile').tap()]);
         const upload = phone.waitForResponse(res => new URL(res.url()).pathname === '/api/upload');
         await picker.setFiles({name:'queued-file.txt', mimeType:'text/plain', buffer:Buffer.from('queue fixture')});

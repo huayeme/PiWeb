@@ -561,7 +561,7 @@ for (const [mode, viewport, isMobile, theme] of [
       if (isMobile) await page.evaluate(() => document.body.classList.add('nav'));
       loadingWorkspaceIcons = await iconCenters('.workspace-loading-action');
       loadingAccountIcons = await iconCenters('.account-skeleton .ui-skeleton-bar:nth-child(n+3)');
-      loadingComposerIcons = await iconCenters('.composer-input-skeleton .tools > .ui-skeleton-bar');
+      loadingComposerIcons = await iconCenters('.composer-input-skeleton .tools > .composer-loading-icon');
       if (isMobile) await page.evaluate(() => document.body.classList.remove('nav'));
     }, {starred:isMobile && theme === 'dark'});
     if (isMobile) await page.locator('#nav').tap();
@@ -588,7 +588,7 @@ for (const [mode, viewport, isMobile, theme] of [
     assert.ok(workspaceSettingsBox.x + workspaceSettingsBox.width <= toggleBox.x);
     const centers = boxes => boxes.map(box => [box.x + box.width / 2, box.y + box.height / 2]);
     const accountIcons = await iconCenters('.sidebar-account-actions > button');
-    const composerIcons = await iconCenters('.composer .bar .tool');
+    const composerIcons = await iconCenters('.composer .bar .tools > .tool');
     assert.deepEqual(loadingWorkspaceIcons, centers([switchBox, workspaceSettingsBox]));
     assert.deepEqual(loadingAccountIcons, accountIcons);
     assert.deepEqual(loadingComposerIcons, composerIcons);
@@ -2324,7 +2324,7 @@ test('sidebar, conversation tools and branch nodes keep their original positions
 
     const button = page.locator('#statusbar #treePreviewToggle');
     const buttonBox = await button.boundingBox();
-    const neighborBox = await page.locator(mobile ? '#total' : '#statusbar #model').boundingBox();
+    const neighborBox = await page.locator('#statusbar #total').boundingBox();
     assert.equal(buttonBox.width, 26);
     assert.equal(buttonBox.height, 26);
     assert.equal(Math.round((neighborBox.x - buttonBox.x - buttonBox.width) * 10) / 10, 8);
@@ -2517,10 +2517,13 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   const header = page.locator('body > header');
   const statusBar = page.locator('#statusbar');
   const toolbar = page.locator('.composer .bar');
-  const thinking = statusBar.locator('#thinkingLevel');
-  const modelButton = statusBar.locator('#model');
+  const attach = toolbar.locator('#attachTrigger');
+  const modelControl = toolbar.locator('.composer-model');
+  const thinking = modelControl.locator('#thinkingLevel');
+  const modelButton = modelControl.locator('#model');
   const modelLabel = modelButton.locator('#modelName');
-  const send = toolbar.locator('#send');
+  const voice = toolbar.locator('.composer-actions #voice');
+  const send = toolbar.locator('.composer-actions #send');
   await thinking.waitFor();
   await modelLabel.filter({hasText:model.id}).waitFor();
   const medium = i18n('session.thinking.medium');
@@ -2528,40 +2531,46 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   assert.equal((await thinking.innerText()).trim(), medium);
   assert.equal(await thinking.getAttribute('aria-label'), i18n('cmd.desc.thinking'));
   assert.equal(await thinking.getAttribute('aria-describedby'), 'thinkingLevelName');
-  assert.equal(await thinking.locator('.thinking-level-icon').isVisible(), isMobile);
   assert.equal(await modelButton.getAttribute('title'), model.id);
+  assert.equal(await page.locator('#emoji, #emojiMenu').count(), 0);
   const centerY = box => box.y + box.height / 2;
   async function assertComposerRow() {
-    const [tools, level, model, submit, statusBox, treeBox, usageBox] = await Promise.all(
-      [toolbar.locator('.tools'), thinking, modelButton, send, statusBar.locator('#status'), statusBar.locator('#treePreviewToggle'), statusBar.locator('#total')]
+    const [attachBox, modelBox, levelBox, voiceBox, submitBox, statusBox, treeBox, usageBox] = await Promise.all(
+      [attach, modelButton, thinking, voice, send, statusBar.locator('#status'), statusBar.locator('#treePreviewToggle'), statusBar.locator('#total')]
         .map(element => element.boundingBox()),
     );
-    assert.ok(model.x + model.width <= level.x);
-    assert.ok(Math.abs(centerY(level) - centerY(model)) < 1);
-    assert.ok(Math.abs(centerY(tools) - centerY(submit)) < 1);
-    assert.ok(tools.x + tools.width <= submit.x);
-    if (isMobile) {
-      assert.ok(statusBox.y + statusBox.height <= model.y);
-      assert.ok(usageBox.y + usageBox.height <= model.y);
-    } else {
-      assert.ok(statusBox.x + statusBox.width <= treeBox.x);
-      assert.ok(treeBox.x + treeBox.width <= model.x);
-      assert.ok(level.x + level.width <= usageBox.x);
-      assert.ok(Math.abs(centerY(statusBox) - centerY(model)) < 1);
-    }
+    assert.ok(attachBox.x + attachBox.width <= modelBox.x);
+    assert.ok(Math.abs(modelBox.x + modelBox.width - levelBox.x) < 1);
+    assert.ok(levelBox.x + levelBox.width <= voiceBox.x);
+    assert.ok(voiceBox.x + voiceBox.width <= submitBox.x);
+    assert.ok([attachBox, modelBox, levelBox, voiceBox].every(box => Math.abs(centerY(box) - centerY(submitBox)) < 1));
+    assert.ok(statusBox.x + statusBox.width <= treeBox.x);
+    assert.ok(treeBox.x + treeBox.width <= usageBox.x);
+    assert.ok(Math.abs(centerY(statusBox) - centerY(treeBox)) < 1);
+    assert.ok(Math.abs(centerY(statusBox) - centerY(usageBox)) < 1);
     assert.ok(await modelLabel.evaluate(el => el.clientWidth >= 16 && el.scrollWidth > el.clientWidth));
     await assertFits(statusBar, width);
     await assertFits(toolbar, width);
   }
   await assertComposerRow();
   assert.equal(await header.locator('#model,#thinkingLevel').count(), 0);
-  assert.equal(await toolbar.locator('#model,#thinkingLevel').count(), 0);
+  assert.equal(await statusBar.locator('#model,#thinkingLevel').count(), 0);
   await assertFits(header, width);
   await activate(header.getByRole('button', {name:i18n('search.label'), exact:true}));
   const search = page.getByRole('dialog', {name:i18n('search.label'), exact:true});
   assert.equal(await search.getByRole('combobox', {name:i18n('search.label')}).evaluate(el => el === document.activeElement), true);
   await page.keyboard.press('Escape');
   await search.waitFor({state:'hidden'});
+  await activate(attach);
+  const attachMenu = page.locator('#attachMenu');
+  await attachMenu.getByRole('menuitem', {name:i18n('chat.attachImage'), exact:true}).waitFor();
+  assert.deepEqual(await attachMenu.getByRole('menuitem').allTextContents(), [i18n('chat.attachImage'), i18n('chat.attachFile')]);
+  const [attachBox, attachMenuBox] = await Promise.all([attach.boundingBox(), attachMenu.boundingBox()]);
+  assert.ok(Math.abs(attachBox.y - attachMenuBox.y - attachMenuBox.height - 6) < 1);
+  await assertFits(attachMenu, width);
+  await page.keyboard.press('Escape');
+  await attachMenu.waitFor({state:'hidden'});
+  assert.equal(await attach.getAttribute('aria-expanded'), 'false');
   await activate(modelButton);
   const modelMenu = page.locator('#modelMenu');
   await modelMenu.getByRole('option').first().waitFor();
@@ -2600,17 +2609,6 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
 
   const input = page.locator('#input');
   const draft = 'Unsent draft';
-  if (width === 320) {
-    await input.fill('Abcd efgh');
-    await input.evaluate(element => element.setSelectionRange(2, 4));
-    const emoji = toolbar.getByRole('button', {name:i18n('chat.emoji')});
-    await activate(emoji);
-    const emojiMenu = toolbar.getByRole('group', {name:i18n('chat.emoji')});
-    await assertFits(emojiMenu, width);
-    await activate(emojiMenu.getByRole('button', {name:'👍', exact:true}));
-    assert.equal(await input.inputValue(), 'Ab👍 efgh');
-    assert.equal(await emoji.getAttribute('aria-expanded'), 'false');
-  }
   await input.fill(draft);
   await activate(thinking);
   const choices = page.locator('#thinkingMenu');
@@ -2660,10 +2658,10 @@ test(`composer controls, usage and search stay usable at ${width}px`, {timeout:2
   assert.equal(await send.isVisible(), false);
   await input.fill(draft);
   await steer.waitFor();
-  const [steerBox, queueBox, stopBox, toolsBox] = await Promise.all(
-    [steer, send, stop, toolbar.locator('.tools')].map(locator => locator.boundingBox()));
-  assert.ok(steerBox.x + steerBox.width <= queueBox.x && queueBox.x + queueBox.width <= stopBox.x);
-  assert.ok([steerBox, queueBox].every(box => Math.abs(centerY(box) - centerY(stopBox)) < 1));
+  const [voiceBox, steerBox, queueBox, stopBox, toolsBox] = await Promise.all(
+    [voice, steer, send, stop, toolbar.locator('.tools')].map(locator => locator.boundingBox()));
+  assert.ok(voiceBox.x + voiceBox.width <= steerBox.x && steerBox.x + steerBox.width <= queueBox.x && queueBox.x + queueBox.width <= stopBox.x);
+  assert.ok([voiceBox, steerBox, queueBox].every(box => Math.abs(centerY(box) - centerY(stopBox)) < 1));
   if (isMobile) assert.ok(toolsBox.y + toolsBox.height <= steerBox.y);
   assert.equal(await steer.isEnabled(), true);
   assert.equal(await input.inputValue(), draft);
