@@ -420,6 +420,13 @@ export function createNavigationModal({ title, categories, active, renderContent
   return { root: modal, select, getActive: () => activeId };
 }
 
+export function createStatus(label, tone = 'success') {
+  const wrap = el('span', 'ui-status');
+  const dotClass = tone === 'success' ? 'ui-dot' : `ui-dot ${tone}`;
+  wrap.append(el('span', dotClass), el('span', '', label));
+  return wrap;
+}
+
 export function createEmptyState({ icon = 'info', title = '', subtitle = '' } = {}) {
   const wrap = el('div', 'ui-empty');
   wrap.append(iconEl(icon, 'ui-empty-icon'));

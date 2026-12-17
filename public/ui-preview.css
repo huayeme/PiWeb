@@ -130,8 +130,8 @@
 /* App Frame Mockup */
 .pv-app-frame {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
-  height: 540px;
+  grid-template-columns: 256px minmax(0, 1fr);
+  height: 560px;
   border-radius: var(--r-xl);
   border: 1px solid var(--border);
   background: var(--bg);
@@ -152,13 +152,13 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 2px 0 10px;
-  height: 34px;
+  height: var(--h-md);
 }
 .pv-side-new {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
+  height: var(--h-md);
   padding: 0 10px;
   border-radius: var(--r-md);
   background: transparent;
@@ -217,9 +217,9 @@
   background: var(--bg);
 }
 .pv-chat-top {
-  height: 48px;
+  height: 56px;
   flex: none;
-  padding: 0 20px;
+  padding: 0 24px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -340,13 +340,14 @@
 }
 .pv-settings-stage .ui-modal {
   width: 100%;
-  height: 500px;
+  height: 540px;
 }
 .pv-provider-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  min-height: 60px;
   padding: 12px 0;
   border-bottom: 1px solid var(--hairline);
 }

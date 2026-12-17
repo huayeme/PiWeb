@@ -11,6 +11,7 @@ import {
   createSegmented,
   createSelect,
   createSettingRow,
+  createStatus,
   createSwitch,
   createSwitchRow,
   el,
@@ -141,7 +142,8 @@ function section(title, rightControl = null) {
     createButton('配置', { variant: 'default', onClick: () => showToast('点击了默认按钮') }),
     createButton('停止', { variant: 'danger', onClick: () => showToast('已停止生成', 'error') }),
     createButton('取消', { variant: 'outline', onClick: () => showToast('已取消') }),
-    createButton('连接中', { loading: true }),
+    createButton('连接中', { variant: 'primary', loading: true }),
+    createButton('刷新中', { loading: true }),
     createButton('禁用', { variant: 'primary', disabled: true }),
     createButton('小按钮', { size: 'sm' }),
   );
@@ -159,9 +161,9 @@ function section(title, rightControl = null) {
   }
   btnCard.append(r1, r2);
 
-  // Switch & Segmented
+  // Switch & Segmented & Status
   const selCard = el('div', 'pv-card');
-  selCard.append(el('div', 'pv-card-label', '开关与分段选择'));
+  selCard.append(el('div', 'pv-card-label', '开关、状态与分段选择'));
   const swRow = el('div', 'pv-row-wrap');
   swRow.append(
     createSwitch({ checked: true, label: '开启' }).root,
@@ -169,6 +171,13 @@ function section(title, rightControl = null) {
     createSwitch({ checked: true, disabled: true, label: '禁用' }).root,
     el('span', 'ui-badge', '128K'),
     el('span', 'ui-badge', '思考'),
+  );
+  const statusRow = el('div', 'pv-row-wrap');
+  statusRow.append(
+    createStatus('已连接', 'success'),
+    createStatus('处理中', 'accent'),
+    createStatus('未连接', 'muted'),
+    createStatus('连接失败', 'danger'),
   );
   const seg1 = createSegmented({
     value: 'system',
@@ -188,7 +197,7 @@ function section(title, rightControl = null) {
       { value: 'forever', label: '永久' },
     ],
   });
-  selCard.append(swRow, seg1.root, seg2.root);
+  selCard.append(swRow, statusRow, seg1.root, seg2.root);
 
   // Inputs & Select
   const inputCard = el('div', 'pv-card');
@@ -513,12 +522,12 @@ function section(title, rightControl = null) {
         const providers = [
           ['Anthropic', '已连接 · OAuth', true],
           ['OpenAI', '未连接', false],
-          ['DeepSeek（自定义）', 'https://api.deepseek.com/v1 · 2 个模型', true],
+          ['DeepSeek（自定义）', '已连接 · 2 个模型', true],
         ];
         for (const [name, meta, connected] of providers) {
           const row = el('div', 'pv-provider-row');
           const info = el('div', 'pv-provider-info');
-          info.append(el('span', 't-body', name), el('span', 't-caption', meta));
+          info.append(el('span', 't-body', name), createStatus(meta, connected ? 'success' : 'muted'));
           row.append(info, createButton(connected ? '管理' : '连接', { size: 'sm', onClick: () => showToast(name) }));
           s2.append(row);
         }

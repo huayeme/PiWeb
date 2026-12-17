@@ -32,17 +32,17 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* Radii */
+  /* Radii (concentric nested law: inner = outer - padding) */
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 12px;
   --r-xl: 16px;
   --r-pill: 999px;
 
-  /* Control heights */
-  --h-sm: 28px;
-  --h-md: 32px;
-  --h-lg: 36px;
+  /* Web-density control heights (4px spatial grid) */
+  --h-sm: 30px;
+  --h-md: 36px;
+  --h-lg: 40px;
 
   --ease: cubic-bezier(.32, .72, 0, 1);
   --dur: 150ms;
