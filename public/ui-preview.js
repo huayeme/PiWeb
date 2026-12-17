@@ -467,8 +467,6 @@ function section(title, rightControl = null) {
 
     if (activeCat === 'appearance') {
       const s = el('div', 'ui-section');
-      const title = el('h4', 'ui-section-title');
-      title.append(iconEl('palette', 'ui-sec-icon'), el('span', '', '外观'));
       settingsThemeOpt = createSegmented({
         value: root.dataset.theme || 'light',
         options: [
@@ -491,7 +489,6 @@ function section(title, rightControl = null) {
         onChange: () => showToast('工具面板默认状态已保存', 'success'),
       });
       s.append(
-        title,
         createSettingRow('主题模式', settingsThemeOpt.root),
         createSettingRow('显示思考过程', thinkSw.root),
         createSettingRow('工具执行详情', toolOpt.root),
@@ -499,8 +496,6 @@ function section(title, rightControl = null) {
       content.append(s);
     } else if (activeCat === 'models') {
       const s1 = el('div', 'ui-section');
-      const t1 = el('h4', 'ui-section-title');
-      t1.append(iconEl('cpu', 'ui-sec-icon'), el('span', '', '默认模型'));
       const defModel = createSelect({
         value: 'auto',
         options: [
@@ -510,17 +505,15 @@ function section(title, rightControl = null) {
         ],
         onChange: () => showToast('默认模型已保存', 'success'),
       });
-      s1.append(t1, createSettingRow('新对话默认模型', defModel.root));
+      s1.append(el('h4', 'ui-section-title', '默认模型'), createSettingRow('新对话默认模型', defModel.root));
 
       const s2 = el('div', 'ui-section');
-      const t2 = el('h4', 'ui-section-title');
-      t2.append(el('span', '', '服务商账号'));
       const providers = [
         ['Anthropic', '已连接 · OAuth', true],
         ['OpenAI', '未连接', false],
         ['DeepSeek（自定义）', 'https://api.deepseek.com/v1 · 2 个模型', true],
       ];
-      s2.append(t2);
+      s2.append(el('h4', 'ui-section-title', '服务商账号'));
       for (const [name, meta, connected] of providers) {
         const row = el('div', 'pv-provider-row');
         const info = el('div', 'pv-provider-info');
@@ -535,8 +528,6 @@ function section(title, rightControl = null) {
       content.append(s1, s2);
     } else {
       const s1 = el('div', 'ui-section');
-      const t1 = el('h4', 'ui-section-title');
-      t1.append(iconEl('shield', 'ui-sec-icon'), el('span', '', '登录会话'));
       const duration = createSegmented({
         value: '7',
         options: [
@@ -548,7 +539,7 @@ function section(title, rightControl = null) {
         ],
         onChange: v => showToast(`登录保持时长：${v === 'forever' ? '永久' : v + ' 天'}`, 'success'),
       });
-      s1.append(t1, createSettingRow('登录保持时长', duration.root));
+      s1.append(el('h4', 'ui-section-title', '登录会话'), createSettingRow('登录保持时长', duration.root));
 
       const s2 = el('div', 'ui-section');
       s2.append(el('h4', 'ui-section-title', '修改密码'));
