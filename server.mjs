@@ -22,10 +22,8 @@ process.env.PI_CODING_AGENT_DIR = AGENT_DIR;
 
 const {
   createAgentSession,
-  DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
-  SettingsManager,
   sessionEntryToContextMessages,
 } = await import('@earendil-works/pi-coding-agent');
 
@@ -204,63 +202,24 @@ async function listSessions() {
   return [...byId.values()].sort((a, b) => b.modified - a.modified);
 }
 
-const AUTH_PATH = path.join(AGENT_DIR, 'auth.json');
-const MODELS_PATH = path.join(AGENT_DIR, 'models.json');
-const MODELS_STORE_PATH = path.join(AGENT_DIR, 'models-store.json');
-
-function insideDataDir(target) {
-  const resolved = path.resolve(target);
-  return resolved === DATA_DIR || resolved.startsWith(DATA_DIR + path.sep);
-}
-
-async function createLocalModelRuntime() {
-  return ModelRuntime.create({
-    authPath: AUTH_PATH,
-    modelsPath: MODELS_PATH,
-    modelsStorePath: MODELS_STORE_PATH,
-  });
-}
-
-async function createIsolatedSession(sessionManager) {
-  const settingsManager = SettingsManager.create(CWD, AGENT_DIR);
-  const resourceLoader = new DefaultResourceLoader({
-    cwd: CWD,
-    agentDir: AGENT_DIR,
-    settingsManager,
-    agentsFilesOverride: ({ agentsFiles }) => ({
-      agentsFiles: agentsFiles.filter(file => insideDataDir(file.path)),
-    }),
-  });
-  await resourceLoader.reload();
-  const modelRuntime = await createLocalModelRuntime();
-  return createAgentSession({
-    cwd: CWD,
-    agentDir: AGENT_DIR,
-    sessionManager,
-    modelRuntime,
-    settingsManager,
-    resourceLoader,
-  });
-}
-
 async function openSession(id) {
   if (active.has(id)) return active.get(id);
   const saved = await SessionManager.list(CWD, SESSIONS_DIR);
   const info = saved.find(item => item.id === id);
   if (!info) return null;
   const sessionManager = SessionManager.open(info.path, SESSIONS_DIR);
-  const { session } = await createIsolatedSession(sessionManager);
+  const { session } = await createAgentSession({ cwd: CWD, agentDir: AGENT_DIR, sessionManager });
   return attachSession(session, info.path);
 }
 
 async function createNewSession() {
   const sessionManager = SessionManager.create(CWD, SESSIONS_DIR);
-  const { session } = await createIsolatedSession(sessionManager);
+  const { session } = await createAgentSession({ cwd: CWD, agentDir: AGENT_DIR, sessionManager });
   return attachSession(session, sessionManager.getSessionFile?.() || null);
 }
 
 async function listModels() {
-  const runtime = await createLocalModelRuntime();
+  const runtime = await ModelRuntime.create();
   const available = await runtime.getAvailable();
   return available.map(m => ({
     id: m.id,
