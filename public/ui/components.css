@@ -83,14 +83,22 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   cursor: default;
 }
 .ui-btn[data-loading="true"] {
-  background: var(--accent-soft);
-  border-color: transparent;
-  color: var(--accent-fg);
+  background: var(--bg-control);
+  border-color: var(--border);
+  color: var(--fg-secondary);
   cursor: default;
 }
+.ui-btn.primary[data-loading="true"] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--fg-on-accent);
+  opacity: .72;
+}
 .ui-btn.danger[data-loading="true"] {
-  background: var(--danger-soft);
-  color: var(--danger-fg);
+  background: var(--danger);
+  border-color: transparent;
+  color: var(--fg-on-accent);
+  opacity: .72;
 }
 .ui-spinner {
   width: 13px;
@@ -115,8 +123,8 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 }
 .ui-icon-btn svg { width: 18px; height: 18px; display: block; }
 .ui-icon-btn:hover:not(:disabled),
-.ui-icon-btn[aria-expanded="true"] { background: var(--bg-control); color: var(--accent-fg); }
-.ui-icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-fg); }
+.ui-icon-btn[aria-expanded="true"] { background: var(--bg-control); color: var(--fg); }
+.ui-icon-btn[aria-pressed="true"] { background: var(--bg-active); color: var(--fg); }
 .ui-icon-btn:disabled { opacity: .4; cursor: default; }
 .ui-icon-btn.sm { width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-sm); }
 .ui-icon-btn.sm svg { width: 16px; height: 16px; }
@@ -228,7 +236,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-textarea:hover:not(:focus):not(:disabled) { border-color: var(--border-hover); }
 .ui-input:focus, .ui-textarea:focus {
   background: var(--bg-panel);
-  border-color: var(--accent-fg);
+  border-color: var(--border-hover);
   box-shadow: none;
 }
 .ui-input[aria-invalid="true"],
@@ -310,11 +318,11 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
 .ui-select-trigger:hover:not(:disabled) { border-color: var(--border-hover); }
-.ui-select-trigger[aria-expanded="true"] { background: var(--bg-panel); border-color: var(--accent-fg); }
+.ui-select-trigger[aria-expanded="true"] { background: var(--bg-panel); border-color: var(--border-hover); }
 .ui-select-trigger .ui-select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-select-trigger .ui-select-caret { color: var(--fg-muted); transition: transform var(--dur) var(--ease), color var(--dur) var(--ease); }
 .ui-select-trigger .ui-select-caret svg { width: 15px; height: 15px; }
-.ui-select-trigger[aria-expanded="true"] .ui-select-caret { transform: rotate(180deg); color: var(--accent-fg); }
+.ui-select-trigger[aria-expanded="true"] .ui-select-caret { transform: rotate(180deg); color: var(--fg); }
 .ui-select-trigger:disabled { opacity: .45; cursor: default; }
 
 .ui-menu {
@@ -359,16 +367,16 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-menu-item:focus-visible,
 .ui-menu-item[data-active="true"] { background: var(--bg-control); box-shadow: none; }
 .ui-menu-item[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-fg);
+  background: var(--bg-active);
+  color: var(--fg);
   font-weight: var(--fw-medium);
 }
-.ui-menu-item .ui-menu-tick { width: 15px; height: 15px; flex: none; color: var(--accent-fg); opacity: 0; display: grid; place-items: center; }
+.ui-menu-item .ui-menu-tick { width: 15px; height: 15px; flex: none; color: var(--fg); opacity: 0; display: grid; place-items: center; }
 .ui-menu-item .ui-menu-tick svg { width: 15px; height: 15px; }
 .ui-menu-item[aria-selected="true"] .ui-menu-tick { opacity: 1; }
 .ui-menu-item .ui-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu-item .ui-menu-meta { flex: none; font-size: var(--fs-caption); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
-.ui-menu-item[aria-selected="true"] .ui-menu-meta { color: var(--accent-fg); opacity: .78; }
+.ui-menu-item[aria-selected="true"] .ui-menu-meta { color: var(--fg-secondary); }
 
 /* 7. Merged Model + Thinking Trigger (Composer — ghost style) */
 .ui-model-pill {
@@ -422,7 +430,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   font-weight: var(--fw-semibold);
   color: var(--fg);
 }
-.ui-section-title .ui-sec-icon { color: var(--accent-fg); }
+.ui-section-title .ui-sec-icon { color: var(--fg-secondary); }
 .ui-section-title .ui-sec-icon svg { width: 17px; height: 17px; }
 
 .ui-divider {
@@ -509,8 +517,8 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-nav-item svg { width: 17px; height: 17px; flex: none; }
 .ui-nav-item:hover { background: var(--bg-control); color: var(--fg); }
 .ui-nav-item[aria-current="page"] {
-  background: var(--accent-soft);
-  color: var(--accent-fg);
+  background: var(--bg-active);
+  color: var(--fg);
   font-weight: var(--fw-medium);
 }
 .ui-modal-main {
@@ -611,8 +619,8 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent-soft);
-  color: var(--accent-fg);
+  background: var(--bg-control);
+  color: var(--fg-secondary);
 }
 .ui-empty-icon svg { width: 24px; height: 24px; }
 

@@ -252,7 +252,7 @@
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 .pv-composer:focus-within {
-  border-color: var(--accent-fg);
+  border-color: var(--border-hover);
   box-shadow: var(--shadow-sm);
 }
 .pv-composer textarea {

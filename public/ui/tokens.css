@@ -92,11 +92,11 @@ html[data-theme="light"] {
 
   --seg-bg: #f0f0f0;
   --seg-active-bg: #ffffff;
-  --seg-active-fg: #1d58d8;
+  --seg-active-fg: #171717;
   --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .07), 0 0 0 1px rgba(0, 0, 0, .05);
 
   --scrim: rgba(0, 0, 0, .32);
-  --ring: 0 0 0 2px rgba(37, 99, 235, .20);
+  --ring: 0 0 0 2px rgba(0, 0, 0, .12);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .04);
   --shadow-md: 0 4px 16px -2px rgba(0, 0, 0, .08), 0 1px 3px rgba(0, 0, 0, .04);
   --shadow-modal: 0 16px 48px -8px rgba(0, 0, 0, .16), 0 0 0 1px rgba(0, 0, 0, .06);
@@ -144,12 +144,12 @@ html[data-theme="dark"] {
   --scrollbar-hover: rgba(230, 234, 242, .36);
 
   --seg-bg: #13161c;
-  --seg-active-bg: #252b37;
-  --seg-active-fg: #7cb2ff;
+  --seg-active-bg: #2a3140;
+  --seg-active-fg: #f2f5fa;
   --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .32), inset 0 0 0 1px rgba(255, 255, 255, .08);
 
   --scrim: rgba(0, 0, 0, .56);
-  --ring: 0 0 0 2px rgba(124, 178, 255, .24);
+  --ring: 0 0 0 2px rgba(255, 255, 255, .16);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .28);
   --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, .48), 0 0 0 1px rgba(255, 255, 255, .06);
   --shadow-modal: 0 20px 56px -8px rgba(0, 0, 0, .64), 0 0 0 1px rgba(255, 255, 255, .08);
@@ -190,11 +190,11 @@ html[data-theme="dark"] {
     --scrollbar: rgba(230, 234, 242, .18);
     --scrollbar-hover: rgba(230, 234, 242, .36);
     --seg-bg: #13161c;
-    --seg-active-bg: #252b37;
-    --seg-active-fg: #7cb2ff;
+    --seg-active-bg: #2a3140;
+    --seg-active-fg: #f2f5fa;
     --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .32), inset 0 0 0 1px rgba(255, 255, 255, .08);
     --scrim: rgba(0, 0, 0, .56);
-    --ring: 0 0 0 2px rgba(124, 178, 255, .24);
+    --ring: 0 0 0 2px rgba(255, 255, 255, .16);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .28);
     --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, .48), 0 0 0 1px rgba(255, 255, 255, .06);
     --shadow-modal: 0 20px 56px -8px rgba(0, 0, 0, .64), 0 0 0 1px rgba(255, 255, 255, .08);
