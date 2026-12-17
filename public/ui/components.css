@@ -53,6 +53,8 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-btn.primary:active:not(:disabled) { background: var(--accent-press); }
 .ui-btn.danger { background: var(--danger); border-color: transparent; color: var(--fg-on-accent); }
 .ui-btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
+.ui-btn.outline { background: transparent; border-color: var(--border-strong); color: var(--fg); }
+.ui-btn.outline:hover:not(:disabled) { background: var(--bg-control); }
 .ui-btn.ghost { background: transparent; border-color: transparent; color: var(--fg-secondary); }
 .ui-btn.ghost:hover:not(:disabled) { background: var(--bg-control); color: var(--fg); }
 

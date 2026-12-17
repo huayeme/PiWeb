@@ -135,7 +135,7 @@ function section(title, rightControl = null) {
     createButton('发送', { variant: 'primary', onClick: () => showToast('已发送', 'success') }),
     createButton('配置', { variant: 'default', onClick: () => showToast('点击了默认按钮') }),
     createButton('停止', { variant: 'danger', onClick: () => showToast('已停止生成', 'error') }),
-    createButton('取消', { variant: 'ghost' }),
+    createButton('取消', { variant: 'outline', onClick: () => showToast('已取消') }),
     createButton('禁用', { variant: 'primary', disabled: true }),
     createButton('小按钮', { size: 'sm' }),
   );
