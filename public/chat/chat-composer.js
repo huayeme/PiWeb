@@ -132,13 +132,14 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
   }
 
   const composer = $(".composer");
-  const steerBtn = $("#steer");
   const stopBtn = $("#stopReply");
   const queueDisplay = $("#queueDisplay");
+  const queueToggle = /** @type {HTMLButtonElement|null} */ ($("#queueToggle"));
   const queueStatus = $("#queueStatus");
+  const queueList = $("#queueList");
   const resumeQueueBtn = /** @type {HTMLButtonElement} */ ($("#resumeQueue"));
   const discardBlockedQueueBtn = /** @type {HTMLButtonElement} */ ($("#discardBlockedQueueItem"));
-  let runningSendMode = 'queue', queueState, resumingQueue = false;
+  let runningSendMode = 'queue', queueState, resumingQueue = false, queueExpanded = true;
   const steerRecovery = $("#steerRecovery");
   const commands = createComposerCommands({
     input,
@@ -209,25 +210,25 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     return true;
   }
 
-  function updateSteerButton() {
+  function canSteerDraft() {
     const running = session.streaming() && !session.archived();
     const live = !session.preview() && session.canSteer() && !!session.runId();
-    const busy = delivery.busy();
     const draft = currentDraft();
-    const hasText = !!draft.text.trim();
-    const hasDraft = hasText || draft.attachments.length > 0 || draft.mentions.length > 0;
-    const textOnly = hasText && !draft.attachments.length && !draft.mentions.length && !draft.quote;
-    const canSupplement = live && textOnly && !busy && !draft.steerId;
-    const primary = runningSendMode === 'steer' ? 'chat.steer' : 'chat.queueSend';
-    const secondary = runningSendMode === 'steer' ? 'chat.queueSend' : 'chat.steer';
+    const text = draft.text.trim();
+    return running && live && !!text && !text.startsWith('/') && !draft.attachments.length &&
+      !draft.mentions.length && !draft.quote && !delivery.busy() && !draft.steerId;
+  }
+
+  function updateSteerButton() {
+    const running = session.streaming() && !session.archived();
+    const draft = currentDraft();
+    const hasDraft = !!draft.text.trim() || draft.attachments.length > 0 || draft.mentions.length > 0;
+    const primary = runningSendMode === 'steer' && canSteerDraft() ? 'chat.steer' : 'chat.queueSend';
     sendBtn.hidden = running && !hasDraft;
-    steerBtn.hidden = !running || !hasDraft || (runningSendMode !== 'steer' && !canSupplement);
     if (stopBtn) stopBtn.hidden = !running;
     sendBtn.textContent = t(running ? primary : 'chat.send');
-    steerBtn.textContent = t(secondary);
-    steerBtn.disabled = runningSendMode === 'steer' ? busy : !canSupplement;
-    steerBtn.title = busy ? t('msg.sending') : t(secondary);
     steerRecovery.hidden = !canResolveSteer(activeDraft);
+    renderQueue();
   }
 
   function canResolveSteer(target) {
@@ -342,39 +343,104 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       if (sameReply()) { markStopped(); setStatus('notice', t('chat.stopped')); }
     } catch (error) { if (sameReply()) setStatus('error', error.message); }
   }
-  const sendPrimary = () => session.streaming() ? runningSendMode === 'steer' ? steer() : send(true) : send();
+  const sendPrimary = () => session.streaming() ? (runningSendMode === 'steer' && canSteerDraft() ? steer() : send(true)) : send();
   sendBtn.onclick = () => void sendPrimary();
-  steerBtn.onclick = () => void (runningSendMode === 'steer' ? send(true) : steer());
   if (stopBtn) stopBtn.onclick = () => void stopReply();
+
+  function renderQueue() {
+    if (!queueDisplay || !resumeQueueBtn) return;
+    const value = queueState;
+    const items = Array.isArray(value?.items) ? value.items : [];
+    const count = value?.count || items.length;
+    const visible = count > 0 && !session.archived();
+    queueDisplay.hidden = !visible;
+    if (!visible) {
+      queueList?.replaceChildren();
+      return;
+    }
+    queueStatus.textContent = t(value.paused ? 'chat.queuePaused' : 'chat.queueCount', {count});
+    if (value.error && !items.some(item => item.blocked)) queueStatus.textContent += ' · ' + formatUserError(value.error);
+    resumeQueueBtn.hidden = !value.paused;
+    resumeQueueBtn.disabled = resumingQueue;
+    if (discardBlockedQueueBtn) {
+      discardBlockedQueueBtn.hidden = !value.blockedId;
+      discardBlockedQueueBtn.disabled = resumingQueue;
+    }
+    if (queueToggle) queueToggle.setAttribute('aria-expanded', String(queueExpanded));
+    if (!queueList) return;
+    queueList.hidden = !queueExpanded || !items.length;
+    queueList.replaceChildren();
+    if (!queueExpanded || !items.length) return;
+    const canSteerNow = session.streaming() && !session.archived() && !session.preview() &&
+      session.canSteer() && !!session.runId();
+    for (const [index, item] of items.entries()) {
+      const row = PiUI.element('div', 'queue-item');
+      if (item.blocked) row.dataset.blocked = 'true';
+      const copy = PiUI.element('div', 'queue-item-copy');
+      const line = PiUI.element('div', 'queue-item-line');
+      line.append(PiUI.element('span', 'queue-item-index', String(index + 1)));
+      if (item.text) {
+        const preview = PiUI.element('span', 'queue-item-text', item.text.replace(/\s+/g, ' '));
+        preview.title = item.text;
+        line.append(preview);
+      }
+      if (item.imageCount) line.append(PiUI.element('span', 'queue-item-tag', t('chat.queueImages', {count:item.imageCount})));
+      if (item.fileCount) line.append(PiUI.element('span', 'queue-item-tag', t('chat.queueFiles', {count:item.fileCount})));
+      copy.append(line);
+      if (item.blocked && value.error) {
+        copy.append(PiUI.element('div', 'queue-item-error', formatUserError(value.error)));
+      }
+      const rowActions = PiUI.element('div', 'queue-item-actions');
+      if (item.canSteer && canSteerNow) {
+        const steerItemBtn = PiUI.element('button', 'queue-item-steer', t('chat.steer'));
+        steerItemBtn.type = 'button';
+        steerItemBtn.title = t('chat.queueSteer');
+        steerItemBtn.disabled = resumingQueue;
+        steerItemBtn.onclick = () => void mutateQueue('steer', item.requestId);
+        rowActions.append(steerItemBtn);
+      }
+      const removeBtn = PiUI.element('button', 'queue-item-remove');
+      removeBtn.type = 'button';
+      removeBtn.innerHTML = ICON.close;
+      removeBtn.title = removeBtn.ariaLabel = t('chat.queueRemove');
+      removeBtn.disabled = resumingQueue;
+      removeBtn.onclick = () => void mutateQueue('remove', item.requestId);
+      rowActions.append(removeBtn);
+      row.append(copy, rowActions);
+      queueList.append(row);
+    }
+  }
 
   function setQueue(value = null) {
     queueState = value;
-    if (!queueDisplay || !resumeQueueBtn) return;
-    queueDisplay.hidden = !value?.count || session.archived();
-    queueStatus.textContent = !value?.count ? '' : t(value.paused ? 'chat.queuePaused' : 'chat.queueCount', {count:value.count});
-    if (value?.error) queueStatus.textContent += ' · ' + formatUserError(value.error);
-    resumeQueueBtn.hidden = !value?.paused;
-    resumeQueueBtn.disabled = resumingQueue;
-    if (discardBlockedQueueBtn) {
-      discardBlockedQueueBtn.hidden = !value?.blockedId;
-      discardBlockedQueueBtn.disabled = resumingQueue;
-    }
+    renderQueue();
   }
-  async function changeQueue(discard = false) {
+
+  async function mutateQueue(action, requestId = null) {
     if (!available() || resumingQueue) return;
     const target = activeDraft;
-    const requestId = discard ? queueState?.blockedId : null;
-    if (discard && !requestId) return;
+    if (action !== 'resume' && !requestId) return;
     resumingQueue = true;
-    setQueue(queueState);
+    renderQueue();
     try {
-      if (discard && !await PiUI.confirmText(t('chat.discardBlockedQueueConfirm'), {
+      if (action === 'discard-blocked' && !await PiUI.confirmText(t('chat.discardBlockedQueueConfirm'), {
         title:t('chat.discardBlockedQueueItem'), okText:t('chat.remove'), danger:true,
       })) return;
-      if (!matchesDraft(target) || (discard && requestId !== queueState?.blockedId)) return;
+      if (!matchesDraft(target) || (action === 'discard-blocked' && requestId !== queueState?.blockedId)) return;
       const before = queueState;
-      const response = await request(discard ? '/api/queue/discard-blocked' : '/api/queue/resume', {
-        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({sessionId:target.sessionId, requestId}),
+      const endpoint = {
+        resume: '/api/queue/resume',
+        'discard-blocked': '/api/queue/discard-blocked',
+        remove: '/api/queue/remove',
+        steer: '/api/queue/steer',
+      }[action];
+      const payload = {
+        sessionId: target.sessionId,
+        ...(requestId ? {requestId} : {}),
+        ...(action === 'steer' && session.runId() ? {runId:session.runId()} : {}),
+      };
+      const response = await request(endpoint, {
+        method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload),
       });
       const result = await expectApiJson(response, {validate:apiAcknowledged});
       if (matchesDraft(target) && queueState === before) setQueue(result.queue);
@@ -382,11 +448,12 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
       if (matchesDraft(target)) setStatus('error', error.message);
     } finally {
       resumingQueue = false;
-      setQueue(queueState);
+      renderQueue();
     }
   }
-  if (resumeQueueBtn) resumeQueueBtn.onclick = () => void changeQueue();
-  if (discardBlockedQueueBtn) discardBlockedQueueBtn.onclick = () => void changeQueue(true);
+  if (queueToggle) queueToggle.onclick = () => { queueExpanded = !queueExpanded; renderQueue(); };
+  if (resumeQueueBtn) resumeQueueBtn.onclick = () => void mutateQueue('resume');
+  if (discardBlockedQueueBtn) discardBlockedQueueBtn.onclick = () => void mutateQueue('discard-blocked', queueState?.blockedId);
 
   function cancelEdit() {
     if (!activeDraft?.editing) return;

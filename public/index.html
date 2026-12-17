@@ -87,10 +87,18 @@
           <button type="button" id="total" aria-expanded="false" aria-controls="usageDetails" hidden></button>
         </div>
         <p class="archive-readonly" role="status" hidden data-i18n="chat.archivedReadonly"></p>
-        <div class="queue-display" id="queueDisplay" hidden aria-live="polite">
-          <span id="queueStatus"></span>
-          <button type="button" class="ui-button" id="resumeQueue" hidden data-i18n="chat.resumeQueue"></button>
-          <button type="button" class="ui-button" id="discardBlockedQueueItem" hidden data-i18n="chat.discardBlockedQueueItem"></button>
+        <div class="queue-panel" id="queueDisplay" hidden aria-live="polite">
+          <div class="queue-head">
+            <button type="button" class="queue-toggle" id="queueToggle" aria-expanded="true" aria-controls="queueList" data-i18n-label="chat.queueToggle">
+              <span class="queue-chevron" aria-hidden="true" data-ui-icon="chevronRight"></span>
+              <span id="queueStatus"></span>
+            </button>
+            <div class="queue-head-actions">
+              <button type="button" class="queue-head-btn" id="resumeQueue" hidden data-i18n="chat.resumeQueue"></button>
+              <button type="button" class="queue-head-btn queue-head-danger" id="discardBlockedQueueItem" hidden data-i18n="chat.discardBlockedQueueItem"></button>
+            </div>
+          </div>
+          <div class="queue-list" id="queueList"></div>
         </div>
         <div class="queue-display" id="editingPrompt" hidden>
           <span data-i18n="chat.editingPrompt"></span>
@@ -142,7 +150,6 @@
             </div>
             <div class="composer-actions">
               <button type="button" class="tool" id="voice" data-i18n-title="chat.voice" data-ui-icon="mic"></button>
-              <button type="button" id="steer" hidden disabled data-i18n="chat.steer"></button>
               <button id="send" disabled data-i18n="chat.send"></button>
               <button type="button" id="stopReply" hidden data-i18n="chat.stop"></button>
             </div>

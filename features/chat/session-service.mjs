@@ -346,7 +346,8 @@ export function createSessionService({runtime, sessionIndex, sessionArchive, ses
     }, ack), abort:runtime.abortRequest, upload:runtime.uploadInput,
     openDeliveredFile, openSessionExport, readModels:runtime.readModels, readCommands:runtime.readCommands,
     readSessionSettings:runtime.readSessionSettings, saveSessionSettings:runtime.saveSessionSettings, compactSession:runtime.compactSession,
-    changeQueue:(scope, sessionId, blockedId = null) => runtime.changeQueue(scope.panel, workspaceFor(scope), sessionId, blockedId),
+    changeQueue:(scope, sessionId, action = 'resume', requestId = null, runId = null) =>
+      runtime.changeQueue(scope.panel, workspaceFor(scope), sessionId, action, requestId, runId),
     runRequest:runtime.runRequest, requestArchived:runtime.requestArchived, bindRequestPanel:runtime.bindRequestPanel,
     turnBoundary(panel, requested) {
       const id = requested || runtime.currentSessionId(panel);

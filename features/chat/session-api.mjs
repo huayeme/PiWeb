@@ -213,12 +213,12 @@ export function createSessionApi({service, readJson, json}) {
     return json(res, {ok:true});
   }
 
-  async function changeQueue(req, res, url, discard = false) {
-    const {sessionId, requestId} = await readJson(req);
-    if (discard && typeof requestId !== 'string') return json(res, {error:t('chat.queueChanged')}, 400);
+  async function changeQueue(req, res, url, action = 'resume') {
+    const {sessionId, requestId, runId} = await readJson(req);
+    if (action !== 'resume' && typeof requestId !== 'string') return json(res, {error:t('chat.queueChanged')}, 400);
     const expected = req.headers['x-session-id'];
     if (expected && expected !== sessionId) return json(res, {error:t('error.sessionChangedRefresh')}, 409);
-    return json(res, {ok:true, queue:await service.changeQueue(scopeOf(req, url), sessionId, discard ? requestId : null)});
+    return json(res, {ok:true, queue:await service.changeQueue(scopeOf(req, url), sessionId, action, requestId ?? null, runId ?? null)});
   }
 
   async function markRead(req, res, url) {
@@ -279,8 +279,10 @@ export function createSessionApi({service, readJson, json}) {
     ['POST /api/upload', upload],
     ['POST /api/abort', abortReply],
     ['POST /api/new', startSession],
-    ['POST /api/queue/resume', (req, res, url) => changeQueue(req, res, url)],
-    ['POST /api/queue/discard-blocked', (req, res, url) => changeQueue(req, res, url, true)],
+    ['POST /api/queue/resume', (req, res, url) => changeQueue(req, res, url, 'resume')],
+    ['POST /api/queue/discard-blocked', (req, res, url) => changeQueue(req, res, url, 'discard-blocked')],
+    ['POST /api/queue/remove', (req, res, url) => changeQueue(req, res, url, 'remove')],
+    ['POST /api/queue/steer', (req, res, url) => changeQueue(req, res, url, 'steer')],
   ]);
 
   const chatMethods = new Map();

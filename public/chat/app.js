@@ -452,4 +452,5 @@ const composerObserver = new ResizeObserver(() => {
 });
 composerObserver.observe($(".bar"));
 composerObserver.observe($("#statusbar"));
+composerObserver.observe($("#queueDisplay"));
 composerObserver.observe($('#steerRecovery'));

@@ -150,7 +150,7 @@ export function createSessionRegistry({
     await tasks.stop(record);
   }
 
-  async function changeQueue(panel, cwd, sessionId, blockedId = null) {
+  async function changeQueue(panel, cwd, sessionId, action = 'resume', requestId = null, runId = null) {
     const binding = panels.binding(panel);
     const selected = () => {
       const current = panels.read(panel);
@@ -163,7 +163,17 @@ export function createSessionRegistry({
     if (await isArchived(sessionId)) throw Object.assign(new Error(t('error.archivedReadOnlyUnarchive')), {status:403});
     selected();
     panels.touch(panel);
-    return blockedId === null ? queue.resume(sessionId) : sessionRoutes.discardQueued(sessionId, blockedId);
+    if (action === 'resume') return queue.resume(sessionId);
+    if (action === 'discard-blocked') return sessionRoutes.discardQueued(sessionId, requestId);
+    if (action === 'remove') return sessionRoutes.removeQueued(sessionId, requestId);
+    if (action === 'steer') {
+      const record = slot();
+      if (!record || record.session.sessionId !== sessionId) {
+        throw Object.assign(new Error(t('error.steerNotRunning')), {status:409});
+      }
+      return sessionRoutes.steerQueued(record, requestId, runId);
+    }
+    throw Object.assign(new Error(t('chat.queueInvalid')), {status:400});
   }
 
   async function renameSession(id, cwd, name, validate = undefined) {

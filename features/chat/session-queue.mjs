@@ -11,11 +11,38 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
   let totalBytes = 0;
   let closed = false;
 
+  function displayText(text, files = []) {
+    if (!files?.length) return String(text || '').trim();
+    const paths = new Set(files);
+    return String(text || '').split('\n').filter(line => !paths.has(line)).join('\n').trim();
+  }
+
+  function summarize(item, index, queue) {
+    const { text = '', images = [], files = [] } = item.prompt;
+    const body = displayText(text, files);
+    const trimmed = String(text || '').trim();
+    const canSteer = !!trimmed && !trimmed.startsWith('/') && !images.length && !files.length;
+    return {
+      requestId: item.requestId,
+      text: body.slice(0, 300),
+      imageCount: images.length,
+      fileCount: files.length,
+      canSteer,
+      blocked: Boolean(index === 0 && queue.error && !queue.running),
+    };
+  }
+
   function state(id) {
     const queue = queues.get(id);
-    if (!queue) return {count:0, paused:false, error:null};
-    return {count:queue.items.length - Number(!!queue.running), paused:queue.paused, error:queue.error,
-      ...(queue.error && !queue.running ? {blockedId:queue.items[0]?.requestId} : {})};
+    if (!queue) return {count:0, paused:false, error:null, items:[]};
+    const pending = queue.items.slice(queue.running ? 1 : 0);
+    return {
+      count: pending.length,
+      paused: queue.paused,
+      error: queue.error,
+      items: pending.map((item, index) => summarize(item, index, queue)),
+      ...(queue.error && !queue.running ? {blockedId:queue.items[0]?.requestId} : {}),
+    };
   }
 
   const view = record => state(key(record));
@@ -124,6 +151,27 @@ export function createSessionQueue({runInSession, start, emit, onError}) {
       if (!queue) return;
       queue.paused = true;
       update(id, queue);
+    },
+    peek(id, requestId) {
+      const queue = queues.get(id);
+      if (!queue || typeof requestId !== 'string') return null;
+      const start = queue.running ? 1 : 0;
+      const index = queue.items.findIndex((item, i) => i >= start && item.requestId === requestId);
+      return index >= 0 ? queue.items[index] : null;
+    },
+    remove(id, requestId, discarded) {
+      const queue = queues.get(id);
+      const start = queue?.running ? 1 : 0;
+      const index = queue && typeof requestId === 'string'
+        ? queue.items.findIndex((item, i) => i >= start && item.requestId === requestId) : -1;
+      if (index < 0) throw fail('chat.queueChanged');
+      const [removed] = queue.items.splice(index, 1);
+      totalBytes -= removed.bytes;
+      if (index === 0) queue.error = null;
+      if (!queue.items.length) queues.delete(id);
+      update(id, queue);
+      emit(id, queue.cwd, {kind:'prompt-delivery', delivery:discarded(id, requestId)});
+      return state(id);
     },
     discardBlocked(id, requestId, discarded) {
       const queue = queues.get(id);

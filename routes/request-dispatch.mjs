@@ -5,7 +5,7 @@ import { inspectUploads } from '../core/uploads-cleanup.mjs';
 import { dispatchRouteGroups } from './dispatch-route-groups.mjs';
 
 const switchRoutes = new Set(['/api/new', '/api/dir', '/api/session', '/api/fork', '/api/tree', '/api/retry']);
-const detachedSessionRoutes = new Set(['/api/file', '/api/session-export', '/api/queue/resume', '/api/queue/discard-blocked']);
+const detachedSessionRoutes = new Set(['/api/file', '/api/session-export', '/api/queue/resume', '/api/queue/discard-blocked', '/api/queue/remove']);
 export const panelOf = req => req.headers['x-chat-panel'];
 const secureCookies = value => (Array.isArray(value) ? value : [value])
   .map(cookie => (/;\s*secure\s*(?:;|$)/i.test(cookie) ? cookie : cookie + '; Secure'));

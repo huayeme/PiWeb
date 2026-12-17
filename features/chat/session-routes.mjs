@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { PiChatRules } from '../../shared/chat-rules.js';
 import { t } from '../../core/i18n.mjs';
 import { configuredModel } from './session-models.mjs';
@@ -273,7 +274,35 @@ export function createSessionRoutes({tasks, host, archived, emit, onError = _err
     return Array.isArray(body.files) ? body.files.filter(file => typeof file === 'string') :
       text.split('\n').filter(line => /(?:^|[\\/])\d{13}-[a-f\d]{6}-[^\\/]+$/u.test(line));
   }
+  async function steerQueued(record, requestId, runId) {
+    if (!queue || !validId(requestId)) fail(t('chat.queueChanged'), 409);
+    const sessionId = record.session.sessionId;
+    const arrivalRunId = tasks.steerRun(record);
+    const item = queue.peek(sessionId, requestId);
+    if (!item) fail(t('chat.queueChanged'), 409);
+    const { text = '', images = [], files = [] } = item.prompt;
+    if (!text.trim() || text.trimStart().startsWith('/') || images.length || files.length) {
+      fail(t('error.steerInvalid'), 400);
+    }
+    const targetRunId = validId(runId) ? runId : arrivalRunId;
+    if (!validId(targetRunId)) fail(t('error.steerNotRunning'), 409);
+    await sendSteer(record, {
+      message: text,
+      images: [],
+      extension: false,
+      sessionId,
+      requestId: crypto.randomUUID(),
+      runId: targetRunId,
+    }, arrivalRunId, () => {});
+    if (queue.peek(sessionId, requestId)) {
+      return queue.remove(sessionId, requestId, receipts.discardQueued);
+    }
+    return queue.view(record);
+  }
+
   return Object.freeze({send, userPersisted, snapshot, startQueued,
     discardQueued:(sessionId, requestId) => queue.discardBlocked(sessionId, requestId, receipts.discardQueued),
+    removeQueued:(sessionId, requestId) => queue.remove(sessionId, requestId, receipts.discardQueued),
+    steerQueued,
     protects:file => [...executingFiles.values()].some(files => files.includes(file))});
 }
