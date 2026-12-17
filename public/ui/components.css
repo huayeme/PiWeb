@@ -19,6 +19,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   box-shadow: var(--ring);
 }
 code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
+.ui-icon { display: inline-grid; place-items: center; flex: none; line-height: 0; }
+.ui-icon svg { display: block; }
 
 /* 4-tier global text classes */
 .t-title { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); color: var(--fg); }
@@ -231,7 +233,9 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-select-trigger:hover:not(:disabled),
 .ui-select-trigger[aria-expanded="true"] { background: var(--bg-control-hover); border-color: var(--border-strong); }
 .ui-select-trigger .ui-select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-select-trigger svg { width: 15px; height: 15px; flex: none; color: var(--fg-muted); }
+.ui-select-trigger .ui-select-caret { color: var(--fg-muted); transition: transform var(--dur) var(--ease); }
+.ui-select-trigger .ui-select-caret svg { width: 15px; height: 15px; }
+.ui-select-trigger[aria-expanded="true"] .ui-select-caret { transform: rotate(180deg); }
 .ui-select-trigger:disabled { opacity: .45; cursor: default; }
 
 .ui-menu {

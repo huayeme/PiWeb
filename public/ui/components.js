@@ -8,7 +8,7 @@ export function el(tag, className = '', text) {
 }
 
 export function iconEl(name, className = '') {
-  const span = el('span', className);
+  const span = el('span', className ? `ui-icon ${className}` : 'ui-icon');
   span.innerHTML = ICONS[name] || '';
   return span;
 }
@@ -221,7 +221,7 @@ export function createSelect({ options, value, label = '', onChange } = {}) {
   trigger.setAttribute('aria-expanded', 'false');
   if (label) trigger.ariaLabel = label;
   const text = el('span', 'ui-select-label');
-  const caret = iconEl('chevronDown');
+  const caret = iconEl('chevronDown', 'ui-select-caret');
   trigger.append(text, caret);
   function sync() {
     const hit = options.find(opt => opt.value === current);
