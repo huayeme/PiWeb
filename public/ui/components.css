@@ -304,7 +304,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-model-pill > button[aria-expanded="true"] { background: var(--bg-control); color: var(--fg); }
 .ui-model-pill .ui-model-btn { min-width: 0; }
 .ui-model-pill .ui-model-btn > span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-model-pill .ui-thinking-btn { flex: none; white-space: nowrap; color: var(--fg-muted); }
+.ui-model-pill .ui-thinking-btn { flex: none; white-space: nowrap; }
 .ui-model-pill .ui-thinking-btn::before {
   content: "";
   position: absolute;
