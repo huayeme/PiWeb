@@ -2,23 +2,32 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  createAgentSession,
-  ModelRuntime,
-  SessionManager,
-  sessionEntryToContextMessages,
-} from '@earendil-works/pi-coding-agent';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(DIR, 'public');
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 5599);
-const DATA_DIR = path.resolve(process.env.PIWEB_DATA_DIR || path.join(DIR, 'data'));
-const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
-const CWD = path.resolve(process.env.PIWEB_CWD || path.join(DATA_DIR, 'workspace'));
 
+// 严格隔离：所有配置、凭据、会话与工作区均只保存在当前项目目录内，禁止读取任何全局配置
+const DATA_DIR = path.join(DIR, 'data');
+const AGENT_DIR = path.join(DATA_DIR, 'agent');
+const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
+const CWD = path.join(DATA_DIR, 'workspace');
+
+fs.mkdirSync(AGENT_DIR, { recursive: true });
 fs.mkdirSync(SESSIONS_DIR, { recursive: true });
 fs.mkdirSync(CWD, { recursive: true });
+
+process.env.PI_CODING_AGENT_DIR = AGENT_DIR;
+
+const {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+  sessionEntryToContextMessages,
+} = await import('@earendil-works/pi-coding-agent');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -195,25 +204,63 @@ async function listSessions() {
   return [...byId.values()].sort((a, b) => b.modified - a.modified);
 }
 
+const AUTH_PATH = path.join(AGENT_DIR, 'auth.json');
+const MODELS_PATH = path.join(AGENT_DIR, 'models.json');
+const MODELS_STORE_PATH = path.join(AGENT_DIR, 'models-store.json');
+
+function insideDataDir(target) {
+  const resolved = path.resolve(target);
+  return resolved === DATA_DIR || resolved.startsWith(DATA_DIR + path.sep);
+}
+
+async function createLocalModelRuntime() {
+  return ModelRuntime.create({
+    authPath: AUTH_PATH,
+    modelsPath: MODELS_PATH,
+    modelsStorePath: MODELS_STORE_PATH,
+  });
+}
+
+async function createIsolatedSession(sessionManager) {
+  const settingsManager = SettingsManager.create(CWD, AGENT_DIR);
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: CWD,
+    agentDir: AGENT_DIR,
+    settingsManager,
+    agentsFilesOverride: ({ agentsFiles }) => ({
+      agentsFiles: agentsFiles.filter(file => insideDataDir(file.path)),
+    }),
+  });
+  await resourceLoader.reload();
+  const modelRuntime = await createLocalModelRuntime();
+  return createAgentSession({
+    cwd: CWD,
+    agentDir: AGENT_DIR,
+    sessionManager,
+    modelRuntime,
+    settingsManager,
+    resourceLoader,
+  });
+}
+
 async function openSession(id) {
   if (active.has(id)) return active.get(id);
   const saved = await SessionManager.list(CWD, SESSIONS_DIR);
   const info = saved.find(item => item.id === id);
   if (!info) return null;
   const sessionManager = SessionManager.open(info.path, SESSIONS_DIR);
-  const { session } = await createAgentSession({ cwd: CWD, sessionManager });
+  const { session } = await createIsolatedSession(sessionManager);
   return attachSession(session, info.path);
 }
 
 async function createNewSession() {
   const sessionManager = SessionManager.create(CWD, SESSIONS_DIR);
-  const { session } = await createAgentSession({ cwd: CWD, sessionManager });
+  const { session } = await createIsolatedSession(sessionManager);
   return attachSession(session, sessionManager.getSessionFile?.() || null);
 }
 
 async function listModels() {
-  const first = active.values().next().value;
-  const runtime = first?.session?.modelRuntime || await ModelRuntime.create();
+  const runtime = await createLocalModelRuntime();
   const available = await runtime.getAvailable();
   return available.map(m => ({
     id: m.id,
@@ -364,5 +411,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`PiWeb running at http://${HOST}:${PORT}`);
+  console.log(`Data: ${DATA_DIR}`);
+  console.log(`Agent config: ${AGENT_DIR}`);
   console.log(`Workspace: ${CWD}`);
 });

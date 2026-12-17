@@ -130,7 +130,7 @@ function renderModels() {
   if (!models.length) {
     const opt = document.createElement('option');
     opt.value = '';
-    opt.textContent = '无可用模型（请先在 Pi 配置）';
+    opt.textContent = '无可用模型（请配置 ./data/agent）';
     modelSelect.append(opt);
     syncControls();
     return;

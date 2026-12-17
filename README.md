@@ -4,23 +4,25 @@
 
 > 旧版完整代码已归档保留在 `legacy` 分支。
 
+## 隔离原则
+
+- **禁止读取任何全局设置与全局 Pi 配置**（不会读取 `~/.pi` 或项目目录之外的父级 `AGENTS.md` / `CLAUDE.md`）。
+- **程序产生的所有文件全部保存在当前项目目录 `./data/` 内**：
+
+```text
+./data/
+├── agent/      # 本项目专属 Pi 配置（auth.json、models.json、settings.json 等）
+├── sessions/   # 会话历史（JSONL）
+└── workspace/  # Agent 工作目录
+```
+
 ## 启动
 
-需要 Node.js 22+，并已通过 Pi 配置好模型凭据（默认读取 `~/.pi/agent`，或通过 `PI_CODING_AGENT_DIR` 指定）。
+需要 Node.js 22+。
 
 ```sh
 npm install
 npm start
 ```
 
-打开 [http://127.0.0.1:5599](http://127.0.0.1:5599)。
-
-## 环境变量（可选）
-
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `HOST` | `127.0.0.1` | 监听地址 |
-| `PORT` | `5599` | 监听端口 |
-| `PIWEB_DATA_DIR` | `./data` | 会话与默认工作区数据目录 |
-| `PIWEB_CWD` | `<PIWEB_DATA_DIR>/workspace` | Agent 工作目录 |
-| `PI_CODING_AGENT_DIR` | `~/.pi/agent` | Pi 配置与模型凭据目录 |
+打开 [http://127.0.0.1:5599](http://127.0.0.1:5599)。可通过 `HOST` 和 `PORT` 调整监听地址与端口。
