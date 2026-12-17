@@ -1,13 +1,18 @@
 import { ICONS } from './ui/icons.js';
 import {
   createButton,
+  createDivider,
+  createField,
+  createFormSection,
   createIconButton,
+  createNavigationModal,
   createPasswordInput,
   createSearchInput,
   createSegmented,
   createSelect,
   createSettingRow,
   createSwitch,
+  createSwitchRow,
   el,
   iconEl,
   openPopoverMenu,
@@ -136,12 +141,21 @@ function section(title, rightControl = null) {
     createButton('配置', { variant: 'default', onClick: () => showToast('点击了默认按钮') }),
     createButton('停止', { variant: 'danger', onClick: () => showToast('已停止生成', 'error') }),
     createButton('取消', { variant: 'outline', onClick: () => showToast('已取消') }),
+    createButton('连接中', { variant: 'primary', loading: true }),
     createButton('禁用', { variant: 'primary', disabled: true }),
     createButton('小按钮', { size: 'sm' }),
   );
   const r2 = el('div', 'pv-row-wrap');
-  for (const [icon, label] of [['sidebar', '侧栏'], ['plus', '添加'], ['search', '搜索'], ['settings', '设置'], ['copy', '复制'], ['logout', '退出'], ['close', '关闭']]) {
-    r2.append(createIconButton(icon, { label, onClick: () => showToast(label) }));
+  for (const [icon, label, selected] of [['sidebar', '侧栏', true], ['plus', '添加', false], ['search', '搜索', false], ['settings', '设置', false], ['copy', '复制', false], ['logout', '退出', false], ['close', '关闭', false]]) {
+    const iconBtn = createIconButton(icon, {
+      label,
+      selected,
+      onClick() {
+        if (icon === 'sidebar') iconBtn.setSelected(iconBtn.getAttribute('aria-pressed') !== 'true');
+        showToast(label);
+      },
+    });
+    r2.append(iconBtn);
   }
   btnCard.append(r1, r2);
 
@@ -178,11 +192,15 @@ function section(title, rightControl = null) {
 
   // Inputs & Select
   const inputCard = el('div', 'pv-card');
-  inputCard.append(el('div', 'pv-card-label', '输入框与下拉选择'));
+  inputCard.append(el('div', 'pv-card-label', '输入框、校验提示与下拉选择'));
   const col = el('div', 'pv-col');
   const txt = el('input', 'ui-input');
   txt.placeholder = 'API 地址，例如 https://api.openai.com/v1';
   const pw = createPasswordInput({ placeholder: '输入 API Key 或密码', value: 'sk-demo-123456' });
+  const errInput = el('input', 'ui-input');
+  errInput.value = 'http://invalid';
+  const errField = createField(errInput, { error: '请输入有效的接口地址' });
+  errInput.oninput = () => errField.setError(/^https?:\/\/.+\..+/.test(errInput.value.trim()) ? '' : '请输入有效的接口地址');
   const search = createSearchInput({ placeholder: '搜索模型…' });
   const select = createSelect({
     value: 'auto',
@@ -193,7 +211,7 @@ function section(title, rightControl = null) {
       { value: 'gpt-5', label: 'GPT-5' },
     ],
   });
-  col.append(txt, pw.root, search.root, select.root);
+  col.append(txt, pw.root, errField.root, search.root, select.root);
   inputCard.append(col);
 
   // Toast & Collapsible blocks
@@ -429,139 +447,119 @@ function section(title, rightControl = null) {
   renderAppFrame();
 }
 
-// 5. Settings Modal Preview (Claude flat style — single top-right close)
+// 5. Settings Modal Preview (Split-rail navigation modal — single top-right close)
 {
-  const sec = section('五、系统设置弹窗预览（Claude 平铺风格 · 单一入口）');
+  const sec = section('五、系统设置弹窗预览（分栏导航结构 · 单一关闭入口）');
   sec.id = 'settingsPreview';
   const stage = el('div', 'pv-settings-stage');
-  const modal = el('div', 'ui-modal');
 
-  const head = el('div', 'ui-modal-head');
-  head.append(el('h3', 't-heading', '系统设置'), createIconButton('close', { label: '关闭', onClick: () => showToast('右上角唯一关闭入口') }));
+  const settingsModal = createNavigationModal({
+    title: '系统设置',
+    active: 'appearance',
+    categories: [
+      { id: 'appearance', label: '外观', icon: 'palette' },
+      { id: 'models', label: '模型与服务商', icon: 'cpu' },
+      { id: 'security', label: '安全与登录', icon: 'shield' },
+    ],
+    onClose: () => showToast('右上角唯一关闭入口'),
+    renderContent(content, catId) {
+      settingsThemeOpt = null;
+      if (catId === 'appearance') {
+        const s = el('div', 'ui-section');
+        settingsThemeOpt = createSegmented({
+          value: root.dataset.theme || 'light',
+          options: [
+            { value: 'system', label: '跟随系统' },
+            { value: 'light', label: '浅色' },
+            { value: 'dark', label: '深色' },
+          ],
+          onChange(v) {
+            if (v === 'light' || v === 'dark') applyPreviewTheme(v);
+            showToast('主题已切换', 'success');
+          },
+        });
+        const thinkRow = createSwitchRow('显示思考过程', {
+          checked: true,
+          onChange: v => showToast(v ? '已开启思考过程' : '已隐藏思考过程'),
+        });
+        const toolOpt = createSegmented({
+          value: 'expanded',
+          options: [
+            { value: 'expanded', label: '默认展开' },
+            { value: 'collapsed', label: '默认折叠' },
+          ],
+          onChange: () => showToast('工具面板默认状态已保存', 'success'),
+        });
+        s.append(
+          createSettingRow('主题模式', settingsThemeOpt.root),
+          thinkRow.root,
+          createSettingRow('工具执行详情', toolOpt.root),
+        );
+        content.append(s);
+      } else if (catId === 'models') {
+        const s1 = createFormSection('默认模型');
+        const defModel = createSelect({
+          value: 'auto',
+          options: [
+            { value: 'auto', label: '跟随 Pi 默认' },
+            { value: 'deepseek/v4.1-flash', label: 'DeepSeek V4.1 Flash' },
+            { value: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
+          ],
+          onChange: () => showToast('默认模型已保存', 'success'),
+        });
+        s1.append(createSettingRow('新对话默认模型', defModel.root));
 
-  const body = el('div', 'ui-settings-body');
-  const nav = el('nav', 'ui-settings-nav');
-  const content = el('div', 'ui-settings-content');
+        const s2 = createFormSection('服务商账号');
+        const providers = [
+          ['Anthropic', '已连接 · OAuth', true],
+          ['OpenAI', '未连接', false],
+          ['DeepSeek（自定义）', 'https://api.deepseek.com/v1 · 2 个模型', true],
+        ];
+        for (const [name, meta, connected] of providers) {
+          const row = el('div', 'pv-provider-row');
+          const info = el('div', 'pv-provider-info');
+          info.append(el('span', 't-body', name), el('span', 't-caption', meta));
+          row.append(info, createButton(connected ? '管理' : '连接', { size: 'sm', onClick: () => showToast(name) }));
+          s2.append(row);
+        }
+        const addWrap = el('div', 'pv-form-actions');
+        addWrap.append(createButton('添加自定义服务商', { icon: 'plus', onClick: () => showToast('打开添加自定义服务商') }));
+        s2.append(addWrap);
 
-  const categories = [
-    { id: 'appearance', label: '外观', icon: 'palette' },
-    { id: 'models', label: '模型与服务商', icon: 'cpu' },
-    { id: 'security', label: '安全与登录', icon: 'shield' },
-  ];
-  let activeCat = 'appearance';
+        content.append(s1, createDivider(), s2);
+      } else {
+        const s1 = createFormSection('登录会话');
+        const duration = createSegmented({
+          value: '7',
+          options: [
+            { value: '7', label: '7 天' },
+            { value: '15', label: '15 天' },
+            { value: '30', label: '30 天' },
+            { value: '90', label: '90 天' },
+            { value: 'forever', label: '永久' },
+          ],
+          onChange: v => showToast(`登录保持时长：${v === 'forever' ? '永久' : v + ' 天'}`, 'success'),
+        });
+        s1.append(createSettingRow('登录保持时长', duration.root));
 
-  const navBtns = categories.map(cat => {
-    const btn = el('button', 'ui-nav-item');
-    btn.type = 'button';
-    btn.innerHTML = ICONS[cat.icon];
-    btn.append(el('span', '', cat.label));
-    btn.onclick = () => { activeCat = cat.id; renderSettings(); };
-    nav.append(btn);
-    return { id: cat.id, btn };
+        const s2 = createFormSection('修改密码');
+        const oldPw = createPasswordInput();
+        const newPw = createPasswordInput();
+        const confirmPw = createPasswordInput();
+        const submitRow = el('div', 'pv-form-actions');
+        submitRow.append(createButton('更新密码', { variant: 'primary', onClick: () => showToast('密码已更新', 'success') }));
+        s2.append(
+          createSettingRow('当前密码', oldPw.root),
+          createSettingRow('新密码', newPw.root),
+          createSettingRow('确认新密码', confirmPw.root),
+          submitRow,
+        );
+        content.append(s1, createDivider(), s2);
+      }
+    },
   });
 
-  function renderSettings() {
-    settingsThemeOpt = null;
-    for (const item of navBtns) item.btn.setAttribute('aria-current', item.id === activeCat ? 'page' : 'false');
-    content.replaceChildren();
-
-    if (activeCat === 'appearance') {
-      const s = el('div', 'ui-section');
-      settingsThemeOpt = createSegmented({
-        value: root.dataset.theme || 'light',
-        options: [
-          { value: 'system', label: '跟随系统' },
-          { value: 'light', label: '浅色' },
-          { value: 'dark', label: '深色' },
-        ],
-        onChange(v) {
-          if (v === 'light' || v === 'dark') applyPreviewTheme(v);
-          showToast('主题已切换', 'success');
-        },
-      });
-      const thinkSw = createSwitch({ checked: true, label: '显示思考过程', onChange: v => showToast(v ? '已开启思考过程' : '已隐藏思考过程') });
-      const toolOpt = createSegmented({
-        value: 'expanded',
-        options: [
-          { value: 'expanded', label: '默认展开' },
-          { value: 'collapsed', label: '默认折叠' },
-        ],
-        onChange: () => showToast('工具面板默认状态已保存', 'success'),
-      });
-      s.append(
-        createSettingRow('主题模式', settingsThemeOpt.root),
-        createSettingRow('显示思考过程', thinkSw.root),
-        createSettingRow('工具执行详情', toolOpt.root),
-      );
-      content.append(s);
-    } else if (activeCat === 'models') {
-      const s1 = el('div', 'ui-section');
-      const defModel = createSelect({
-        value: 'auto',
-        options: [
-          { value: 'auto', label: '跟随 Pi 默认' },
-          { value: 'deepseek/v4.1-flash', label: 'DeepSeek V4.1 Flash' },
-          { value: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
-        ],
-        onChange: () => showToast('默认模型已保存', 'success'),
-      });
-      s1.append(el('h4', 'ui-section-title', '默认模型'), createSettingRow('新对话默认模型', defModel.root));
-
-      const s2 = el('div', 'ui-section');
-      const providers = [
-        ['Anthropic', '已连接 · OAuth', true],
-        ['OpenAI', '未连接', false],
-        ['DeepSeek（自定义）', 'https://api.deepseek.com/v1 · 2 个模型', true],
-      ];
-      s2.append(el('h4', 'ui-section-title', '服务商账号'));
-      for (const [name, meta, connected] of providers) {
-        const row = el('div', 'pv-provider-row');
-        const info = el('div', 'pv-provider-info');
-        info.append(el('span', 't-body', name), el('span', 't-caption', meta));
-        row.append(info, createButton(connected ? '管理' : '连接', { size: 'sm', onClick: () => showToast(name) }));
-        s2.append(row);
-      }
-      const addWrap = el('div', 'pv-form-actions');
-      addWrap.append(createButton('添加自定义服务商', { icon: 'plus', onClick: () => showToast('打开添加自定义服务商') }));
-      s2.append(addWrap);
-
-      content.append(s1, s2);
-    } else {
-      const s1 = el('div', 'ui-section');
-      const duration = createSegmented({
-        value: '7',
-        options: [
-          { value: '7', label: '7 天' },
-          { value: '15', label: '15 天' },
-          { value: '30', label: '30 天' },
-          { value: '90', label: '90 天' },
-          { value: 'forever', label: '永久' },
-        ],
-        onChange: v => showToast(`登录保持时长：${v === 'forever' ? '永久' : v + ' 天'}`, 'success'),
-      });
-      s1.append(el('h4', 'ui-section-title', '登录会话'), createSettingRow('登录保持时长', duration.root));
-
-      const s2 = el('div', 'ui-section');
-      s2.append(el('h4', 'ui-section-title', '修改密码'));
-      const oldPw = createPasswordInput();
-      const newPw = createPasswordInput();
-      const confirmPw = createPasswordInput();
-      const submitRow = el('div', 'pv-form-actions');
-      submitRow.append(createButton('更新密码', { variant: 'primary', onClick: () => showToast('密码已更新', 'success') }));
-      s2.append(
-        createSettingRow('当前密码', oldPw.root),
-        createSettingRow('新密码', newPw.root),
-        createSettingRow('确认新密码', confirmPw.root),
-        submitRow,
-      );
-      content.append(s1, s2);
-    }
-  }
-  renderSettings();
-
-  body.append(nav, content);
-  modal.append(head, body);
-  stage.append(modal);
+  stage.append(settingsModal.root);
   sec.append(stage);
   app.append(sec);
 }

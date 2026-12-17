@@ -68,6 +68,7 @@ html[data-theme="light"] {
 
   --border: rgba(0, 0, 0, .08);
   --border-strong: rgba(0, 0, 0, .15);
+  --border-hover: rgba(0, 0, 0, .28);
   --hairline: rgba(0, 0, 0, .06);
 
   --accent: #2563eb;
@@ -78,6 +79,7 @@ html[data-theme="light"] {
 
   --danger: #c93b47;
   --danger-hover: #b8303c;
+  --danger-fg: #c93b47;
   --danger-soft: rgba(201, 59, 71, .10);
 
   --success: #1f9d60;
@@ -85,14 +87,16 @@ html[data-theme="light"] {
 
   --switch-track: #d4d4d4;
   --switch-thumb: #ffffff;
+  --scrollbar: rgba(0, 0, 0, .18);
+  --scrollbar-hover: rgba(0, 0, 0, .36);
 
   --seg-bg: #f0f0f0;
   --seg-active-bg: #ffffff;
-  --seg-active-fg: #171717;
-  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 0 0 1px rgba(0, 0, 0, .04);
+  --seg-active-fg: #1d58d8;
+  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .07), 0 0 0 1px rgba(0, 0, 0, .05);
 
   --scrim: rgba(0, 0, 0, .32);
-  --ring: 0 0 0 2.5px rgba(0, 0, 0, .12);
+  --ring: 0 0 0 2px rgba(37, 99, 235, .20);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .04);
   --shadow-md: 0 4px 16px -2px rgba(0, 0, 0, .08), 0 1px 3px rgba(0, 0, 0, .04);
   --shadow-modal: 0 16px 48px -8px rgba(0, 0, 0, .16), 0 0 0 1px rgba(0, 0, 0, .06);
@@ -115,33 +119,37 @@ html[data-theme="dark"] {
   --fg-muted: #687387;
   --fg-on-accent: #ffffff;
 
-  --border: rgba(255, 255, 255, .08);
+  --border: rgba(255, 255, 255, .09);
   --border-strong: rgba(255, 255, 255, .15);
-  --hairline: rgba(255, 255, 255, .055);
+  --border-hover: rgba(255, 255, 255, .30);
+  --hairline: rgba(255, 255, 255, .06);
 
   --accent: #2f7cf6;
   --accent-hover: #3f88fa;
   --accent-press: #236ad9;
-  --accent-soft: rgba(47, 124, 246, .16);
-  --accent-fg: #6ba6ff;
+  --accent-soft: rgba(107, 166, 255, .13);
+  --accent-fg: #7cb2ff;
 
   --danger: #c93b47;
   --danger-hover: #d74955;
-  --danger-soft: rgba(201, 59, 71, .16);
+  --danger-fg: #ff8581;
+  --danger-soft: rgba(255, 133, 129, .14);
 
   --success: #3fb97c;
   --success-soft: rgba(63, 185, 124, .15);
 
   --switch-track: #313847;
   --switch-thumb: #ffffff;
+  --scrollbar: rgba(230, 234, 242, .18);
+  --scrollbar-hover: rgba(230, 234, 242, .36);
 
   --seg-bg: #13161c;
-  --seg-active-bg: #2a3140;
-  --seg-active-fg: #f2f5fa;
-  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .07);
+  --seg-active-bg: #252b37;
+  --seg-active-fg: #7cb2ff;
+  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .32), inset 0 0 0 1px rgba(255, 255, 255, .08);
 
   --scrim: rgba(0, 0, 0, .56);
-  --ring: 0 0 0 2.5px rgba(255, 255, 255, .14);
+  --ring: 0 0 0 2px rgba(124, 178, 255, .24);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .28);
   --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, .48), 0 0 0 1px rgba(255, 255, 255, .06);
   --shadow-modal: 0 20px 56px -8px rgba(0, 0, 0, .64), 0 0 0 1px rgba(255, 255, 255, .08);
@@ -162,27 +170,31 @@ html[data-theme="dark"] {
     --fg-secondary: #9aa4b6;
     --fg-muted: #687387;
     --fg-on-accent: #ffffff;
-    --border: rgba(255, 255, 255, .08);
+    --border: rgba(255, 255, 255, .09);
     --border-strong: rgba(255, 255, 255, .15);
-    --hairline: rgba(255, 255, 255, .055);
+    --border-hover: rgba(255, 255, 255, .30);
+    --hairline: rgba(255, 255, 255, .06);
     --accent: #2f7cf6;
     --accent-hover: #3f88fa;
     --accent-press: #236ad9;
-    --accent-soft: rgba(47, 124, 246, .16);
-    --accent-fg: #6ba6ff;
+    --accent-soft: rgba(107, 166, 255, .13);
+    --accent-fg: #7cb2ff;
     --danger: #c93b47;
     --danger-hover: #d74955;
-    --danger-soft: rgba(201, 59, 71, .16);
+    --danger-fg: #ff8581;
+    --danger-soft: rgba(255, 133, 129, .14);
     --success: #3fb97c;
     --success-soft: rgba(63, 185, 124, .15);
     --switch-track: #313847;
     --switch-thumb: #ffffff;
+    --scrollbar: rgba(230, 234, 242, .18);
+    --scrollbar-hover: rgba(230, 234, 242, .36);
     --seg-bg: #13161c;
-    --seg-active-bg: #2a3140;
-    --seg-active-fg: #f2f5fa;
-    --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .07);
+    --seg-active-bg: #252b37;
+    --seg-active-fg: #7cb2ff;
+    --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .32), inset 0 0 0 1px rgba(255, 255, 255, .08);
     --scrim: rgba(0, 0, 0, .56);
-    --ring: 0 0 0 2.5px rgba(255, 255, 255, .14);
+    --ring: 0 0 0 2px rgba(124, 178, 255, .24);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .28);
     --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, .48), 0 0 0 1px rgba(255, 255, 255, .06);
     --shadow-modal: 0 20px 56px -8px rgba(0, 0, 0, .64), 0 0 0 1px rgba(255, 255, 255, .08);

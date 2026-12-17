@@ -13,24 +13,38 @@ export function iconEl(name, className = '') {
   return span;
 }
 
-export function createButton(label, { variant = 'default', size = 'md', icon = '', disabled = false, type = 'button', onClick } = {}) {
+export function createButton(label, { variant = 'default', size = 'md', icon = '', disabled = false, loading = false, type = 'button', onClick } = {}) {
   const classes = ['ui-btn', variant !== 'default' ? variant : '', size === 'sm' ? 'sm' : ''].filter(Boolean).join(' ');
   const btn = el('button', classes);
   btn.type = type;
-  btn.disabled = disabled;
-  if (icon) btn.innerHTML = ICONS[icon] || '';
-  if (label) btn.append(document.createTextNode(label));
+
+  function renderContent(isLoading) {
+    btn.replaceChildren();
+    if (isLoading) btn.append(el('span', 'ui-spinner'));
+    else if (icon) btn.append(iconEl(icon));
+    if (label) btn.append(document.createTextNode(label));
+    btn.dataset.loading = isLoading ? 'true' : 'false';
+    btn.disabled = disabled || isLoading;
+  }
+
+  renderContent(loading);
+  btn.setLoading = next => renderContent(Boolean(next));
   if (onClick) btn.onclick = onClick;
   return btn;
 }
 
-export function createIconButton(icon, { label = '', size = 'md', disabled = false, onClick } = {}) {
+export function createIconButton(icon, { label = '', size = 'md', selected = false, disabled = false, onClick } = {}) {
   const btn = el('button', size === 'sm' ? 'ui-icon-btn sm' : 'ui-icon-btn');
   btn.type = 'button';
   btn.disabled = disabled;
+  if (selected) btn.setAttribute('aria-pressed', 'true');
   if (label) btn.title = btn.ariaLabel = label;
   btn.innerHTML = ICONS[icon] || '';
   if (onClick) btn.onclick = onClick;
+  btn.setSelected = next => {
+    if (next) btn.setAttribute('aria-pressed', 'true');
+    else btn.removeAttribute('aria-pressed');
+  };
   return btn;
 }
 
@@ -75,6 +89,28 @@ export function createSegmented({ options, value, label = '', onChange } = {}) {
     root: group,
     setValue(next) { current = next; sync(); },
   };
+}
+
+export function createField(control, { error = '' } = {}) {
+  const wrap = el('div', 'ui-field');
+  const errEl = el('div', 'ui-field-error');
+  const inputTarget = control.matches?.('input, textarea') ? control : control.querySelector?.('input, textarea');
+
+  function setError(msg) {
+    errEl.replaceChildren();
+    if (msg) {
+      errEl.append(iconEl('alert'), el('span', '', msg));
+      errEl.hidden = false;
+      inputTarget?.setAttribute('aria-invalid', 'true');
+    } else {
+      errEl.hidden = true;
+      inputTarget?.removeAttribute('aria-invalid');
+    }
+  }
+
+  wrap.append(control, errEl);
+  setError(error);
+  return { root: wrap, setError };
 }
 
 export function createPasswordInput({ placeholder = '', value = '' } = {}) {
@@ -140,10 +176,13 @@ document.addEventListener('pointerdown', event => {
   if (!activeMenu.menu.contains(target) && !activeMenu.trigger.contains(target)) closeMenu();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && activeMenu) {
+  if (!activeMenu) return;
+  if (event.key === 'Escape') {
     const trigger = activeMenu.trigger;
     closeMenu();
     trigger.focus();
+  } else if (activeMenu.onKeyDown) {
+    activeMenu.onKeyDown(event);
   }
 });
 window.addEventListener('resize', () => {
@@ -161,39 +200,74 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   const menu = el('div', 'ui-menu');
   menu.setAttribute('role', 'listbox');
   let query = '';
+  let optionBtns = [];
+  let activeIndex = -1;
 
   const listEl = el('div', 'ui-menu-list');
+  function setActive(index) {
+    if (!optionBtns.length) { activeIndex = -1; return; }
+    activeIndex = ((index % optionBtns.length) + optionBtns.length) % optionBtns.length;
+    optionBtns.forEach((b, i) => b.dataset.active = i === activeIndex ? 'true' : 'false');
+    optionBtns[activeIndex].scrollIntoView({ block: 'nearest' });
+  }
+
+  function positionMenu() {
+    const rect = trigger.getBoundingClientRect();
+    const gap = 5;
+    const margin = 8;
+    const menuWidth = Math.max(rect.width, searchable ? 260 : 168);
+    menu.style.width = `${Math.min(menuWidth, window.innerWidth - margin * 2)}px`;
+    const h = menu.offsetHeight;
+    const fitsAbove = rect.top - gap - h >= margin;
+    const fitsBelow = rect.bottom + gap + h <= window.innerHeight - margin;
+    const placeUp = above ? (fitsAbove || !fitsBelow) : (!fitsBelow && fitsAbove);
+    const top = placeUp ? Math.max(margin, rect.top - gap - h) : Math.min(window.innerHeight - margin - h, rect.bottom + gap);
+    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - menu.offsetWidth));
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+  }
+
   function renderList() {
     listEl.replaceChildren();
+    optionBtns = [];
+    activeIndex = -1;
     const q = query.trim().toLowerCase();
-    let count = 0;
     for (const group of groups) {
       const items = !q ? group.items : group.items.filter(item =>
         `${group.label || ''} ${item.label} ${item.meta || ''}`.toLowerCase().includes(q));
       if (!items.length) continue;
       if (group.label) listEl.append(el('div', 'ui-menu-group', group.label));
       for (const item of items) {
-        count++;
         const btn = el('button', 'ui-menu-item');
         btn.type = 'button';
         btn.setAttribute('role', 'option');
-        btn.setAttribute('aria-selected', String(item.value === value));
+        const isSelected = item.value === value;
+        btn.setAttribute('aria-selected', String(isSelected));
         btn.append(iconEl('check', 'ui-menu-tick'), el('span', 'ui-menu-label', item.label));
         if (item.meta) btn.append(el('span', 'ui-menu-meta', item.meta));
+        const idx = optionBtns.length;
+        btn.onmouseenter = () => setActive(idx);
         btn.onclick = () => {
           closeMenu();
           onSelect?.(item);
+          trigger.focus();
         };
+        optionBtns.push(btn);
+        if (isSelected) activeIndex = idx;
         listEl.append(btn);
       }
     }
-    if (!count) listEl.append(el('div', 'ui-menu-group', '无匹配结果'));
+    if (!optionBtns.length) listEl.append(el('div', 'ui-menu-group', '无匹配结果'));
   }
 
   if (searchable) {
     const search = createSearchInput({
       placeholder: searchPlaceholder,
-      onChange: next => { query = next; renderList(); },
+      onChange: next => {
+        query = next;
+        renderList();
+        positionMenu();
+      },
     });
     const wrap = el('div', 'ui-menu-search');
     wrap.append(search.root);
@@ -203,22 +277,36 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   renderList();
   menu.append(listEl);
   document.body.append(menu);
+  positionMenu();
 
-  const rect = trigger.getBoundingClientRect();
-  const gap = 6;
-  const margin = 8;
-  const menuWidth = Math.max(rect.width, searchable ? 260 : 168);
-  menu.style.width = `${Math.min(menuWidth, window.innerWidth - margin * 2)}px`;
-  const h = menu.offsetHeight;
-  const fitsAbove = rect.top - gap - h >= margin;
-  const fitsBelow = rect.bottom + gap + h <= window.innerHeight - margin;
-  const placeUp = above ? (fitsAbove || !fitsBelow) : (!fitsBelow && fitsAbove);
-  const top = placeUp ? Math.max(margin, rect.top - gap - h) : Math.min(window.innerHeight - margin - h, rect.bottom + gap);
-  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - menu.offsetWidth));
-  menu.style.top = `${top}px`;
-  menu.style.left = `${left}px`;
+  if (activeIndex >= 0) {
+    optionBtns[activeIndex].scrollIntoView({ block: 'nearest' });
+  }
+
   trigger.setAttribute('aria-expanded', 'true');
-  activeMenu = { menu, trigger };
+  activeMenu = {
+    menu,
+    trigger,
+    onKeyDown(event) {
+      if (!optionBtns.length) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setActive(activeIndex + 1);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActive(activeIndex <= 0 ? optionBtns.length - 1 : activeIndex - 1);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        setActive(0);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        setActive(optionBtns.length - 1);
+      } else if (event.key === 'Enter' && activeIndex >= 0) {
+        event.preventDefault();
+        optionBtns[activeIndex].click();
+      }
+    },
+  };
 }
 
 export function createSelect({ options, value, label = '', onChange } = {}) {
@@ -251,6 +339,19 @@ export function createSelect({ options, value, label = '', onChange } = {}) {
   return { root: trigger, setValue(next) { current = next; sync(); } };
 }
 
+export function createFormSection(title, { icon = '' } = {}) {
+  const sec = el('div', 'ui-section');
+  const head = el('h4', 'ui-section-title');
+  if (icon) head.append(iconEl(icon, 'ui-sec-icon'));
+  head.append(el('span', '', title));
+  sec.append(head);
+  return sec;
+}
+
+export function createDivider() {
+  return el('div', 'ui-divider');
+}
+
 export function createSettingRow(label, control) {
   const row = el('div', 'ui-row');
   row.append(el('span', 'ui-row-label', label));
@@ -261,21 +362,97 @@ export function createSettingRow(label, control) {
   return row;
 }
 
+export function createSwitchRow(label, switchOpts = {}) {
+  const row = el('label', 'ui-row ui-row-switch');
+  const sw = createSwitch({ ...switchOpts, label: switchOpts.label || label });
+  const right = el('div', 'ui-row-control');
+  right.append(sw.root);
+  row.append(el('span', 'ui-row-label', label), right);
+  return { root: row, input: sw.input };
+}
+
+export function createNavigationModal({ title, categories, active, renderContent, onClose }) {
+  let activeId = active || categories[0]?.id;
+  const modal = el('div', 'ui-modal');
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-label', title);
+
+  const rail = el('div', 'ui-modal-rail');
+  const railHead = el('div', 'ui-modal-rail-head');
+  railHead.append(el('h3', 't-heading', title));
+  const nav = el('nav', 'ui-settings-nav');
+
+  const main = el('div', 'ui-modal-main');
+  const mainHead = el('div', 'ui-modal-main-head');
+  const catTitle = el('h3', 't-heading');
+  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: () => onClose?.() });
+  mainHead.append(catTitle, closeBtn);
+  const content = el('div', 'ui-settings-content');
+
+  const navBtns = categories.map(cat => {
+    const btn = el('button', 'ui-nav-item');
+    btn.type = 'button';
+    if (cat.icon) btn.innerHTML = ICONS[cat.icon] || '';
+    btn.append(el('span', '', cat.label));
+    btn.onclick = () => select(cat.id);
+    nav.append(btn);
+    return { cat, btn };
+  });
+
+  function select(id) {
+    activeId = id;
+    const hit = categories.find(c => c.id === id) || categories[0];
+    catTitle.textContent = hit ? hit.label : '';
+    for (const item of navBtns) {
+      item.btn.setAttribute('aria-current', item.cat.id === activeId ? 'page' : 'false');
+    }
+    content.replaceChildren();
+    if (hit) renderContent?.(content, hit.id);
+    content.scrollTop = 0;
+  }
+
+  rail.append(railHead, nav);
+  main.append(mainHead, content);
+  modal.append(rail, main);
+  select(activeId);
+
+  return { root: modal, select, getActive: () => activeId };
+}
+
+export function createEmptyState({ icon = 'info', title = '', subtitle = '' } = {}) {
+  const wrap = el('div', 'ui-empty');
+  wrap.append(iconEl(icon, 'ui-empty-icon'));
+  if (title) wrap.append(el('div', 't-heading', title));
+  if (subtitle) wrap.append(el('div', 't-caption', subtitle));
+  return wrap;
+}
+
 let toastHost = null;
 let toastTimer = null;
+let toastRemoveTimer = null;
 export function showToast(message, tone = 'info') {
   if (!toastHost) {
     toastHost = el('div', 'ui-toast-host');
     document.body.append(toastHost);
   }
   clearTimeout(toastTimer);
+  clearTimeout(toastRemoveTimer);
   toastHost.replaceChildren();
+
   const icon = tone === 'success' ? 'check' : tone === 'error' ? 'alert' : 'info';
   const toast = el('div', 'ui-toast');
   toast.dataset.tone = tone;
   toast.innerHTML = ICONS[icon];
   toast.append(el('span', '', message));
-  toast.onclick = () => toast.remove();
+
+  function dismiss() {
+    clearTimeout(toastTimer);
+    toast.dataset.visible = 'false';
+    toastRemoveTimer = setTimeout(() => toast.remove(), 200);
+  }
+  toast.onclick = dismiss;
   toastHost.append(toast);
-  toastTimer = setTimeout(() => toast.remove(), 2600);
+  requestAnimationFrame(() => { toast.dataset.visible = 'true'; });
+  toastTimer = setTimeout(dismiss, 2800);
 }
