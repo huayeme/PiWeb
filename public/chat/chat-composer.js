@@ -180,6 +180,15 @@ export function createChatComposer({stream, input, sendBtn, session, request, ou
     request, storageKey:outboxKey, session, messages, stream, setAIStatus, setStatus,
     steerChanged, retainsSteer:item => drafts.read(item).steerId === item.id, onChanged:updateSteerButton,
     onBranchSent:actions.branchSent,
+    onFailed(item) {
+      setStatus('error', item.error ? `${t('msg.sendFailed')} · ${formatUserError(item.error)}` : t('msg.sendFailed'));
+      if (!activeDraft || item.sessionId !== activeDraft.sessionId || item.workspaceId !== activeDraft.workspaceId) return;
+      const draft = currentDraft();
+      if (!draft.text.trim() && !draft.attachments.length && !draft.mentions.length && !draft.quote && (item.text || item.images?.length)) {
+        drafts.update(activeDraft, {text: item.text || '', attachments: readyImages(item.images || [])});
+        renderDraft();
+      }
+    },
   });
   const recovery = createComposerRecovery({drafts, delivery});
 

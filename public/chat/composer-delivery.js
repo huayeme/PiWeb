@@ -1,10 +1,8 @@
 import { t } from '../../shared/i18n.js';
-import { formatUserError } from '../../shared/error-format.js';
 import { PiChatOutbox } from '../core/chat-outbox.js';
-import { PiUI } from '../core/ui-common.js';
 
 export function createComposerDelivery({stream, messages, session, request, storageKey, setAIStatus, setStatus,
-  steerChanged, retainsSteer, onChanged, onBranchSent}) {
+  steerChanged, retainsSteer, onChanged, onBranchSent, onFailed = () => {}}) {
   const {addUser} = messages;
   const sentActions = new WeakMap();
   const confirmSent = item => {
@@ -28,15 +26,28 @@ export function createComposerDelivery({stream, messages, session, request, stor
         if (current(item)) onChanged();
         return;
       }
+      if (item.state === 'handled' || item.state === 'queued' || item.state === 'unknown') {
+        item.el?.remove();
+        forget(item);
+        if (current(item) && !session.loading()) {
+          messages.showEmpty();
+          onChanged();
+        }
+        return;
+      }
+      if (item.state === 'failed') {
+        item.el?.remove();
+        forget(item);
+        if (current(item)) {
+          setAIStatus('error');
+          onFailed(item);
+          if (!session.loading()) messages.showEmpty();
+          onChanged();
+        }
+        return;
+      }
       if (!session.loading()) paintOutgoing(item);
-      if (item.state === 'handled' || item.state === 'queued') {
-        if (item.state === 'handled') forget(item);
-        if (current(item) && !session.loading()) messages.showEmpty();
-      }
-      if (current(item)) {
-        if (item.state === 'failed') setAIStatus('error');
-        onChanged();
-      }
+      if (current(item)) onChanged();
     },
   });
   for (const item of outbox.values()) {
@@ -49,7 +60,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
     if (item.queue && ['sending', 'received'].includes(item.state)) return;
     const preview = session.preview();
     if (preview && preview.leafId !== item.branchLeafId) return;
-    if (item.state === 'handled' || item.state === 'queued') { item.el?.remove(); return; }
+    if (['handled', 'queued', 'unknown', 'failed'].includes(item.state)) { item.el?.remove(); return; }
     if (!item.el?.isConnected) {
       stream.querySelector('.empty')?.remove();
       item.el = addUser(item.text, item.images, item.timestamp, null);
@@ -62,23 +73,7 @@ export function createComposerDelivery({stream, messages, session, request, stor
     status.replaceChildren();
     status.removeAttribute('title');
     if (!pending) return;
-    const label = {sending:'msg.sending', received:'msg.sending', failed:'msg.sendFailed', unknown:'msg.sendUnknown'};
-    status.textContent = t(label[item.state]);
-    if (item.missingImages) status.append(' ', t('msg.outboxImagesMissing'));
-    if (item.state === 'failed' && item.error) status.append(' · ', formatUserError(item.error));
-    if (item.state === 'failed' && !item.missingImages) {
-      const retry = PiUI.components.button(t('common.retry'), {onClick:() => {
-        if (!busy() && (!session.streaming() || item.queue)) void deliverOutgoing(item);
-      }});
-      status.append(retry);
-    }
-    if (item.state === 'unknown' || item.state === 'failed') {
-      status.append(PiUI.components.button(t('chat.remove'), {onClick:() => {
-        item.el.remove();
-        forget(item);
-        if (!stream.querySelector('.msg')) messages.showEmpty();
-      }}));
-    }
+    status.textContent = t('msg.sending');
   }
   async function deliverOutgoing(item) {
     if (session.archived() || session.loading() || session.switching() || !current(item)) return;
@@ -104,8 +99,10 @@ export function createComposerDelivery({stream, messages, session, request, stor
       } else if (item.steer && (item.state === 'handled' || item.state === 'failed')) {
         steerChanged(item);
         forget(item);
+      } else if (!streaming && !receipts.has(item.id)) {
+        item.el?.remove();
+        forget(item);
       } else {
-        if (!streaming && !receipts.has(item.id)) outbox.unknown(item);
         paintOutgoing(item);
       }
     }

@@ -38,7 +38,7 @@ export const PiChatOutbox = {
         cache ??= globalThis.sessionStorage;
         for (const item of JSON.parse(cache.getItem(storageKey) || '[]')) {
           if (!item?.id || !item.sessionId || !item.workspaceId || typeof item.text !== 'string' || !Array.isArray(item.images)) continue;
-          if (item.state === 'sending' || item.state === 'received') item.state = 'unknown';
+          if (['sending', 'received', 'unknown', 'queued'].includes(item.state)) continue;
           items.set(keyFor(item.id, item.sessionId, item.workspaceId), item);
         }
       } catch {}
@@ -158,8 +158,7 @@ export const PiChatOutbox = {
         return true;
       } catch (error) {
         if (items.get(key) === item && item.state === 'sending') {
-          const rejected = error.rejected || (error.status >= 400 && error.status < 500 && error.status !== 408);
-          update(item, rejected ? 'failed' : 'unknown', apiNetworkError(error).message);
+          update(item, 'failed', apiNetworkError(error).message);
         }
         return item.state === 'accepted' || item.state === 'handled';
       } finally {
