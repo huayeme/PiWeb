@@ -48,27 +48,27 @@
   --dur: 150ms;
 }
 
-/* Light theme: clean Claude-inspired neutral white */
+/* Light theme: pure neutral grayscale (Claude-inspired, zero blue cast) */
 :root,
 html[data-theme="light"] {
   color-scheme: light;
   --bg: #ffffff;
-  --bg-subtle: #f7f8fa;
+  --bg-subtle: #fafafa;
   --bg-panel: #ffffff;
-  --bg-control: #f1f3f6;
-  --bg-control-hover: #e7eaf0;
-  --bg-recessed: #eef0f4;
-  --bg-code: #f5f6f9;
-  --bg-active: #eaedf2;
+  --bg-control: #f2f2f2;
+  --bg-control-hover: #e8e8e8;
+  --bg-recessed: #f0f0f0;
+  --bg-code: #f6f6f6;
+  --bg-active: #ebebeb;
 
-  --fg: #181c24;
-  --fg-secondary: #5c6577;
-  --fg-muted: #8b94a5;
+  --fg: #171717;
+  --fg-secondary: #595959;
+  --fg-muted: #8c8c8c;
   --fg-on-accent: #ffffff;
 
-  --border: rgba(15, 23, 42, .09);
-  --border-strong: rgba(15, 23, 42, .16);
-  --hairline: rgba(15, 23, 42, .06);
+  --border: rgba(0, 0, 0, .08);
+  --border-strong: rgba(0, 0, 0, .15);
+  --hairline: rgba(0, 0, 0, .06);
 
   --accent: #2563eb;
   --accent-hover: #1d58d8;
@@ -83,19 +83,19 @@ html[data-theme="light"] {
   --success: #1f9d60;
   --success-soft: rgba(31, 157, 96, .11);
 
-  --switch-track: #d4d9e2;
+  --switch-track: #d4d4d4;
   --switch-thumb: #ffffff;
 
-  --seg-bg: #eef0f4;
+  --seg-bg: #f0f0f0;
   --seg-active-bg: #ffffff;
-  --seg-active-fg: #181c24;
-  --seg-active-shadow: 0 1px 2px rgba(15, 23, 42, .10), 0 0 0 1px rgba(15, 23, 42, .05);
+  --seg-active-fg: #171717;
+  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 0 0 1px rgba(0, 0, 0, .04);
 
-  --scrim: rgba(15, 23, 42, .36);
-  --ring: 0 0 0 2.5px rgba(37, 99, 235, .20);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .04);
-  --shadow-md: 0 4px 16px -2px rgba(15, 23, 42, .08), 0 1px 3px rgba(15, 23, 42, .04);
-  --shadow-modal: 0 16px 48px -8px rgba(15, 23, 42, .18), 0 0 0 1px rgba(15, 23, 42, .06);
+  --scrim: rgba(0, 0, 0, .32);
+  --ring: 0 0 0 2.5px rgba(0, 0, 0, .12);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .04);
+  --shadow-md: 0 4px 16px -2px rgba(0, 0, 0, .08), 0 1px 3px rgba(0, 0, 0, .04);
+  --shadow-modal: 0 16px 48px -8px rgba(0, 0, 0, .16), 0 0 0 1px rgba(0, 0, 0, .06);
 }
 
 /* Dark theme: SerialDock-inspired calm slate-charcoal */
