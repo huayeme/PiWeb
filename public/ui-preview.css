@@ -126,7 +126,31 @@
 }
 .pv-icon-cell:hover { background: var(--bg-subtle); color: var(--fg); }
 .pv-icon-cell svg { width: 17px; height: 17px; }
+.pv-icon-cell .ui-sym { font-size: 20px; }
 .pv-icon-cell span { font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); }
+.pv-icon-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: var(--fs-caption);
+  color: var(--fg-secondary);
+}
+.pv-icon-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pv-icon-ctrl input[type="range"] {
+  width: 82px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.pv-icon-ctrl code {
+  min-width: 24px;
+  font-size: 11px;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
 
 /* App Frame Mockup */
 .pv-app-frame {
@@ -170,6 +194,7 @@
 }
 .pv-side-new:hover { background: var(--bg-control); }
 .pv-side-new svg { width: 16px; height: 16px; color: var(--fg-secondary); }
+.pv-side-new .ui-sym { font-size: 18px; color: var(--fg-secondary); }
 .pv-side-group {
   padding: 10px 10px 4px;
   font-size: var(--fs-caption);
@@ -315,6 +340,7 @@
   height: 17px;
   display: block;
 }
+.pv-send-btn .ui-sym { font-size: 19px; }
 .pv-send-btn:hover {
   background: var(--bg-control);
   color: var(--fg);
@@ -398,6 +424,7 @@
   color: var(--fg);
 }
 .pv-banner-text svg { width: 15px; height: 15px; color: var(--fg-secondary); flex: none; }
+.pv-banner-text .ui-sym { font-size: 17px; color: var(--fg-secondary); }
 .pv-form-actions { display: flex; justify-content: flex-end; padding-top: 14px; }
 .pv-inline-copy {
   display: inline-flex;

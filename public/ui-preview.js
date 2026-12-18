@@ -115,7 +115,28 @@ function section(title, rightControl = null) {
 
 // 2. Icons
 {
-  const sec = section('二、统一线性图标库（20×20 · 1.6px 描边）');
+  const controls = el('div', 'pv-icon-controls');
+  function makeAxisSlider(label, varName, min, max, step, initial) {
+    const wrap = el('label', 'pv-icon-ctrl');
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(initial);
+    const val = el('code', '', String(initial));
+    input.oninput = () => {
+      val.textContent = input.value;
+      root.style.setProperty(varName, input.value);
+    };
+    wrap.append(el('span', '', label), input, val);
+    return wrap;
+  }
+  controls.append(
+    makeAxisSlider('ROND', '--icon-rond', 0, 100, 10, 100),
+    makeAxisSlider('wght', '--icon-wght', 200, 600, 50, 400),
+  );
+  const sec = section('二、Google Symbols 图标库（支持 ROND / wght 实时调节）', controls);
   const grid = el('div', 'pv-icons');
   for (const [name, markup] of Object.entries(ICONS)) {
     const cell = el('div', 'pv-icon-cell');
