@@ -215,7 +215,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
     const rect = trigger.getBoundingClientRect();
     const gap = 5;
     const margin = 8;
-    const menuWidth = Math.max(rect.width, searchable ? 260 : 168);
+    const menuWidth = Math.max(rect.width, searchable ? 256 : 168);
     menu.style.width = `${Math.min(menuWidth, window.innerWidth - margin * 2)}px`;
     const h = menu.offsetHeight;
     const fitsAbove = rect.top - gap - h >= margin;
@@ -309,9 +309,9 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   };
 }
 
-export function createSelect({ options, value, label = '', onChange } = {}) {
+export function createSelect({ options, value, label = '', variant = 'ghost', onChange } = {}) {
   let current = value;
-  const trigger = el('button', 'ui-select-trigger');
+  const trigger = el('button', variant === 'filled' ? 'ui-select-trigger filled' : 'ui-select-trigger');
   trigger.type = 'button';
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
@@ -339,12 +339,10 @@ export function createSelect({ options, value, label = '', onChange } = {}) {
   return { root: trigger, setValue(next) { current = next; sync(); } };
 }
 
-export function createFormSection(title, { icon = '' } = {}) {
+export function createFormSection(title, { subtitle = '' } = {}) {
   const sec = el('div', 'ui-section');
-  const head = el('h4', 'ui-section-title');
-  if (icon) head.append(iconEl(icon, 'ui-sec-icon'));
-  head.append(el('span', '', title));
-  sec.append(head);
+  sec.append(el('h4', 'ui-section-title', title));
+  if (subtitle) sec.append(el('p', 'ui-section-sub', subtitle));
   return sec;
 }
 
@@ -352,9 +350,12 @@ export function createDivider() {
   return el('div', 'ui-divider');
 }
 
-export function createSettingRow(label, control) {
+export function createSettingRow(label, control, { description = '' } = {}) {
   const row = el('div', 'ui-row');
-  row.append(el('span', 'ui-row-label', label));
+  const textWrap = el('div', 'ui-row-text');
+  textWrap.append(el('span', 'ui-row-label', label));
+  if (description) textWrap.append(el('span', 'ui-row-desc', description));
+  row.append(textWrap);
   const right = el('div', 'ui-row-control');
   if (Array.isArray(control)) right.append(...control);
   else right.append(control);
@@ -365,46 +366,75 @@ export function createSettingRow(label, control) {
 export function createSwitchRow(label, switchOpts = {}) {
   const row = el('label', 'ui-row ui-row-switch');
   const sw = createSwitch({ ...switchOpts, label: switchOpts.label || label });
+  const textWrap = el('div', 'ui-row-text');
+  textWrap.append(el('span', 'ui-row-label', label));
+  if (switchOpts.description) textWrap.append(el('span', 'ui-row-desc', switchOpts.description));
   const right = el('div', 'ui-row-control');
   right.append(sw.root);
-  row.append(el('span', 'ui-row-label', label), right);
+  row.append(textWrap, right);
   return { root: row, input: sw.input };
 }
 
-export function createNavigationModal({ title, categories, active, renderContent, onClose }) {
+export function createNavigationModal({ title, categories, active, searchable = true, searchPlaceholder = '搜索设置', renderContent, onClose }) {
   let activeId = active || categories[0]?.id;
   const modal = el('div', 'ui-modal');
   modal.setAttribute('role', 'dialog');
   modal.setAttribute('aria-modal', 'true');
   modal.setAttribute('aria-label', title);
 
+  const head = el('div', 'ui-modal-head');
+  head.append(
+    el('h3', 't-heading', title),
+    createIconButton('close', { label: `关闭${title}`, size: 'sm', onClick: () => onClose?.() }),
+  );
+
+  const body = el('div', 'ui-modal-body');
   const rail = el('div', 'ui-modal-rail');
-  const railHead = el('div', 'ui-modal-rail-head');
-  railHead.append(el('h3', 't-heading', title));
   const nav = el('nav', 'ui-settings-nav');
 
   const main = el('div', 'ui-modal-main');
-  const mainHead = el('div', 'ui-modal-main-head');
-  const catTitle = el('h3', 't-heading');
-  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: () => onClose?.() });
-  mainHead.append(catTitle, closeBtn);
   const content = el('div', 'ui-settings-content');
 
-  const navBtns = categories.map(cat => {
-    const btn = el('button', 'ui-nav-item');
-    btn.type = 'button';
-    if (cat.icon) btn.innerHTML = ICONS[cat.icon] || '';
-    btn.append(el('span', '', cat.label));
-    btn.onclick = () => select(cat.id);
-    nav.append(btn);
-    return { cat, btn };
-  });
+  const navItems = [];
+  function renderNav(filter = '') {
+    nav.replaceChildren();
+    navItems.length = 0;
+    const q = filter.trim().toLowerCase();
+    let visibleCount = 0;
+    for (const cat of categories) {
+      const hit = !q || `${cat.label} ${cat.keywords || ''}`.toLowerCase().includes(q);
+      if (!hit) continue;
+      if (cat.dividerBefore && visibleCount > 0 && !q) {
+        nav.append(el('div', 'ui-nav-divider'));
+      }
+      const btn = el('button', 'ui-nav-item');
+      btn.type = 'button';
+      if (cat.icon) btn.innerHTML = ICONS[cat.icon] || '';
+      btn.append(el('span', '', cat.label));
+      btn.setAttribute('aria-current', cat.id === activeId ? 'page' : 'false');
+      btn.onclick = () => select(cat.id);
+      nav.append(btn);
+      navItems.push({ cat, btn });
+      visibleCount++;
+    }
+    if (!visibleCount) {
+      nav.append(el('div', 'ui-menu-group', '无匹配设置'));
+    }
+  }
+
+  if (searchable) {
+    const search = createSearchInput({
+      placeholder: searchPlaceholder,
+      onChange: q => renderNav(q),
+    });
+    rail.append(search.root);
+  }
+  rail.append(nav);
 
   function select(id) {
     activeId = id;
     const hit = categories.find(c => c.id === id) || categories[0];
-    catTitle.textContent = hit ? hit.label : '';
-    for (const item of navBtns) {
+    for (const item of navItems) {
       item.btn.setAttribute('aria-current', item.cat.id === activeId ? 'page' : 'false');
     }
     content.replaceChildren();
@@ -412,9 +442,10 @@ export function createNavigationModal({ title, categories, active, renderContent
     content.scrollTop = 0;
   }
 
-  rail.append(railHead, nav);
-  main.append(mainHead, content);
-  modal.append(rail, main);
+  main.append(content);
+  body.append(rail, main);
+  modal.append(head, body);
+  renderNav();
   select(activeId);
 
   return { root: modal, select, getActive: () => activeId };

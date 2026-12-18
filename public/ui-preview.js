@@ -1,7 +1,6 @@
 import { ICONS } from './ui/icons.js';
 import {
   createButton,
-  createDivider,
   createField,
   createFormSection,
   createIconButton,
@@ -276,6 +275,7 @@ function section(title, rightControl = null) {
   const side = el('aside', 'pv-side');
   const sideHead = el('div', 'pv-side-head');
   sideHead.append(el('span', 't-heading', 'Studio'), createIconButton('sidebar', { label: '收起侧栏', size: 'sm' }));
+
   const newBtn = el('button', 'pv-side-new');
   newBtn.type = 'button';
   newBtn.innerHTML = ICONS.newChat;
@@ -303,9 +303,15 @@ function section(title, rightControl = null) {
     sideList.append(btn);
     return btn;
   });
+
   const sideFoot = el('div', 'pv-side-foot');
   sideFoot.append(
-    createButton('系统设置', { variant: 'ghost', size: 'sm', icon: 'settings', onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }) }),
+    createButton('系统设置', {
+      variant: 'ghost',
+      size: 'sm',
+      icon: 'settings',
+      onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }),
+    }),
     createIconButton('logout', { label: '退出登录', size: 'sm', onClick: () => showToast('退出登录') }),
   );
   side.append(sideHead, newBtn, sideList, sideFoot);
@@ -330,11 +336,13 @@ function section(title, rightControl = null) {
     const ta = document.createElement('textarea');
     ta.rows = 1;
     ta.placeholder = '输入消息…';
+
     const bar = el('div', 'pv-composer-bar');
     const left = el('div', 'pv-composer-left');
 
     const plusBtn = createIconButton('plus', { label: '添加', onClick: () => showToast('扩展入口占位') });
     const pill = el('div', 'ui-model-pill');
+
     const modelBtn = el('button', 'ui-model-btn');
     modelBtn.type = 'button';
     modelBtn.setAttribute('aria-expanded', 'false');
@@ -392,19 +400,21 @@ function section(title, rightControl = null) {
         },
       });
     };
+
     pill.append(modelBtn, thinkBtn);
     left.append(plusBtn, pill);
 
     const right = el('div', 'pv-composer-right');
-    const actionBtn = createButton(streamingMock ? '停止' : '发送', {
-      variant: streamingMock ? 'danger' : 'primary',
-      onClick() {
-        streamingMock = !streamingMock;
-        chatDot.hidden = !streamingMock;
-        renderAppFrame();
-      },
-    });
-    right.append(actionBtn);
+    const sendBtn = el('button', streamingMock ? 'pv-send-btn stop' : 'pv-send-btn');
+    sendBtn.type = 'button';
+    sendBtn.title = sendBtn.ariaLabel = streamingMock ? '停止' : '发送';
+    sendBtn.innerHTML = ICONS[streamingMock ? 'stop' : 'send'];
+    sendBtn.onclick = () => {
+      streamingMock = !streamingMock;
+      chatDot.hidden = !streamingMock;
+      renderAppFrame();
+    };
+    right.append(sendBtn);
 
     bar.append(left, right);
     box.append(ta, bar);
@@ -414,6 +424,7 @@ function section(title, rightControl = null) {
   function renderAppFrame() {
     chatBody.replaceChildren();
     chatFoot.replaceChildren();
+
     if (mode === 'empty') {
       chatTitle.textContent = '新对话';
       chatBody.className = 'pv-chat-body empty-mode';
@@ -422,6 +433,7 @@ function section(title, rightControl = null) {
     } else {
       chatTitle.textContent = '梳理登录与配置文件设计';
       chatBody.className = 'pv-chat-body';
+
       const stream = el('div', 'pv-stream');
       stream.append(el('div', 'pv-msg-user', '帮我把默认端口改成 5600，监听 127.0.0.1。'));
 
@@ -456,25 +468,69 @@ function section(title, rightControl = null) {
   renderAppFrame();
 }
 
-// 5. Settings Modal Preview (Split-rail navigation modal — single top-right close)
+// 5. Settings Modal Preview (Unified top header + same-surface white dual-pane)
 {
-  const sec = section('五、系统设置弹窗预览（分栏导航结构 · 单一关闭入口）');
+  const sec = section('五、系统设置弹窗预览（通栏标题 · 同白底分栏）');
   sec.id = 'settingsPreview';
   const stage = el('div', 'pv-settings-stage');
 
   const settingsModal = createNavigationModal({
     title: '系统设置',
-    active: 'appearance',
+    active: 'general',
+    searchable: true,
+    searchPlaceholder: '搜索',
     categories: [
-      { id: 'appearance', label: '外观', icon: 'palette' },
-      { id: 'models', label: '模型与服务商', icon: 'cpu' },
-      { id: 'security', label: '安全与登录', icon: 'shield' },
+      { id: 'general', label: '账户与常规', icon: 'sliders', keywords: 'profile account 名称 问候 头像' },
+      { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true, keywords: 'theme 浅色 深色 思考 工具' },
+      { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: 'provider api key deepseek anthropic' },
+      { id: 'security', label: '安全与登录', icon: 'shield', keywords: 'password session 密码 登录 设备' },
+      { id: 'workspace', label: '工作区', icon: 'folder', dividerBefore: true, keywords: 'data path 隔离 目录' },
     ],
-    onClose: () => showToast('右上角唯一关闭入口'),
+    onClose: () => showToast('关闭系统设置'),
     renderContent(content, catId) {
       settingsThemeOpt = null;
-      if (catId === 'appearance') {
-        const s = el('div', 'ui-section');
+      if (catId === 'general') {
+        const banner = el('div', 'pv-banner');
+        const bText = el('span', 'pv-banner-text');
+        bText.append(iconEl('info'), el('span', '', '当前尚未配置任何模型服务商，前往完成接入即可开始对话。'));
+        banner.append(bText, createButton('去配置', { size: 'sm', onClick: () => settingsModal.select('models') }));
+        content.append(banner);
+
+        const s1 = createFormSection('个人资料');
+        const nameInput = el('input', 'ui-input');
+        nameInput.value = 'Huaye';
+        const callInput = el('input', 'ui-input');
+        callInput.value = 'Huaye';
+        const greetRow = createSwitchRow('在首页显示个人问候语', {
+          checked: true,
+          onChange: v => showToast(v ? '已开启首页问候' : '已关闭首页问候'),
+        });
+        const roleSelect = createSelect({
+          value: 'none',
+          variant: 'ghost',
+          options: [
+            { value: 'none', label: '请选择' },
+            { value: 'dev', label: '软件开发' },
+            { value: 'design', label: '界面设计' },
+            { value: 'writing', label: '研究与写作' },
+          ],
+        });
+        const idWrap = el('span', 'pv-inline-copy');
+        idWrap.append(
+          el('span', '', 'piweb-local-7a91c4e2'),
+          createIconButton('copy', { label: '复制实例 ID', size: 'sm', onClick: () => showToast('已复制实例 ID', 'success') }),
+        );
+        s1.append(
+          createSettingRow('头像', el('span', 'pv-avatar lg', 'H')),
+          createSettingRow('显示名称', nameInput),
+          createSettingRow('首页称呼', callInput),
+          greetRow.root,
+          createSettingRow('常用场景', roleSelect.root),
+          createSettingRow('实例标识', idWrap),
+        );
+        content.append(s1);
+      } else if (catId === 'appearance') {
+        const s = createFormSection('界面与阅读');
         settingsThemeOpt = createSegmented({
           value: root.dataset.theme || 'light',
           options: [
@@ -489,10 +545,12 @@ function section(title, rightControl = null) {
         });
         const thinkRow = createSwitchRow('显示思考过程', {
           checked: true,
+          description: '在支持推理的模型回复中折叠展示思考链路。',
           onChange: v => showToast(v ? '已开启思考过程' : '已隐藏思考过程'),
         });
-        const toolOpt = createSegmented({
-          value: 'expanded',
+        const toolOpt = createSelect({
+          value: 'collapsed',
+          variant: 'ghost',
           options: [
             { value: 'expanded', label: '默认展开' },
             { value: 'collapsed', label: '默认折叠' },
@@ -509,61 +567,86 @@ function section(title, rightControl = null) {
         const s1 = createFormSection('默认模型');
         const defModel = createSelect({
           value: 'auto',
+          variant: 'ghost',
           options: [
             { value: 'auto', label: '跟随 Pi 默认' },
-            { value: 'deepseek/v4.1-flash', label: 'DeepSeek V4.1 Flash' },
-            { value: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
+            { value: 'anthropic/sonnet-5.5', label: 'Sonnet 5.5' },
+            { value: 'deepseek/v4.1-flash', label: 'DeepSeek V4.1' },
           ],
           onChange: () => showToast('默认模型已保存', 'success'),
         });
         s1.append(createSettingRow('新对话默认模型', defModel.root));
 
-        const s2 = createFormSection('服务商账号');
+        const s2 = createFormSection('服务商账号', { subtitle: '凭据仅保存在当前项目 ./data/agent 目录内。' });
         const providers = [
           ['Anthropic', '已连接 · OAuth', true],
           ['OpenAI', '未连接', false],
           ['DeepSeek（自定义）', '已连接 · 2 个模型', true],
         ];
-        for (const [name, meta, connected] of providers) {
-          const row = el('div', 'pv-provider-row');
-          const info = el('div', 'pv-provider-info');
-          info.append(el('span', 't-body', name), createStatus(meta, connected ? 'success' : 'muted'));
-          row.append(info, createButton(connected ? '管理' : '连接', { size: 'sm', onClick: () => showToast(name) }));
-          s2.append(row);
+        for (const [name, desc, connected] of providers) {
+          s2.append(createSettingRow(
+            name,
+            createButton(connected ? '管理' : '配置', { size: 'sm', onClick: () => showToast(name) }),
+            { description: desc },
+          ));
         }
         const addWrap = el('div', 'pv-form-actions');
-        addWrap.append(createButton('添加自定义服务商', { icon: 'plus', onClick: () => showToast('打开添加自定义服务商') }));
+        addWrap.append(createButton('添加自定义服务商', { icon: 'plus', size: 'sm', onClick: () => showToast('打开自定义服务商表单') }));
         s2.append(addWrap);
 
-        content.append(s1, createDivider(), s2);
-      } else {
-        const s1 = createFormSection('登录会话');
-        const duration = createSegmented({
-          value: '7',
+        content.append(s1, s2);
+      } else if (catId === 'security') {
+        const s1 = createFormSection('登录安全', { subtitle: '仅当开放局域网或反向代理访问时建议开启。' });
+        const duration = createSelect({
+          value: '30',
+          variant: 'ghost',
           options: [
             { value: '7', label: '7 天' },
-            { value: '15', label: '15 天' },
             { value: '30', label: '30 天' },
             { value: '90', label: '90 天' },
             { value: 'forever', label: '永久' },
           ],
-          onChange: v => showToast(`登录保持时长：${v === 'forever' ? '永久' : v + ' 天'}`, 'success'),
+          onChange: () => showToast('登录保持时长已更新', 'success'),
         });
-        s1.append(createSettingRow('登录保持时长', duration.root));
-
-        const s2 = createFormSection('修改密码');
-        const oldPw = createPasswordInput();
-        const newPw = createPasswordInput();
-        const confirmPw = createPasswordInput();
-        const submitRow = el('div', 'pv-form-actions');
-        submitRow.append(createButton('更新密码', { variant: 'primary', onClick: () => showToast('密码已更新', 'success') }));
-        s2.append(
+        const oldPw = createPasswordInput({ placeholder: '当前密码' });
+        const newPw = createPasswordInput({ placeholder: '新密码' });
+        s1.append(
+          createSettingRow('登录保持时长', duration.root),
           createSettingRow('当前密码', oldPw.root),
           createSettingRow('新密码', newPw.root),
-          createSettingRow('确认新密码', confirmPw.root),
-          submitRow,
         );
-        content.append(s1, createDivider(), s2);
+        const submitWrap = el('div', 'pv-form-actions');
+        submitWrap.append(createButton('更新密码', { variant: 'primary', size: 'sm', onClick: () => showToast('密码已更新', 'success') }));
+        s1.append(submitWrap);
+
+        const s2 = createFormSection('已登录设备');
+        const headRow = createSettingRow(
+          '当前活跃会话',
+          createButton('退出所有设备', { size: 'sm', onClick: () => showToast('已注销其他设备会话') }),
+          { description: '可在异常访问时立即令全部登录态失效。' },
+        );
+        const table = el('table', 'ui-table');
+        table.innerHTML = `
+          <thead><tr><th>设备</th><th>来源</th><th>登录时间</th><th>最近活跃</th></tr></thead>
+          <tbody>
+            <tr><td>Chrome (Windows)</td><td>127.0.0.1</td><td>今天 00:35</td><td>刚刚</td></tr>
+            <tr><td>Safari (iOS)</td><td>192.168.1.24</td><td>昨天 21:10</td><td>2 小时前</td></tr>
+          </tbody>
+        `;
+        s2.append(headRow, table);
+        content.append(s1, s2);
+      } else {
+        const s = createFormSection('本地数据隔离', { subtitle: 'PiWeb 不读取全局 ~/.pi 配置，所有数据均位于当前项目目录。' });
+        for (const [label, pathVal] of [
+          ['Agent 配置目录', './data/agent'],
+          ['会话历史目录', './data/sessions'],
+          ['Agent 工作目录', './data/workspace'],
+        ]) {
+          const valEl = el('code', '', pathVal);
+          valEl.style.color = 'var(--fg-secondary)';
+          s.append(createSettingRow(label, valEl));
+        }
+        content.append(s);
       }
     },
   });
