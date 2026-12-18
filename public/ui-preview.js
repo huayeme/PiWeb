@@ -116,26 +116,33 @@ function section(title, rightControl = null) {
 // 2. Icons
 {
   const controls = el('div', 'pv-icon-controls');
-  function makeAxisSlider(label, varName, min, max, step, initial) {
-    const wrap = el('label', 'pv-icon-ctrl');
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
-    input.value = String(initial);
-    const val = el('code', '', String(initial));
-    input.oninput = () => {
-      val.textContent = input.value;
-      root.style.setProperty(varName, input.value);
-    };
-    wrap.append(el('span', '', label), input, val);
-    return wrap;
-  }
-  controls.append(
-    makeAxisSlider('ROND', '--icon-rond', 0, 100, 10, 100),
-    makeAxisSlider('wght', '--icon-wght', 200, 600, 50, 400),
-  );
+  const rondSeg = createSegmented({
+    label: '圆润度 ROND',
+    value: '100',
+    options: [
+      { value: '0', label: 'ROND 0' },
+      { value: '50', label: 'ROND 50' },
+      { value: '100', label: 'ROND 100' },
+    ],
+    onChange(next) {
+      root.style.setProperty('--icon-font', `"Google Symbols R${next}"`);
+    },
+  });
+  const wghtWrap = el('label', 'pv-icon-ctrl');
+  const wghtInput = document.createElement('input');
+  wghtInput.type = 'range';
+  wghtInput.min = '200';
+  wghtInput.max = '600';
+  wghtInput.step = '50';
+  wghtInput.value = '400';
+  const wghtVal = el('code', '', '400');
+  wghtInput.oninput = () => {
+    wghtVal.textContent = wghtInput.value;
+    root.style.setProperty('--icon-wght', wghtInput.value);
+  };
+  wghtWrap.append(el('span', '', 'wght'), wghtInput, wghtVal);
+  controls.append(rondSeg.root, wghtWrap);
+
   const sec = section('二、Google Symbols 图标库（支持 ROND / wght 实时调节）', controls);
   const grid = el('div', 'pv-icons');
   for (const [name, markup] of Object.entries(ICONS)) {

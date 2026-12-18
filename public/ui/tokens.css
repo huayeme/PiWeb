@@ -3,12 +3,14 @@
 @font-face { font-family: "HarmonyOS Sans SC"; src: url("/vendor/fonts/HarmonyOS_Sans_SC_Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "HarmonyOS Sans SC"; src: url("/vendor/fonts/HarmonyOS_Sans_SC_Bold.woff2") format("woff2"); font-weight: 600 700; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("/vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
-@font-face { font-family: "Google Symbols"; src: url("/vendor/fonts/google-symbols-subset.woff2") format("woff2"); font-weight: 200 600; font-style: normal; font-display: block; }
+@font-face { font-family: "Google Symbols R0"; src: url("/vendor/fonts/google-symbols-r0.woff2") format("woff2"); font-weight: 200 600; font-style: normal; font-display: block; }
+@font-face { font-family: "Google Symbols R50"; src: url("/vendor/fonts/google-symbols-r50.woff2") format("woff2"); font-weight: 200 600; font-style: normal; font-display: block; }
+@font-face { font-family: "Google Symbols R100"; src: url("/vendor/fonts/google-symbols-r100.woff2") format("woff2"); font-weight: 200 600; font-style: normal; font-display: block; }
 
 :root {
   --font-sans: "Inter", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "HarmonyOS Sans SC", monospace;
-  --icon-rond: 100;
+  --icon-font: "Google Symbols R100";
   --icon-wght: 400;
   --icon-fill: 0;
   --icon-grad: 0;

@@ -35,7 +35,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-icon { display: inline-grid; place-items: center; flex: none; line-height: 0; }
 .ui-icon svg { display: block; }
 .ui-sym {
-  font-family: "Google Symbols";
+  font-family: var(--icon-font, "Google Symbols R100");
   font-weight: var(--icon-wght, 400);
   font-style: normal;
   font-size: 18px;
@@ -59,8 +59,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
     "FILL" var(--icon-fill, 0),
     "wght" var(--icon-wght, 400),
     "GRAD" var(--icon-grad, 0),
-    "opsz" 20,
-    "ROND" var(--icon-rond, 100);
+    "opsz" 20;
 }
 
 /* 4-tier global text classes */
