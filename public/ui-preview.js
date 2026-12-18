@@ -1,4 +1,4 @@
-import { ICONS } from './ui/icons.js';
+import { ICON_GROUPS, ICONS } from './ui/icons.js';
 import {
   createButton,
   createField,
@@ -115,15 +115,45 @@ function section(title, rightControl = null) {
 
 // 2. Icons
 {
-  const sec = section('二、统一线性图标库（20×20 · 1.6px 描边）');
-  const grid = el('div', 'pv-icons');
-  for (const [name, markup] of Object.entries(ICONS)) {
-    const cell = el('div', 'pv-icon-cell');
-    cell.innerHTML = markup;
-    cell.append(el('span', '', name));
-    grid.append(cell);
+  const total = Object.keys(ICONS).length;
+  const search = createSearchInput({
+    placeholder: `搜索 ${total} 个图标…`,
+    onChange: q => renderIcons(q),
+  });
+  search.root.classList.add('pv-icon-search');
+  const sec = section(`二、统一线性图标库（${total} 个 · 20×20 · 1.6px 描边）`, search.root);
+  const groupsWrap = el('div', 'pv-icon-groups');
+
+  function renderIcons(filter = '') {
+    groupsWrap.replaceChildren();
+    const q = filter.trim().toLowerCase();
+    for (const group of ICON_GROUPS) {
+      const matched = group.icons.filter(name => !q || name.toLowerCase().includes(q) || group.label.includes(q));
+      if (!matched.length) continue;
+      const block = el('div', 'pv-icon-group');
+      block.append(el('div', 'pv-icon-group-label', `${group.label}（${matched.length}）`));
+      const grid = el('div', 'pv-icons');
+      for (const name of matched) {
+        const cell = el('button', 'pv-icon-cell');
+        cell.type = 'button';
+        cell.title = `点击复制图标名：${name}`;
+        cell.innerHTML = ICONS[name] || '';
+        cell.append(el('span', '', name));
+        cell.onclick = () => {
+          void navigator.clipboard?.writeText(name);
+          showToast(`已复制图标名：${name}`, 'success');
+        };
+        grid.append(cell);
+      }
+      block.append(grid);
+      groupsWrap.append(block);
+    }
+    if (!groupsWrap.childNodes.length) {
+      groupsWrap.append(el('div', 't-caption', '没有匹配的图标'));
+    }
   }
-  sec.append(grid);
+  renderIcons();
+  sec.append(groupsWrap);
   app.append(sec);
 }
 

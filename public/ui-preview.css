@@ -108,10 +108,26 @@
 .pv-type-item:last-child { border-bottom: 0; }
 .pv-type-spec { font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap; }
 
-/* Icons grid */
+/* Icons library */
+.pv-icon-search { width: 200px; }
+.pv-icon-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.pv-icon-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pv-icon-group-label {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-medium);
+  color: var(--fg-muted);
+}
 .pv-icons {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   gap: 4px;
 }
 .pv-icon-cell {
@@ -122,11 +138,12 @@
   padding: 12px 6px;
   border-radius: var(--r-md);
   color: var(--fg-secondary);
+  cursor: pointer;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .pv-icon-cell:hover { background: var(--bg-subtle); color: var(--fg); }
-.pv-icon-cell svg { width: 17px; height: 17px; }
-.pv-icon-cell span { font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); }
+.pv-icon-cell svg { width: 18px; height: 18px; }
+.pv-icon-cell span { font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* App Frame Mockup */
 .pv-app-frame {
