@@ -146,22 +146,16 @@ function renderPrompt(body, ctx, ws, draft) {
 
 function renderResources(body, ctx, ws) {
   const trusted = isTrusted(ws);
-  const scan = createButton('扫描', {
-    icon: 'search',
-    onClick() {
-      showToast('发现 ' + ws.resources.length + ' 项资源和 ' + ws.packages.length + ' 个资源包');
-    },
-  });
   const reload = createButton('重新加载', {
     icon: 'refresh', disabled: !trusted,
     onClick() {
       for (const item of ws.resources) item.loaded = item.override ?? item.enabled;
       ctx.rerender();
-      showToast('已重新加载工作区资源', 'success');
+      showToast(`已重新加载，共 ${ws.resources.length} 项资源、${ws.packages.length} 个资源包`, 'success');
     },
   });
   const list = createFormSection('项目资源', {
-    actions: [scan, reload],
+    actions: reload,
     subtitle: trusted ? '' : '工作区未受信任，无法加载资源。',
   });
   for (const item of ws.resources) {

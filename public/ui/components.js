@@ -170,12 +170,13 @@ export function createSearchInput({ placeholder = '搜索', onChange } = {}) {
 }
 
 let activeMenu = null;
-export function closeMenu() {
+export function closeMenu({ restoreFocus = false } = {}) {
   if (!activeMenu) return;
   const { menu, trigger } = activeMenu;
   activeMenu = null;
   menu.remove();
   trigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) trigger.focus({ preventScroll: true });
 }
 
 document.addEventListener('pointerdown', event => {
@@ -186,9 +187,7 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   if (!activeMenu) return;
   if (event.key === 'Escape') {
-    const trigger = activeMenu.trigger;
-    closeMenu();
-    trigger.focus();
+    closeMenu({ restoreFocus: true });
   } else if (activeMenu.onKeyDown) {
     activeMenu.onKeyDown(event);
   }
@@ -258,9 +257,9 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
         const idx = optionBtns.length;
         btn.onmouseenter = () => setActive(idx);
         btn.onclick = () => {
-          closeMenu();
+          // 先归还焦点，选项回调打开的弹窗才能接管焦点并在关闭时返回这里。
+          closeMenu({ restoreFocus: true });
           onSelect?.(item);
-          trigger.focus();
         };
         optionBtns.push(btn);
         if (isSelected) activeIndex = idx;
@@ -691,6 +690,7 @@ export function createStatus(label, tone = 'success') {
 }
 
 export function openConfirmDialog({ title, description = '', confirmLabel = '确认', cancelLabel = '取消', tone = 'danger', onConfirm, onCancel } = {}) {
+  closeMenu({ restoreFocus: true });
   const previousFocus = document.activeElement;
   const backdrop = el('div', 'ui-backdrop');
   const dialog = el('div', 'ui-dialog');
@@ -902,6 +902,7 @@ export function createGlobalSearchModal({
 }
 
 export function openGlobalSearchDialog({ title, placeholder, initialQuery = '', search, onSelect, onClose } = {}) {
+  closeMenu({ restoreFocus: true });
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const backdrop = el('div', 'ui-backdrop');
   let closed = false;
@@ -911,8 +912,8 @@ export function openGlobalSearchDialog({ title, placeholder, initialQuery = '', 
     closed = true;
     document.removeEventListener('keydown', onKey);
     backdrop.remove();
-    onClose?.();
     if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    onClose?.();
   }
 
   function onKey(event) {

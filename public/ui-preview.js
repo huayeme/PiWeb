@@ -2175,14 +2175,6 @@ function section(title, rightControl = null) {
         defaultModelState.provider = 'auto';
         defaultModelState.model = '';
       }
-      const selectedDefProvider = connectedProviders.find(p => p.id === defaultModelState.provider) || null;
-      const providerModels = selectedDefProvider
-        ? enabledModels(selectedDefProvider).map(m => ({ value: m.id, label: m.name || m.id }))
-        : [];
-      if (selectedDefProvider && !providerModels.some(m => m.value === defaultModelState.model)) {
-        defaultModelState.model = providerModels[0]?.value || '';
-      }
-
       const s1 = createFormSection('默认模型');
       const defProvider = createSelect({
         value: defaultModelState.provider,
@@ -2191,16 +2183,26 @@ function section(title, rightControl = null) {
           ...connectedProviders.map(p => ({ value: p.id, label: p.name })),
         ],
         onChange(next) {
+          if (next === defaultModelState.provider) return;
           defaultModelState.provider = next;
-          const hit = connectedProviders.find(p => p.id === next);
-          defaultModelState.model = hit?.models.find(m => m.enabled)?.id || '';
+          defaultModelState.model = '';
+          syncDefaultModel();
           showToast('默认服务商已保存', 'success');
-          renderModelsPane(content);
         },
       });
-      s1.append(createSettingRow('默认服务商', defProvider.root));
+      const providerRow = createSettingRow('默认服务商', defProvider.root);
+      s1.append(providerRow);
 
-      if (selectedDefProvider) {
+      // 只替换联动的模型行，保留服务商选择器及其键盘焦点。
+      let modelRow;
+      function syncDefaultModel() {
+        modelRow?.remove();
+        const provider = connectedProviders.find(p => p.id === defaultModelState.provider);
+        if (!provider) return;
+        const providerModels = enabledModels(provider).map(m => ({ value: m.id, label: m.name || m.id }));
+        if (!providerModels.some(m => m.value === defaultModelState.model)) {
+          defaultModelState.model = providerModels[0]?.value || '';
+        }
         const defModel = createSelect({
           value: defaultModelState.model,
           options: providerModels.length ? providerModels : [{ value: '', label: '暂无可用模型' }],
@@ -2209,8 +2211,10 @@ function section(title, rightControl = null) {
             showToast('默认模型已保存', 'success');
           },
         });
-        s1.append(createSettingRow('默认模型', defModel.root));
+        modelRow = createSettingRow('默认模型', defModel.root);
+        providerRow.after(modelRow);
       }
+      syncDefaultModel();
 
       const defThinking = createSelect({
         value: defaultModelState.thinking,
