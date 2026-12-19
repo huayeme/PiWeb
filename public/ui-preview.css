@@ -149,11 +149,20 @@
 .pv-app-frame {
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
-  height: 560px;
+  height: 580px;
   border-radius: var(--r-xl);
   border: 1px solid var(--border);
   background: var(--bg);
   box-shadow: var(--shadow-md);
+  overflow: hidden;
+  transition: grid-template-columns 200ms var(--ease);
+}
+.pv-app-frame.side-collapsed {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+.pv-app-frame.side-collapsed .pv-side {
+  padding-inline: 0;
+  border-right-color: transparent;
   overflow: hidden;
 }
 .pv-side {
@@ -201,16 +210,32 @@
   gap: 2px;
 }
 .pv-sess {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 8px 8px 10px;
   border-radius: var(--r-md);
   text-align: left;
+  cursor: pointer;
   transition: background var(--dur) var(--ease);
 }
 .pv-sess:hover { background: var(--bg-control); }
 .pv-sess.active { background: var(--bg-active); }
+.pv-sess-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pv-sess-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .pv-sess-title {
   font-size: var(--fs-body);
   color: var(--fg);
@@ -219,6 +244,16 @@
   white-space: nowrap;
 }
 .pv-sess-time { font-size: var(--fs-caption); color: var(--fg-muted); }
+.pv-sess-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  flex: none;
+  transition: opacity var(--dur) var(--ease);
+}
+.pv-sess:hover .pv-sess-acts,
+.pv-sess:focus-within .pv-sess-acts { opacity: 1; }
 .pv-side-foot {
   display: flex;
   align-items: center;
@@ -341,7 +376,28 @@
   flex: none;
   padding: 10px 28px 18px;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.pv-chat-foot .ui-alert-bar {
+  width: 100%;
+  max-width: 640px;
+}
+
+@keyframes pv-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.pv-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 14px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: pv-blink 1s infinite;
 }
 
 /* Bare document message stream */
@@ -396,7 +452,47 @@
   width: min(100%, 840px);
   height: 560px;
 }
-.pv-form-actions { display: flex; justify-content: flex-end; padding-top: 14px; }
+.pv-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+}
+.pv-form-actions.split {
+  justify-content: space-between;
+}
+.pv-form-actions-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pv-model-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.pv-model-item:last-child { border-bottom: 0; }
+.pv-model-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.pv-model-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pv-inline-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  padding-top: 12px;
+}
 .pv-inline-copy {
   display: inline-flex;
   align-items: center;
@@ -404,6 +500,47 @@
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--fg-secondary);
+}
+
+/* Login Page Preview */
+.pv-login-stage {
+  display: grid;
+  place-items: center;
+  min-height: 440px;
+  padding: 36px 20px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+}
+.pv-login-card {
+  width: min(100%, 340px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.pv-login-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: center;
+}
+.pv-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pv-login-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+.pv-login-submit {
+  width: 100%;
+  height: var(--h-lg);
+  margin-top: 4px;
 }
 
 @media (max-width: 860px) {

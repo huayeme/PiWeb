@@ -458,6 +458,58 @@ export function createStatus(label, tone = 'success') {
   return wrap;
 }
 
+export function createSubpageHeader(title, { onBack, right = null } = {}) {
+  const head = el('div', 'ui-subhead');
+  const left = el('div', 'ui-subhead-left');
+  left.append(
+    createIconButton('arrowLeft', { label: '返回', size: 'sm', onClick: () => onBack?.() }),
+    el('h4', 't-heading', title),
+  );
+  head.append(left);
+  if (right) head.append(right);
+  return head;
+}
+
+export function openConfirmDialog({ title, description = '', confirmLabel = '确认', cancelLabel = '取消', tone = 'danger', onConfirm } = {}) {
+  const backdrop = el('div', 'ui-backdrop');
+  const dialog = el('div', 'ui-dialog');
+  dialog.setAttribute('role', 'alertdialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', title);
+
+  dialog.append(el('h3', 't-heading', title));
+  if (description) dialog.append(el('p', 'ui-dialog-desc', description));
+
+  function close() {
+    document.removeEventListener('keydown', onKey);
+    backdrop.remove();
+  }
+  function onKey(event) {
+    if (event.key === 'Escape') close();
+  }
+
+  const actions = el('div', 'ui-dialog-actions');
+  const cancelBtn = createButton(cancelLabel, { size: 'sm', onClick: close });
+  const okBtn = createButton(confirmLabel, {
+    variant: tone === 'danger' ? 'danger' : 'primary',
+    size: 'sm',
+    onClick() {
+      close();
+      onConfirm?.();
+    },
+  });
+  actions.append(cancelBtn, okBtn);
+  dialog.append(actions);
+  backdrop.append(dialog);
+  backdrop.addEventListener('pointerdown', event => {
+    if (event.target === backdrop) close();
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.append(backdrop);
+  okBtn.focus();
+  return { close };
+}
+
 export function createEmptyState({ icon = 'info', title = '', subtitle = '' } = {}) {
   const wrap = el('div', 'ui-empty');
   wrap.append(iconEl(icon, 'ui-empty-icon'));
