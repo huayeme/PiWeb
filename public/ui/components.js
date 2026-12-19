@@ -244,6 +244,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
       const items = !q ? group.items : group.items.filter(item =>
         `${group.label || ''} ${item.label} ${item.meta || ''}`.toLowerCase().includes(q));
       if (!items.length) continue;
+      if (group.dividerBefore && optionBtns.length) listEl.append(createDivider());
       if (group.label) listEl.append(el('div', 'ui-menu-group', group.label));
       for (const item of items) {
         const btn = el('button', 'ui-menu-item');
@@ -251,7 +252,8 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
         btn.setAttribute('role', 'option');
         const isSelected = item.value === value;
         btn.setAttribute('aria-selected', String(isSelected));
-        btn.append(iconEl('check', 'ui-menu-tick'), el('span', 'ui-menu-label', item.label));
+        const icon = item.icon ? iconEl(item.icon, 'ui-menu-icon') : iconEl('check', 'ui-menu-tick');
+        btn.append(icon, el('span', 'ui-menu-label', item.label));
         if (item.meta) btn.append(el('span', 'ui-menu-meta', item.meta));
         const idx = optionBtns.length;
         btn.onmouseenter = () => setActive(idx);

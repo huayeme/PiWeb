@@ -35,6 +35,8 @@ export const ICONS = Object.freeze({
   history: svg('<path d="M3.25 10a6.75 6.75 0 1 0 1.45-4.15L3.25 7.35"/><polyline points="3.1 4.1 3.1 7.35 6.35 7.35"/><polyline points="10 6.5 10 10.25 12.6 11.75"/>'),
   pin: svg('<path d="M11.85 3.15 16.85 8.15l-1.4 1.4a1.3 1.3 0 0 1-1.4.28l-2.4 2.4.35 1.95a.75.75 0 0 1-1.27.67L5.15 9.27A.75.75 0 0 1 5.82 8l1.95.35 2.4-2.4a1.3 1.3 0 0 1 .28-1.4Z"/><line x1="7.75" y1="12.25" x2="3.25" y2="16.75"/>'),
   bookmark: svg('<path d="M4.75 5.5A2.75 2.75 0 0 1 7.5 2.75h5A2.75 2.75 0 0 1 15.25 5.5v11.1a.65.65 0 0 1-1.06.5L10 14.1 5.81 17.1a.65.65 0 0 1-1.06-.5Z"/>'),
+  star: svg('<path d="M10 2.75l2.28 4.61 5.09.74-3.68 3.59.87 5.06L10 14.36l-4.56 2.39.87-5.06L2.63 8.1l5.09-.74Z"/>'),
+  archive: svg('<rect x="2.75" y="3.5" width="14.5" height="3.75" rx="1"/><path d="M4 7.25v7.5a1.75 1.75 0 0 0 1.75 1.75h8.5A1.75 1.75 0 0 0 16 14.75v-7.5M8.25 10.5h3.5"/>'),
   share: svg('<circle cx="15" cy="4.75" r="2"/><circle cx="5" cy="10" r="2"/><circle cx="15" cy="15.25" r="2"/><line x1="6.85" y1="9" x2="13.15" y2="5.75"/><line x1="6.85" y1="11" x2="13.15" y2="14.25"/>'),
 
   // 3. Actions & Editing
@@ -107,7 +109,7 @@ export const ICON_GROUPS = Object.freeze([
   },
   {
     label: '对话与输入',
-    icons: ['newChat', 'chat', 'send', 'stop', 'sparkles', 'brain', 'paperclip', 'image', 'mic', 'globe', 'history', 'pin', 'bookmark', 'share'],
+    icons: ['newChat', 'chat', 'send', 'stop', 'sparkles', 'brain', 'paperclip', 'image', 'mic', 'globe', 'history', 'pin', 'bookmark', 'star', 'archive', 'share'],
   },
   {
     label: '编辑与操作',

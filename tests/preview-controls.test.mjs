@@ -295,6 +295,50 @@ test('未读点对齐标题，转圈和更多操作整行居中，打开对话�
   assert.equal(await page.locator('.pv-chat-top').innerText(), '登录配置检查');
 });
 
+test('对话菜单分组平铺，每项有图标，五种格式均可直接导出预览', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const row = page.locator('.pv-sess').filter({ hasText: '梳理登录与配置文件设计' });
+  const menu = page.locator('.ui-menu');
+  const open = async () => {
+    await row.hover();
+    await button(row, '更多操作').click();
+  };
+  const choose = name => menu.getByRole('option', { name, exact: true }).click();
+  const formats = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'];
+  const exports = formats.map(format => '导出 ' + format);
+  async function checkItems(expected) {
+    const items = await menu.locator('.ui-menu-list > *').evaluateAll(nodes => nodes.map(node => {
+      if (node.classList.contains('ui-divider')) return node.offsetHeight === 1 ? '—' : '分隔线高度异常';
+      const icon = node.querySelector('.ui-icon');
+      const svg = icon?.querySelector('svg');
+      return svg?.childElementCount && svg.getBoundingClientRect().width === 16 &&
+        getComputedStyle(icon).opacity === '1' ? node.innerText : '缺少图标';
+    }));
+    assert.deepEqual(items, expected);
+    assert.ok(await menu.locator('.ui-menu-list').evaluate(n => n.scrollHeight === n.clientHeight));
+  }
+  await open();
+  await checkItems(['重命名', '添加星标', '—', ...exports, '—', '归档', '删除对话']);
+  for (const format of formats) {
+    await choose('导出 ' + format);
+    assert.equal(await menu.count(), 0);
+    assert.equal(await page.locator('.ui-toast').innerText(), '导出预览 · ' + format);
+    await open();
+  }
+  await choose('归档');
+  await open();
+  await checkItems([...exports, '—', '取消归档', '删除对话']);
+  await choose('取消归档');
+  await open();
+  await choose('删除对话');
+  await button(page.getByRole('alertdialog'), '取消').click();
+  assert.equal(await row.count(), 1);
+});
+
 test('并行回复互不影响，后台完成出现蓝点，前台完成或停止不标未读', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

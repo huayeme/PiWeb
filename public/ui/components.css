@@ -363,6 +363,9 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 }
 .ui-menu-search { padding: var(--sp-1) var(--sp-1) var(--sp-2); }
 .ui-menu-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; }
+.ui-menu-list:has(> .ui-divider) { gap: 0; }
+.ui-menu-list > .ui-divider { flex: none; width: auto; margin: var(--sp-1) var(--gap-inline); }
+.ui-menu-icon svg { width: 16px; height: 16px; }
 .ui-menu-group {
   padding: var(--sp-2) var(--sp-2) var(--sp-1);
   font-size: var(--fs-caption);

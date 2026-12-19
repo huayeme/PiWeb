@@ -504,30 +504,26 @@ function section(title, rightControl = null) {
   }
 
   function openSessionMenu(item, trigger, main) {
-    const items = item.archived ? [] : [
-      { value: 'star', label: item.starred ? '取消星标' : '添加星标' },
-      { value: 'rename', label: '重命名' },
-    ];
-    items.push(
-      { value: 'export', label: '导出与分享' },
-      { value: 'archive', label: item.archived ? '取消归档' : '归档' },
-      { value: 'delete', label: '删除对话' },
-    );
+    const formats = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'];
     openPopoverMenu({
       trigger,
-      groups: [{ items }],
+      groups: [
+        { items: item.archived ? [] : [
+          { value: 'rename', label: '重命名', icon: 'edit' },
+          { value: 'star', label: item.starred ? '取消星标' : '添加星标', icon: 'star' },
+        ] },
+        { dividerBefore: true, items: formats.map(format => ({
+          value: format, label: '导出 ' + format, icon: 'download',
+        })) },
+        { dividerBefore: true, items: [
+          { value: 'archive', label: item.archived ? '取消归档' : '归档', icon: item.archived ? 'undo' : 'archive' },
+          { value: 'delete', label: '删除对话', icon: 'trash' },
+        ] },
+      ],
       onSelect({ value }) {
         if (value === 'rename') return queueMicrotask(() => renameSession(item, main));
         if (value === 'delete') return deleteSession(item);
-        if (value === 'export') {
-          const formats = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'];
-          openPopoverMenu({
-            trigger,
-            groups: [{ items: formats.map(format => ({ value: format, label: '导出 ' + format })) }],
-            onSelect: format => showToast('导出预览 · ' + format.value),
-          });
-          return;
-        }
+        if (formats.includes(value)) return showToast('导出预览 · ' + value);
         if (value === 'star') item.starred = !item.starred;
         if (value === 'archive') {
           item.archived = !item.archived;
