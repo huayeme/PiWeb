@@ -101,6 +101,13 @@
   --dur: 150ms;
 }
 
+@media (width > 760px) {
+  :root {
+    /* Even line boxes keep the baseline stable at fractional row positions. */
+    --lh-control: 18px;
+  }
+}
+
 /* Light theme: pure white paper, whisper hairlines, borderless soft gray fills */
 :root,
 html[data-theme="light"] {

@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const button = (root, name) => root.getByRole('button', { name, exact: true });
+
+// Serve only the static preview, including its actual fonts. No running app or workspace required.
+async function openPreview(page, theme) {
+  await page.route('**/*', route => {
+    const { pathname } = new URL(route.request().url());
+    if (!/^\/(ui-preview[.-]|ui\/|vendor\/fonts\/)/.test(pathname)) return route.abort();
+    return route.fulfill({ path: fileURLToPath(new URL('../public' + pathname, import.meta.url)) });
+  });
+  await page.goto('http://preview.test/ui-preview.html#workspace');
+  if (theme === '深色') await page.locator('#themeSwitch').getByRole('radio', { name: theme }).click();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function checkControls(root) {
+  const controls = await root.locator(
+    ':is(.ui-btn, .ui-icon-btn, .ui-input, .ui-select-trigger, .ui-nav-item, .ui-segmented, .ui-model-pill, .ui-menu-item):visible'
+  ).evaluateAll(nodes => nodes.map(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return {
+      name: node.className + ' ' + (node.innerText || node.ariaLabel || node.placeholder || ''),
+      width, height,
+      login: !!node.closest('.pv-login-form'),
+      action: node.matches('.ui-btn:not(.pv-side-new, .pv-login-submit)'),
+      icon: node.matches('.ui-icon-btn'),
+      micro: node.matches('.ui-input-action, .ui-search-clear, .pv-code-copy, .pv-sess-acts .ui-icon-btn, .pv-msg-actions .ui-icon-btn'),
+      svg: node.querySelector('svg')?.getBoundingClientRect().width,
+      overflow: node.scrollWidth - node.clientWidth,
+    };
+  }));
+  assert.ok(controls.length, '应有可见控件');
+  for (const c of controls) {
+    assert.equal(c.height, c.micro ? 28 : c.login ? 38 : 32, c.name);
+    if (c.action) {
+      assert.equal(c.width, 124, c.name);
+      assert.equal(c.overflow, 0, c.name);
+      if (c.svg) assert.equal(c.svg, 16, c.name);
+    }
+    if (c.icon) {
+      assert.equal(c.width, c.height, c.name);
+      assert.equal(c.svg, c.micro ? 16 : 18, c.name);
+    }
+  }
+}
+
+// Flex boxes can be centered even when the font baseline puts the visible glyphs too high.
+async function checkInk(control, hasIcon = false) {
+  const { x, y, width, height } = await control.boundingBox();
+  const png = await control.page().screenshot({
+    clip: { x: Math.round(x), y: Math.round(y), width, height }, animations: 'disabled',
+  });
+  const gaps = await control.evaluate(async (node, base64) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + base64;
+    await image.decode();
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const { width, height } = image;
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    const green = (x, y) => pixels[4 * (y * width + x) + 1];
+    const bg = green(width / 2, 3);
+    const fg = Number(getComputedStyle(node).color.split(',')[1]);
+    return [...node.querySelectorAll('.ui-btn-label, svg')].map(part => {
+      const rect = part.getBoundingClientRect();
+      const left = Math.round(rect.x) - Math.round(node.getBoundingClientRect().x);
+      let top = height, bottom = height;
+      for (let y = 3; y < height - 3; y++) {
+        for (let x = left; x < left + rect.width; x++) {
+          if ((green(x, y) - bg) / (fg - bg) > 0.17) {
+            top = Math.min(top, y);
+            bottom = Math.min(bottom, height - 1 - y);
+          }
+        }
+      }
+      return { part: part.tagName, top, bottom };
+    });
+  }, png.toString('base64'));
+  assert.deepEqual(gaps.map(gap => gap.part), hasIcon ? ['svg', 'SPAN'] : ['SPAN']);
+  for (const { part, top, bottom } of gaps) {
+    assert.ok(top < height && Math.abs(top - bottom) <= 1,
+      `${await control.innerText()} ${part} 上下留白 ${top}/${bottom}px`);
+  }
+}
+
+for (const theme of ['浅色', '深色']) {
+  test(`桌面预览 · ${theme} · 控件尺寸、对齐与字形居中`, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 920 } });
+    page.setDefaultTimeout(5000);
+    await openPreview(page, theme);
+    const settings = page.locator('#workspace');
+    const click = name => button(settings, name).click();
+    await checkControls(page);
+    await click('管理');
+    await settings.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.mouse.move(0, 0);
+    await checkControls(settings);
+    const reload = button(settings, '重新加载');
+    const remove = button(settings, '卸载');
+    assert.equal((await reload.boundingBox()).x, (await remove.boundingBox()).x);
+    await checkInk(reload, true);
+    await checkInk(remove);
+    await remove.click();
+    const dialog = page.getByRole('alertdialog');
+    await checkControls(dialog);
+    await button(dialog, '取消').click();
+    await click('返回');
+    await click('账户与常规');
+    await click('更换');
+    await checkControls(settings);
+    for (const name of ['外观', '安全与登录', '高级']) {
+      await click(name);
+      await checkControls(settings);
+    }
+    await click('模型与服务商');
+    await checkControls(settings);
+    await button(settings.locator('.ui-row').filter({ hasText: 'Anthropic' }), '管理').click();
+    const group = settings.locator('.ui-section-actions:visible').filter({ hasText: '刷新模型' });
+    assert.equal((await group.boundingBox()).width, 256);
+    await click('刷新模型');
+    await checkControls(settings);
+    await click('返回');
+    await click('添加服务商');
+    await button(settings.locator('.ui-row:visible').filter({ hasText: /^OpenAI\s*OAuth/ }), '配置').click();
+    await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
+    await button(settings, '前往 OAuth 登录').waitFor();
+    await checkControls(settings);
+  });
+}

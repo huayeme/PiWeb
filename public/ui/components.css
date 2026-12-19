@@ -513,12 +513,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-row-label { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--fg); min-width: 0; overflow-wrap: anywhere; }
 .ui-row-desc { font-size: var(--fs-caption); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
 .ui-row-control { display: flex; align-items: center; gap: var(--gap-inline); flex: none; }
-.ui-row-control > .ui-btn { min-width: 88px; }
-.ui-row-control > .ui-btn.sm { min-width: 80px; }
-/* A single settings action occupies one slot of a two-button control. */
-:is(.ui-section-actions, .ui-row-control, .ui-actions-group) > .ui-btn:only-child:not(.sm) {
-  min-width: var(--w-setting-action);
-}
 .ui-row-control .ui-input-wrap,
 .ui-row-control .ui-input,
 .ui-row-control .ui-field,
@@ -558,8 +552,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   gap: var(--gap-inline);
 }
 .ui-actions-group:has(> :nth-child(2)) { min-width: min(100%, var(--w-setting-control)); }
-.ui-actions .ui-btn { min-width: 88px; }
-.ui-actions .ui-btn.sm { min-width: 80px; }
 
 /* 9. Unified-Header Same-Surface Settings Modal (Claude Settings structure) */
 .ui-backdrop {
@@ -847,8 +839,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   gap: var(--gap-inline);
   margin-top: calc(var(--gap-actions) - var(--gap-inline));
 }
-.ui-dialog-actions .ui-btn { min-width: 88px; }
-.ui-dialog-actions .ui-btn.sm { min-width: 80px; }
 
 /* Global Search Modal */
 .ui-search-modal {
@@ -1033,7 +1023,21 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   line-height: 1;
 }
 
+@media (width > 760px) {
+  .ui-btn:not(.sm) {
+    min-width: var(--w-setting-action);
+    padding-inline: var(--sp-2);
+  }
+  .ui-menu-item { line-height: var(--lh-control); }
+  .ui-nav-item { flex: none; }
+}
+
 @media (max-width: 760px) {
+  :is(.ui-row-control, .ui-actions, .ui-dialog-actions) .ui-btn { min-width: 88px; }
+  :is(.ui-row-control, .ui-actions, .ui-dialog-actions) .ui-btn.sm { min-width: 80px; }
+  :is(.ui-section-actions, .ui-row-control, .ui-actions-group) > .ui-btn:only-child:not(.sm) {
+    min-width: var(--w-setting-action);
+  }
   .ui-modal { height: min(100%, 640px); }
   .ui-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .ui-modal-rail { border-right: 0; border-bottom: 1px solid var(--hairline); padding: var(--sp-3) var(--sp-4); }
