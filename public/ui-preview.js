@@ -217,13 +217,10 @@ function section(title, rightControl = null) {
     ],
   });
   const seg2 = createSegmented({
-    value: '7',
+    value: 'collapsed',
     options: [
-      { value: '7', label: '7 天' },
-      { value: '15', label: '15 天' },
-      { value: '30', label: '30 天' },
-      { value: '90', label: '90 天' },
-      { value: 'forever', label: '永久' },
+      { value: 'expanded', label: '默认展开' },
+      { value: 'collapsed', label: '默认折叠' },
     ],
   });
   selCard.append(swRow, statusRow, seg1.root, seg2.root);
@@ -520,12 +517,6 @@ function section(title, rightControl = null) {
     renderContent(content, catId) {
       settingsThemeOpt = null;
       if (catId === 'general') {
-        const banner = el('div', 'pv-banner');
-        const bText = el('span', 'pv-banner-text');
-        bText.append(iconEl('info'), el('span', '', '当前尚未配置任何模型服务商，前往完成接入即可开始对话。'));
-        banner.append(bText, createButton('去配置', { size: 'sm', onClick: () => settingsModal.select('models') }));
-        content.append(banner);
-
         const s1 = createFormSection('个人资料');
         const nameInput = el('input', 'ui-input');
         nameInput.value = 'Huaye';
@@ -578,9 +569,8 @@ function section(title, rightControl = null) {
           description: '在支持推理的模型回复中折叠展示思考链路。',
           onChange: v => showToast(v ? '已开启思考过程' : '已隐藏思考过程'),
         });
-        const toolOpt = createSelect({
+        const toolOpt = createSegmented({
           value: 'collapsed',
-          variant: 'ghost',
           options: [
             { value: 'expanded', label: '默认展开' },
             { value: 'collapsed', label: '默认折叠' },

@@ -396,25 +396,6 @@
   width: min(100%, 840px);
   height: 560px;
 }
-.pv-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 11px 12px 11px 14px;
-  margin-bottom: 22px;
-  border-radius: 10px;
-  border: 1px solid var(--hairline);
-  background: var(--bg-panel);
-}
-.pv-banner-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--fg);
-}
-.pv-banner-text svg { width: 15px; height: 15px; color: var(--fg-secondary); flex: none; }
 .pv-form-actions { display: flex; justify-content: flex-end; padding-top: 14px; }
 .pv-inline-copy {
   display: inline-flex;
