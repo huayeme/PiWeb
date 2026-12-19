@@ -225,7 +225,6 @@
   gap: var(--sp-1);
 }
 .pv-sess {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -249,9 +248,19 @@
 .pv-sess-title {
   font-size: var(--fs-body);
   color: var(--fg);
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+input.pv-sess-title {
+  min-width: 0;
+  height: 1lh;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  text-overflow: clip;
 }
 .pv-sess-time { font-size: var(--fs-caption); color: var(--fg-muted); }
 .pv-sess-acts {
@@ -273,12 +282,6 @@
 }
 .pv-sess:hover .ui-dot,
 .pv-sess-acts:has(.ui-icon-btn:is(:focus-visible, [aria-expanded="true"])) .ui-dot { visibility: hidden; }
-.pv-sess:has(> input) > :is(.pv-sess-main, .pv-sess-acts) { visibility: hidden; }
-.pv-sess > .ui-input {
-  position: absolute;
-  inset-inline: var(--gap-inline);
-  width: auto;
-}
 .pv-side-foot {
   display: flex;
   align-items: center;

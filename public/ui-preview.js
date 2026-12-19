@@ -461,8 +461,8 @@ function section(title, rightControl = null) {
     }
   }
 
-  function renameSession(item, main) {
-    const input = el('input', 'ui-input');
+  function renameSession(item, title) {
+    const input = el('input', 'pv-sess-title');
     input.ariaLabel = '对话名称';
     input.value = item.title;
     input.onclick = event => event.stopPropagation();
@@ -472,17 +472,17 @@ function section(title, rightControl = null) {
       if (event.key === 'Enter' || event.key === 'Escape') {
         event.preventDefault();
         input.blur();
-        main.focus({ preventScroll: true });
+        title.focus({ preventScroll: true });
       }
     };
     input.onblur = () => {
       item.title = input.value.trim() || item.title;
-      input.remove();
-      sessionViews.get(item)();
+      title.title = title.textContent = item.title;
+      input.replaceWith(title);
       if (activeSession === item) chatTitle.textContent = item.title;
       embeddedSearch.setQuery(embeddedSearch.input.value);
     };
-    main.after(input);
+    title.replaceWith(input);
     input.select();
   }
 
@@ -503,7 +503,7 @@ function section(title, rightControl = null) {
     });
   }
 
-  function openSessionMenu(item, trigger, main) {
+  function openSessionMenu(item, trigger, title) {
     const formats = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'];
     openPopoverMenu({
       trigger,
@@ -521,7 +521,7 @@ function section(title, rightControl = null) {
         ] },
       ],
       onSelect({ value }) {
-        if (value === 'rename') return queueMicrotask(() => renameSession(item, main));
+        if (value === 'rename') return queueMicrotask(() => renameSession(item, title));
         if (value === 'delete') return deleteSession(item);
         if (formats.includes(value)) return showToast('导出预览 · ' + value);
         if (value === 'star') item.starred = !item.starred;
@@ -536,9 +536,9 @@ function section(title, rightControl = null) {
 
   function appendSession(item) {
     const row = el('div', 'pv-sess');
-    const main = el('button', 'pv-sess-main');
-    main.type = 'button';
-    const title = el('span', 'pv-sess-title');
+    const main = el('div', 'pv-sess-main');
+    const title = el('button', 'pv-sess-title');
+    title.type = 'button';
     const time = el('span', 'pv-sess-time');
     main.append(title, time);
     row.onclick = () => selectSession(item);
@@ -548,7 +548,7 @@ function section(title, rightControl = null) {
       label: '更多操作', size: 'sm',
       onClick(event) {
         event.stopPropagation();
-        openSessionMenu(item, more, main);
+        openSessionMenu(item, more, title);
       },
     });
     more.setAttribute('aria-haspopup', 'listbox');
@@ -557,12 +557,12 @@ function section(title, rightControl = null) {
       if (event.key !== 'Escape' || more.ariaExpanded !== 'true') return;
       // 焦点回到对话行，避免「…」在鼠标移开后仍遮住蓝点。
       closeMenu();
-      main.focus({ preventScroll: true });
+      title.focus({ preventScroll: true });
     };
     function syncRow() {
       row.classList.toggle('active', activeSession === item);
-      main.setAttribute('aria-current', String(activeSession === item));
-      main.title = title.textContent = item.title;
+      title.setAttribute('aria-current', String(activeSession === item));
+      title.title = title.textContent = item.title;
       const running = item.generation === 'running';
       time.textContent = running ? '刚刚' : sessionMeta(item);
       acts.replaceChildren();

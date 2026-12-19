@@ -295,6 +295,54 @@ test('未读点对齐标题，转圈和更多操作整行居中，打开对话�
   assert.equal(await page.locator('.pv-chat-top').innerText(), '登录配置检查');
 });
 
+test('重命名只编辑原位标题，时间、未读点和相邻对话不移动', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const side = page.locator('.pv-side');
+  const rows = side.locator('.pv-sess');
+  const row = rows.first();
+  const title = row.locator('.pv-sess-title');
+  const editor = row.getByLabel('对话名称');
+  const rename = async () => {
+    await row.hover();
+    await button(row, '更多操作').click();
+    await page.getByRole('option', { name: '重命名' }).click();
+    await page.mouse.move(0, 0);
+  };
+  const layout = () => Promise.all([row, row.locator('.pv-sess-time'), row.locator('.ui-dot'), rows.nth(1)]
+    .map(node => node.boundingBox()));
+  const appearance = node => node.evaluate(n => {
+    const style = getComputedStyle(n);
+    return [style.font, style.color, style.padding, style.backgroundColor, style.borderWidth, style.boxShadow];
+  });
+  await side.scrollIntoViewIfNeeded();
+  const original = await title.innerText();
+  const titleBox = await title.boundingBox();
+  const titleStyle = await appearance(title);
+  const before = await layout();
+  await rename();
+  assert.deepEqual(await editor.boundingBox(), titleBox);
+  assert.deepEqual(await appearance(editor), titleStyle);
+  assert.deepEqual(await layout(), before);
+  assert.equal(await editor.evaluate(n => n.value.slice(n.selectionStart, n.selectionEnd)), original);
+  await editor.fill('');
+  assert.deepEqual(await layout(), before);
+  await editor.fill('临时名称');
+  await editor.press('Escape');
+  assert.equal(await title.innerText(), original);
+  await row.click();
+  await rename();
+  const longTitle = '这是一条非常长的对话标题'.repeat(4);
+  await editor.fill(longTitle);
+  assert.deepEqual(await editor.boundingBox(), titleBox);
+  await editor.blur();
+  assert.equal(await title.innerText(), longTitle);
+  assert.equal(await page.locator('.pv-chat-top').innerText(), longTitle);
+});
+
 test('对话菜单分组平铺，每项有图标，五种格式均可直接导出预览', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
