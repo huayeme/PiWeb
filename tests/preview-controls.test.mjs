@@ -229,7 +229,7 @@ test('侧栏固定显示当前工作区，头像和用户名与设置同步', as
   assert.equal(await head.innerText(), longName);
 });
 
-test('侧栏右侧共用一个位置，悬停和菜单不清未读，打开对话才清除', async t => {
+test('未读点对齐标题，转圈和更多操作整行居中，打开对话才清除未读', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -247,8 +247,15 @@ test('侧栏右侧共用一个位置，悬停和菜单不清未读，打开对�
     return [b.x + b.width / 2, b.y + b.height / 2];
   });
   const position = await center(dot);
+  assert.ok(Math.abs(position[1] - (await center(title))[1]) < 0.1, '未读点应与标题行居中对齐');
+  const running = side.locator('.pv-sess').filter({ has: page.locator('.ui-spinner') });
+  const spinnerCenter = await center(running.locator('.ui-spinner'));
+  assert.ok(Math.abs(spinnerCenter[1] - (await center(running))[1]) < 0.1, '转圈应在整行居中');
+  assert.ok(Math.abs(spinnerCenter[0] - position[0]) < 0.1, '转圈和未读点应在同一列');
   await first.hover();
-  assert.deepEqual(await center(more), position);
+  const moreCenter = await center(more);
+  assert.equal(moreCenter[0], position[0]);
+  assert.ok(Math.abs(moreCenter[1] - (await center(first))[1]) < 0.1, '更多操作应在整行居中');
   assert.equal(await dot.isVisible(), false);
   assert.deepEqual(await title.boundingBox(), before);
   await more.click();
@@ -302,6 +309,8 @@ test('并行回复互不影响，后台完成出现蓝点，前台完成或停�
   const spinners = rows.locator('.ui-spinner:visible');
   await busy.hover();
   assert.equal(await spinners.count(), 1);
+  const stroke = await spinners.evaluate(n => getComputedStyle(n).borderTopColor);
+  assert.match(stroke, /^rgb\((\d+), \1, \1\)$/, '运行中转圈使用灰色');
   assert.equal(await busy.locator('button[aria-label="更多操作"]:visible').count(), 0);
   await busy.click();
   await other.click();

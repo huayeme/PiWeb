@@ -256,13 +256,15 @@
 .pv-sess-time { font-size: var(--fs-caption); color: var(--fg-muted); }
 .pv-sess-acts {
   display: grid;
+  align-self: stretch;
+  grid-template-rows: 1lh 1fr;
   place-items: center;
   width: var(--h-md);
-  height: var(--h-md);
   flex: none;
-  color: var(--accent);
+  color: var(--fg-muted);
 }
-.pv-sess-acts > * { grid-area: 1 / 1; }
+.pv-sess-acts > * { grid-area: 1 / 1 / -1; }
+.pv-sess-acts .ui-dot { grid-row: 1; }
 .pv-sess-acts .ui-icon-btn { opacity: 0; pointer-events: none; }
 .pv-sess:hover .ui-icon-btn,
 .pv-sess-acts .ui-icon-btn:is(:focus-visible, [aria-expanded="true"]) {
