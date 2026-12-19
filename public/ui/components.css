@@ -124,7 +124,15 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-icon-btn.sm { width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-sm); }
 .ui-icon-btn.sm svg { width: 16px; height: 16px; }
 
-/* 3. Switch (clean iOS / Claude Settings proportion, restrained accent blue) */
+/* 3. Selection and switches */
+.ui-checkbox {
+  flex: none;
+  width: var(--sp-4);
+  height: var(--sp-4);
+  margin: 0;
+  accent-color: var(--ink-btn);
+  cursor: pointer;
+}
 .ui-switch {
   position: relative;
   display: inline-flex;

@@ -48,6 +48,14 @@ export function createIconButton(icon, { label = '', size = 'md', selected = fal
   return btn;
 }
 
+export function createCheckbox({ label, onChange }) {
+  const input = el('input', 'ui-checkbox');
+  input.type = 'checkbox';
+  input.title = input.ariaLabel = label;
+  input.onchange = () => onChange?.(input.checked);
+  return input;
+}
+
 export function createSwitch({ checked = false, disabled = false, label = '', onChange, inLabel = false } = {}) {
   const wrap = el(inLabel ? 'span' : 'label', 'ui-switch');
   const input = document.createElement('input');

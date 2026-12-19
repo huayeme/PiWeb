@@ -35,6 +35,17 @@ function example(id, name, trusted) {
     detail: '统一 32px 控件高度、四级字号与模型服务商弹窗',
     message: '默认模型与思考等级统一收在模型与服务商一级页中配置。',
   });
+  if (studio) {
+    const archived = [
+      ['侧栏未读提醒', '2 天前', '什么时候显示未读蓝点？', '在其他对话中收到完整回复后显示，打开对应对话后清除。'],
+      ['项目指令的加载顺序', '3 天前', '在哪里查看合成后的项目指令？', '打开系统设置中的工作区，进入项目提示词，页面底部会显示预览。'],
+      ['导出对话记录', '上周', '怎样保留方便阅读的对话副本？', '在对话菜单选择导出 Markdown，也可以导出 PDF 方便打印。'],
+      ['调整代码块的阅读体验', '上周', '代码块里用了什么字体？', '代码块使用 JetBrains Mono 等宽字体。'],
+    ];
+    for (const [title, time, detail, message] of archived) {
+      sessions.push({ title, time, detail, message, mode: 'chat', role: '助手', archived: true });
+    }
+  }
   return {
     id, name, dir: 'D:/Projects/' + name, sessions,
     policy: 'inherit', trustedByPi: trusted,

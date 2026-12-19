@@ -1,9 +1,11 @@
 import { ICON_GROUPS, ICONS } from './ui/icons.js';
+import { openHistory } from './ui-preview-history.js';
 import { createWorkspacePreview, workspaceEntries } from './ui-preview-workspace.js';
 import {
   closeMenu,
   createActionBar,
   createButton,
+  createCheckbox,
   createEmptyState,
   createField,
   createFormSection,
@@ -240,7 +242,7 @@ function section(title, rightControl = null) {
 
   // Switch & Segmented & Status
   const selCard = el('div', 'pv-card');
-  selCard.append(el('div', 'pv-card-label', '开关、状态与分段选择'));
+  selCard.append(el('div', 'pv-card-label', '开关、状态、分段选择与复选框'));
   const swRow = el('div', 'pv-row-wrap');
   swRow.append(
     createSwitch({ checked: true, label: '开启' }).root,
@@ -271,7 +273,14 @@ function section(title, rightControl = null) {
       { value: 'collapsed', label: '默认折叠' },
     ],
   });
-  selCard.append(swRow, statusRow, seg1.root, seg2.root);
+  const checks = el('div', 'pv-row-wrap');
+  for (const label of ['未选', '已选', '部分选中']) {
+    const check = createCheckbox({ label });
+    check.checked = label === '已选';
+    check.indeterminate = label === '部分选中';
+    checks.append(check);
+  }
+  selCard.append(swRow, statusRow, seg1.root, seg2.root, checks);
 
   // Inputs & Select
   const inputCard = el('div', 'pv-card');
@@ -415,6 +424,18 @@ function section(title, rightControl = null) {
   }
 
   const sideList = el('div', 'pv-side-list');
+  const listActions = createIconButton('moreHorizontal', {
+    label: '对话列表操作',
+    onClick() {
+      openPopoverMenu({
+        trigger: listActions,
+        groups: [{ items: [{ value: 'history', label: '历史管理', icon: 'history' }] }],
+        onSelect: showHistory,
+      });
+    },
+  });
+  listActions.setAttribute('aria-haspopup', 'listbox');
+  listActions.setAttribute('aria-expanded', 'false');
   const sessionViews = new Map();
   let syncComposer;
 
@@ -458,15 +479,18 @@ function section(title, rightControl = null) {
   function renderSessions() {
     sessionViews.clear();
     sideList.replaceChildren();
-    const groups = { 星标: [], 最近: [], 已归档: [] };
-    for (const item of workspaces.current.sessions) {
-      groups[item.archived ? '已归档' : item.starred ? '星标' : '最近'].push(item);
-    }
-    for (const [label, items] of Object.entries(groups)) {
-      if (!items.length) continue;
-      sideList.append(el('div', 'pv-side-group', label));
+    const visible = workspaces.current.sessions.filter(item => !item.archived);
+    const favorites = visible.filter(item => item.starred);
+    const recent = visible.filter(item => !item.starred);
+    function group(label, items) {
+      const header = el('div', 'pv-side-group ui-section-head');
+      header.append(el('span', '', label));
+      if (!sideList.firstChild) header.append(listActions);
+      sideList.append(header);
       items.forEach(appendSession);
     }
+    if (favorites.length) group('收藏', favorites);
+    if (recent.length || !favorites.length) group('最近', recent);
   }
 
   function renameSession(item, title) {
@@ -494,49 +518,73 @@ function section(title, rightControl = null) {
     input.select();
   }
 
-  function deleteSession(item) {
+  function showHistory() {
+    openHistory({
+      workspace: workspaces.current,
+      onOpen: selectSession,
+      onRestore: items => setArchived(items, false),
+      onDelete: deleteSessions,
+      onExport: trigger => openPopoverMenu({
+        trigger, groups: [{ items: exportOptions }], onSelect: previewExport,
+      }),
+    });
+  }
+
+  function setArchived(items, archived) {
+    for (const item of items) item.archived = archived;
+    if (items.includes(activeSession)) syncReadOnly();
+    renderSessions();
+  }
+
+  function deleteSessions(items, onDeleted) {
+    const workspace = workspaces.current;
+    const single = items.length === 1;
+    const subject = single ? '「' + items[0].title + '」' : '选中的 ' + items.length + ' 条对话';
     openConfirmDialog({
-      title: '删除此对话？',
-      description: '将删除「' + item.title + '」的全部本地消息记录，此操作不可撤销。',
+      title: single ? '删除此对话？' : '删除 ' + items.length + ' 条对话？',
+      description: single ? '将删除' + subject + '的全部本地消息记录，此操作不可撤销。' : '删除后，所选对话的消息记录将无法恢复。',
       confirmLabel: '删除',
       onConfirm() {
-        const sessions = workspaces.current.sessions;
-        sessions.splice(sessions.indexOf(item), 1);
+        const removed = new Set(items);
+        workspace.sessions = workspace.sessions.filter(item => !removed.has(item));
         renderSessions();
-        if (activeSession === item) startBlankChat();
+        if (removed.has(activeSession)) startBlankChat();
         if (settingsModal.getActive() === 'workspace') settingsModal.refresh();
         embeddedSearch.setQuery(embeddedSearch.input.value);
-        showToast('已删除「' + item.title + '」', 'success');
+        onDeleted?.();
+        showToast('已删除' + subject, 'success');
       },
     });
   }
 
+  const exportOptions = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'].map(value => ({
+    value, label: '导出 ' + value, icon: 'download',
+  }));
+  function previewExport({ value }) {
+    showToast('导出预览 · ' + value);
+  }
+
   function openSessionMenu(item, trigger, title) {
-    const formats = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'];
     openPopoverMenu({
       trigger,
       groups: [
-        { items: item.archived ? [] : [
+        { items: [
           { value: 'rename', label: '重命名', icon: 'edit' },
-          { value: 'star', label: item.starred ? '取消星标' : '添加星标', icon: 'star' },
+          { value: 'star', label: item.starred ? '取消收藏' : '收藏', icon: 'star' },
         ] },
-        { dividerBefore: true, items: formats.map(format => ({
-          value: format, label: '导出 ' + format, icon: 'download',
-        })) },
+        { dividerBefore: true, items: exportOptions },
         { dividerBefore: true, items: [
-          { value: 'archive', label: item.archived ? '取消归档' : '归档', icon: item.archived ? 'undo' : 'archive' },
+          { value: 'archive', label: '归档', icon: 'archive' },
           { value: 'delete', label: '删除对话', icon: 'trash' },
         ] },
       ],
-      onSelect({ value }) {
+      onSelect(option) {
+        const { value } = option;
         if (value === 'rename') return queueMicrotask(() => renameSession(item, title));
-        if (value === 'delete') return deleteSession(item);
-        if (formats.includes(value)) return showToast('导出预览 · ' + value);
-        if (value === 'star') item.starred = !item.starred;
-        if (value === 'archive') {
-          item.archived = !item.archived;
-          if (activeSession === item) chatFoot.hidden = item.archived;
-        }
+        if (value === 'delete') return deleteSessions([item]);
+        if (value === 'archive') return setArchived([item], true);
+        if (value !== 'star') return previewExport(option);
+        item.starred = !item.starred;
         renderSessions();
       },
     });
@@ -667,6 +715,13 @@ function section(title, rightControl = null) {
 
   const chatBody = el('div', 'pv-chat-body');
   const chatFoot = el('div', 'pv-chat-foot');
+  const regenerate = createIconButton('refresh', {
+    label: '重新生成', size: 'sm', onClick: () => showToast('重新生成回复'),
+  });
+  function syncReadOnly() {
+    chatFoot.hidden = activeSession.mode === 'empty' || !!activeSession.archived;
+    regenerate.hidden = !!activeSession.archived;
+  }
   pane.append(chatTop, chatBody, chatFoot);
   frame.append(side, pane);
   sec.append(frame);
@@ -800,7 +855,6 @@ function section(title, rightControl = null) {
       chatTitle.textContent = '新对话';
       chatBody.className = 'pv-chat-body empty-mode';
       chatBody.append(el('h2', 't-title', '今天想做点什么？'), buildComposer());
-      chatFoot.hidden = true;
     } else if (mode === 'chat') {
       chatTitle.textContent = activeSession?.title || '对话流';
       chatBody.className = 'pv-chat-body';
@@ -842,14 +896,13 @@ function section(title, rightControl = null) {
       const msgActs = el('div', 'pv-msg-actions');
       msgActs.append(
         createIconButton('copy', { label: '复制回复', size: 'sm', onClick: () => copyText(ai.innerText, '回复已复制') }),
-        createIconButton('refresh', { label: '重新生成', size: 'sm', onClick: () => showToast('重新生成回复') }),
+        regenerate,
       );
 
       if (activeSession?.role === '助手') ai.append(el('p', 't-body', activeSession.message), msgActs);
       else ai.append(think, readTool, editTool, answer, code, msgActs);
       stream.append(ai);
       chatBody.append(stream);
-      chatFoot.hidden = false;
       chatFoot.append(buildComposer());
     } else {
       chatTitle.textContent = activeSession?.title || '生成与异常';
@@ -892,10 +945,9 @@ function section(title, rightControl = null) {
       stream.append(ai);
       chatBody.append(stream);
 
-      chatFoot.hidden = false;
       chatFoot.append(buildComposer(syncReply));
     }
-    if (activeSession.archived) chatFoot.hidden = true;
+    syncReadOnly();
     syncAppearance();
     syncModel();
   }

@@ -5,6 +5,16 @@ import { chromium } from 'playwright';
 
 const button = (root, name) => root.getByRole('button', { name, exact: true });
 
+async function openHistory(page) {
+  // 预览从设置区打开，先滚到侧栏。滚动时浮层菜单会自动关闭。
+  await page.locator('.pv-side').scrollIntoViewIfNeeded();
+  await button(page.locator('.pv-side'), '对话列表操作').click();
+  await page.getByRole('option', { name: '历史管理', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '已归档对话' });
+  await dialog.waitFor();
+  return dialog;
+}
+
 // Serve only the static preview, including its actual fonts. No running app or workspace required.
 async function openPreview(page, theme) {
   await page.route('**/*', route => {
@@ -410,11 +420,11 @@ test('未读点对齐标题，转圈和更多操作整行居中，打开对话�
   await first.hover();
   await more.click();
   const choose = name => menu.getByRole('option', { name, exact: true }).click();
-  await choose('添加星标');
-  assert.equal(await side.locator('.pv-side-group').first().innerText(), '星标');
+  await choose('收藏');
+  assert.equal(await side.locator('.pv-side-group').first().innerText(), '收藏');
   await first.hover();
   await more.click();
-  await choose('取消星标');
+  await choose('取消收藏');
   await page.mouse.move(0, 0);
   assert.ok(await dot.isVisible());
   await first.hover();
@@ -432,6 +442,47 @@ test('未读点对齐标题，转圈和更多操作整行居中，打开对话�
   await search.press('Enter');
   assert.equal(await dot.count(), 0);
   assert.equal(await page.locator('.pv-chat-top').innerText(), '登录配置检查');
+});
+
+test('历史管理入口固定在首个分组右侧，随收藏和取消收藏移动', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const side = page.locator('.pv-side');
+  await side.scrollIntoViewIfNeeded();
+  const headers = side.locator('.pv-side-group');
+  const trigger = button(side, '对话列表操作');
+  const row = side.locator('.pv-sess').filter({ hasText: '整理极简组件库' });
+  const change = async name => {
+    await row.hover();
+    await button(row, '更多操作').click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  async function checkHeader(labels) {
+    assert.deepEqual(await headers.allInnerTexts(), labels);
+    assert.equal(await trigger.count(), 1);
+    assert.equal(await headers.first().getByRole('button').count(), 1);
+    const box = await trigger.boundingBox();
+    const header = await headers.first().boundingBox();
+    const actions = await row.locator('.pv-sess-acts').boundingBox();
+    assert.equal(box.x + box.width / 2, actions.x + actions.width / 2);
+    assert.equal(box.y + box.height / 2, header.y + header.height / 2);
+    await checkControls(side);
+    return box;
+  }
+  const original = await checkHeader(['最近']);
+  await change('收藏');
+  assert.deepEqual(await checkHeader(['收藏', '最近']), original);
+  await trigger.click();
+  const menu = page.locator('.ui-menu');
+  assert.deepEqual(await menu.getByRole('option').allInnerTexts(), ['历史管理']);
+  await checkControls(menu);
+  await page.keyboard.press('Escape');
+  assert.ok(await trigger.evaluate(n => n === document.activeElement));
+  await change('取消收藏');
+  assert.deepEqual(await checkHeader(['最近']), original);
 });
 
 test('重命名只编辑原位标题，时间、未读点和相邻对话不移动', async t => {
@@ -509,7 +560,7 @@ test('对话菜单分组平铺，每项有图标，五种格式均可直接导�
     assert.ok(await menu.locator('.ui-menu-list').evaluate(n => n.scrollHeight === n.clientHeight));
   }
   await open();
-  await checkItems(['重命名', '添加星标', '—', ...exports, '—', '归档', '删除对话']);
+  await checkItems(['重命名', '收藏', '—', ...exports, '—', '归档', '删除对话']);
   for (const format of formats) {
     await choose('导出 ' + format);
     assert.equal(await menu.count(), 0);
@@ -517,13 +568,150 @@ test('对话菜单分组平铺，每项有图标，五种格式均可直接导�
     await open();
   }
   await choose('归档');
-  await open();
-  await checkItems([...exports, '—', '取消归档', '删除对话']);
-  await choose('取消归档');
+  assert.equal(await row.count(), 0);
+  const history = await openHistory(page);
+  const archived = history.locator('.ui-row').filter({ hasText: '梳理登录与配置文件设计' });
+  await button(archived, '导出').click();
+  await checkItems(exports);
+  await page.keyboard.press('Escape');
+  assert.ok(await history.isVisible());
+  await button(archived, '取消归档').click();
+  assert.equal(await archived.count(), 0);
+  await page.keyboard.press('Escape');
   await open();
   await choose('删除对话');
   await button(page.getByRole('alertdialog'), '取消').click();
   assert.equal(await row.count(), 1);
+});
+
+test('历史管理只列出当前工作区的归档对话，查看只读，恢复后保留收藏', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const side = page.locator('.pv-side');
+  const main = page.locator('#mainPreview');
+  const settings = page.locator('#workspace');
+  const name = '梳理登录与配置文件设计';
+  const row = side.locator('.pv-sess').filter({ hasText: name });
+  for (const action of ['收藏', '归档']) {
+    await row.hover();
+    await button(row, '更多操作').click();
+    await page.getByRole('option', { name: action, exact: true }).click();
+  }
+  assert.deepEqual(await side.locator('.pv-side-group').allInnerTexts(), ['最近']);
+  const dialog = await openHistory(page);
+  assert.equal(await dialog.locator('.ui-modal-rail').count(), 0);
+  const archived = dialog.locator('.ui-row').filter({ hasText: name });
+  await archived.getByText(name).click();
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await main.locator('.pv-chat-top').innerText(), name);
+  assert.ok(await main.locator('.pv-composer').isHidden());
+  assert.equal(await button(main, '重新生成').count(), 0);
+  await openHistory(page);
+  await button(archived, '取消归档').click();
+  assert.equal(await archived.count(), 0);
+  await button(dialog, '关闭已归档对话').click();
+  assert.ok(await button(side, '对话列表操作').evaluate(n => n === document.activeElement));
+  assert.deepEqual(await side.locator('.pv-side-group').allInnerTexts(), ['收藏', '最近']);
+  assert.equal(await row.locator('.pv-sess-title').getAttribute('aria-current'), 'true');
+  assert.ok(await main.locator('.pv-composer').isVisible());
+  assert.ok(await button(main, '重新生成').isVisible());
+
+  await button(settings, '切换').click();
+  await settings.getByText('Sandbox', { exact: true }).click();
+  await openHistory(page);
+  assert.ok(await dialog.getByText('暂无已归档对话').isVisible());
+  assert.equal(await dialog.getByRole('checkbox').count(), 0);
+  await page.keyboard.press('Tab');
+  assert.ok(await button(dialog, '关闭已归档对话').evaluate(n => n === document.activeElement));
+  await dialog.getByRole('heading').first().click();
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.count(), 0);
+  await side.locator('.pv-sess').last().click();
+  await button(main, '停止').click();
+  for (let i = 0; i < 2; i++) {
+    const first = side.locator('.pv-sess').first();
+    await first.hover();
+    await button(first, '更多操作').click();
+    await page.getByRole('option', { name: '归档', exact: true }).click();
+  }
+  assert.equal(await side.locator('.pv-sess').count(), 0);
+  assert.deepEqual(await side.locator('.pv-side-group').allInnerTexts(), ['最近']);
+  await openHistory(page);
+  assert.equal(await dialog.locator('.ui-row').count(), 2);
+});
+
+test('历史管理可多选、全选、取消归档，删除需确认且取消保留选择', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const history = await openHistory(page);
+  const rows = history.locator('.ui-row');
+  const titles = await rows.locator('.ui-search-item-title').allInnerTexts();
+  assert.ok(titles.length >= 4);
+  const all = history.getByRole('checkbox', { name: '全选已归档对话' });
+  const confirm = page.getByRole('alertdialog');
+  await checkControls(history);
+  await rows.first().getByRole('checkbox').check();
+  assert.ok(await all.evaluate(n => n.indeterminate));
+  await rows.nth(1).locator('.ui-search-item').click();
+  assert.equal(await history.getByRole('heading').innerText(), '已选 2 项');
+  assert.equal(await rows.getByRole('button', { name: '删除对话' }).count(), 0);
+  await checkControls(history);
+  await button(history, '删除').click();
+  assert.equal(await confirm.getAttribute('aria-label'), '删除 2 条对话？');
+  await page.keyboard.press('Escape');
+  assert.equal(await rows.locator('input:checked').count(), 2);
+  assert.equal(await rows.count(), titles.length);
+  await button(history, '删除').click();
+  await button(confirm, '删除').click();
+  assert.deepEqual(await rows.locator('.ui-search-item-title').allInnerTexts(), titles.slice(2));
+  await all.check();
+  assert.equal(await rows.locator('input:checked').count(), titles.length - 2);
+  await all.uncheck();
+  assert.equal(await rows.locator('input:checked').count(), 0);
+  await all.check();
+  await button(history, '取消归档').click();
+  assert.ok(await history.getByText('暂无已归档对话').isVisible());
+  await page.keyboard.press('Escape');
+  const restored = await page.locator('.pv-side .pv-sess-title').allInnerTexts();
+  for (const title of titles.slice(2)) assert.ok(restored.includes(title));
+  for (const title of titles.slice(0, 2)) assert.ok(!restored.includes(title));
+  await openHistory(page);
+  assert.equal(await rows.count(), 0);
+});
+
+test('删除正在查看的归档对话会同步主页面、工作区数量和搜索结果', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const history = await openHistory(page);
+  const first = history.locator('.ui-row').first();
+  const title = await first.locator('.ui-search-item-title').innerText();
+  await first.getByText(title).click();
+  const totals = page.locator('#workspace .ui-row').filter({ hasText: '会话数量' }).locator('.t-body');
+  const count = Number(await totals.innerText());
+  const search = page.locator('#globalSearchPreview');
+  await search.locator('input').fill(title);
+  await openHistory(page);
+  await button(first, '删除对话').click();
+  const confirm = page.getByRole('alertdialog');
+  assert.ok((await confirm.innerText()).includes(title));
+  await button(confirm, '取消').click();
+  assert.ok(await button(first, '删除对话').evaluate(n => n === document.activeElement));
+  await button(first, '删除对话').click();
+  await button(confirm, '删除').click();
+  assert.equal(await history.getByText(title).count(), 0);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.pv-chat-top').innerText(), '新对话');
+  assert.equal(Number(await totals.innerText()), count - 1);
+  assert.equal(await search.getByText(title, { exact: true }).count(), 0);
 });
 
 test('并行回复互不影响，后台完成出现蓝点，前台完成或停止不标未读', async t => {

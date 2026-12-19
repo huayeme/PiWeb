@@ -212,7 +212,8 @@
 .pv-chat-top-left .pv-side-name { max-width: 50%; }
 .pv-side-new { justify-content: flex-start; }
 .pv-side-group {
-  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  min-height: var(--h-md);
+  padding-left: var(--sp-3);
   font-size: var(--fs-caption);
   color: var(--fg-muted);
 }
@@ -290,6 +291,11 @@ input.pv-sess-title {
   border-top: 1px solid var(--hairline);
 }
 .pv-side-user { flex: 1; }
+.pv-history .ui-modal-head-left { gap: var(--sp-4); }
+.pv-history .ui-settings-content {
+  padding: 0 var(--sp-4) var(--gap-item) var(--sp-5);
+}
+.pv-history .ui-row { gap: var(--gap-inline); }
 .pv-avatar {
   width: var(--h-md);
   height: var(--h-md);
