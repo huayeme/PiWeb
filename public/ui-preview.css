@@ -507,20 +507,16 @@
   flex-direction: column;
   gap: var(--gap-control);
 }
-.pv-login-form .ui-input {
-  height: var(--h-lg);
-  padding-inline: var(--sp-3);
-}
-.pv-login-form .ui-input-wrap .ui-input {
-  padding-right: var(--h-lg);
-}
-.pv-login-form .ui-input-wrap .ui-input-action {
-  right: calc((var(--h-lg) - var(--h-sm)) / 2);
-}
 .pv-login-submit {
   margin-top: calc(var(--gap-actions) - var(--gap-control));
   width: 100%;
-  height: var(--h-lg);
+}
+
+@media (max-width: 760px) {
+  .pv-login-form .ui-input,
+  .pv-login-submit { height: var(--h-lg); }
+  .pv-login-form .ui-input-wrap .ui-input { padding-right: var(--h-lg); }
+  .pv-login-form .ui-input-wrap .ui-input-action { right: calc((var(--h-lg) - var(--h-sm)) / 2); }
 }
 
 @media (max-width: 860px) {

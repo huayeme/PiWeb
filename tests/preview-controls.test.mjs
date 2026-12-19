@@ -19,13 +19,13 @@ async function openPreview(page, theme) {
 
 async function checkControls(root) {
   const controls = await root.locator(
-    ':is(.ui-btn, .ui-icon-btn, .ui-input, .ui-select-trigger, .ui-nav-item, .ui-segmented, .ui-model-pill, .ui-menu-item):visible'
+    ':is(.ui-btn, .ui-icon-btn, .ui-input, input:not([type=checkbox],[type=radio],[type=file]), ' +
+    'select, .ui-select-trigger, .ui-nav-item, .ui-segmented, .ui-model-pill > button, .ui-menu-item):visible'
   ).evaluateAll(nodes => nodes.map(node => {
     const { width, height } = node.getBoundingClientRect();
     return {
       name: node.className + ' ' + (node.innerText || node.ariaLabel || node.placeholder || ''),
       width, height,
-      login: !!node.closest('.pv-login-form'),
       action: node.matches('.ui-btn:not(.pv-side-new, .pv-login-submit)'),
       icon: node.matches('.ui-icon-btn'),
       micro: node.matches('.ui-input-action, .ui-search-clear, .pv-code-copy, .pv-sess-acts .ui-icon-btn, .pv-msg-actions .ui-icon-btn'),
@@ -35,7 +35,7 @@ async function checkControls(root) {
   }));
   assert.ok(controls.length, '应有可见控件');
   for (const c of controls) {
-    assert.equal(c.height, c.micro ? 28 : c.login ? 38 : 32, c.name);
+    assert.equal(c.height, c.micro ? 28 : 32, c.name);
     if (c.action) {
       assert.equal(c.width, 124, c.name);
       assert.equal(c.overflow, 0, c.name);
@@ -97,6 +97,26 @@ for (const theme of ['浅色', '深色']) {
     const settings = page.locator('#workspace');
     const click = name => button(settings, name).click();
     await checkControls(page);
+    const login = page.locator('.pv-login-form');
+    for (const mode of ['首次设置密码', '密码登录']) {
+      await page.getByRole('radio', { name: mode }).click();
+      assert.equal(await login.locator('input').count(), mode === '密码登录' ? 1 : 2);
+      await login.locator('input').first().focus();
+      await checkControls(login);
+    }
+    const main = page.locator('#mainPreview');
+    await main.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const picker = button(main, '切换工作区');
+    await picker.click();
+    const menu = page.locator('.ui-menu');
+    await menu.getByRole('option').first().waitFor();
+    await checkControls(main);
+    await checkControls(menu);
+    await page.keyboard.press('Escape');
+    await main.locator('.ui-model-btn').click();
+    await menu.locator('input').fill('DeepSeek');
+    await checkControls(menu);
+    await page.keyboard.press('Escape');
     await click('管理');
     await settings.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await page.mouse.move(0, 0);
@@ -125,6 +145,12 @@ for (const theme of ['浅色', '深色']) {
     assert.equal((await group.boundingBox()).width, 256);
     await click('刷新模型');
     await checkControls(settings);
+    await settings.getByRole('radio', { name: 'API Key' }).click();
+    await checkControls(settings);
+    await click('配置');
+    await checkControls(settings);
+    await click('返回');
+    await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
     await click('返回');
     await click('添加服务商');
     await button(settings.locator('.ui-row:visible').filter({ hasText: /^OpenAI\s*OAuth/ }), '配置').click();

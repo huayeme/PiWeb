@@ -43,6 +43,10 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   to { transform: rotate(360deg); }
 }
 
+.ui-btn,
+.ui-input,
+.ui-select-trigger { height: var(--h-md); }
+
 /* 1. Button (borderless soft fill by default, crisp ink primary) */
 .ui-btn {
   position: relative;
@@ -50,7 +54,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   align-items: center;
   justify-content: center;
   gap: var(--sp-2);
-  height: var(--h-md);
   padding: 0 var(--sp-3);
   border-radius: var(--r-md);
   border: 1px solid transparent;
@@ -218,7 +221,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   outline: none;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
-.ui-input { height: var(--h-md); padding: 0 var(--sp-3); }
+.ui-input { padding: 0 var(--sp-3); }
 .ui-textarea { min-height: 76px; padding: var(--sp-2) var(--sp-3); resize: vertical; }
 .ui-input::placeholder, .ui-textarea::placeholder { color: var(--fg-muted); }
 .ui-input:hover:not(:focus):not(:disabled),
@@ -316,7 +319,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   gap: var(--sp-2);
   min-width: 170px;
   max-width: 100%;
-  height: var(--h-md);
   padding: 0 var(--sp-3);
   border-radius: var(--r-md);
   border: 1px solid transparent;
