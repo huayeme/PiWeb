@@ -58,7 +58,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   color: var(--fg);
   font-size: var(--fs-body);
   font-weight: var(--fw-medium);
-  line-height: 1.2;
+  line-height: var(--lh-control);
   white-space: nowrap;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), opacity var(--dur) var(--ease);
 }
@@ -323,7 +323,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   background: var(--bg-control);
   color: var(--fg);
   font-size: var(--fs-body);
-  line-height: 1.2;
+  line-height: var(--lh-control);
   text-align: left;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
@@ -453,9 +453,13 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   gap: var(--gap-inline);
   flex: none;
 }
-.ui-section-actions:has(> :nth-child(2)) { width: 256px; }
-.ui-section-actions .ui-search { flex: 1; min-width: 0; }
-.ui-section-actions:not(:has(.ui-search)):has(> :nth-child(2)) > .ui-btn { flex: 1; }
+.ui-section-actions:has(> :nth-child(2)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, var(--w-setting-control));
+  margin-inline-start: auto;
+}
+.ui-section-actions .ui-input:placeholder-shown { padding-inline-end: var(--sp-2); }
 .ui-section-title {
   display: flex;
   align-items: center;
@@ -511,11 +515,15 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-row-control { display: flex; align-items: center; gap: var(--gap-inline); flex: none; }
 .ui-row-control > .ui-btn { min-width: 88px; }
 .ui-row-control > .ui-btn.sm { min-width: 80px; }
+/* A single settings action occupies one slot of a two-button control. */
+:is(.ui-section-actions, .ui-row-control, .ui-actions-group) > .ui-btn:only-child:not(.sm) {
+  min-width: var(--w-setting-action);
+}
 .ui-row-control .ui-input-wrap,
 .ui-row-control .ui-input,
 .ui-row-control .ui-field,
 .ui-row-control .ui-segmented,
-.ui-row-control .ui-select-trigger { width: 256px; }
+.ui-row-control .ui-select-trigger { width: var(--w-setting-control); }
 .ui-row-control .ui-field .ui-input-wrap,
 .ui-row-control .ui-field .ui-input,
 .ui-row-control .ui-input-wrap .ui-input { width: 100%; }
@@ -549,6 +557,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   align-items: center;
   gap: var(--gap-inline);
 }
+.ui-actions-group:has(> :nth-child(2)) { min-width: min(100%, var(--w-setting-control)); }
 .ui-actions .ui-btn { min-width: 88px; }
 .ui-actions .ui-btn.sm { min-width: 80px; }
 
@@ -666,7 +675,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   padding: 0 var(--sp-3);
   border-radius: var(--r-md);
   font-size: var(--fs-body);
-  line-height: 1.2;
+  line-height: var(--lh-control);
   color: var(--fg-secondary);
   text-align: left;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
@@ -1035,6 +1044,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   .ui-modal-subpage-body { padding: var(--sp-4) var(--sp-5); }
   .ui-row { flex-wrap: wrap; row-gap: var(--gap-inline); }
   .ui-row-control { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .ui-row-control:has(> .ui-btn:only-child) { margin-inline-start: auto; }
   .ui-row-control:has(.ui-input-wrap, .ui-input, .ui-segmented, .ui-select-trigger) { width: 100%; }
   .ui-row-control .ui-segmented > button { padding-inline: var(--sp-1); }
   .ui-actions-group:has(> :nth-child(3)) { width: 100%; }
@@ -1045,7 +1055,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   .ui-row-control .ui-segmented,
   .ui-row-control .ui-select-trigger { width: 100%; }
   .ui-section-head:has(.ui-section-actions > :nth-child(2)) { flex-wrap: wrap; }
-  .ui-section-actions:has(> :nth-child(2)) { width: 100%; }
   .ui-kv-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ui-kv-row > .ui-field { grid-column: 1; }
   .ui-kv-row > .ui-icon-btn { grid-column: 2; grid-row: 1; }

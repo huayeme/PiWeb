@@ -56,6 +56,7 @@
   --lh-heading: 1.4;
   --fs-body: 14px;
   --lh-body: 1.6;
+  --lh-control: 1.25;
   --fs-caption: 12px;
   --lh-caption: 1.45;
   --fs-mono: 13px;
@@ -93,6 +94,8 @@
   --h-sm: 28px;
   --h-md: 32px;
   --h-lg: 38px;
+  --w-setting-control: 256px;
+  --w-setting-action: calc((var(--w-setting-control) - var(--gap-inline)) / 2);
 
   --ease: cubic-bezier(.32, .72, 0, 1);
   --dur: 150ms;
