@@ -25,10 +25,15 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   const toolbar = el('div', 'ui-section-head');
   const list = el('div', 'pv-side-list pv-history-list');
   let rows = [];
+  let visibleRows = [];
+  let empty;
   let selecting = false;
   const search = createSearchInput({
     placeholder: '搜索对话标题',
-    onChange: () => render({ resetScroll: true }),
+    onChange() {
+      filterRows();
+      list.scrollTop = 0;
+    },
   });
   search.input.ariaLabel = '搜索已归档对话标题';
   const multi = createIconButton('checkCircle', {
@@ -42,7 +47,7 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   const all = createCheckbox({
     label: '全选当前列表',
     onChange(checked) {
-      for (const row of rows) row.check.checked = checked;
+      for (const row of visibleRows) row.check.checked = checked;
       syncSelection();
     },
   });
@@ -56,14 +61,13 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   const deleteButton = createButton('删除', { variant: 'danger', onClick: () => onDelete(selected(), render) });
   bulk.append(restoreButton, deleteButton);
   summary.hidden = bulk.hidden = true;
-  toolbar.append(search.root, summary, bulk, multi);
-  body.append(toolbar, list);
+  toolbar.append(multi, search.root, bulk);
+  body.append(toolbar, summary, list);
   dialog.append(head, body);
   backdrop.append(dialog);
 
   function setSelecting(next) {
     selecting = next;
-    search.root.hidden = next;
     summary.hidden = bulk.hidden = !next;
     multi.setAttribute('aria-pressed', String(next));
     multi.title = next ? '退出多选' : '多选';
@@ -75,7 +79,7 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
       if (!next) row.sync();
     }
     syncSelection();
-    const target = next ? all : multi.disabled ? search.input : multi;
+    const target = multi.disabled ? search.input : multi;
     target.focus({ preventScroll: true });
   }
 
@@ -84,13 +88,17 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   }
 
   function syncSelection() {
+    multi.disabled = !selecting && !visibleRows.length;
     if (selecting) {
       for (const row of rows) row.root.classList.toggle('active', row.check.checked);
     }
     const count = selected().length;
-    all.checked = count > 0 && count === rows.length;
-    all.indeterminate = count > 0 && count < rows.length;
-    countLabel.textContent = '已选 ' + count + ' 项';
+    const visibleCount = visibleRows.filter(row => row.check.checked).length;
+    all.disabled = !visibleRows.length;
+    all.checked = visibleCount > 0 && visibleCount === visibleRows.length;
+    all.indeterminate = visibleCount > 0 && visibleCount < visibleRows.length;
+    countLabel.textContent = '已选 ' + count + ' 项' +
+      (count > visibleCount ? '（含未显示的 ' + (count - visibleCount) + ' 项）' : '');
     restoreButton.disabled = deleteButton.disabled = !count;
   }
 
@@ -99,15 +107,22 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
     render();
   }
 
-  function render({ resetScroll = false } = {}) {
-    const index = rows.findIndex(row => row.root.contains(document.activeElement));
-    const scroll = resetScroll ? 0 : list.scrollTop;
+  function filterRows() {
     const query = search.input.value.trim().toLowerCase();
+    visibleRows = rows.filter(row => {
+      row.root.hidden = !row.item.title.toLowerCase().includes(query);
+      return !row.root.hidden;
+    });
+    empty.hidden = !!visibleRows.length;
+    syncSelection();
+  }
+
+  function render() {
+    const index = visibleRows.findIndex(row => row.root.contains(document.activeElement));
+    const scroll = list.scrollTop;
     const archived = workspace.sessions.filter(item => item.archived);
-    const matches = archived.filter(item => item.title.toLowerCase().includes(query));
-    multi.disabled = !matches.length;
     list.replaceChildren();
-    rows = matches.map(item => {
+    rows = archived.map(item => {
       const row = createRow(item);
       const { root } = row;
       row.sync();
@@ -139,13 +154,13 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
       list.append(root);
       return { ...row, item, check, actions };
     });
-    if (!rows.length) {
-      list.append(createEmptyState({ title: archived.length ? '没有找到匹配结果' : '暂无已归档对话' }));
-    }
+    empty = createEmptyState({ title: rows.length ? '没有找到匹配结果' : '暂无已归档对话' });
+    list.append(empty);
+    filterRows();
     if (selecting) setSelecting(false);
     list.scrollTop = scroll;
     if (index >= 0) {
-      const next = rows[Math.min(index, rows.length - 1)];
+      const next = visibleRows[Math.min(index, visibleRows.length - 1)];
       (next?.title ?? search.input).focus({ preventScroll: true });
     }
   }

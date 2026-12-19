@@ -497,12 +497,12 @@ input.pv-sess-title {
   gap: var(--gap-inline);
   overflow: hidden;
 }
-.pv-history .ui-section-head { flex: none; }
-.pv-history .ui-search { flex: 1; min-width: 0; }
-.pv-history-selection {
-  margin-right: auto;
-  padding-left: var(--sp-3);
+.pv-history .ui-section-head {
+  flex: none;
+  padding-left: var(--sp-1);
 }
+.pv-history .ui-search { flex: 1; min-width: 0; }
+.pv-history-selection { padding-left: var(--sp-3); }
 .pv-history label { cursor: pointer; }
 .pv-history-list { overscroll-behavior: contain; }
 .pv-settings-stage {
