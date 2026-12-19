@@ -350,10 +350,17 @@ export function createDivider() {
   return el('div', 'ui-divider');
 }
 
-export function createSettingRow(label, control, { description = '' } = {}) {
+export function createSettingRow(label, control, { description = '', badges = [] } = {}) {
   const row = el('div', 'ui-row');
   const textWrap = el('div', 'ui-row-text');
-  textWrap.append(el('span', 'ui-row-label', label));
+  if (badges.length) {
+    const labelWrap = el('div', 'ui-row-label-wrap');
+    labelWrap.append(el('span', 'ui-row-label', label));
+    for (const badge of badges) labelWrap.append(el('span', 'ui-badge', badge));
+    textWrap.append(labelWrap);
+  } else {
+    textWrap.append(el('span', 'ui-row-label', label));
+  }
   if (description) textWrap.append(el('span', 'ui-row-desc', description));
   row.append(textWrap);
   const right = el('div', 'ui-row-control');
@@ -361,6 +368,23 @@ export function createSettingRow(label, control, { description = '' } = {}) {
   else right.append(control);
   row.append(right);
   return row;
+}
+
+export function createActionBar({ left = [], right = [] } = {}) {
+  const leftItems = Array.isArray(left) ? left.filter(Boolean) : [left].filter(Boolean);
+  const rightItems = Array.isArray(right) ? right.filter(Boolean) : [right].filter(Boolean);
+  const bar = el('div', leftItems.length ? 'ui-actions split' : 'ui-actions');
+  if (leftItems.length) {
+    const leftGroup = el('div', 'ui-actions-group');
+    leftGroup.append(...leftItems);
+    bar.append(leftGroup);
+  }
+  if (rightItems.length) {
+    const rightGroup = el('div', 'ui-actions-group');
+    rightGroup.append(...rightItems);
+    bar.append(rightGroup);
+  }
+  return bar;
 }
 
 export function createSwitchRow(label, switchOpts = {}) {
@@ -375,19 +399,8 @@ export function createSwitchRow(label, switchOpts = {}) {
   return { root: row, input: sw.input };
 }
 
-export function createNavigationModal({ title, categories, active, searchable = true, searchPlaceholder = '搜索设置', renderContent, onClose }) {
+function buildSplitPane({ categories, active, searchable = false, searchPlaceholder = '搜索', renderContent }) {
   let activeId = active || categories[0]?.id;
-  const modal = el('div', 'ui-modal');
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-modal', 'true');
-  modal.setAttribute('aria-label', title);
-
-  const head = el('div', 'ui-modal-head');
-  head.append(
-    el('h3', 't-heading', title),
-    createIconButton('close', { label: `关闭${title}`, size: 'sm', onClick: () => onClose?.() }),
-  );
-
   const body = el('div', 'ui-modal-body');
   const rail = el('div', 'ui-modal-rail');
   const nav = el('nav', 'ui-settings-nav');
@@ -431,24 +444,185 @@ export function createNavigationModal({ title, categories, active, searchable = 
   }
   rail.append(nav);
 
-  function select(id) {
+  function select(id, { preserveScroll = false } = {}) {
     activeId = id;
     const hit = categories.find(c => c.id === id) || categories[0];
     for (const item of navItems) {
       item.btn.setAttribute('aria-current', item.cat.id === activeId ? 'page' : 'false');
     }
+    const prevScroll = preserveScroll ? content.scrollTop : 0;
     content.replaceChildren();
     if (hit) renderContent?.(content, hit.id);
-    content.scrollTop = 0;
+    content.scrollTop = prevScroll;
   }
 
   main.append(content);
   body.append(rail, main);
-  modal.append(head, body);
   renderNav();
   select(activeId);
 
-  return { root: modal, select, getActive: () => activeId };
+  return {
+    root: body,
+    select,
+    refresh: () => select(activeId, { preserveScroll: true }),
+    getActive: () => activeId,
+  };
+}
+
+export function createNavigationModal({ title, categories, active, searchable = true, searchPlaceholder = '搜索设置', renderContent, onClose }) {
+  const modal = el('div', 'ui-modal');
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-label', title);
+
+  const head = el('div', 'ui-modal-head');
+  const headLeft = el('div', 'ui-modal-head-left');
+  const backBtn = createIconButton('arrowLeft', {
+    label: '返回',
+    size: 'sm',
+    onClick: () => popSubpage(),
+  });
+  backBtn.hidden = true;
+  const titleEl = el('h3', 't-heading', title);
+  headLeft.append(backBtn, titleEl);
+
+  const headRight = el('div', 'ui-modal-head-right');
+  const headExtra = el('div', 'ui-modal-head-extra');
+  headExtra.hidden = true;
+  const closeBtn = createIconButton('close', { label: `关闭${title}`, size: 'sm', onClick: () => onClose?.() });
+  headRight.append(headExtra, closeBtn);
+  head.append(headLeft, headRight);
+
+  const rootPane = buildSplitPane({
+    categories,
+    active,
+    searchable,
+    searchPlaceholder,
+    renderContent,
+  });
+
+  /** @type {Array<{ el: HTMLElement, title: string, right: Node | null, onBack?: () => void, refreshParent: boolean }>} */
+  const stack = [];
+
+  function syncHeader() {
+    const top = stack[stack.length - 1];
+    const hasSubpage = Boolean(top);
+    head.classList.toggle('has-back', hasSubpage);
+    backBtn.hidden = !hasSubpage;
+    const currentTitle = hasSubpage ? top.title : title;
+    titleEl.textContent = currentTitle;
+    modal.setAttribute('aria-label', currentTitle);
+    headExtra.replaceChildren();
+    if (hasSubpage && top.right) {
+      headExtra.append(top.right);
+      headExtra.hidden = false;
+    } else {
+      headExtra.hidden = true;
+    }
+  }
+
+  function syncBodies() {
+    rootPane.root.hidden = stack.length > 0;
+    stack.forEach((entry, index) => {
+      entry.el.hidden = index !== stack.length - 1;
+    });
+  }
+
+  function pushSubpage({
+    title: subTitle = '',
+    right = null,
+    layout = 'single',
+    categories: subCategories = [],
+    active: subActive,
+    searchable: subSearchable = false,
+    searchPlaceholder: subSearchPlaceholder = '搜索',
+    render,
+    renderContent: subRenderContent,
+    onBack,
+    refreshParent = true,
+  }) {
+    const wrap = el('div', 'ui-modal-subpage');
+    const entry = { el: wrap, title: subTitle, right, onBack, refreshParent };
+
+    const ctx = {
+      back: () => popSubpage(),
+      pushSubpage: next => pushSubpage(next),
+      setHeader({ title: nextTitle, right: nextRight } = {}) {
+        if (nextTitle !== undefined) entry.title = nextTitle;
+        if (nextRight !== undefined) entry.right = nextRight;
+        if (stack[stack.length - 1] === entry) syncHeader();
+      },
+      rerender: () => {},
+    };
+
+    if (layout === 'split') {
+      const split = buildSplitPane({
+        categories: subCategories,
+        active: subActive,
+        searchable: subSearchable,
+        searchPlaceholder: subSearchPlaceholder,
+        renderContent: (container, catId) => subRenderContent?.(container, catId, ctx),
+      });
+      ctx.rerender = () => split.refresh();
+      ctx.select = id => split.select(id);
+      wrap.append(split.root);
+    } else {
+      const scroll = el('div', 'ui-modal-subpage-body');
+      ctx.rerender = () => {
+        const prevScroll = scroll.scrollTop;
+        scroll.replaceChildren();
+        render?.(scroll, ctx);
+        scroll.scrollTop = prevScroll;
+      };
+      render?.(scroll, ctx);
+      wrap.append(scroll);
+    }
+
+    stack.push(entry);
+    modal.append(wrap);
+    syncBodies();
+    syncHeader();
+    return ctx;
+  }
+
+  function popSubpage() {
+    if (!stack.length) return false;
+    const popped = stack.pop();
+    popped.el.remove();
+    popped.onBack?.();
+    syncBodies();
+    syncHeader();
+    if (!stack.length && popped.refreshParent) rootPane.refresh();
+    return true;
+  }
+
+  function clearSubpages() {
+    if (!stack.length) return;
+    while (stack.length) {
+      const popped = stack.pop();
+      popped.el.remove();
+      popped.onBack?.();
+    }
+    syncBodies();
+    syncHeader();
+  }
+
+  function select(id) {
+    clearSubpages();
+    rootPane.select(id);
+  }
+
+  modal.append(head, rootPane.root);
+
+  return {
+    root: modal,
+    select,
+    refresh: () => rootPane.refresh(),
+    getActive: () => rootPane.getActive(),
+    pushSubpage,
+    popSubpage,
+    clearSubpages,
+  };
 }
 
 export function createStatus(label, tone = 'success') {
@@ -456,18 +630,6 @@ export function createStatus(label, tone = 'success') {
   const dotClass = tone === 'success' ? 'ui-dot' : `ui-dot ${tone}`;
   wrap.append(el('span', dotClass), el('span', '', label));
   return wrap;
-}
-
-export function createSubpageHeader(title, { onBack, right = null } = {}) {
-  const head = el('div', 'ui-subhead');
-  const left = el('div', 'ui-subhead-left');
-  left.append(
-    createIconButton('arrowLeft', { label: '返回', size: 'sm', onClick: () => onBack?.() }),
-    el('h4', 't-heading', title),
-  );
-  head.append(left);
-  if (right) head.append(right);
-  return head;
 }
 
 export function openConfirmDialog({ title, description = '', confirmLabel = '确认', cancelLabel = '取消', tone = 'danger', onConfirm } = {}) {

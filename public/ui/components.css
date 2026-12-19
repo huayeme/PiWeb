@@ -452,6 +452,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-row:last-child { border-bottom: 0; }
 .ui-row.ui-row-switch { cursor: pointer; user-select: none; }
 .ui-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ui-row-label-wrap { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .ui-row-label { font-size: 13.5px; font-weight: var(--fw-regular); color: var(--fg); min-width: 0; }
 .ui-row-desc { font-size: var(--fs-caption); line-height: 1.45; color: var(--fg-muted); }
 .ui-row-control { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
@@ -462,6 +463,18 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-row-control .ui-field .ui-input-wrap,
 .ui-row-control .ui-field .ui-input,
 .ui-row-control .ui-input-wrap .ui-input { width: 100%; }
+
+.ui-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+}
+.ui-actions.split { justify-content: space-between; }
+.ui-actions-group { display: inline-flex; align-items: center; gap: 8px; }
+.ui-actions .ui-btn { min-width: 84px; }
+.ui-actions .ui-btn.sm { min-width: 76px; }
 
 /* 9. Unified-Header Same-Surface Settings Modal (Claude Settings structure) */
 .ui-backdrop {
@@ -493,6 +506,43 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   justify-content: space-between;
   gap: 12px;
   border-bottom: 1px solid var(--hairline);
+  background: var(--bg-panel);
+}
+.ui-modal-head.has-back { padding-left: 12px; }
+.ui-modal-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ui-modal-head-left .t-heading {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-modal-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.ui-modal-head-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ui-modal-subpage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+}
+.ui-modal-subpage-body {
+  flex: 1;
+  min-height: 0;
+  padding: 22px 32px 28px;
+  overflow-y: auto;
   background: var(--bg-panel);
 }
 .ui-modal-body {
@@ -656,23 +706,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-details-body.mono { font-family: var(--font-mono); }
 .ui-details.error .ui-details-body { color: var(--danger-fg); }
 
-/* Subpage Back Header (inside Settings right pane) */
-.ui-subhead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 14px;
-  margin-bottom: 18px;
-  border-bottom: 1px solid var(--hairline);
-}
-.ui-subhead-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
 /* Inline Alert / Guidance Bar */
 .ui-alert-bar {
   display: flex;
@@ -816,7 +849,8 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   .ui-modal-rail { border-right: 0; border-bottom: 1px solid var(--hairline); padding: 10px 14px; }
   .ui-settings-nav { flex-direction: row; overflow-x: auto; }
   .ui-nav-divider { display: none; }
-  .ui-settings-content { padding: 16px 18px 22px; }
+  .ui-settings-content,
+  .ui-modal-subpage-body { padding: 16px 18px 22px; }
   .ui-row { flex-wrap: wrap; }
   .ui-row-control { width: 100%; justify-content: flex-end; }
   .ui-row-control .ui-input-wrap,

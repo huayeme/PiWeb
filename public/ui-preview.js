@@ -1,5 +1,6 @@
 import { ICON_GROUPS, ICONS } from './ui/icons.js';
 import {
+  createActionBar,
   createButton,
   createField,
   createFormSection,
@@ -11,7 +12,6 @@ import {
   createSelect,
   createSettingRow,
   createStatus,
-  createSubpageHeader,
   createSwitch,
   createSwitchRow,
   el,
@@ -736,25 +736,20 @@ function section(title, rightControl = null) {
       },
     ];
 
-    /** @type {null | { type: 'official', providerId: string } | { type: 'custom', providerId: string | null }} */
-    let modelSubpage = null;
-
     const settingsModal = createNavigationModal({
       title: '系统设置',
       active: 'general',
       searchable: true,
       searchPlaceholder: '搜索',
       categories: [
-        { id: 'general', label: '账户与常规', icon: 'sliders', keywords: 'profile account 名称 问候 头像' },
-        { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true, keywords: 'theme 浅色 深色 思考 工具' },
+        { id: 'general', label: '账户与常规', icon: 'sliders', keywords: 'profile account 名称 头像' },
+        { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true, keywords: 'theme 浅色 深色 问候 思考 工具' },
         { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: 'provider api key deepseek anthropic openai' },
-        { id: 'security', label: '安全与登录', icon: 'shield', keywords: 'password session 密码 登录 设备' },
-        { id: 'workspace', label: '工作区', icon: 'folder', dividerBefore: true, keywords: 'data path 隔离 目录' },
+        { id: 'security', label: '安全与登录', icon: 'shield', keywords: 'password session 密码 登录 退出' },
       ],
       onClose: () => showToast('关闭系统设置'),
       renderContent(content, catId) {
         settingsThemeOpt = null;
-        if (catId !== 'models') modelSubpage = null;
 
         if (catId === 'general') {
           const s1 = createFormSection('个人资料');
@@ -762,32 +757,10 @@ function section(title, rightControl = null) {
           nameInput.value = 'Huaye';
           const callInput = el('input', 'ui-input');
           callInput.value = 'Huaye';
-          const greetRow = createSwitchRow('在首页显示个人问候语', {
-            checked: true,
-            onChange: v => showToast(v ? '已开启首页问候' : '已关闭首页问候'),
-          });
-          const roleSelect = createSelect({
-            value: 'none',
-            variant: 'ghost',
-            options: [
-              { value: 'none', label: '请选择' },
-              { value: 'dev', label: '软件开发' },
-              { value: 'design', label: '界面设计' },
-              { value: 'writing', label: '研究与写作' },
-            ],
-          });
-          const idWrap = el('span', 'pv-inline-copy');
-          idWrap.append(
-            el('span', '', 'piweb-local-7a91c4e2'),
-            createIconButton('copy', { label: '复制实例 ID', size: 'sm', onClick: () => showToast('已复制实例 ID', 'success') }),
-          );
           s1.append(
             createSettingRow('头像', el('span', 'pv-avatar lg', 'H')),
             createSettingRow('显示名称', nameInput),
             createSettingRow('首页称呼', callInput),
-            greetRow.root,
-            createSettingRow('常用场景', roleSelect.root),
-            createSettingRow('实例标识', idWrap),
           );
           content.append(s1);
         } else if (catId === 'appearance') {
@@ -804,6 +777,10 @@ function section(title, rightControl = null) {
               showToast('主题已切换', 'success');
             },
           });
+          const greetRow = createSwitchRow('在首页显示个人问候语', {
+            checked: true,
+            onChange: v => showToast(v ? '已开启首页问候' : '已关闭首页问候'),
+          });
           const thinkRow = createSwitchRow('显示思考过程', {
             checked: true,
             description: '在支持推理的模型回复中折叠展示思考链路。',
@@ -819,6 +796,7 @@ function section(title, rightControl = null) {
           });
           s.append(
             createSettingRow('主题模式', settingsThemeOpt.root),
+            greetRow.root,
             thinkRow.root,
             createSettingRow('工具执行详情', toolOpt.root),
           );
@@ -826,7 +804,7 @@ function section(title, rightControl = null) {
         } else if (catId === 'models') {
           renderModelsPane(content);
         } else if (catId === 'security') {
-          const s1 = createFormSection('登录安全', { subtitle: '仅当开放局域网或反向代理访问时建议开启。' });
+          const s1 = createFormSection('登录安全');
           const duration = createSelect({
             value: '30',
             variant: 'ghost',
@@ -862,343 +840,275 @@ function section(title, rightControl = null) {
             createSettingRow('新密码', newPw.root),
             createSettingRow('确认新密码', confirmField.root),
           );
-          const submitWrap = el('div', 'pv-form-actions');
-          submitWrap.append(createButton('更新密码', {
-            variant: 'primary',
-            size: 'sm',
-            onClick() {
-              if (!newPw.input.value) {
-                confirmField.setError('请先输入新密码');
-                return;
-              }
-              if (newPw.input.value !== confirmPw.input.value) {
-                confirmField.setError('两次输入的新密码不一致');
-                return;
-              }
-              confirmField.setError('');
-              showToast('密码已更新', 'success');
-            },
+          s1.append(createActionBar({
+            right: createButton('更新密码', {
+              variant: 'primary',
+              size: 'sm',
+              onClick() {
+                if (!newPw.input.value) {
+                  confirmField.setError('请先输入新密码');
+                  return;
+                }
+                if (newPw.input.value !== confirmPw.input.value) {
+                  confirmField.setError('两次输入的新密码不一致');
+                  return;
+                }
+                confirmField.setError('');
+                showToast('密码已更新', 'success');
+              },
+            }),
           }));
-          s1.append(submitWrap);
 
-          const s2 = createFormSection('已登录设备');
-          const headRow = createSettingRow(
-            '当前活跃会话',
-            createButton('退出所有设备', {
+          const s2 = createFormSection('退出站点');
+          s2.append(createSettingRow(
+            '退出当前登录',
+            createButton('退出站点', {
+              variant: 'danger',
               size: 'sm',
               onClick: () => openConfirmDialog({
-                title: '退出所有已登录设备？',
-                description: '除当前浏览器外，其余设备将立即失效并需要重新输入密码。',
-                confirmLabel: '全部退出',
-                onConfirm: () => showToast('已注销其他设备会话', 'success'),
+                title: '退出当前登录？',
+                description: '退出后需要重新输入访问密码才能继续使用。',
+                confirmLabel: '退出站点',
+                onConfirm: () => showToast('已退出登录'),
               }),
             }),
-            { description: '可在异常访问时立即令全部登录态失效。' },
-          );
-          const table = el('table', 'ui-table');
-          table.innerHTML = `
-            <thead><tr><th>设备</th><th>来源</th><th>登录时间</th><th>最近活跃</th></tr></thead>
-            <tbody>
-              <tr><td>Chrome (Windows)</td><td>127.0.0.1</td><td>今天 00:35</td><td>刚刚</td></tr>
-              <tr><td>Safari (iOS)</td><td>192.168.1.24</td><td>昨天 21:10</td><td>2 小时前</td></tr>
-            </tbody>
-          `;
-          s2.append(headRow, table);
+          ));
           content.append(s1, s2);
-        } else {
-          const s = createFormSection('本地数据隔离', { subtitle: 'PiWeb 不读取全局 ~/.pi 配置，所有数据均位于当前项目目录。' });
-          for (const [label, pathVal] of [
-            ['Agent 配置目录', './data/agent'],
-            ['会话历史目录', './data/sessions'],
-            ['Agent 工作目录', './data/workspace'],
-          ]) {
-            const valEl = el('code', '', pathVal);
-            valEl.style.color = 'var(--fg-secondary)';
-            s.append(createSettingRow(label, valEl));
-          }
-          content.append(s);
         }
       },
     });
 
-    function renderModelsPane(content) {
-      content.replaceChildren();
+    function openOfficialProviderSubpage(providerId) {
+      const provider = providersState.find(p => p.id === providerId);
+      if (!provider) return;
 
-      // Subpage 1: Official Provider Config / Manage
-      if (modelSubpage?.type === 'official') {
-        const provider = providersState.find(p => p.id === modelSubpage.providerId);
-        if (!provider) { modelSubpage = null; renderModelsPane(content); return; }
+      const statusBadge = () => createStatus(provider.connected ? '已连接' : '未连接', provider.connected ? 'success' : 'muted');
 
-        content.append(createSubpageHeader(provider.name, {
-          onBack() { modelSubpage = null; renderModelsPane(content); },
-          right: createStatus(provider.connected ? '已连接' : '未连接', provider.connected ? 'success' : 'muted'),
-        }));
+      settingsModal.pushSubpage({
+        title: provider.name,
+        right: statusBadge(),
+        layout: 'single',
+        render(container, ctx) {
+          const sAuth = createFormSection('连接配置');
+          const authSeg = createSegmented({
+            value: provider.authMode,
+            options: [
+              { value: 'oauth', label: 'OAuth 账号' },
+              { value: 'apikey', label: 'API Key' },
+            ],
+            onChange(next) {
+              provider.authMode = next;
+              ctx.rerender();
+            },
+          });
+          sAuth.append(createSettingRow('认证方式', authSeg.root));
 
-        const sAuth = createFormSection('连接配置');
-        const authSeg = createSegmented({
-          value: provider.authMode,
-          options: [
-            { value: 'oauth', label: 'OAuth 账号' },
-            { value: 'apikey', label: 'API Key' },
-          ],
-          onChange(next) {
-            provider.authMode = next;
-            renderModelsPane(content);
-          },
-        });
-        sAuth.append(createSettingRow('认证方式', authSeg.root));
+          const disconnectBtn = provider.connected
+            ? createButton('退出登录', {
+                variant: 'danger',
+                size: 'sm',
+                onClick: () => openConfirmDialog({
+                  title: `退出 ${provider.name}？`,
+                  description: '将清除当前保存的凭据，你可以随时重新配置。',
+                  confirmLabel: '退出登录',
+                  onConfirm() {
+                    provider.connected = false;
+                    provider.apiKey = '';
+                    showToast(`已退出 ${provider.name}`);
+                    ctx.setHeader({ right: statusBadge() });
+                    ctx.rerender();
+                  },
+                }),
+              })
+            : null;
 
-        if (provider.authMode === 'oauth') {
-          sAuth.append(createSettingRow(
-            '账号授权',
-            createButton(provider.connected ? '重新授权' : '前往 OAuth 登录', {
+          let primaryBtn;
+          if (provider.authMode === 'oauth') {
+            primaryBtn = createButton(provider.connected ? '重新授权' : '前往 OAuth 登录', {
               variant: provider.connected ? 'default' : 'primary',
               size: 'sm',
               onClick() {
                 provider.connected = true;
                 showToast(`${provider.name} OAuth 授权成功`, 'success');
-                renderModelsPane(content);
+                ctx.setHeader({ right: statusBadge() });
+                ctx.rerender();
               },
-            }),
-            { description: provider.connected ? '已通过 OAuth 绑定，凭据保存在 ./data/agent/auth.json' : '打开官方授权页并在完成后自动写入本地凭据。' },
-          ));
-        } else {
-          const keyInput = createPasswordInput({ placeholder: 'sk-...', value: provider.apiKey });
+            });
+          } else {
+            const keyInput = createPasswordInput({ placeholder: 'sk-...', value: provider.apiKey });
+            const urlInput = el('input', 'ui-input');
+            urlInput.value = provider.baseUrl;
+            urlInput.placeholder = '默认官方地址（可选填代理地址）';
+            sAuth.append(
+              createSettingRow('API Key', keyInput.root),
+              createSettingRow('接口地址', urlInput),
+            );
+            primaryBtn = createButton('保存配置', {
+              variant: 'primary',
+              size: 'sm',
+              onClick() {
+                provider.apiKey = keyInput.input.value;
+                provider.baseUrl = urlInput.value;
+                provider.connected = true;
+                showToast(`已保存 ${provider.name} 配置`, 'success');
+                ctx.setHeader({ right: statusBadge() });
+                ctx.rerender();
+              },
+            });
+          }
+
+          const sModels = createFormSection('可用模型');
+          for (const m of provider.models) {
+            const badges = [m.ctx, ...(m.thinking ? ['思考'] : [])];
+            const sw = createSwitch({
+              checked: m.enabled,
+              label: m.name,
+              onChange(v) { m.enabled = v; showToast(`${m.name} 已${v ? '启用' : '停用'}`); },
+            });
+            sModels.append(createSettingRow(m.name, sw.root, { description: m.id, badges }));
+          }
+
+          container.append(sAuth, sModels, createActionBar({ right: [disconnectBtn, primaryBtn] }));
+        },
+      });
+    }
+
+    function openCustomProviderSubpage(providerId) {
+      const existing = providerId ? providersState.find(p => p.id === providerId) : null;
+      const draft = existing
+        ? { ...existing, models: existing.models.map(m => ({ ...m })) }
+        : {
+            id: 'custom-' + Date.now(),
+            name: '',
+            custom: true,
+            connected: true,
+            protocol: 'openai',
+            baseUrl: '',
+            apiKey: '',
+            models: [{ id: 'my-model-1', name: '自定义模型 1', ctx: '128K', thinking: false, enabled: true }],
+          };
+
+      settingsModal.pushSubpage({
+        title: existing ? `${existing.name}（自定义）` : '添加自定义服务商',
+        layout: 'single',
+        render(container, ctx) {
+          const sBase = createFormSection('基础信息');
+          const nameInput = el('input', 'ui-input');
+          nameInput.placeholder = '例如 DeepSeek / Ollama';
+          nameInput.value = draft.name;
+
+          const protoSeg = createSegmented({
+            value: draft.protocol || 'openai',
+            options: [
+              { value: 'openai', label: 'OpenAI 兼容' },
+              { value: 'anthropic', label: 'Anthropic 兼容' },
+            ],
+            onChange(v) { draft.protocol = v; },
+          });
+
           const urlInput = el('input', 'ui-input');
-          urlInput.value = provider.baseUrl;
-          urlInput.placeholder = '默认官方地址（可选填代理地址）';
-          sAuth.append(
+          urlInput.placeholder = 'https://api.example.com/v1';
+          urlInput.value = draft.baseUrl;
+          const urlField = createField(urlInput);
+
+          const keyInput = createPasswordInput({ placeholder: '输入 API Key（选填）', value: draft.apiKey });
+
+          sBase.append(
+            createSettingRow('服务商名称', nameInput),
+            createSettingRow('接口协议', protoSeg.root),
+            createSettingRow('接口地址', urlField.root),
             createSettingRow('API Key', keyInput.root),
-            createSettingRow('接口地址', urlInput, { description: '留空使用官方默认地址。' }),
           );
-          const testBtn = createButton('测试连接', {
-            size: 'sm',
+
+          const sList = createFormSection('模型列表');
+          const listWrap = el('div');
+
+          function renderCustomModels() {
+            listWrap.replaceChildren();
+            for (let i = 0; i < draft.models.length; i++) {
+              const m = draft.models[i];
+              const badges = [m.ctx || '128K', ...(m.thinking ? ['思考'] : [])];
+              listWrap.append(createSettingRow(
+                m.name || m.id,
+                createIconButton('trash', {
+                  label: '移除模型',
+                  size: 'sm',
+                  onClick() {
+                    draft.models.splice(i, 1);
+                    renderCustomModels();
+                  },
+                }),
+                { description: m.id, badges },
+              ));
+            }
+          }
+          renderCustomModels();
+
+          const addRow = el('div', 'pv-inline-add');
+          const newIdInput = el('input', 'ui-input');
+          newIdInput.placeholder = '模型 ID，如 deepseek-r1';
+          const newNameInput = el('input', 'ui-input');
+          newNameInput.placeholder = '显示名称（选填）';
+          const addModelBtn = createButton('添加', {
+            icon: 'plus',
             onClick() {
-              testBtn.setLoading(true);
-              setTimeout(() => {
-                testBtn.setLoading(false);
-                showToast(`${provider.name} 连接测试通过`, 'success');
-              }, 700);
+              const id = newIdInput.value.trim();
+              if (!id) { showToast('请输入模型 ID', 'error'); return; }
+              draft.models.push({ id, name: newNameInput.value.trim() || id, ctx: '128K', thinking: false, enabled: true });
+              newIdInput.value = '';
+              newNameInput.value = '';
+              renderCustomModels();
             },
           });
+          addRow.append(newIdInput, newNameInput, addModelBtn);
+          sList.append(listWrap, addRow);
+
+          const deleteBtn = existing
+            ? createButton('删除服务商', {
+                variant: 'danger',
+                size: 'sm',
+                onClick: () => openConfirmDialog({
+                  title: `删除「${existing.name}」？`,
+                  description: '删除后该服务商及其自定义模型配置将从本地移除。',
+                  confirmLabel: '删除',
+                  onConfirm() {
+                    const idx = providersState.findIndex(p => p.id === existing.id);
+                    if (idx >= 0) providersState.splice(idx, 1);
+                    showToast(`已删除「${existing.name}」`, 'success');
+                    ctx.back();
+                  },
+                }),
+              })
+            : null;
+
           const saveBtn = createButton('保存配置', {
             variant: 'primary',
             size: 'sm',
             onClick() {
-              provider.apiKey = keyInput.input.value;
-              provider.baseUrl = urlInput.value;
-              provider.connected = true;
-              showToast(`已保存 ${provider.name} 配置`, 'success');
-              renderModelsPane(content);
+              const u = urlInput.value.trim();
+              if (!/^https?:\/\/.+/.test(u)) {
+                urlField.setError('请输入以 http:// 或 https:// 开头的接口地址');
+                return;
+              }
+              urlField.setError('');
+              draft.name = nameInput.value.trim() || '自定义服务商';
+              draft.baseUrl = u;
+              draft.apiKey = keyInput.input.value;
+              if (existing) Object.assign(existing, draft);
+              else providersState.push(draft);
+              showToast(`已保存「${draft.name}」`, 'success');
+              ctx.back();
             },
           });
-          const acts = el('div', 'pv-form-actions split');
-          const leftSlot = el('div');
-          if (provider.connected) {
-            leftSlot.append(createButton('断开连接', {
-              variant: 'ghost',
-              size: 'sm',
-              onClick: () => openConfirmDialog({
-                title: `断开 ${provider.name}？`,
-                description: '将清除当前保存的凭据，你可以随时重新配置。',
-                confirmLabel: '断开连接',
-                onConfirm() {
-                  provider.connected = false;
-                  provider.apiKey = '';
-                  showToast(`已断开 ${provider.name}`);
-                  renderModelsPane(content);
-                },
-              }),
-            }));
-          }
-          const rightSlot = el('div', 'pv-form-actions-right');
-          rightSlot.append(testBtn, saveBtn);
-          acts.append(leftSlot, rightSlot);
-          sAuth.append(acts);
-        }
 
-        const sModels = createFormSection('可用模型', { subtitle: '控制是否在主界面模型选择器中展示。' });
-        for (const m of provider.models) {
-          const item = el('div', 'pv-model-item');
-          const info = el('div', 'pv-model-info');
-          const tags = el('div', 'pv-model-tags');
-          tags.append(el('span', 't-body', m.name), el('span', 'ui-badge', m.ctx));
-          if (m.thinking) tags.append(el('span', 'ui-badge', '思考'));
-          info.append(tags, el('span', 't-caption', m.id));
-          const sw = createSwitch({
-            checked: m.enabled,
-            label: m.name,
-            onChange(v) { m.enabled = v; showToast(`${m.name} 已${v ? '启用' : '停用'}`); },
-          });
-          item.append(info, sw.root);
-          sModels.append(item);
-        }
+          container.append(sBase, sList, createActionBar({ right: [deleteBtn, saveBtn] }));
+        },
+      });
+    }
 
-        content.append(sAuth, sModels);
-        return;
-      }
+    function renderModelsPane(content) {
+      content.replaceChildren();
 
-      // Subpage 2: Add / Edit Custom Provider
-      if (modelSubpage?.type === 'custom') {
-        const existing = modelSubpage.providerId
-          ? providersState.find(p => p.id === modelSubpage.providerId)
-          : null;
-        const draft = existing
-          ? { ...existing, models: existing.models.map(m => ({ ...m })) }
-          : {
-              id: 'custom-' + Date.now(),
-              name: '',
-              custom: true,
-              connected: true,
-              protocol: 'openai',
-              baseUrl: '',
-              apiKey: '',
-              models: [{ id: 'my-model-1', name: '自定义模型 1', ctx: '128K', thinking: false, enabled: true }],
-            };
-
-        content.append(createSubpageHeader(existing ? `${existing.name}（自定义）` : '添加自定义服务商', {
-          onBack() { modelSubpage = null; renderModelsPane(content); },
-        }));
-
-        const sBase = createFormSection('基础信息');
-        const nameInput = el('input', 'ui-input');
-        nameInput.placeholder = '例如 DeepSeek / Ollama';
-        nameInput.value = draft.name;
-
-        const protoSeg = createSegmented({
-          value: draft.protocol || 'openai',
-          options: [
-            { value: 'openai', label: 'OpenAI 兼容' },
-            { value: 'anthropic', label: 'Anthropic 兼容' },
-          ],
-          onChange(v) { draft.protocol = v; },
-        });
-
-        const urlInput = el('input', 'ui-input');
-        urlInput.placeholder = 'https://api.example.com/v1';
-        urlInput.value = draft.baseUrl;
-        const urlField = createField(urlInput);
-
-        const keyInput = createPasswordInput({ placeholder: '输入 API Key（选填）', value: draft.apiKey });
-
-        sBase.append(
-          createSettingRow('服务商名称', nameInput),
-          createSettingRow('接口协议', protoSeg.root),
-          createSettingRow('接口地址', urlField.root),
-          createSettingRow('API Key', keyInput.root),
-        );
-
-        const sList = createFormSection('模型列表', { subtitle: '添加该服务商支持调用的模型 ID 与显示名称。' });
-        const listWrap = el('div');
-
-        function renderCustomModels() {
-          listWrap.replaceChildren();
-          for (let i = 0; i < draft.models.length; i++) {
-            const m = draft.models[i];
-            const row = el('div', 'pv-model-item');
-            const info = el('div', 'pv-model-info');
-            const tags = el('div', 'pv-model-tags');
-            tags.append(el('span', 't-body', m.name || m.id), el('span', 'ui-badge', m.ctx || '128K'));
-            if (m.thinking) tags.append(el('span', 'ui-badge', '思考'));
-            info.append(tags, el('span', 't-caption', m.id));
-            row.append(
-              info,
-              createIconButton('trash', {
-                label: '移除模型',
-                size: 'sm',
-                onClick() {
-                  draft.models.splice(i, 1);
-                  renderCustomModels();
-                },
-              }),
-            );
-            listWrap.append(row);
-          }
-          if (!draft.models.length) {
-            listWrap.append(el('p', 't-caption', '尚未添加模型，请在下方填入模型 ID。'));
-          }
-        }
-        renderCustomModels();
-
-        const addRow = el('div', 'pv-inline-add');
-        const newIdInput = el('input', 'ui-input');
-        newIdInput.placeholder = '模型 ID，如 deepseek-r1';
-        const newNameInput = el('input', 'ui-input');
-        newNameInput.placeholder = '显示名称（选填）';
-        const addModelBtn = createButton('添加', {
-          icon: 'plus',
-          onClick() {
-            const id = newIdInput.value.trim();
-            if (!id) { showToast('请输入模型 ID', 'error'); return; }
-            draft.models.push({ id, name: newNameInput.value.trim() || id, ctx: '128K', thinking: false, enabled: true });
-            newIdInput.value = '';
-            newNameInput.value = '';
-            renderCustomModels();
-          },
-        });
-        addRow.append(newIdInput, newNameInput, addModelBtn);
-        sList.append(listWrap, addRow);
-
-        const acts = el('div', 'pv-form-actions split');
-        const leftSlot = el('div');
-        if (existing) {
-          leftSlot.append(createButton('删除服务商', {
-            variant: 'ghost',
-            size: 'sm',
-            onClick: () => openConfirmDialog({
-              title: `删除「${existing.name}」？`,
-              description: '删除后该服务商及其自定义模型配置将从本地移除。',
-              confirmLabel: '删除',
-              onConfirm() {
-                const idx = providersState.findIndex(p => p.id === existing.id);
-                if (idx >= 0) providersState.splice(idx, 1);
-                modelSubpage = null;
-                showToast(`已删除「${existing.name}」`, 'success');
-                renderModelsPane(content);
-              },
-            }),
-          }));
-        }
-
-        const testBtn = createButton('测试连接', {
-          size: 'sm',
-          onClick() {
-            testBtn.setLoading(true);
-            setTimeout(() => {
-              testBtn.setLoading(false);
-              showToast('接口连通正常', 'success');
-            }, 700);
-          },
-        });
-        const saveBtn = createButton('保存', {
-          variant: 'primary',
-          size: 'sm',
-          onClick() {
-            const u = urlInput.value.trim();
-            if (!/^https?:\/\/.+/.test(u)) {
-              urlField.setError('请输入以 http:// 或 https:// 开头的接口地址');
-              return;
-            }
-            urlField.setError('');
-            draft.name = nameInput.value.trim() || '自定义服务商';
-            draft.baseUrl = u;
-            draft.apiKey = keyInput.input.value;
-            if (existing) Object.assign(existing, draft);
-            else providersState.push(draft);
-            modelSubpage = null;
-            showToast(`已保存「${draft.name}」`, 'success');
-            renderModelsPane(content);
-          },
-        });
-        const rightSlot = el('div', 'pv-form-actions-right');
-        rightSlot.append(testBtn, saveBtn);
-        acts.append(leftSlot, rightSlot);
-
-        content.append(sBase, sList, acts);
-        return;
-      }
-
-      // Main Models Overview List
       const s1 = createFormSection('默认模型');
       const defModel = createSelect({
         value: 'auto',
@@ -1213,7 +1123,7 @@ function section(title, rightControl = null) {
       });
       s1.append(createSettingRow('新对话默认模型', defModel.root));
 
-      const s2 = createFormSection('服务商账号', { subtitle: '凭据仅保存在当前项目 ./data/agent 目录内。' });
+      const s2 = createFormSection('服务商账号');
       for (const p of providersState) {
         const desc = p.custom
           ? (p.connected ? `已连接 · ${p.models.length} 个模型` : '未连接')
@@ -1223,25 +1133,20 @@ function section(title, rightControl = null) {
           createButton(p.connected ? '管理' : '配置', {
             size: 'sm',
             onClick() {
-              modelSubpage = p.custom
-                ? { type: 'custom', providerId: p.id }
-                : { type: 'official', providerId: p.id };
-              renderModelsPane(content);
+              if (p.custom) openCustomProviderSubpage(p.id);
+              else openOfficialProviderSubpage(p.id);
             },
           }),
           { description: desc },
         ));
       }
-      const addWrap = el('div', 'pv-form-actions');
-      addWrap.append(createButton('添加自定义服务商', {
-        icon: 'plus',
-        size: 'sm',
-        onClick() {
-          modelSubpage = { type: 'custom', providerId: null };
-          renderModelsPane(content);
-        },
+      s2.append(createActionBar({
+        right: createButton('添加自定义服务商', {
+          icon: 'plus',
+          size: 'sm',
+          onClick: () => openCustomProviderSubpage(null),
+        }),
       }));
-      s2.append(addWrap);
 
       content.append(s1, s2);
     }
