@@ -1,6 +1,7 @@
 import { ICON_GROUPS, ICONS } from './ui/icons.js';
 import { createWorkspacePreview, workspaceEntries } from './ui-preview-workspace.js';
 import {
+  closeMenu,
   createActionBar,
   createButton,
   createEmptyState,
@@ -343,11 +344,9 @@ function section(title, rightControl = null) {
 
 // 4. Main Page Mockup
 {
-  let mode = 'empty';
-  let streamingMock = false;
+  let activeSession = { mode: 'empty' };
   const profileState = { displayName: 'Huaye', callName: 'Huaye', customAvatar: false };
   const appearance = { greet: true, thinking: true, tools: 'collapsed' };
-  let activeSession;
   let selectedModel = 'deepseek/deepseek-chat';
   let modelGroups, syncModel;
   let selectedThinking = { value: 'high', label: '高' };
@@ -360,7 +359,7 @@ function section(title, rightControl = null) {
       { value: 'streaming', label: '生成与异常' },
     ],
     onChange(next) {
-      selectSession(workspaces.current.sessions.find(s => s.mode === next), next);
+      selectSession(workspaces.current.sessions.find(s => !s.archived && s.mode === next), next);
     },
   });
   const sec = section('四、主页面', modeSeg.root);
@@ -393,33 +392,13 @@ function section(title, rightControl = null) {
   }
 
   let settingsModal, embeddedSearch, openSettingsCategory;
-  const workspaces = createWorkspacePreview({ onRename: syncWorkspacePicker });
-  const workspacePicker = createSelect({
-    label: '切换工作区',
-    options: workspaces.options,
-    value: workspaces.current.id,
-    async onChange(id) {
-      if (id === workspaces.current.id) return;
-      workspacePicker.setValue(workspaces.current.id);
-      const showingWorkspace = settingsModal.getActive() === 'workspace';
-      if (showingWorkspace && !await settingsModal.canLeave()) return;
-      if (!workspaces.switchTo(id)) return;
-      syncWorkspacePicker();
-      renderSessions();
-      startBlankChat();
-      if (showingWorkspace) {
-        settingsModal.clearSubpages();
-        settingsModal.refresh();
-      }
-      embeddedSearch.setQuery(embeddedSearch.input.value);
-    },
-  });
-  function syncWorkspacePicker() {
-    workspacePicker.setValue(workspaces.current.id);
-    workspacePicker.root.title = workspaces.current.name;
+  const workspaceName = el('span', 'pv-side-name t-heading');
+  const workspaces = createWorkspacePreview({ onRename: syncWorkspaceName });
+  function syncWorkspaceName() {
+    workspaceName.title = workspaceName.textContent = workspaces.current.name;
   }
-  syncWorkspacePicker();
-  sideHead.append(workspacePicker.root, collapseSideBtn);
+  syncWorkspaceName();
+  sideHead.append(workspaceName, collapseSideBtn);
 
   const newBtn = createButton('新建对话', { icon: 'newChat', onClick: startBlankChat });
   newBtn.classList.add('pv-side-new');
@@ -428,93 +407,181 @@ function section(title, rightControl = null) {
   }
 
   const sideList = el('div', 'pv-side-list');
-  const sessionEls = [];
+  const sessionViews = new Map();
+  let syncComposer;
 
-  function selectSession(item, next = item?.mode ?? 'empty') {
-    activeSession = item;
-    mode = next;
-    streamingMock = mode === 'streaming';
-    modeSeg.setValue(mode);
+  // 每条对话独立演示回复。切到别处继续计时，停止后不再触发完成提醒。
+  function setGeneration(item, state) {
+    clearTimeout(item.replyTimer);
+    item.generation = state;
+    item.unread = state === 'done' && item !== activeSession;
+    item.time = '刚刚';
+    if (state === 'running') {
+      item.replyTimer = setTimeout(() => setGeneration(item, 'done'), 6000);
+    }
+    sessionViews.get(item)?.();
+    if (item === activeSession) syncComposer();
+    // 后台完成时不要重置正在用键盘浏览的搜索结果。
+    if (!embeddedSearch.root.contains(document.activeElement)) {
+      embeddedSearch.setQuery(embeddedSearch.input.value);
+    }
+  }
+
+  function sessionMeta(item) {
+    if (item.generation === 'running') return '生成中';
+    if (item.generation === 'stopped') return '已停止';
+    return item.time;
+  }
+
+  function selectSession(item, mode = 'empty') {
+    const previous = activeSession;
+    activeSession = item ?? { mode, generation: mode === 'streaming' ? 'running' : undefined };
+    activeSession.unread = false;
+    sessionViews.get(previous)?.();
+    sessionViews.get(activeSession)?.();
+    modeSeg.setValue(activeSession.mode);
     renderAppFrame();
+    // 首屏保留运行中的样例，首次打开后开始模拟完成。
+    if (activeSession.generation === 'running' && !activeSession.replyTimer) {
+      setGeneration(activeSession, 'running');
+    }
   }
 
   function renderSessions() {
-    sessionEls.length = 0;
+    sessionViews.clear();
     sideList.replaceChildren();
-    if (workspaces.current.sessions.length) sideList.append(el('div', 'pv-side-group', '最近'));
-    workspaces.current.sessions.forEach(appendSession);
+    const groups = { 星标: [], 最近: [], 已归档: [] };
+    for (const item of workspaces.current.sessions) {
+      groups[item.archived ? '已归档' : item.starred ? '星标' : '最近'].push(item);
+    }
+    for (const [label, items] of Object.entries(groups)) {
+      if (!items.length) continue;
+      sideList.append(el('div', 'pv-side-group', label));
+      items.forEach(appendSession);
+    }
   }
 
-  function appendSession(item, idx) {
-    const row = el('div', 'pv-sess' + (item === activeSession ? ' active' : ''));
-    row.tabIndex = 0;
-    const mainCol = el('div', 'pv-sess-main');
-    const titleRow = el('div', 'pv-sess-title-row');
-    if (item.running) titleRow.append(el('span', 'ui-dot accent'));
-    const title = el('span', 'pv-sess-title', item.title);
-    titleRow.append(title);
-    mainCol.append(titleRow, el('span', 'pv-sess-time', item.time));
-
-    const acts = el('div', 'pv-sess-acts');
-    acts.append(
-      createIconButton('edit', {
-        label: '重命名',
-        size: 'sm',
-        onClick(e) {
-          e.stopPropagation();
-          if (mainCol.querySelector('input')) return;
-          const input = el('input', 'ui-input');
-          input.ariaLabel = '对话名称';
-          input.value = item.title;
-          input.onclick = event => event.stopPropagation();
-          input.onkeydown = event => {
-            if (event.isComposing) return;
-            if (event.key === 'Escape') input.value = item.title;
-            if (event.key === 'Enter' || event.key === 'Escape') input.blur();
-          };
-          input.onblur = () => {
-            item.title = input.value.trim() || item.title;
-            title.textContent = item.title;
-            input.replaceWith(titleRow);
-            if (activeSession === item) chatTitle.textContent = item.title;
-            embeddedSearch.setQuery(embeddedSearch.input.value);
-          };
-          titleRow.replaceWith(input);
-          input.select();
-        },
-      }),
-      createIconButton('trash', {
-        label: '删除对话',
-        size: 'sm',
-        onClick(e) {
-          e.stopPropagation();
-          openConfirmDialog({
-            title: '删除此对话？',
-            description: `将删除「${item.title}」的全部本地消息记录，此操作不可撤销。`,
-            confirmLabel: '删除',
-            onConfirm() {
-              workspaces.current.sessions.splice(idx, 1);
-              renderSessions();
-              if (activeSession === item) startBlankChat();
-              if (settingsModal.getActive() === 'workspace') settingsModal.refresh();
-              embeddedSearch.setQuery(embeddedSearch.input.value);
-              showToast(`已删除「${item.title}」`, 'success');
-            },
-          });
-        },
-      }),
-    );
-
-    row.onclick = () => selectSession(item);
-    row.onkeydown = event => {
-      if (event.target === row && (event.key === 'Enter' || event.key === ' ')) {
+  function renameSession(item, main) {
+    const input = el('input', 'ui-input');
+    input.ariaLabel = '对话名称';
+    input.value = item.title;
+    input.onclick = event => event.stopPropagation();
+    input.onkeydown = event => {
+      if (event.isComposing) return;
+      if (event.key === 'Escape') input.value = item.title;
+      if (event.key === 'Enter' || event.key === 'Escape') {
         event.preventDefault();
-        row.click();
+        input.blur();
+        main.focus({ preventScroll: true });
       }
     };
-    row.append(mainCol, acts);
+    input.onblur = () => {
+      item.title = input.value.trim() || item.title;
+      input.remove();
+      sessionViews.get(item)();
+      if (activeSession === item) chatTitle.textContent = item.title;
+      embeddedSearch.setQuery(embeddedSearch.input.value);
+    };
+    main.after(input);
+    input.select();
+  }
+
+  function deleteSession(item) {
+    openConfirmDialog({
+      title: '删除此对话？',
+      description: '将删除「' + item.title + '」的全部本地消息记录，此操作不可撤销。',
+      confirmLabel: '删除',
+      onConfirm() {
+        const sessions = workspaces.current.sessions;
+        sessions.splice(sessions.indexOf(item), 1);
+        renderSessions();
+        if (activeSession === item) startBlankChat();
+        if (settingsModal.getActive() === 'workspace') settingsModal.refresh();
+        embeddedSearch.setQuery(embeddedSearch.input.value);
+        showToast('已删除「' + item.title + '」', 'success');
+      },
+    });
+  }
+
+  function openSessionMenu(item, trigger, main) {
+    const items = item.archived ? [] : [
+      { value: 'star', label: item.starred ? '取消星标' : '添加星标' },
+      { value: 'rename', label: '重命名' },
+    ];
+    items.push(
+      { value: 'export', label: '导出与分享' },
+      { value: 'archive', label: item.archived ? '取消归档' : '归档' },
+      { value: 'delete', label: '删除对话' },
+    );
+    openPopoverMenu({
+      trigger,
+      groups: [{ items }],
+      onSelect({ value }) {
+        if (value === 'rename') return queueMicrotask(() => renameSession(item, main));
+        if (value === 'delete') return deleteSession(item);
+        if (value === 'export') {
+          const formats = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'];
+          openPopoverMenu({
+            trigger,
+            groups: [{ items: formats.map(format => ({ value: format, label: '导出 ' + format })) }],
+            onSelect: format => showToast('导出预览 · ' + format.value),
+          });
+          return;
+        }
+        if (value === 'star') item.starred = !item.starred;
+        if (value === 'archive') {
+          item.archived = !item.archived;
+          if (activeSession === item) chatFoot.hidden = item.archived;
+        }
+        renderSessions();
+      },
+    });
+  }
+
+  function appendSession(item) {
+    const row = el('div', 'pv-sess');
+    const main = el('button', 'pv-sess-main');
+    main.type = 'button';
+    const title = el('span', 'pv-sess-title');
+    const time = el('span', 'pv-sess-time');
+    main.append(title, time);
+    row.onclick = () => selectSession(item);
+
+    const acts = el('div', 'pv-sess-acts');
+    const more = createIconButton('moreHorizontal', {
+      label: '更多操作', size: 'sm',
+      onClick(event) {
+        event.stopPropagation();
+        openSessionMenu(item, more, main);
+      },
+    });
+    more.setAttribute('aria-haspopup', 'listbox');
+    more.setAttribute('aria-expanded', 'false');
+    more.onkeydown = event => {
+      if (event.key !== 'Escape' || more.ariaExpanded !== 'true') return;
+      // 焦点回到对话行，避免「…」在鼠标移开后仍遮住蓝点。
+      closeMenu();
+      main.focus({ preventScroll: true });
+    };
+    function syncRow() {
+      row.classList.toggle('active', activeSession === item);
+      main.setAttribute('aria-current', String(activeSession === item));
+      main.title = title.textContent = item.title;
+      const running = item.generation === 'running';
+      time.textContent = running ? '刚刚' : sessionMeta(item);
+      acts.replaceChildren();
+      if (running || item.unread) {
+        const status = el('span', running ? 'ui-spinner' : 'ui-dot accent');
+        status.setAttribute('role', 'img');
+        status.ariaLabel = running ? '运行中' : '未读';
+        acts.append(status);
+      }
+      if (!running) acts.append(more);
+    }
+    sessionViews.set(item, syncRow);
+    syncRow();
+    row.append(main, acts);
     sideList.append(row);
-    sessionEls.push(row);
   }
   renderSessions();
 
@@ -532,15 +599,27 @@ function section(title, rightControl = null) {
   }
 
   const sideFoot = el('div', 'pv-side-foot');
+  const sideAvatar = el('span', 'pv-avatar');
+  sideAvatar.setAttribute('aria-hidden', 'true');
+  const sideUser = el('span', 'pv-side-user');
+  function syncProfile(avatar) {
+    const { displayName, customAvatar } = profileState;
+    sideUser.title = sideUser.textContent = displayName;
+    sideAvatar.textContent = Array.from(displayName)[0].toUpperCase();
+    sideAvatar.classList.toggle('photo', customAvatar);
+    if (avatar) {
+      avatar.textContent = sideAvatar.textContent;
+      avatar.className = sideAvatar.className;
+    }
+  }
+  syncProfile();
   sideFoot.append(
-    createButton('系统设置', {
-      icon: 'settings',
+    sideAvatar, sideUser,
+    createIconButton('settings', {
+      label: '系统设置',
       onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }),
     }),
-    createIconButton('logout', {
-      label: '退出登录',
-      onClick: confirmLogout,
-    }),
+    createIconButton('logout', { label: '退出登录', onClick: confirmLogout }),
   );
   side.append(sideHead, newBtn, sideList, sideFoot);
 
@@ -574,8 +653,9 @@ function section(title, rightControl = null) {
   function syncSidebar() {
     frame.classList.toggle('side-collapsed', sideCollapsed && !compact.matches);
     expandSideBtn.hidden = !sideCollapsed || compact.matches;
-    if (compact.matches) chatTopLeft.prepend(workspacePicker.root);
-    else sideHead.prepend(workspacePicker.root);
+    side.inert = sideCollapsed || compact.matches;
+    if (compact.matches) chatTopLeft.prepend(workspaceName);
+    else if (workspaceName.parentElement !== sideHead) sideHead.prepend(workspaceName);
   }
   const compact = matchMedia('(max-width: 860px)');
   compact.addEventListener('change', syncSidebar);
@@ -595,9 +675,20 @@ function section(title, rightControl = null) {
     if (thinking) thinking.hidden = !appearance.thinking;
   }
 
-  function makeToolBlock({ name, target, status = 'done', body = '', open = false, mono = true }) {
-    const cls = ['ui-details', status === 'error' ? 'error' : '', status === 'running' ? 'running' : ''].filter(Boolean).join(' ');
-    const details = el('details', cls);
+  function setToolStatus(details, status) {
+    details.classList.toggle('running', status === 'running');
+    details.classList.toggle('error', status === 'error');
+    const meta = details.querySelector('.ui-details-meta');
+    meta.hidden = !status;
+    if (status === 'running') {
+      meta.replaceChildren(el('span', 'ui-spinner'), el('span', '', '执行中…'));
+    } else {
+      meta.textContent = { error: '失败', done: '已完成', stopped: '已停止' }[status] || '';
+    }
+  }
+
+  function makeToolBlock({ name, target, status = '', body = '', open = false, mono = true }) {
+    const details = el('details', 'ui-details');
     if (!name) details.dataset.thinking = '';
     details.open = name ? appearance.tools === 'expanded' : open;
     const sum = el('summary');
@@ -605,20 +696,13 @@ function section(title, rightControl = null) {
     if (name) sum.append(el('span', 'ui-details-badge', name));
     sum.append(el('span', '', target));
 
-    const meta = el('span', 'ui-details-meta');
-    if (status === 'running') {
-      meta.append(el('span', 'ui-spinner'), el('span', '', '执行中…'));
-    } else if (status === 'error') {
-      meta.append(el('span', '', '失败'));
-    } else if (status === 'done') {
-      meta.append(el('span', '', '已完成'));
-    }
-    if (meta.childNodes.length) sum.append(meta);
+    sum.append(el('span', 'ui-details-meta'));
     details.append(sum, el('div', mono ? 'ui-details-body mono' : 'ui-details-body', body));
+    setToolStatus(details, status);
     return details;
   }
 
-  function buildComposer() {
+  function buildComposer(syncReply) {
     const box = el('div', 'pv-composer');
     const ta = document.createElement('textarea');
     ta.rows = 1;
@@ -680,15 +764,22 @@ function section(title, rightControl = null) {
     left.append(plusBtn, pill);
 
     const right = el('div', 'pv-composer-right');
-    const sendBtn = createIconButton(streamingMock ? 'stop' : 'send', { label: streamingMock ? '停止' : '发送' });
-    sendBtn.onclick = () => {
-      streamingMock = !streamingMock;
-      if (streamingMock && mode === 'empty') {
-        selectSession(workspaces.current.sessions.find(s => s.mode === 'streaming'), 'streaming');
-        return;
-      }
-      renderAppFrame();
+    const sendBtn = createIconButton('send', { label: '发送' });
+    syncComposer = () => {
+      const running = activeSession.generation === 'running';
+      sendBtn.title = sendBtn.ariaLabel = running ? '停止' : '发送';
+      sendBtn.replaceChildren(iconEl(running ? 'stop' : 'send'));
+      syncReply?.(activeSession.generation);
     };
+    sendBtn.onclick = () => {
+      if (activeSession.mode === 'empty') {
+        const demo = workspaces.current.sessions.find(s => !s.archived && s.mode === 'streaming');
+        selectSession(demo, 'streaming');
+        if (activeSession.generation === 'running') return;
+      }
+      setGeneration(activeSession, activeSession.generation === 'running' ? 'stopped' : 'running');
+    };
+    syncComposer();
     right.append(sendBtn);
 
     bar.append(left, right);
@@ -697,7 +788,7 @@ function section(title, rightControl = null) {
   }
 
   function renderAppFrame() {
-    sessionEls.forEach((row, i) => row.classList.toggle('active', workspaces.current.sessions[i] === activeSession));
+    const { mode } = activeSession;
     chatBody.replaceChildren();
     chatFoot.replaceChildren();
 
@@ -767,7 +858,6 @@ function section(title, rightControl = null) {
       const liveThink = makeToolBlock({
         name: '',
         target: '思考过程',
-        status: 'running',
         body: '先检查环境配置文件是否存在，再运行接口测试脚本验证登录态校验逻辑…',
         open: true,
         mono: false,
@@ -782,24 +872,26 @@ function section(title, rightControl = null) {
       const runTool = makeToolBlock({
         name: 'bash',
         target: 'npm test',
-        status: 'running',
         body: '> piweb@0.1.0 test\n> node --test tests/auth.test.mjs\n\n✔ POST /api/auth/login rejects invalid password (18ms)',
         open: true,
       });
 
       const liveText = el('p', 't-body');
-      liveText.append(
-        document.createTextNode('工作区内没有 .env 文件，这符合数据目录隔离规则；测试正在继续运行，已完成首条登录校验用例'),
-        el('span', 'pv-cursor'),
-      );
+      function syncReply(generation) {
+        setToolStatus(liveThink, generation);
+        setToolStatus(runTool, generation);
+        liveText.textContent = '工作区内没有 .env 文件，这符合数据目录隔离规则。已完成首条登录校验用例。';
+        if (generation === 'running') liveText.append('测试正在继续运行', el('span', 'pv-cursor'));
+      }
 
       ai.append(liveThink, errTool, runTool, liveText);
       stream.append(ai);
       chatBody.append(stream);
 
       chatFoot.hidden = false;
-      chatFoot.append(buildComposer());
+      chatFoot.append(buildComposer(syncReply));
     }
+    if (activeSession.archived) chatFoot.hidden = true;
     syncAppearance();
     syncModel();
   }
@@ -830,7 +922,7 @@ function section(title, rightControl = null) {
       const sessions = workspaces.current.sessions.map((s, idx) => ({ ...s, idx }));
       const titleHits = sessions
         .filter(s => matchText(`${s.title} ${s.detail}`))
-        .map(s => ({ type: 'session', idx: s.idx, title: s.title, detail: s.detail, meta: s.time }));
+        .map(s => ({ type: 'session', idx: s.idx, title: s.title, detail: s.detail, meta: sessionMeta(s) }));
 
       const msgHits = sessions
         .filter(s => matchText(`${s.title} ${s.message}`))
@@ -1229,8 +1321,8 @@ function section(title, rightControl = null) {
 
         if (catId === 'general') {
           const s1 = createFormSection('个人资料');
-          const initialChar = (profileState.displayName.trim() || 'H').slice(0, 1).toUpperCase();
-          const avatarEl = el('span', profileState.customAvatar ? 'pv-avatar photo' : 'pv-avatar', initialChar);
+          const avatarEl = el('span', 'pv-avatar');
+          syncProfile(avatarEl);
           const pickAvatarBtn = createButton('更换', {
             onClick() {
               profileState.customAvatar = true;
@@ -1255,7 +1347,7 @@ function section(title, rightControl = null) {
           nameInput.onchange = () => {
             profileState.displayName = nameInput.value.trim() || 'Huaye';
             nameInput.value = profileState.displayName;
-            avatarEl.textContent = profileState.displayName.slice(0, 1).toUpperCase();
+            syncProfile(avatarEl);
             showToast('显示名称已保存', 'success');
           };
 

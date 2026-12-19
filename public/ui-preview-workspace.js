@@ -20,12 +20,12 @@ function example(id, name, trusted) {
   const sessions = [
     {
       title: studio ? '梳理登录与配置文件设计' : '配置本地示例服务',
-      time: '5 分钟前', mode: 'chat', detail: '默认端口 5600，数据目录隔离在 ./data/',
+      time: '5 分钟前', mode: 'chat', unread: true, detail: '默认端口 5600，数据目录隔离在 ./data/',
       message: '帮我把默认端口改成 5600，监听 127.0.0.1。',
     },
     {
       title: studio ? '执行自动化测试并修复报错' : '验证示例项目的登录接口',
-      time: '生成中', mode: 'streaming', running: true, detail: '运行本地鉴权接口测试脚本与异常排查',
+      mode: 'streaming', generation: 'running', detail: '运行本地鉴权接口测试脚本与异常排查',
       message: '运行一下本地测试，看看鉴权接口有没有问题。',
     },
   ];

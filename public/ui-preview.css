@@ -200,10 +200,16 @@
   justify-content: space-between;
   gap: var(--gap-inline);
   height: var(--h-md);
+  padding-left: var(--sp-3);
 }
-.pv-side-head .ui-select-trigger,
-.pv-chat-top-left .ui-select-trigger { min-width: 0; max-width: 100%; }
-.pv-chat-top-left .ui-select-trigger { flex: none; max-width: 50%; }
+.pv-side-name,
+.pv-side-user {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-chat-top-left .pv-side-name { max-width: 50%; }
 .pv-side-new { justify-content: flex-start; }
 .pv-side-group {
   padding: var(--sp-2) var(--sp-3) var(--sp-1);
@@ -224,7 +230,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--gap-inline);
-  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) 0 var(--sp-2) var(--sp-3);
   border-radius: var(--r-md);
   text-align: left;
   cursor: pointer;
@@ -238,12 +244,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-}
-.pv-sess-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-inline);
-  min-width: 0;
+  text-align: left;
 }
 .pv-sess-title {
   font-size: var(--fs-body);
@@ -254,22 +255,36 @@
 }
 .pv-sess-time { font-size: var(--fs-caption); color: var(--fg-muted); }
 .pv-sess-acts {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--gap-inline);
-  opacity: 0;
+  display: grid;
+  place-items: center;
+  width: var(--h-md);
+  height: var(--h-md);
   flex: none;
-  transition: opacity var(--dur) var(--ease);
+  color: var(--accent);
 }
-.pv-sess:hover .pv-sess-acts,
-.pv-sess:focus-within .pv-sess-acts { opacity: 1; }
+.pv-sess-acts > * { grid-area: 1 / 1; }
+.pv-sess-acts .ui-icon-btn { opacity: 0; pointer-events: none; }
+.pv-sess:hover .ui-icon-btn,
+.pv-sess-acts .ui-icon-btn:is(:focus-visible, [aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.pv-sess:hover .ui-dot,
+.pv-sess-acts:has(.ui-icon-btn:is(:focus-visible, [aria-expanded="true"])) .ui-dot { visibility: hidden; }
+.pv-sess:has(> input) > :is(.pv-sess-main, .pv-sess-acts) { visibility: hidden; }
+.pv-sess > .ui-input {
+  position: absolute;
+  inset-inline: var(--gap-inline);
+  width: auto;
+}
 .pv-side-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--gap-inline);
   padding-top: var(--gap-control);
   border-top: 1px solid var(--hairline);
 }
+.pv-side-user { flex: 1; }
 .pv-avatar {
   width: var(--h-md);
   height: var(--h-md);
