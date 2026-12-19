@@ -192,6 +192,76 @@ for (const theme of ['浅色', '深色']) {
   });
 }
 
+test('搜索无匹配时只显示文字，保留输入框中的搜索图标和焦点', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await openPreview(page, '浅色');
+
+  async function checkEmpty(root, message) {
+    const field = root.locator('.ui-search:visible');
+    const input = field.locator('input');
+    await input.fill('不存在的关键词');
+    const empty = root.locator('.ui-empty:visible');
+    assert.equal(await empty.innerText(), message);
+    assert.equal(await empty.locator('.ui-icon, svg').count(), 0);
+    assert.equal(await field.locator('.ui-search-icon svg').count(), 1);
+    assert.ok(await input.evaluate(node => document.activeElement === node));
+    await button(field, '清空').click();
+    assert.equal(await empty.count(), 0);
+  }
+
+  await checkEmpty(page.locator('#globalSearchPreview'), '没有找到匹配结果');
+  await page.keyboard.press('Control+k');
+  await checkEmpty(page.locator('.ui-backdrop .ui-search-modal'), '没有找到匹配结果');
+  await page.keyboard.press('Escape');
+  const settings = page.locator('#workspace');
+  await button(settings, '模型与服务商').click();
+  await button(settings, '添加服务商').click();
+  await checkEmpty(settings, '未找到匹配服务商');
+  await button(settings, '配置 OpenAI').click();
+  await checkEmpty(settings, '无匹配模型');
+});
+
+test('已添加的服务商统一显示启用的模型数，包含全部停用和放弃修改', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await openPreview(page, '浅色');
+  const settings = page.locator('#workspace');
+  const click = name => button(settings, name).click();
+  const row = name => settings.locator('.ui-row:visible').filter({ hasText: name });
+  const manage = name => button(row(name), '管理').click();
+  const count = async (name, expected) => {
+    assert.equal(await row(name).locator('.ui-row-desc').innerText(), `${expected} 个模型`);
+  };
+
+  await click('模型与服务商');
+  await count('Anthropic', 2);
+  await count('DeepSeek', 2);
+  await manage('Anthropic');
+  await row('Claude Haiku').locator('.ui-switch').click();
+  await click('返回');
+  await count('Anthropic', 3);
+
+  await manage('DeepSeek');
+  await row('DeepSeek R1').locator('.ui-switch').click();
+  await click('返回');
+  await button(page.getByRole('alertdialog'), '放弃更改').click();
+  await count('DeepSeek', 2);
+  await manage('DeepSeek');
+  await row('DeepSeek R1').locator('.ui-switch').click();
+  await click('保存配置');
+  await count('DeepSeek', 1);
+  await manage('DeepSeek');
+  await row('DeepSeek V4.1 Flash').locator('.ui-switch').click();
+  await click('保存配置');
+  await count('DeepSeek', 0);
+  await count('Anthropic', 3);
+});
+
 test('自定义请求头随服务商编辑、校验和保存，模型编辑返回保留草稿', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

@@ -735,9 +735,9 @@ export function openConfirmDialog({ title, description = '', confirmLabel = '确
   return { close: () => dismiss(false) };
 }
 
-export function createEmptyState({ icon = 'info', title = '', subtitle = '' } = {}) {
+export function createEmptyState({ icon, title = '', subtitle = '' } = {}) {
   const wrap = el('div', 'ui-empty');
-  wrap.append(iconEl(icon, 'ui-empty-icon'));
+  if (icon) wrap.append(iconEl(icon, 'ui-empty-icon'));
   if (title) wrap.append(el('div', 't-heading', title));
   if (subtitle) wrap.append(el('div', 't-caption', subtitle));
   return wrap;
@@ -812,7 +812,7 @@ export function createGlobalSearchModal({
     fieldWrap.classList.add('has-results');
 
     if (!groups.length) {
-      resultsWrap.append(createEmptyState({ icon: 'search', title: '没有找到匹配结果' }));
+      resultsWrap.append(createEmptyState({ title: '没有找到匹配结果' }));
       return;
     }
 

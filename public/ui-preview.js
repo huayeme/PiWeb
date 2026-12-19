@@ -1165,10 +1165,12 @@ function section(title, rightControl = null) {
       thinking: 'auto',
     };
 
+    const enabledModels = provider => provider.models.filter(model => model.enabled);
+
     // 输入区和设置页共用同一份可用模型列表，不重绘正在输入的内容。
     modelGroups = () => providersState.filter(p => p.connected).map(p => ({
       label: p.name,
-      items: p.models.filter(m => m.enabled).map(m => ({
+      items: enabledModels(p).map(m => ({
         value: p.id + '/' + m.id,
         label: m.name || m.id,
         meta: [m.thinking && '思考', formatContextWindow(m.contextWindow)].filter(Boolean).join(' · '),
@@ -1665,7 +1667,7 @@ function section(title, rightControl = null) {
             const matched = provider.models.filter(m =>
               !q || `${m.name} ${m.id}`.toLowerCase().includes(q));
             if (!matched.length) {
-              sModels.append(createEmptyState({ icon: 'search', title: q ? '无匹配模型' : '暂无可用对话模型' }));
+              sModels.append(createEmptyState({ title: q ? '无匹配模型' : '暂无可用对话模型' }));
               return;
             }
             for (const m of matched) {
@@ -2047,7 +2049,6 @@ function section(title, rightControl = null) {
             if (!matched.length) {
               if (q && 'custom'.includes(q)) return;
               container.append(createEmptyState({
-                icon: 'search',
                 title: available.length ? '未找到匹配服务商' : '暂无更多可添加的服务商',
               }));
               return;
@@ -2080,7 +2081,7 @@ function section(title, rightControl = null) {
       }
       const selectedDefProvider = connectedProviders.find(p => p.id === defaultModelState.provider) || null;
       const providerModels = selectedDefProvider
-        ? selectedDefProvider.models.filter(m => m.enabled).map(m => ({ value: m.id, label: m.name || m.id }))
+        ? enabledModels(selectedDefProvider).map(m => ({ value: m.id, label: m.name || m.id }))
         : [];
       if (selectedDefProvider && !providerModels.some(m => m.value === defaultModelState.model)) {
         defaultModelState.model = providerModels[0]?.value || '';
@@ -2165,7 +2166,6 @@ function section(title, rightControl = null) {
       const s2 = createFormSection('服务商');
       if (connectedProviders.length) {
         for (const p of connectedProviders) {
-          const desc = p.custom ? `${p.models.length} 个模型` : p.authMode === 'oauth' ? 'OAuth' : keyLabels[p.id] || 'API Key';
           s2.append(createSettingRow(
             p.name,
             createButton('管理', {
@@ -2174,7 +2174,7 @@ function section(title, rightControl = null) {
                 else openOfficialProviderSubpage(p.id);
               },
             }),
-            { description: desc },
+            { description: `${enabledModels(p).length} 个模型` },
           ));
         }
       } else {
