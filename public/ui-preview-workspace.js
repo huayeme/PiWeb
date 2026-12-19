@@ -1,7 +1,7 @@
 import {
   createActionBar, createButton, createEmptyState, createField, createFormSection,
   createIconButton, createReadOnlyText, createSearchItem, createSegmented, createSettingRow,
-  createSwitch, el, openConfirmDialog, showToast,
+  createSwitch, el, iconEl, openConfirmDialog, showToast,
 } from './ui/components.js';
 
 export const workspaceEntries = [
@@ -277,7 +277,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
         input.select();
       },
     });
-    const change = createButton('切换', { type: 'submit', variant: 'primary' });
+    const change = createButton('切换', { type: 'submit', variant: 'danger' });
     function syncActions() {
       const dir = input.value.trim();
       const key = directoryKey(dir);
@@ -306,11 +306,15 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
       if (!favorites.size) list.append(createEmptyState({ title: '暂无常用工作区' }));
       for (const [key, ws] of favorites) {
         const row = el('div', 'ui-row');
-        const select = createSearchItem({
-          icon: 'folder', title: ws.name, detail: ws.dir, meta: ws === current ? '当前' : '',
-        });
+        const select = createSearchItem({ icon: 'folder', title: ws.name, detail: ws.dir });
         select.title = ws.dir;
-        select.disabled = ws === current;
+        if (ws === current) {
+          select.disabled = true;
+          select.setAttribute('aria-current', 'true');
+          const check = iconEl('check', 'ui-search-item-icon');
+          check.style.color = 'var(--success)';
+          select.append(check);
+        }
         select.onclick = () => switchTo(ws);
         const remove = createIconButton('close', {
           label: '取消收藏 ' + ws.name,

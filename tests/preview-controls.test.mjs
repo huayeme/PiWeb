@@ -242,6 +242,7 @@ test('工作区切换使用整窗子页，输入路径不写入收藏，切换�
   const sub = settings.getByRole('dialog', { name: '切换工作区' });
   const path = sub.getByRole('textbox', { name: '工作区路径' });
   const go = button(sub, '切换');
+  const current = sub.locator('.ui-search-item[aria-current="true"]');
   const query = page.locator('#globalSearchPreview input');
   const hits = page.locator('#globalSearchPreview .ui-search-item-title');
   await query.fill('梳理登录');
@@ -250,8 +251,12 @@ test('工作区切换使用整窗子页，输入路径不写入收藏，切换�
   assert.ok(await sub.isVisible());
   assert.equal(await settings.locator('.ui-modal-rail:visible').count(), 0);
   assert.ok(await go.isDisabled());
+  assert.equal(await current.count(), 1);
+  assert.equal(await current.innerText(), 'Studio\nD:/Projects/Studio');
+  assert.ok(await current.locator('.ui-icon:last-child svg').isVisible());
   await checkControls(sub);
   await path.fill('D:/临时目录/草稿');
+  assert.ok(await go.evaluate(el => el.classList.contains('danger')));
   await button(sub, '返回').click();
   assert.equal(await settings.getByLabel('工作区名称').inputValue(), 'Studio');
   await open();
@@ -262,11 +267,13 @@ test('工作区切换使用整窗子页，输入路径不写入收藏，切换�
   assert.equal(await side.locator('.pv-sess').count(), 0);
   assert.equal(await hits.count(), 0);
   await open();
+  assert.equal(await current.count(), 0);
   assert.equal(await sub.locator('.ui-modal-subpage-body').getByText('D:/临时目录/草稿', { exact: true }).count(), 0);
   await sub.getByText('D:/Projects/Sandbox', { exact: true }).click();
   assert.equal(await side.locator('.pv-side-name').innerText(), 'Sandbox');
   assert.equal(await side.locator('.pv-sess').count(), 2);
   await open();
+  assert.equal(await current.locator('.ui-search-item-title').innerText(), 'Sandbox');
   await sub.getByText('Studio', { exact: true }).click();
   assert.equal(await side.locator('.pv-sess').count(), 3);
   assert.ok(await hits.count());
