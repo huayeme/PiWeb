@@ -1,10 +1,11 @@
+/* 保持升部与降部相差 80%，给单行输入框中的 p、g、j 留足下伸空间。 */
 @font-face {
   font-family: "Inter";
   src: url("/vendor/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
-  ascent-override: 94%;
-  descent-override: 14%;
+  ascent-override: 103%;
+  descent-override: 23%;
   line-gap-override: 0%;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -13,8 +14,8 @@
   src: url("/vendor/fonts/HarmonyOS_Sans_SC_Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
-  ascent-override: 94%;
-  descent-override: 14%;
+  ascent-override: 103%;
+  descent-override: 23%;
   line-gap-override: 0%;
 }
 @font-face {
@@ -22,8 +23,8 @@
   src: url("/vendor/fonts/HarmonyOS_Sans_SC_Medium.woff2") format("woff2");
   font-weight: 500;
   font-display: swap;
-  ascent-override: 94%;
-  descent-override: 14%;
+  ascent-override: 103%;
+  descent-override: 23%;
   line-gap-override: 0%;
 }
 @font-face {
@@ -31,8 +32,8 @@
   src: url("/vendor/fonts/HarmonyOS_Sans_SC_Bold.woff2") format("woff2");
   font-weight: 600 700;
   font-display: swap;
-  ascent-override: 94%;
-  descent-override: 14%;
+  ascent-override: 103%;
+  descent-override: 23%;
   line-gap-override: 0%;
 }
 @font-face {
@@ -40,8 +41,8 @@
   src: url("/vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 800;
   font-display: swap;
-  ascent-override: 94%;
-  descent-override: 14%;
+  ascent-override: 103%;
+  descent-override: 23%;
   line-gap-override: 0%;
 }
 

@@ -229,6 +229,48 @@ test('侧栏固定显示当前工作区，头像和用户名与设置同步', as
   assert.equal(await head.innerText(), longName);
 });
 
+test('路径输入框完整显示 p、g、j 等字母的下伸笔画', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await openPreview(page, '浅色');
+  const settings = page.locator('#workspace');
+  await button(settings, '切换').click();
+  const input = settings.getByLabel('工作区路径');
+  await input.fill('D:/Projects/PpGgJj');
+  const png = await input.screenshot({ animations: 'disabled', caret: 'hide' });
+  const { visible, expected } = await input.evaluate(async (el, base64) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + base64;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const style = getComputedStyle(el);
+    ctx.font = style.font;
+    const text = ctx.measureText(el.value);
+    // 只取文字区域，排除边框。用同一字体的完整字形作参照。
+    const x = parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const { data, width, height } = ctx.getImageData(x, 3, Math.ceil(text.width), img.height - 6);
+    const rows = [];
+    for (let y = 0; y < height; y++) {
+      for (let i = 0; i < width; i++) {
+        if (data[(y * width + i) * 4 + 1] < 220) {
+          rows.push(y);
+          break;
+        }
+      }
+    }
+    return {
+      visible: rows.at(-1) - rows[0] + 1,
+      expected: text.actualBoundingBoxAscent + text.actualBoundingBoxDescent,
+    };
+  }, png.toString('base64'));
+  assert.ok(visible >= expected, `字形应高 ${expected}px，输入框内只显示了 ${visible}px`);
+});
+
 test('工作区切换使用整窗子页，输入路径不写入收藏，切换后同步侧栏、会话和搜索', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

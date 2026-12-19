@@ -207,7 +207,8 @@
 - **为什么错**：图标与文字不在同一水平中心线上，会显得组件制作粗糙、排版发飘。
 - **根本原因**：主字体 `Inter`（纯拉丁，下伸部偏大）与中文回退字体 `HarmonyOS Sans SC` 的默认 OpenType 垂直度量存在差异，仅靠 `align-items: center` 只能对齐 CSS 几何盒中心而无法对齐中文光学中心；同时组件库缺少统一的图文包裹与行高规范。
 - **以后怎么做**：
-  - **禁止在各组件里打 `translateY` 补丁**，从字体根源解决：在 `tokens.css` 的 `@font-face` 中为 `Inter`（配合拉丁 `unicode-range`）、`HarmonyOS Sans SC`、`JetBrains Mono` 统一设置校准后的 `ascent-override: 94%; descent-override: 14%; line-gap-override: 0%;`，确保中英文在任意 flex 居中容器内视觉重心一致。
+  - **禁止在各组件里打 `translateY` 补丁**。在 `tokens.css` 的 `@font-face` 中为 `Inter`（配合拉丁 `unicode-range`）、`HarmonyOS Sans SC`、`JetBrains Mono` 统一设置 `ascent-override: 103%; descent-override: 23%; line-gap-override: 0%;`，保留原来的基线位置。
+  - **检查字母下伸笔画**。原来的 `14%` 降部在 14px 字号下只留出 2px，单行输入框会裁掉 `p、g、j` 底部的 1px。修改字体度量后，核对路径、搜索、对话重命名里的实际字形和同字号正文，不能只看控件高度与居中。
   - **组件层统一规范**：图文组件用 `.ui-icon`（`iconEl()`）包裹图标，用 `<span>` 包裹文字。桌面按钮、导航、下拉框和菜单项的 `14px` 文字共用 `--lh-control`（`18px`），避免半像素行高在不同位置取整后造成偏移。分段器的 `12px` 文字保留 `1.2` 行高。
   - **回归检查**：首次安装依赖后运行 `npx playwright install chromium`。修改控件后运行 `npm test -- --test-skip-pattern=深色`，在电脑端浅色截图中核对「重新加载」的图标、文字和「卸载」的文字，上下留白差均不超过 `1px`。
 
