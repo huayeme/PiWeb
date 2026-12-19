@@ -341,8 +341,6 @@ function section(title, rightControl = null) {
   app.append(sec);
 }
 
-let showLoginPreview;
-
 // 4. Main Page Mockup
 {
   let mode = 'empty';
@@ -528,7 +526,7 @@ let showLoginPreview;
       tone: 'danger',
       onConfirm() {
         if (settingsModal.getActive() === 'security') settingsModal.refresh();
-        showLoginPreview();
+        showToast('已退出站点');
       },
     });
   }
@@ -1371,89 +1369,75 @@ let showLoginPreview;
       },
     });
 
-    function openHeadersSubpage(title, headersList, onSaved) {
-      const normalize = list => list
-        .map(h => ({ key: h.key.trim(), value: h.value.trim() }))
-        .filter(h => h.key || h.value);
-      const draftHeaders = (headersList || []).length
-        ? headersList.map(h => ({ key: h.key, value: h.value }))
-        : [{ key: '', value: '' }];
-      const initial = JSON.stringify(normalize(headersList || []));
+    function normalizeHeaders(headers) {
+      return headers
+        .map(({ key, value }) => ({ key: key.trim(), value: value.trim() }))
+        .filter(({ key, value }) => key || value);
+    }
 
-      settingsModal.pushSubpage({
-        title: `${title} · 自定义请求头`,
-        layout: 'single',
-        refreshParent: false,
-        isDirty: () => JSON.stringify(normalize(draftHeaders)) !== initial,
-        render(container, ctx) {
-          const sList = createFormSection('请求头');
-          const rowFields = [];
-
-          for (let i = 0; i < draftHeaders.length; i++) {
-            const h = draftHeaders[i];
-            const row = el('div', 'ui-kv-row');
-
-            const keyInput = el('input', 'ui-input');
-            keyInput.placeholder = '名称，如 X-Title';
-            keyInput.value = h.key;
-            const keyField = createField(keyInput);
-            keyInput.oninput = () => {
-              h.key = keyInput.value;
-              keyField.setError('');
-            };
-
-            const valInput = el('input', 'ui-input');
-            valInput.placeholder = '值';
-            valInput.value = h.value;
-            const valField = createField(valInput);
-            valInput.oninput = () => {
-              h.value = valInput.value;
-              valField.setError('');
-            };
-
-            const delBtn = createIconButton('trash', {
-              label: '移除请求头',
-              onClick() {
-                if (draftHeaders.length > 1) draftHeaders.splice(i, 1);
-                else draftHeaders[0] = { key: '', value: '' };
-                ctx.rerender();
-              },
-            });
-
-            rowFields.push({ h, keyField, valField });
-            row.append(keyField.root, valField.root, delBtn);
-            sList.append(row);
-          }
-
-          const addBtn = createButton('添加一行', {
-            icon: 'plus',
-            onClick() {
-              draftHeaders.push({ key: '', value: '' });
-              ctx.rerender();
-            },
-          });
-
-          const saveBtn = createButton('保存配置', {
-            variant: 'primary',
-            onClick() {
-              const cleaned = [];
-              for (const { h, keyField, valField } of rowFields) {
-                const k = h.key.trim();
-                const v = h.value.trim();
-                if (!k && !v) continue;
-                if (!k) { keyField.setError('请输入名称'); return; }
-                if (!v) { valField.setError('请输入值'); return; }
-                cleaned.push({ key: k, value: v });
-              }
-              onSaved(cleaned);
-              showToast('请求头已保存', 'success');
-              ctx.back({ force: true });
-            },
-          });
-
-          container.append(sList, createActionBar({ right: [addBtn, saveBtn] }));
-        },
+    function createHeadersSection(headers) {
+      const fields = new Map();
+      const add = createButton('添加一行', {
+        icon: 'plus',
+        onClick() { appendBlankRow().focus(); },
       });
+      const root = createFormSection('自定义请求头', { actions: add });
+
+      function appendBlankRow() {
+        const header = { key: '', value: '' };
+        headers.push(header);
+        return appendRow(header);
+      }
+
+      function appendRow(header) {
+        const row = el('div', 'ui-kv-row');
+        function inputFor(key, label, placeholder) {
+          const input = el('input', 'ui-input');
+          input.ariaLabel = label;
+          input.placeholder = placeholder;
+          input.value = header[key];
+          const field = createField(input);
+          input.oninput = () => {
+            header[key] = input.value;
+            keyField.setError('');
+            valueField.setError('');
+          };
+          row.append(field.root);
+          return { input, setError: field.setError };
+        }
+        const keyField = inputFor('key', '请求头名称', '名称，如 X-Title');
+        const valueField = inputFor('value', '请求头值', '值');
+        fields.set(header, { key: keyField, value: valueField });
+        row.append(createIconButton('trash', {
+          label: '移除请求头',
+          onClick() {
+            headers.splice(headers.indexOf(header), 1);
+            fields.delete(header);
+            row.remove();
+            if (!headers.length) appendBlankRow().focus();
+          },
+        }));
+        root.append(row);
+        return keyField.input;
+      }
+
+      if (headers.length) headers.forEach(appendRow);
+      else appendBlankRow();
+
+      function validate() {
+        for (const [header, { key, value }] of fields) {
+          const hasKey = Boolean(header.key.trim());
+          const hasValue = Boolean(header.value.trim());
+          if (hasKey === hasValue) continue;
+          const missing = hasKey ? value : key;
+          missing.setError(hasKey ? '请输入值' : '请输入名称');
+          missing.input.focus();
+          return false;
+        }
+        return true;
+      }
+
+      return { root, validate };
     }
 
     function openOAuthFlowSubpage(provider, { onSuccess } = {}) {
@@ -1506,7 +1490,7 @@ let showLoginPreview;
       });
     }
 
-    function openOfficialProviderSubpage(providerId, { fromPicker = false, onBack } = {}) {
+    function openOfficialProviderSubpage(providerId) {
       const provider = providersState.find(p => p.id === providerId);
       if (!provider) return;
 
@@ -1522,7 +1506,7 @@ let showLoginPreview;
         draft.authMode !== provider.authMode ||
         draft.apiKey !== provider.apiKey ||
         draft.baseUrl !== provider.baseUrl ||
-        JSON.stringify(draft.headers) !== JSON.stringify(provider.headers || [])
+        JSON.stringify(normalizeHeaders(draft.headers)) !== JSON.stringify(normalizeHeaders(provider.headers))
       );
 
       const statusBadge = () => createStatus(provider.connected ? '已连接' : '未连接', provider.connected ? 'success' : 'muted');
@@ -1531,7 +1515,6 @@ let showLoginPreview;
         title: provider.name,
         right: statusBadge(),
         layout: 'single',
-        onBack,
         isDirty,
         render(container, ctx) {
           const sAuth = createFormSection('连接配置');
@@ -1564,18 +1547,13 @@ let showLoginPreview;
                     provider.apiKey = '';
                     draft.apiKey = '';
                     showToast(`${provider.name} 已断开`);
-                    if (fromPicker) {
-                      ctx.setHeader({ right: statusBadge() });
-                      ctx.rerender();
-                    } else {
-                      settingsModal.clearSubpages({ refreshRoot: true });
-                    }
+                    settingsModal.clearSubpages({ refreshRoot: true });
                   },
                 }),
               })
             : null;
 
-          let primaryBtn;
+          let primaryBtn, headersSection;
           if (draft.authMode === 'oauth') {
             primaryBtn = createButton(provider.connected ? '重新授权' : '前往 OAuth 登录', {
               variant: provider.connected ? 'default' : 'primary',
@@ -1586,7 +1564,7 @@ let showLoginPreview;
                     provider.authMode = 'oauth';
                     provider.connected = true;
                     showToast(`${provider.name} 授权成功`, 'success');
-                    if (fromPicker && !wasConnected) {
+                    if (!wasConnected) {
                       settingsModal.clearSubpages({ refreshRoot: true });
                     } else {
                       ctx.back({ force: true });
@@ -1607,28 +1585,20 @@ let showLoginPreview;
             sAuth.append(
               createSettingRow('API Key', keyInput.root),
               createSettingRow('接口地址', urlInput),
-              createSettingRow(
-                '自定义请求头',
-                createButton('配置', {
-                  onClick: () => openHeadersSubpage(provider.name, draft.headers, next => {
-                    draft.headers = next;
-                    ctx.rerender();
-                  }),
-                }),
-                { description: draft.headers.length ? `已配置 ${draft.headers.length} 项` : '' },
-              ),
             );
+            headersSection = createHeadersSection(draft.headers);
             primaryBtn = createButton('保存配置', {
               variant: 'primary',
               onClick() {
+                if (!headersSection.validate()) return;
                 const wasConnected = provider.connected;
                 provider.authMode = 'apikey';
                 provider.apiKey = draft.apiKey;
                 provider.baseUrl = draft.baseUrl;
-                provider.headers = draft.headers.map(h => ({ ...h }));
+                provider.headers = normalizeHeaders(draft.headers);
                 provider.connected = true;
                 showToast(`已保存 ${provider.name} 配置`, 'success');
-                if (fromPicker && !wasConnected) {
+                if (!wasConnected) {
                   settingsModal.clearSubpages({ refreshRoot: true });
                 } else {
                   ctx.setHeader({ right: statusBadge() });
@@ -1686,12 +1656,13 @@ let showLoginPreview;
           else renderModelRows();
 
           if (sAuth.children.length > 1) container.append(sAuth);
+          if (headersSection) container.append(headersSection.root);
           container.append(sModels, createActionBar({ right: [disconnectBtn, primaryBtn] }));
         },
       });
     }
 
-    function openCustomProviderSubpage(providerId, { fromPicker = false } = {}) {
+    function openCustomProviderSubpage(providerId) {
       const existing = providerId ? providersState.find(p => p.id === providerId) : null;
       const draft = existing
         ? {
@@ -1715,7 +1686,7 @@ let showLoginPreview;
         protocol: value.protocol,
         baseUrl: value.baseUrl,
         apiKey: value.apiKey,
-        headers: value.headers,
+        headers: normalizeHeaders(value.headers),
         models: value.models,
       });
       const initialSnapshot = snapshot(draft);
@@ -1926,17 +1897,8 @@ let showLoginPreview;
             createSettingRow('接口协议', protoSelect.root),
             createSettingRow('接口地址', urlField.root),
             createSettingRow('API Key', keyInput.root),
-            createSettingRow(
-              '自定义请求头',
-              createButton('配置', {
-                onClick: () => openHeadersSubpage(draft.name || '自定义兼容接口', draft.headers, next => {
-                  draft.headers = next;
-                  ctx.rerender();
-                }),
-              }),
-              { description: draft.headers.length ? `已配置 ${draft.headers.length} 项` : '' },
-            ),
           );
+          const headersSection = createHeadersSection(draft.headers);
 
           const refreshModelsBtn = createButton('刷新模型', {
             icon: 'refresh',
@@ -2002,80 +1964,43 @@ let showLoginPreview;
                 return;
               }
               urlField.setError('');
+              if (!headersSection.validate()) return;
+              draft.headers = normalizeHeaders(draft.headers);
               draft.name = draft.name.trim() || '自定义服务商';
               draft.baseUrl = u;
               if (existing) Object.assign(existing, draft);
               else providersState.push(draft);
               showToast(`已保存「${draft.name}」`, 'success');
-              if (fromPicker) settingsModal.clearSubpages({ refreshRoot: true });
-              else ctx.back({ force: true });
+              ctx.back({ force: true });
             },
           });
 
-          container.append(sBase, sList, createActionBar({ right: [deleteBtn, saveBtn] }));
+          container.append(sBase, headersSection.root, sList, createActionBar({ right: [deleteBtn, saveBtn] }));
         },
       });
     }
 
-    function openAddProviderSubpage() {
-      let query = '';
-      settingsModal.pushSubpage({
-        title: '添加服务商',
-        layout: 'single',
-        render(container) {
-          const search = createSearchInput({
-            placeholder: '搜索服务商…',
-            onChange(q) {
-              query = q;
-              renderPickerList();
-            },
-          });
-          search.input.value = query;
-
-          const sCustom = createFormSection('手动接入');
-          sCustom.append(createSettingRow(
-            '自定义兼容接口',
-            createButton('配置', {
-              onClick: () => openCustomProviderSubpage(null, { fromPicker: true }),
-            }),
-            { description: 'OpenAI / Anthropic / Gemini 等协议' },
-          ));
-
-          container.append(search.root, sCustom);
-
-          function renderPickerList() {
-            while (sCustom.nextSibling) sCustom.nextSibling.remove();
-            const q = query.trim().toLowerCase();
-            const available = providersState.filter(p => !p.custom && !p.connected);
-            const matched = available.filter(p =>
-              !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
-
-            if (!matched.length) {
-              container.append(createEmptyState({
-                icon: 'search',
-                title: available.length ? '未找到匹配服务商' : '暂无更多可添加的服务商',
-              }));
-              return;
-            }
-
-            const sec = createFormSection('选择服务商');
-            for (const p of matched) {
-              const badges = (p.supports || []).map(m => m === 'oauth' ? 'OAuth' : 'API Key');
-              sec.append(createSettingRow(
-                p.name,
-                createButton('配置', {
-                  onClick: () => openOfficialProviderSubpage(p.id, {
-                    fromPicker: true,
-                    onBack: () => renderPickerList(),
-                  }),
-                }),
-                { badges },
-              ));
-            }
-            container.append(sec);
-          }
-
-          renderPickerList();
+    function openProviderPicker(trigger) {
+      const available = providersState.filter(p => !p.custom && !p.connected);
+      openPopoverMenu({
+        trigger,
+        searchable: true,
+        above: true,
+        searchPlaceholder: '搜索服务商…',
+        groups: [
+          { label: '手动接入', items: [{ value: 'custom', label: '自定义兼容接口' }] },
+          {
+            label: '选择服务商',
+            items: available.map(p => ({
+              value: p.id,
+              label: p.name,
+              meta: p.supports.map(mode => mode === 'oauth' ? 'OAuth' : 'API Key').join(' / '),
+            })),
+          },
+        ],
+        onSelect(item) {
+          if (item.value === 'custom') openCustomProviderSubpage();
+          else openOfficialProviderSubpage(item.value);
         },
       });
     }
@@ -2191,12 +2116,13 @@ let showLoginPreview;
       } else {
         s2.append(createEmptyState({ icon: 'cpu', title: '尚未添加服务商' }));
       }
-      s2.append(createActionBar({
-        right: createButton('添加服务商', {
-          icon: 'plus',
-          onClick: () => openAddProviderSubpage(),
-        }),
-      }));
+      const addProvider = createButton('添加服务商', {
+        icon: 'plus',
+        onClick: () => openProviderPicker(addProvider),
+      });
+      addProvider.setAttribute('aria-haspopup', 'listbox');
+      addProvider.setAttribute('aria-expanded', 'false');
+      s2.append(createActionBar({ right: addProvider }));
 
       content.append(s1, sCompact, s2);
     }
@@ -2346,122 +2272,4 @@ let showLoginPreview;
     app.append(secSettings);
   }
   renderAppFrame();
-}
-
-// 7. Standalone Login Page Preview (Sign-in / First-time Setup)
-{
-  let loginMode = 'signin';
-  const loginSeg = createSegmented({
-    value: 'signin',
-    options: [
-      { value: 'signin', label: '密码登录' },
-      { value: 'setup', label: '首次设置密码' },
-    ],
-    onChange(next) {
-      loginMode = next;
-      renderLogin();
-    },
-  });
-  const sec = section('七、登录', loginSeg.root);
-  const stage = el('div', 'pv-login-stage');
-  showLoginPreview = () => {
-    loginMode = 'signin';
-    loginSeg.setValue(loginMode);
-    renderLogin();
-    sec.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  function finishLogin(message) {
-    renderLogin();
-    document.getElementById('mainPreview').scrollIntoView({ behavior: 'smooth' });
-    showToast(message, 'success');
-  }
-
-  function renderLogin() {
-    stage.replaceChildren();
-    const card = el('div', 'pv-login-card');
-    const head = el('div', 'pv-login-head');
-
-    if (loginMode === 'signin') {
-      head.append(el('h2', 't-title', 'PiWeb'));
-      const form = el('div', 'pv-login-form');
-      const pw = createPasswordInput({ placeholder: '访问密码' });
-      const pwField = createField(pw.root);
-      pw.input.oninput = () => pwField.setError('');
-
-      const submit = createButton('登录', {
-        variant: 'primary',
-        onClick() {
-          if (!pw.input.value.trim()) {
-            pwField.setError('请输入访问密码');
-            return;
-          }
-          submit.setLoading(true);
-          setTimeout(() => {
-            if (!submit.isConnected) return;
-            submit.setLoading(false);
-            if (pw.input.value === 'wrong') {
-              pwField.setError('密码错误，请重试');
-            } else {
-              finishLogin('登录成功');
-            }
-          }, 600);
-        },
-      });
-      submit.classList.add('pv-login-submit');
-      form.append(pwField.root, submit);
-      card.append(head, form);
-    } else {
-      head.append(el('h2', 't-title', '设置访问密码'));
-      const form = el('div', 'pv-login-form');
-      const pw1 = createPasswordInput({ placeholder: '新密码（至少 8 位）' });
-      const pw1Field = createField(pw1.root);
-      const pw2 = createPasswordInput({ placeholder: '再次输入以确认密码' });
-      const pw2Field = createField(pw2.root);
-
-      const checkMatch = () => {
-        if (pw2.input.value && pw1.input.value !== pw2.input.value) {
-          pw2Field.setError('两次输入的密码不一致');
-          return false;
-        }
-        pw2Field.setError('');
-        return true;
-      };
-      pw1.input.oninput = () => {
-        pw1Field.setError('');
-        checkMatch();
-      };
-      pw2.input.oninput = checkMatch;
-
-      const submit = createButton('完成设置并进入', {
-        variant: 'primary',
-        onClick() {
-          if (pw1.input.value.length < 8) {
-            pw1Field.setError('密码长度不能少于 8 位');
-            pw2Field.setError('');
-            return;
-          }
-          pw1Field.setError('');
-          if (!checkMatch() || pw1.input.value !== pw2.input.value) {
-            pw2Field.setError('两次输入的密码不一致');
-            return;
-          }
-          submit.setLoading(true);
-          setTimeout(() => {
-            if (!submit.isConnected) return;
-            submit.setLoading(false);
-            finishLogin('访问密码已设置');
-          }, 600);
-        },
-      });
-      submit.classList.add('pv-login-submit');
-      form.append(pw1Field.root, pw2Field.root, submit);
-      card.append(head, form);
-    }
-    stage.append(card);
-  }
-
-  renderLogin();
-  sec.append(stage);
-  app.append(sec);
 }

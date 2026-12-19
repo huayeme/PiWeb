@@ -477,52 +477,10 @@
   max-height: min(100%, 480px);
 }
 
-/* Login Page Preview (16:9 pure paper viewport, no extra panel box) */
-.pv-login-stage {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 540px;
-  padding: var(--sp-8) var(--sp-6) calc(2 * var(--sp-8));
-  border-radius: var(--r-xl);
-  border: 1px solid var(--border);
-  background: var(--bg);
-  box-shadow: var(--shadow-md);
-}
-.pv-login-card {
-  width: min(100%, 320px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-section);
-}
-.pv-login-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  text-align: center;
-}
-.pv-login-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-control);
-}
-.pv-login-submit {
-  margin-top: calc(var(--gap-actions) - var(--gap-control));
-  width: 100%;
-}
-
-@media (max-width: 760px) {
-  .pv-login-form .ui-input,
-  .pv-login-submit { height: var(--h-lg); }
-  .pv-login-form .ui-input-wrap .ui-input { padding-right: var(--h-lg); }
-  .pv-login-form .ui-input-wrap .ui-input-action { right: calc((var(--h-lg) - var(--h-sm)) / 2); }
-}
-
 @media (max-width: 860px) {
   .pv-grid-2 { grid-template-columns: 1fr; }
   .pv-app-frame { grid-template-columns: minmax(0, 1fr); aspect-ratio: auto; height: clamp(520px, 75dvh, 680px); min-height: 0; }
-  .pv-settings-stage, .pv-search-stage, .pv-login-stage { aspect-ratio: auto; min-height: 460px; }
+  .pv-settings-stage, .pv-search-stage { aspect-ratio: auto; min-height: 460px; }
   .pv-settings-stage { height: calc(540px + 2 * var(--sp-6)); padding: var(--sp-2); }
   .pv-side { display: none; }
 }
@@ -530,7 +488,7 @@
   .pv-header-inner, .pv-main { padding-inline: var(--sp-4); }
   .pv-section-head .ui-segmented { width: 100%; }
   .pv-section-head .ui-segmented > button { padding-inline: var(--sp-1); }
-  .pv-card, .pv-chat-body, .pv-chat-foot, .pv-chat-top, .pv-search-stage, .pv-login-stage { padding-inline: var(--sp-4); }
-  .pv-search-stage, .pv-login-stage { grid-template-columns: minmax(0, 1fr); }
+  .pv-card, .pv-chat-body, .pv-chat-foot, .pv-chat-top, .pv-search-stage { padding-inline: var(--sp-4); }
+  .pv-search-stage { grid-template-columns: minmax(0, 1fr); }
   .pv-type-item { flex-wrap: wrap; gap: var(--sp-1); }
 }

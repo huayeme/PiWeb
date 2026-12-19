@@ -26,7 +26,7 @@ async function checkControls(root) {
     return {
       name: node.className + ' ' + (node.innerText || node.ariaLabel || node.placeholder || ''),
       width, height,
-      action: node.matches('.ui-btn:not(.pv-side-new, .pv-login-submit)'),
+      action: node.matches('.ui-btn:not(.pv-side-new)'),
       icon: node.matches('.ui-icon-btn'),
       micro: node.matches('.ui-input-action, .ui-search-clear, .pv-code-copy, .pv-sess-acts .ui-icon-btn, .pv-msg-actions .ui-icon-btn'),
       svg: node.querySelector('svg')?.getBoundingClientRect().width,
@@ -97,15 +97,12 @@ for (const theme of ['浅色', '深色']) {
     const settings = page.locator('#workspace');
     const click = name => button(settings, name).click();
     await checkControls(page);
-    const login = page.locator('.pv-login-form');
-    for (const mode of ['首次设置密码', '密码登录']) {
-      await page.getByRole('radio', { name: mode }).click();
-      assert.equal(await login.locator('input').count(), mode === '密码登录' ? 1 : 2);
-      await login.locator('input').first().focus();
-      await checkControls(login);
-    }
+    assert.equal(await page.getByRole('heading', { name: '七、登录' }).count(), 0);
     const main = page.locator('#mainPreview');
     await main.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await button(main, '退出登录').click();
+    await button(page.getByRole('alertdialog'), '退出站点').click();
+    assert.match(await page.locator('.ui-toast').innerText(), /已退出站点/);
     const picker = button(main, '切换工作区');
     await picker.click();
     const menu = page.locator('.ui-menu');
@@ -147,15 +144,80 @@ for (const theme of ['浅色', '深色']) {
     await checkControls(settings);
     await settings.getByRole('radio', { name: 'API Key' }).click();
     await checkControls(settings);
-    await click('配置');
+    const rows = settings.locator('.ui-kv-row:visible');
+    assert.equal(await rows.count(), 1);
+    await click('添加一行');
+    assert.equal(await rows.count(), 2);
     await checkControls(settings);
-    await click('返回');
     await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
     await click('返回');
     await click('添加服务商');
-    await button(settings.locator('.ui-row:visible').filter({ hasText: /^OpenAI\s*OAuth/ }), '配置').click();
+    await menu.getByPlaceholder('搜索服务商…').fill('OpenAI');
+    await menu.getByRole('option', { name: /^OpenAI\b/ }).click();
+    assert.equal(await settings.locator('.ui-modal-subpage').count(), 1);
     await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
     await button(settings, '前往 OAuth 登录').waitFor();
     await checkControls(settings);
+    await click('前往 OAuth 登录');
+    assert.equal(await settings.locator('.ui-modal-subpage').count(), 2);
+    await click('取消');
+    assert.equal(await settings.locator('.ui-modal-subpage').count(), 1);
   });
 }
+
+test('自定义请求头随服务商编辑、校验和保存，模型编辑返回保留草稿', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await openPreview(page, '浅色');
+  const settings = page.locator('#workspace');
+  const click = name => button(settings, name).click();
+  const manage = name => button(settings.locator('.ui-row:visible').filter({ hasText: name }), '管理').click();
+  const keys = settings.getByLabel('请求头名称', { exact: true });
+  const values = settings.getByLabel('请求头值', { exact: true });
+  const pages = settings.locator('.ui-modal-subpage');
+  const dialog = page.getByRole('alertdialog');
+
+  await click('模型与服务商');
+  await manage('DeepSeek');
+  assert.deepEqual(await pages.locator('h4').allTextContents(), ['基础信息', '自定义请求头', '模型列表']);
+  assert.equal(await keys.inputValue(), 'X-Title');
+  await click('添加一行');
+  assert.equal(await pages.count(), 1);
+  await keys.last().fill(' X-Test ');
+  await click('保存配置');
+  assert.equal(await values.last().getAttribute('aria-invalid'), 'true');
+  await values.last().fill(' example ');
+  await click('添加模型');
+  assert.equal(await pages.count(), 2);
+  await click('返回');
+  assert.equal(await values.last().inputValue(), ' example ');
+  await click('返回');
+  await button(dialog, '继续编辑').click();
+  await click('保存配置');
+  await manage('DeepSeek');
+  assert.equal(await keys.last().inputValue(), 'X-Test');
+  assert.equal(await values.last().inputValue(), 'example');
+  await button(settings, '移除请求头').last().click();
+  await click('移除请求头');
+  assert.equal(await keys.inputValue(), '');
+  await click('保存配置');
+  await manage('DeepSeek');
+  assert.equal(await keys.inputValue(), '');
+  await click('添加一行');
+  await click('返回');
+  assert.equal(await dialog.count(), 0);
+
+  await manage('Anthropic');
+  await settings.getByRole('radio', { name: 'API Key' }).click();
+  await values.fill('demo');
+  await click('保存配置');
+  assert.equal(await keys.getAttribute('aria-invalid'), 'true');
+  await keys.fill('X-Client');
+  await click('保存配置');
+  await click('返回');
+  await manage('Anthropic');
+  assert.equal(await keys.inputValue(), 'X-Client');
+  assert.equal(await values.inputValue(), 'demo');
+});

@@ -199,6 +199,10 @@ window.addEventListener('resize', () => {
 document.addEventListener('scroll', event => {
   if (!activeMenu) return;
   if (event.target instanceof Node && activeMenu.menu.contains(event.target)) return;
+  // 滚动到按钮后才派发的滚动事件不应关闭刚打开的菜单。
+  const { trigger, anchor } = activeMenu;
+  const rect = trigger.getBoundingClientRect();
+  if (rect.top === anchor.top && rect.left === anchor.left) return;
   closeMenu();
 }, true);
 
@@ -230,7 +234,10 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
     const fitsBelow = rect.bottom + gap + h <= window.innerHeight - margin;
     const placeUp = above ? (fitsAbove || !fitsBelow) : (!fitsBelow && fitsAbove);
     const top = placeUp ? Math.max(margin, rect.top - gap - h) : Math.min(window.innerHeight - margin - h, rect.bottom + gap);
-    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - menu.offsetWidth));
+    const modal = trigger.closest('.ui-modal');
+    const alignRight = modal && rect.left + menu.offsetWidth > modal.getBoundingClientRect().right;
+    const start = alignRight ? rect.right - menu.offsetWidth : rect.left;
+    const left = Math.max(margin, Math.min(start, window.innerWidth - margin - menu.offsetWidth));
     menu.style.top = `${top}px`;
     menu.style.left = `${left}px`;
   }
@@ -295,6 +302,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   activeMenu = {
     menu,
     trigger,
+    anchor: trigger.getBoundingClientRect(),
     onKeyDown(event) {
       if (!optionBtns.length) return;
       if (event.key === 'ArrowDown') {
