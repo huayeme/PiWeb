@@ -457,7 +457,11 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-row-control { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
 .ui-row-control .ui-input-wrap,
 .ui-row-control .ui-input,
-.ui-row-control .ui-field { width: 210px; }
+.ui-row-control .ui-field,
+.ui-row-control .ui-segmented { width: 256px; }
+.ui-row-control .ui-field .ui-input-wrap,
+.ui-row-control .ui-field .ui-input,
+.ui-row-control .ui-input-wrap .ui-input { width: 100%; }
 
 /* 9. Unified-Header Same-Surface Settings Modal (Claude Settings structure) */
 .ui-backdrop {
@@ -817,5 +821,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   .ui-row-control { width: 100%; justify-content: flex-end; }
   .ui-row-control .ui-input-wrap,
   .ui-row-control .ui-input,
-  .ui-row-control .ui-field { width: 100%; }
+  .ui-row-control .ui-field,
+  .ui-row-control .ui-segmented { width: 100%; }
 }

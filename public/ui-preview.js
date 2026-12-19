@@ -1062,7 +1062,7 @@ function section(title, rightControl = null) {
 
         const sBase = createFormSection('基础信息');
         const nameInput = el('input', 'ui-input');
-        nameInput.placeholder = '例如 DeepSeek / Ollama / OpenRouter';
+        nameInput.placeholder = '例如 DeepSeek / Ollama';
         nameInput.value = draft.name;
 
         const protoSeg = createSegmented({
@@ -1079,7 +1079,7 @@ function section(title, rightControl = null) {
         urlInput.value = draft.baseUrl;
         const urlField = createField(urlInput);
 
-        const keyInput = createPasswordInput({ placeholder: '输入 API Key（本地服务可留空）', value: draft.apiKey });
+        const keyInput = createPasswordInput({ placeholder: '输入 API Key（选填）', value: draft.apiKey });
 
         sBase.append(
           createSettingRow('服务商名称', nameInput),
@@ -1286,19 +1286,6 @@ function section(title, rightControl = null) {
       const pwField = createField(pw.root);
       pw.input.oninput = () => pwField.setError('');
 
-      const meta = el('div', 'pv-login-meta');
-      const keepSel = createSelect({
-        value: '30',
-        variant: 'ghost',
-        options: [
-          { value: '7', label: '保持 7 天' },
-          { value: '30', label: '保持 30 天' },
-          { value: '90', label: '保持 90 天' },
-          { value: 'forever', label: '永久保持' },
-        ],
-      });
-      meta.append(el('span', 't-caption', '登录有效时长'), keepSel.root);
-
       const submit = createButton('登录', {
         variant: 'primary',
         onClick() {
@@ -1318,7 +1305,7 @@ function section(title, rightControl = null) {
         },
       });
       submit.classList.add('pv-login-submit');
-      form.append(pwField.root, meta, submit);
+      form.append(pwField.root, submit);
       card.append(head, form);
     } else {
       head.append(
