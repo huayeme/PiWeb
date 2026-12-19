@@ -152,6 +152,10 @@ for (const theme of ['浅色', '深色']) {
     await checkControls(settings);
     await button(settings.locator('.ui-row').filter({ hasText: 'Anthropic' }), '管理').click();
     await checkHeader('Anthropic');
+    await click('取消授权');
+    assert.equal(await dialog.getAttribute('aria-label'), '取消 Anthropic 的授权？');
+    await checkControls(dialog);
+    await button(dialog, '保留授权').click();
     await click('重新授权');
     await checkHeader('Anthropic 授权');
     await click('取消');
@@ -168,8 +172,11 @@ for (const theme of ['浅色', '深色']) {
     assert.equal(await rows.count(), 2);
     await checkControls(settings);
     await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
-    await click('返回');
+    await click('取消授权');
+    await button(dialog, '取消授权').click();
+    assert.equal(await page.locator('.ui-toast').last().innerText(), '已取消 Anthropic 的授权');
     await click('添加服务商');
+    await button(settings, '配置 Anthropic').waitFor();
     const providers = settings.locator('.ui-row:visible');
     assert.equal(await providers.locator('.ui-icon-btn svg').count(), await providers.count());
     assert.equal(await providers.locator('.ui-btn').count(), 0);
@@ -180,7 +187,7 @@ for (const theme of ['浅色', '深色']) {
     await click('配置 OpenAI');
     await checkHeader('OpenAI');
     await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
-    await button(settings, '前往 OAuth 登录').waitFor();
+    await button(settings, '前往授权').waitFor();
     await checkControls(settings);
   });
 }
@@ -240,4 +247,10 @@ test('自定义请求头随服务商编辑、校验和保存，模型编辑返�
   await manage('Anthropic');
   assert.equal(await keys.inputValue(), 'X-Client');
   assert.equal(await values.inputValue(), 'demo');
+  await click('断开连接');
+  assert.equal(await dialog.getAttribute('aria-label'), '断开与 Anthropic 的连接？');
+  await button(dialog, '取消').click();
+  await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
+  await button(settings, '前往授权').waitFor();
+  assert.equal(await button(settings, '取消授权').count(), 0);
 });

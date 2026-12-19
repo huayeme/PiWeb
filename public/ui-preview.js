@@ -1557,19 +1557,23 @@ function section(title, rightControl = null) {
             sAuth.append(createSettingRow('认证方式', authSeg.root));
           }
 
-          const disconnectLabel = provider.authMode === 'oauth' ? '退出登录' : '断开连接';
+          const authorized = provider.connected && provider.authMode === 'oauth';
+          const disconnectLabel = authorized ? '取消授权' : '断开连接';
           const disconnectBtn = provider.connected
             ? createButton(disconnectLabel, {
                 variant: 'danger',
                 onClick: () => openConfirmDialog({
-                  title: provider.authMode === 'oauth' ? `退出 ${provider.name}？` : `断开与 ${provider.name} 的连接？`,
-                  description: '将清除当前保存的凭据，你可以随时重新配置。',
+                  title: authorized ? `取消 ${provider.name} 的授权？` : `断开与 ${provider.name} 的连接？`,
+                  description: authorized
+                    ? '将清除已保存的授权凭据，之后可以重新授权。'
+                    : '将清除当前保存的凭据，你可以随时重新配置。',
+                  cancelLabel: authorized ? '保留授权' : '取消',
                   confirmLabel: disconnectLabel,
                   onConfirm() {
                     provider.connected = false;
                     provider.apiKey = '';
                     draft.apiKey = '';
-                    showToast(`${provider.name} 已断开`);
+                    showToast(authorized ? `已取消 ${provider.name} 的授权` : `${provider.name} 已断开`);
                     if (fromPicker) {
                       ctx.rerender();
                     } else {
@@ -1582,7 +1586,7 @@ function section(title, rightControl = null) {
 
           let primaryBtn, headersSection;
           if (draft.authMode === 'oauth') {
-            primaryBtn = createButton(provider.connected ? '重新授权' : '前往 OAuth 登录', {
+            primaryBtn = createButton(authorized ? '重新授权' : '前往授权', {
               variant: provider.connected ? 'default' : 'primary',
               onClick() {
                 openOAuthFlowSubpage(provider, {
