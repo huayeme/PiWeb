@@ -2002,25 +2002,25 @@ function section(title, rightControl = null) {
           });
           search.input.value = query;
 
-          const sCustom = createFormSection('手动接入');
-          sCustom.append(createSettingRow(
-            '自定义兼容接口',
+          const customRow = createSettingRow(
+            'CUSTOM',
             createButton('配置', {
               onClick: () => openCustomProviderSubpage(null, { fromPicker: true }),
             }),
-            { description: 'OpenAI / Anthropic / Gemini 等协议' },
-          ));
+            { badges: ['OpenAI', 'Anthropic', 'Gemini'] },
+          );
 
-          container.append(search.root, sCustom);
+          container.append(search.root, customRow);
 
           function renderPickerList() {
-            while (sCustom.nextSibling) sCustom.nextSibling.remove();
+            while (customRow.nextSibling) customRow.nextSibling.remove();
             const q = query.trim().toLowerCase();
             const available = providersState.filter(p => !p.custom && !p.connected);
             const matched = available.filter(p =>
               !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
 
             if (!matched.length) {
+              if (q && 'custom'.includes(q)) return;
               container.append(createEmptyState({
                 icon: 'search',
                 title: available.length ? '未找到匹配服务商' : '暂无更多可添加的服务商',
@@ -2028,10 +2028,9 @@ function section(title, rightControl = null) {
               return;
             }
 
-            const sec = createFormSection('选择服务商');
             for (const p of matched) {
               const badges = (p.supports || []).map(m => m === 'oauth' ? 'OAuth' : 'API Key');
-              sec.append(createSettingRow(
+              container.append(createSettingRow(
                 p.name,
                 createButton('配置', {
                   onClick: () => openOfficialProviderSubpage(p.id, {
@@ -2042,7 +2041,6 @@ function section(title, rightControl = null) {
                 { badges },
               ));
             }
-            container.append(sec);
           }
 
           renderPickerList();
