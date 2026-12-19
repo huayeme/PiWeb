@@ -1,11 +1,12 @@
 import {
   createActionBar, createButton, createEmptyState, createField, createFormSection,
-  createIconButton, createReadOnlyText, createSegmented, createSettingRow, createSwitch,
-  el, openConfirmDialog, showToast,
+  createIconButton, createReadOnlyText, createSearchItem, createSegmented, createSettingRow,
+  createSwitch, el, openConfirmDialog, showToast,
 } from './ui/components.js';
 
 export const workspaceEntries = [
   { catId: 'workspace', title: '工作区', detail: '名称、目录、会话数量、信任策略', keywords: 'workspace 项目信任 路径' },
+  { catId: 'workspace', page: 'switch', title: '切换工作区', detail: '工作区路径、常用工作区', keywords: '收藏 目录 switch favorites' },
   { catId: 'workspace', page: 'prompt', title: '项目提示词', detail: '工作区 · 项目指令、追加指令、AGENTS.md', keywords: 'prompt 说明文件 上级目录 当前目录 预览' },
   { catId: 'workspace', page: 'resources', title: '扩展与技能', detail: '工作区 · 项目资源、资源包', keywords: 'extensions skills 重新加载 扫描' },
 ];
@@ -221,13 +222,115 @@ function renderResources(body, ctx, ws) {
   }
 }
 
-export function createWorkspacePreview({ onRename }) {
-  const projects = [example('studio', 'Studio', true), example('sandbox', 'Sandbox', false)];
-  let current = projects[0];
+// 只用来比较预览中的目录，不访问文件系统，也不改动显示的原路径。
+function directoryKey(dir) {
+  const path = dir.replaceAll('\\', '/').replace(/\/+$/, '') || '/';
+  return /^[a-z]:/i.test(path) ? path.toLowerCase() : path;
+}
+
+function emptyWorkspace(dir) {
+  return {
+    name: dir.split(/[\\/]/).filter(Boolean).at(-1) || dir,
+    dir, sessions: [], policy: 'inherit', trustedByPi: false,
+    prompt: { enabled: true, appendEnabled: true, files: {}, body: '', append: '' },
+    sources: [], resources: [], packages: [],
+  };
+}
+
+export function createWorkspacePreview({ onRename, onSwitch }) {
+  const studio = example('studio', 'Studio', true);
+  const sandbox = example('sandbox', 'Sandbox', false);
+  const examples = new Map([studio, sandbox].map(ws => [directoryKey(ws.dir), ws]));
+  const favorites = new Map(examples);
+  let current = studio;
+
+  function renderSwitcher(body, ctx) {
+    const form = el('form', 'ui-section');
+    const line = el('div', 'ui-section-head');
+    const input = el('input', 'ui-input');
+    input.ariaLabel = '工作区路径';
+    input.placeholder = '输入工作区路径';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const currentKey = directoryKey(current.dir);
+
+    function target() {
+      const dir = input.value.trim();
+      const key = directoryKey(dir);
+      if (key === currentKey) return current;
+      return favorites.get(key) || examples.get(key) || emptyWorkspace(dir);
+    }
+
+    function switchTo(ws) {
+      if (ws === current) return;
+      current = ws;
+      ctx.back();
+      onSwitch();
+    }
+
+    const save = createButton('收藏', {
+      icon: 'star',
+      onClick() {
+        const ws = target();
+        favorites.set(directoryKey(ws.dir), ws);
+        renderFavorites();
+        input.select();
+      },
+    });
+    const change = createButton('切换', { type: 'submit', variant: 'primary' });
+    function syncActions() {
+      const dir = input.value.trim();
+      const key = directoryKey(dir);
+      const saved = Boolean(dir) && favorites.has(key);
+      save.disabled = !dir || saved;
+      save.querySelector('.ui-btn-label').textContent = saved ? '已收藏' : '收藏';
+      change.disabled = !dir || key === currentKey;
+    }
+    input.oninput = syncActions;
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!change.disabled) switchTo(target());
+    };
+    const actions = el('div', 'ui-section-actions');
+    actions.append(save, change);
+    line.append(input, actions);
+    form.append(line);
+    body.append(form);
+
+    const list = createFormSection('常用工作区');
+    const heading = list.firstElementChild;
+    body.append(list);
+    function renderFavorites() {
+      syncActions();
+      list.replaceChildren(heading);
+      if (!favorites.size) list.append(createEmptyState({ title: '暂无常用工作区' }));
+      for (const [key, ws] of favorites) {
+        const row = el('div', 'ui-row');
+        const select = createSearchItem({
+          icon: 'folder', title: ws.name, detail: ws.dir, meta: ws === current ? '当前' : '',
+        });
+        select.title = ws.dir;
+        select.disabled = ws === current;
+        select.onclick = () => switchTo(ws);
+        const remove = createIconButton('close', {
+          label: '取消收藏 ' + ws.name,
+          onClick() {
+            favorites.delete(key);
+            renderFavorites();
+          },
+        });
+        row.append(select, remove);
+        list.append(row);
+      }
+    }
+    renderFavorites();
+  }
 
   function open(page, modal) {
     const ws = current;
-    if (page === 'prompt') {
+    if (page === 'switch') {
+      modal.pushSubpage({ title: '切换工作区', render: renderSwitcher });
+    } else if (page === 'prompt') {
       const draft = structuredClone(ws.prompt);
       modal.pushSubpage({
         title: '项目提示词',
@@ -244,7 +347,9 @@ export function createWorkspacePreview({ onRename }) {
 
   function render(content, modal) {
     const ws = current;
-    const info = createFormSection('当前工作区');
+    const info = createFormSection('当前工作区', {
+      actions: createButton('切换', { onClick: () => open('switch', modal) }),
+    });
     const name = el('input', 'ui-input');
     name.ariaLabel = '工作区名称';
     name.maxLength = 80;
@@ -320,14 +425,7 @@ export function createWorkspacePreview({ onRename }) {
   }
 
   return {
-    options: projects.map(ws => ({ value: ws.id, get label() { return ws.name; } })),
     get current() { return current; },
-    switchTo(id) {
-      const next = projects.find(ws => ws.id === id);
-      if (!next) return false;
-      current = next;
-      return true;
-    },
     render, open,
   };
 }

@@ -745,6 +745,18 @@ export function createEmptyState({ icon, title = '', subtitle = '' } = {}) {
   return wrap;
 }
 
+export function createSearchItem({ icon, title, detail, meta }) {
+  const btn = el('button', 'ui-search-item');
+  btn.type = 'button';
+  if (icon) btn.append(iconEl(icon, 'ui-search-item-icon'));
+  const copy = el('span', 'ui-search-item-copy');
+  copy.append(el('span', 'ui-search-item-title', title));
+  if (detail) copy.append(el('span', 'ui-search-item-detail', detail));
+  btn.append(copy);
+  if (meta) btn.append(el('span', 'ui-search-item-meta', meta));
+  return btn;
+}
+
 export function createGlobalSearchModal({
   title = '全局搜索',
   placeholder = '搜索会话、消息或设置…',
@@ -825,19 +837,9 @@ export function createGlobalSearchModal({
       sec.append(el('div', 'ui-search-group-title', group.label));
 
       for (const item of group.items) {
-        const btn = el('button', 'ui-search-item');
-        btn.type = 'button';
+        const btn = createSearchItem({ ...item, icon: item.icon || group.icon });
         btn.setAttribute('role', 'option');
         btn.setAttribute('aria-selected', 'false');
-
-        if (item.icon || group.icon) {
-          btn.append(iconEl(item.icon || group.icon, 'ui-search-item-icon'));
-        }
-        const copy = el('span', 'ui-search-item-copy');
-        copy.append(el('span', 'ui-search-item-title', item.title));
-        if (item.detail) copy.append(el('span', 'ui-search-item-detail', item.detail));
-        btn.append(copy);
-        if (item.meta) btn.append(el('span', 'ui-search-item-meta', item.meta));
 
         const idx = options.length;
         btn.onmouseenter = () => setActive(idx, { scroll: false });

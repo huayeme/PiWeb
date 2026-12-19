@@ -393,7 +393,15 @@ function section(title, rightControl = null) {
 
   let settingsModal, embeddedSearch, openSettingsCategory;
   const workspaceName = el('span', 'pv-side-name t-heading');
-  const workspaces = createWorkspacePreview({ onRename: syncWorkspaceName });
+  const workspaces = createWorkspacePreview({
+    onRename: syncWorkspaceName,
+    onSwitch() {
+      syncWorkspaceName();
+      renderSessions();
+      startBlankChat();
+      embeddedSearch.setQuery(embeddedSearch.input.value);
+    },
+  });
   function syncWorkspaceName() {
     workspaceName.title = workspaceName.textContent = workspaces.current.name;
   }

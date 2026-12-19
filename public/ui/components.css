@@ -894,7 +894,12 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   text-align: left;
   transition: background var(--dur) var(--ease);
 }
-.ui-search-item:hover,
+.ui-row > .ui-search-item {
+  min-width: 0;
+  padding-block: 0;
+}
+.ui-search-item:disabled { cursor: default; }
+.ui-search-item:hover:not(:disabled),
 .ui-search-item[aria-selected="true"] {
   background: var(--bg-control);
 }
