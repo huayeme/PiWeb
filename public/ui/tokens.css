@@ -1,8 +1,49 @@
-@font-face { font-family: "Inter"; src: url("/vendor/fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: "HarmonyOS Sans SC"; src: url("/vendor/fonts/HarmonyOS_Sans_SC_Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "HarmonyOS Sans SC"; src: url("/vendor/fonts/HarmonyOS_Sans_SC_Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "HarmonyOS Sans SC"; src: url("/vendor/fonts/HarmonyOS_Sans_SC_Bold.woff2") format("woff2"); font-weight: 600 700; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("/vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+@font-face {
+  font-family: "Inter";
+  src: url("/vendor/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 94%;
+  descent-override: 14%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  src: url("/vendor/fonts/HarmonyOS_Sans_SC_Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 94%;
+  descent-override: 14%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  src: url("/vendor/fonts/HarmonyOS_Sans_SC_Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+  ascent-override: 94%;
+  descent-override: 14%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  src: url("/vendor/fonts/HarmonyOS_Sans_SC_Bold.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+  ascent-override: 94%;
+  descent-override: 14%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+  ascent-override: 94%;
+  descent-override: 14%;
+  line-gap-override: 0%;
+}
 
 :root {
   --font-sans: "Inter", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -23,7 +64,7 @@
   --fw-medium: 500;
   --fw-semibold: 600;
 
-  /* Spacing scale */
+  /* Spacing scale (4px base grid) */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -31,6 +72,15 @@
   --sp-5: 20px;
   --sp-6: 24px;
   --sp-8: 32px;
+
+  /* Semantic layout & component spacing */
+  --gap-inline: var(--sp-2);     /* 8px: 同组相邻按钮与行内控件 */
+  --gap-control: var(--sp-3);    /* 12px: 控件块/列表与行内添加栏 */
+  --gap-item: var(--sp-3);       /* 12px: 设置行上下内边距 */
+  --gap-actions: var(--sp-5);    /* 20px: 内容底部到操作按钮栏 */
+  --gap-section: var(--sp-6);    /* 24px: 分区与分区之间 */
+  --pad-panel-y: var(--sp-6);    /* 24px: 弹窗/内容画布上下内边距 */
+  --pad-panel-x: var(--sp-8);    /* 32px: 弹窗/内容画布左右内边距 */
 
   /* Radii */
   --r-sm: 6px;
@@ -90,8 +140,6 @@ html[data-theme="light"] {
 
   --switch-track: #d9d9dc;
   --switch-thumb: #ffffff;
-  --scrollbar: rgba(0, 0, 0, .14);
-  --scrollbar-hover: rgba(0, 0, 0, .28);
 
   --seg-bg: #f2f2f2;
   --seg-active-bg: #ffffff;
@@ -147,8 +195,6 @@ html[data-theme="dark"] {
 
   --switch-track: #34343b;
   --switch-thumb: #ffffff;
-  --scrollbar: rgba(255, 255, 255, .14);
-  --scrollbar-hover: rgba(255, 255, 255, .28);
 
   --seg-bg: #232327;
   --seg-active-bg: #323238;
@@ -197,8 +243,6 @@ html[data-theme="dark"] {
     --success-soft: rgba(63, 185, 124, .14);
     --switch-track: #34343b;
     --switch-thumb: #ffffff;
-    --scrollbar: rgba(255, 255, 255, .14);
-    --scrollbar-hover: rgba(255, 255, 255, .28);
     --seg-bg: #232327;
     --seg-active-bg: #323238;
     --seg-active-fg: #f2f2f5;

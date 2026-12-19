@@ -22,7 +22,7 @@ export function createButton(label, { variant = 'default', size = 'md', icon = '
     btn.replaceChildren();
     if (isLoading) btn.append(el('span', 'ui-spinner'));
     else if (icon) btn.append(iconEl(icon));
-    if (label) btn.append(document.createTextNode(label));
+    if (label) btn.append(el('span', 'ui-btn-label', label));
     btn.dataset.loading = isLoading ? 'true' : 'false';
     btn.disabled = disabled || isLoading;
   }
@@ -70,8 +70,8 @@ export function createSegmented({ options, value, label = '', onChange } = {}) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.setAttribute('role', 'radio');
-    if (opt.icon) btn.innerHTML = ICONS[opt.icon] || '';
-    btn.append(document.createTextNode(opt.label));
+    if (opt.icon) btn.append(iconEl(opt.icon));
+    btn.append(el('span', '', opt.label));
     btn.onclick = () => {
       if (current === opt.value) return;
       current = opt.value;
@@ -309,9 +309,9 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   };
 }
 
-export function createSelect({ options, value, label = '', variant = 'ghost', onChange } = {}) {
+export function createSelect({ options, value, label = '', variant = 'filled', onChange } = {}) {
   let current = value;
-  const trigger = el('button', variant === 'filled' ? 'ui-select-trigger filled' : 'ui-select-trigger');
+  const trigger = el('button', variant === 'ghost' ? 'ui-select-trigger ghost' : 'ui-select-trigger');
   trigger.type = 'button';
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
@@ -339,10 +339,21 @@ export function createSelect({ options, value, label = '', variant = 'ghost', on
   return { root: trigger, setValue(next) { current = next; sync(); } };
 }
 
-export function createFormSection(title, { subtitle = '' } = {}) {
+export function createFormSection(title, { subtitle = '', actions = null } = {}) {
   const sec = el('div', 'ui-section');
-  sec.append(el('h4', 'ui-section-title', title));
-  if (subtitle) sec.append(el('p', 'ui-section-sub', subtitle));
+  if (actions) {
+    const head = el('div', 'ui-section-head');
+    head.append(el('h4', 'ui-section-title', title));
+    const actWrap = el('div', 'ui-section-actions');
+    if (Array.isArray(actions)) actWrap.append(...actions.filter(Boolean));
+    else actWrap.append(actions);
+    head.append(actWrap);
+    sec.append(head);
+    if (subtitle) sec.append(el('p', 'ui-section-sub', subtitle));
+  } else {
+    sec.append(el('h4', 'ui-section-title', title));
+    if (subtitle) sec.append(el('p', 'ui-section-sub', subtitle));
+  }
   return sec;
 }
 
@@ -422,7 +433,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
       }
       const btn = el('button', 'ui-nav-item');
       btn.type = 'button';
-      if (cat.icon) btn.innerHTML = ICONS[cat.icon] || '';
+      if (cat.icon) btn.append(iconEl(cat.icon));
       btn.append(el('span', '', cat.label));
       btn.setAttribute('aria-current', cat.id === activeId ? 'page' : 'false');
       btn.onclick = () => select(cat.id);
@@ -480,7 +491,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
   const backBtn = createIconButton('arrowLeft', {
     label: '返回',
     size: 'sm',
-    onClick: () => popSubpage(),
+    onClick: () => { void popSubpage(); },
   });
   backBtn.hidden = true;
   const titleEl = el('h3', 't-heading', title);
@@ -501,7 +512,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
     renderContent,
   });
 
-  /** @type {Array<{ el: HTMLElement, title: string, right: Node | null, onBack?: () => void, refreshParent: boolean }>} */
+  /** @type {Array<{ el: HTMLElement, title: string, right: Node | null, onBack?: () => void, canLeave?: () => boolean | Promise<boolean>, refreshParent: boolean }>} */
   const stack = [];
 
   function syncHeader() {
@@ -539,13 +550,14 @@ export function createNavigationModal({ title, categories, active, searchable = 
     render,
     renderContent: subRenderContent,
     onBack,
+    canLeave,
     refreshParent = true,
   }) {
     const wrap = el('div', 'ui-modal-subpage');
-    const entry = { el: wrap, title: subTitle, right, onBack, refreshParent };
+    const entry = { el: wrap, title: subTitle, right, onBack, canLeave, refreshParent };
 
     const ctx = {
-      back: () => popSubpage(),
+      back: ({ force = true } = {}) => popSubpage({ force }),
       pushSubpage: next => pushSubpage(next),
       setHeader({ title: nextTitle, right: nextRight } = {}) {
         if (nextTitle !== undefined) entry.title = nextTitle;
@@ -585,8 +597,20 @@ export function createNavigationModal({ title, categories, active, searchable = 
     return ctx;
   }
 
-  function popSubpage() {
-    if (!stack.length) return false;
+  let leaving = false;
+  async function popSubpage({ force = false } = {}) {
+    if (!stack.length || leaving) return false;
+    const top = stack[stack.length - 1];
+    if (!force && top.canLeave) {
+      leaving = true;
+      let allowed = true;
+      try {
+        allowed = Boolean(await top.canLeave());
+      } finally {
+        leaving = false;
+      }
+      if (!allowed || stack[stack.length - 1] !== top) return false;
+    }
     const popped = stack.pop();
     popped.el.remove();
     popped.onBack?.();
@@ -596,7 +620,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
     return true;
   }
 
-  function clearSubpages() {
+  function clearSubpages({ refreshRoot = false } = {}) {
     if (!stack.length) return;
     while (stack.length) {
       const popped = stack.pop();
@@ -605,6 +629,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
     }
     syncBodies();
     syncHeader();
+    if (refreshRoot) rootPane.refresh();
   }
 
   function select(id) {
@@ -632,7 +657,7 @@ export function createStatus(label, tone = 'success') {
   return wrap;
 }
 
-export function openConfirmDialog({ title, description = '', confirmLabel = '确认', cancelLabel = '取消', tone = 'danger', onConfirm } = {}) {
+export function openConfirmDialog({ title, description = '', confirmLabel = '确认', cancelLabel = '取消', tone = 'danger', onConfirm, onCancel } = {}) {
   const backdrop = el('div', 'ui-backdrop');
   const dialog = el('div', 'ui-dialog');
   dialog.setAttribute('role', 'alertdialog');
@@ -642,34 +667,36 @@ export function openConfirmDialog({ title, description = '', confirmLabel = '确
   dialog.append(el('h3', 't-heading', title));
   if (description) dialog.append(el('p', 'ui-dialog-desc', description));
 
-  function close() {
+  let closed = false;
+  function dismiss(confirmed = false) {
+    if (closed) return;
+    closed = true;
     document.removeEventListener('keydown', onKey);
     backdrop.remove();
+    if (confirmed) onConfirm?.();
+    else onCancel?.();
   }
   function onKey(event) {
-    if (event.key === 'Escape') close();
+    if (event.key === 'Escape') dismiss(false);
   }
 
   const actions = el('div', 'ui-dialog-actions');
-  const cancelBtn = createButton(cancelLabel, { size: 'sm', onClick: close });
+  const cancelBtn = createButton(cancelLabel, { size: 'sm', onClick: () => dismiss(false) });
   const okBtn = createButton(confirmLabel, {
     variant: tone === 'danger' ? 'danger' : 'primary',
     size: 'sm',
-    onClick() {
-      close();
-      onConfirm?.();
-    },
+    onClick: () => dismiss(true),
   });
   actions.append(cancelBtn, okBtn);
   dialog.append(actions);
   backdrop.append(dialog);
   backdrop.addEventListener('pointerdown', event => {
-    if (event.target === backdrop) close();
+    if (event.target === backdrop) dismiss(false);
   });
   document.addEventListener('keydown', onKey);
   document.body.append(backdrop);
   okBtn.focus();
-  return { close };
+  return { close: () => dismiss(false) };
 }
 
 export function createEmptyState({ icon = 'info', title = '', subtitle = '' } = {}) {
@@ -695,8 +722,7 @@ export function showToast(message, tone = 'info') {
   const icon = tone === 'success' ? 'check' : tone === 'error' ? 'alert' : 'info';
   const toast = el('div', 'ui-toast');
   toast.dataset.tone = tone;
-  toast.innerHTML = ICONS[icon];
-  toast.append(el('span', '', message));
+  toast.append(iconEl(icon), el('span', '', message));
 
   function dismiss() {
     clearTimeout(toastTimer);

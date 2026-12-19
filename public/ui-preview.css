@@ -107,6 +107,20 @@
 }
 .pv-type-item:last-child { border-bottom: 0; }
 .pv-type-spec { font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap; }
+.pv-space-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-control);
+  min-width: 0;
+}
+.pv-space-bar {
+  display: inline-block;
+  height: 10px;
+  flex: none;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
 
 /* Icons library */
 .pv-icon-search { width: 200px; }
@@ -194,6 +208,7 @@
   color: var(--fg);
   font-size: var(--fs-body);
   font-weight: var(--fw-medium);
+  line-height: 1.2;
   transition: background var(--dur) var(--ease);
 }
 .pv-side-new:hover { background: var(--bg-control); }
@@ -492,12 +507,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.pv-inline-add {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  gap: 8px;
-  padding-top: 12px;
 }
 .pv-inline-copy {
   display: inline-flex;

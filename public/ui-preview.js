@@ -2,6 +2,7 @@ import { ICON_GROUPS, ICONS } from './ui/icons.js';
 import {
   createActionBar,
   createButton,
+  createEmptyState,
   createField,
   createFormSection,
   createIconButton,
@@ -63,9 +64,9 @@ function section(title, rightControl = null) {
   return sec;
 }
 
-// 1. Colors & Typography
+// 1. Colors, Typography & Spacing
 {
-  const sec = section('一、色彩与字号规范');
+  const sec = section('一、色彩、字号与留白规范');
   const grid = el('div', 'pv-grid-2');
 
   const colorCard = el('div', 'pv-card');
@@ -111,7 +112,41 @@ function section(title, rightControl = null) {
   typeCard.append(list);
 
   grid.append(colorCard, typeCard);
-  sec.append(grid);
+
+  const spaceCard = el('div', 'pv-card');
+  spaceCard.append(el('div', 'pv-card-label', '全局留白、滚动与对齐规范（4px 基准网格）'));
+  const spaceList = el('div', 'pv-type-list');
+  const spacings = [
+    ['--gap-inline', '8px', '行内控件间距', '同组相邻按钮、标签与图标、同行控件'],
+    ['--gap-item', '12px', '设置行上下留白', '设置行内部上下内边距、列表与行内添加栏间距'],
+    ['--sp-4', '16px', '分区标题到首行', '分区标题与下方第一行内容之间的视觉间距'],
+    ['--gap-actions', '20px', '内容底部到操作栏', '所有表单、列表底部到下方操作按钮栏的统一留白'],
+    ['--gap-section', '24px', '分区与分区之间', '相邻设置分区之间、内容画布上下内边距'],
+    ['--pad-panel-x', '32px', '画布左右内边距', '系统设置一级内容区与二级整窗页的左右留白'],
+  ];
+  for (const [token, px, name, usage] of spacings) {
+    const row = el('div', 'pv-type-item');
+    const left = el('div', 'pv-space-left');
+    const bar = el('span', 'pv-space-bar');
+    bar.style.width = `var(${token})`;
+    left.append(bar, el('span', 't-body', name), el('span', 't-caption', usage));
+    row.append(left, el('span', 'pv-type-spec', `${token} · ${px}`));
+    spaceList.append(row);
+  }
+  const scrollRow = el('div', 'pv-type-item');
+  const scrollLeft = el('div', 'pv-space-left');
+  scrollLeft.append(el('span', 't-body', '滚动条零挤压'), el('span', 't-caption', '全局隐藏滚动条（保留滚轮、触控与键盘滚动），避免滚动出现/消失时水平挤压页面'));
+  scrollRow.append(scrollLeft, el('span', 'pv-type-spec', 'scrollbar-width: none · 0px'));
+  spaceList.append(scrollRow);
+
+  const alignRow = el('div', 'pv-type-item');
+  const alignLeft = el('div', 'pv-space-left');
+  alignLeft.append(el('span', 't-body', '图文光学居中'), el('span', 't-caption', '字体层校准中英文垂直度量，所有图文组件统一 .ui-icon 包裹与行高，杜绝文字偏高'));
+  alignRow.append(alignLeft, el('span', 'pv-type-spec', 'ascent/descent-override · .ui-icon'));
+  spaceList.append(alignRow);
+  spaceCard.append(spaceList);
+
+  sec.append(grid, spaceCard);
   app.append(sec);
 }
 
@@ -327,8 +362,7 @@ function section(title, rightControl = null) {
 
   const newBtn = el('button', 'pv-side-new');
   newBtn.type = 'button';
-  newBtn.innerHTML = ICONS.newChat;
-  newBtn.append(el('span', '', '新建对话'));
+  newBtn.append(iconEl('newChat'), el('span', '', '新建对话'));
   newBtn.onclick = () => {
     mode = 'empty';
     streamingMock = false;
@@ -693,19 +727,50 @@ function section(title, rightControl = null) {
     secSettings.id = 'settingsPreview';
     const stage = el('div', 'pv-settings-stage');
 
+    const API_PROTOCOLS = [
+      { value: 'openai-completions', label: 'OpenAI Chat Completions' },
+      { value: 'openai-responses', label: 'OpenAI Responses' },
+      { value: 'anthropic-messages', label: 'Anthropic Messages' },
+      { value: 'google-generative-ai', label: 'Google Gemini' },
+      { value: 'mistral-conversations', label: 'Mistral Conversations' },
+      { value: 'azure-openai-responses', label: 'Azure OpenAI Responses' },
+      { value: 'bedrock-converse-stream', label: 'Amazon Bedrock Converse' },
+      { value: 'google-vertex', label: 'Google Vertex AI' },
+    ];
+
+    function formatContextWindow(tokens) {
+      const n = Number(tokens);
+      if (!Number.isFinite(n) || n <= 0) return '';
+      if (n >= 1000000) return `${Number((n / 1000000).toFixed(1))}M`;
+      if (n >= 1000) return `${Math.round(n / 1000)}K`;
+      return String(n);
+    }
+
+    function modelBadges(m) {
+      const ctx = formatContextWindow(m.contextWindow);
+      const list = [];
+      if (ctx) list.push(ctx);
+      list.push('文本');
+      if (m.image) list.push('图片');
+      if (m.thinking) list.push('思考');
+      return list;
+    }
+
     const providersState = [
       {
         id: 'anthropic',
         name: 'Anthropic',
         custom: false,
         connected: true,
+        supports: ['oauth', 'apikey'],
         authMode: 'oauth',
-        baseUrl: 'https://api.anthropic.com',
+        baseUrl: '',
         apiKey: '',
+        headers: [],
         models: [
-          { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', ctx: '200K', thinking: true, enabled: true },
-          { id: 'claude-opus-4.5', name: 'Claude Opus 4.5', ctx: '200K', thinking: true, enabled: true },
-          { id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', ctx: '200K', thinking: false, enabled: false },
+          { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'claude-opus-4.5', name: 'Claude Opus 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'high', enabled: true },
+          { id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', contextWindow: 200000, maxTokens: 8192, image: true, thinking: false, defaultThinking: 'auto', enabled: false },
         ],
       },
       {
@@ -713,12 +778,116 @@ function section(title, rightControl = null) {
         name: 'OpenAI',
         custom: false,
         connected: false,
+        supports: ['oauth', 'apikey'],
         authMode: 'apikey',
-        baseUrl: 'https://api.openai.com/v1',
+        baseUrl: '',
         apiKey: '',
+        headers: [],
         models: [
-          { id: 'gpt-5', name: 'GPT-5', ctx: '256K', thinking: true, enabled: true },
-          { id: 'gpt-5-mini', name: 'GPT-5 Mini', ctx: '128K', thinking: true, enabled: true },
+          { id: 'gpt-5', name: 'GPT-5', contextWindow: 256000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'gpt-5-mini', name: 'GPT-5 Mini', contextWindow: 128000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'gpt-4o-mini', name: 'GPT-4o Mini', contextWindow: 128000, maxTokens: 16384, image: true, thinking: false, defaultThinking: 'auto', enabled: false },
+        ],
+      },
+      {
+        id: 'google',
+        name: 'Google Gemini',
+        custom: false,
+        connected: false,
+        supports: ['oauth', 'apikey'],
+        authMode: 'apikey',
+        baseUrl: '',
+        apiKey: '',
+        headers: [],
+        models: [
+          { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', contextWindow: 1000000, maxTokens: 65536, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', contextWindow: 1000000, maxTokens: 65536, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+        ],
+      },
+      {
+        id: 'github-copilot',
+        name: 'GitHub Copilot',
+        custom: false,
+        connected: false,
+        supports: ['oauth'],
+        authMode: 'oauth',
+        baseUrl: '',
+        apiKey: '',
+        headers: [],
+        models: [
+          { id: 'gpt-4.1', name: 'GPT-4.1', contextWindow: 128000, maxTokens: 16384, image: true, thinking: false, defaultThinking: 'auto', enabled: true },
+          { id: 'claude-sonnet-4', name: 'Claude Sonnet 4', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+        ],
+      },
+      {
+        id: 'openrouter',
+        name: 'OpenRouter',
+        custom: false,
+        connected: false,
+        supports: ['apikey'],
+        authMode: 'apikey',
+        baseUrl: '',
+        apiKey: '',
+        headers: [],
+        models: [
+          { id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'deepseek/deepseek-r1', name: 'DeepSeek R1', contextWindow: 128000, maxTokens: 16384, image: false, thinking: true, defaultThinking: 'auto', enabled: true },
+        ],
+      },
+      {
+        id: 'xai',
+        name: 'xAI',
+        custom: false,
+        connected: false,
+        supports: ['apikey'],
+        authMode: 'apikey',
+        baseUrl: '',
+        apiKey: '',
+        headers: [],
+        models: [
+          { id: 'grok-3', name: 'Grok 3', contextWindow: 131072, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+        ],
+      },
+      {
+        id: 'groq',
+        name: 'Groq',
+        custom: false,
+        connected: false,
+        supports: ['apikey'],
+        authMode: 'apikey',
+        baseUrl: '',
+        apiKey: '',
+        headers: [],
+        models: [
+          { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', contextWindow: 128000, maxTokens: 8192, image: false, thinking: false, defaultThinking: 'auto', enabled: true },
+        ],
+      },
+      {
+        id: 'mistral',
+        name: 'Mistral',
+        custom: false,
+        connected: false,
+        supports: ['apikey'],
+        authMode: 'apikey',
+        baseUrl: '',
+        apiKey: '',
+        headers: [],
+        models: [
+          { id: 'mistral-large-latest', name: 'Mistral Large', contextWindow: 128000, maxTokens: 8192, image: false, thinking: false, defaultThinking: 'auto', enabled: true },
+        ],
+      },
+      {
+        id: 'azure-openai',
+        name: 'Azure OpenAI',
+        custom: false,
+        connected: false,
+        supports: ['apikey'],
+        authMode: 'apikey',
+        baseUrl: '',
+        apiKey: '',
+        headers: [],
+        models: [
+          { id: 'gpt-5', name: 'GPT-5', contextWindow: 256000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
         ],
       },
       {
@@ -726,15 +895,83 @@ function section(title, rightControl = null) {
         name: 'DeepSeek',
         custom: true,
         connected: true,
-        protocol: 'openai',
+        protocol: 'openai-completions',
         baseUrl: 'https://api.deepseek.com/v1',
         apiKey: 'sk-deepseek-demo-9876',
+        headers: [{ key: 'X-Title', value: 'PiWeb' }],
         models: [
-          { id: 'deepseek-chat', name: 'DeepSeek V4.1 Flash', ctx: '128K', thinking: true, enabled: true },
-          { id: 'deepseek-reasoner', name: 'DeepSeek R1', ctx: '128K', thinking: true, enabled: true },
+          {
+            id: 'deepseek-chat',
+            name: 'DeepSeek V4.1 Flash',
+            contextWindow: 128000,
+            maxTokens: 8192,
+            image: false,
+            thinking: true,
+            defaultThinking: 'auto',
+            cost: { input: 0.27, output: 1.1, cacheRead: 0.07, cacheWrite: 0.27 },
+            enabled: true,
+          },
+          {
+            id: 'deepseek-reasoner',
+            name: 'DeepSeek R1',
+            contextWindow: 128000,
+            maxTokens: 16384,
+            image: false,
+            thinking: true,
+            defaultThinking: 'high',
+            cost: { input: 0.55, output: 2.19, cacheRead: 0.14, cacheWrite: 0.55 },
+            enabled: true,
+          },
         ],
       },
     ];
+    const THINKING_LEVEL_OPTIONS = [
+      { value: 'auto', label: '跟随模型默认' },
+      { value: 'off', label: '关闭' },
+      { value: 'minimal', label: '极低' },
+      { value: 'low', label: '低' },
+      { value: 'medium', label: '中' },
+      { value: 'high', label: '高' },
+      { value: 'xhigh', label: '超高' },
+      { value: 'max', label: '最高' },
+    ];
+
+    const defaultModelState = {
+      provider: 'auto',
+      model: '',
+      thinking: 'auto',
+    };
+
+    const compactionState = {
+      enabled: true,
+      reserveTokens: 16384,
+      keepRecentTokens: 20000,
+    };
+
+    const advancedDefaults = () => ({
+      budgets: { minimal: 1024, low: 2048, medium: 8192, high: 16384 },
+      transport: 'auto',
+      cacheWarming: 'off',
+      retryEnabled: true,
+      maxRetries: 3,
+      baseDelayMs: 1000,
+      httpIdleTimeoutMs: 120000,
+    });
+    const advancedState = advancedDefaults();
+
+    function confirmDiscardChanges() {
+      return new Promise(resolve => {
+        openConfirmDialog({
+          title: '放弃未保存的更改？',
+          description: '离开后当前页面尚未保存的修改将丢失。',
+          confirmLabel: '放弃更改',
+          cancelLabel: '继续编辑',
+          tone: 'danger',
+          onConfirm: () => resolve(true),
+          onCancel: () => resolve(false),
+        });
+      });
+    }
 
     const settingsModal = createNavigationModal({
       title: '系统设置',
@@ -744,8 +981,9 @@ function section(title, rightControl = null) {
       categories: [
         { id: 'general', label: '账户与常规', icon: 'sliders', keywords: 'profile account 名称 头像' },
         { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true, keywords: 'theme 浅色 深色 问候 思考 工具' },
-        { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: 'provider api key deepseek anthropic openai' },
+        { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: 'provider api key deepseek anthropic openai 压缩 compaction' },
         { id: 'security', label: '安全与登录', icon: 'shield', keywords: 'password session 密码 登录 退出' },
+        { id: 'advanced', label: '高级', icon: 'wrench', dividerBefore: true, keywords: 'budget transport cache retry 预算 传输 缓存 重试 超时' },
       ],
       onClose: () => showToast('关闭系统设置'),
       renderContent(content, catId) {
@@ -807,7 +1045,6 @@ function section(title, rightControl = null) {
           const s1 = createFormSection('登录安全');
           const duration = createSelect({
             value: '30',
-            variant: 'ghost',
             options: [
               { value: '7', label: '7 天' },
               { value: '30', label: '30 天' },
@@ -874,13 +1111,171 @@ function section(title, rightControl = null) {
             }),
           ));
           content.append(s1, s2);
+        } else if (catId === 'advanced') {
+          renderAdvancedPane(content);
         }
       },
     });
 
-    function openOfficialProviderSubpage(providerId) {
+    function openHeadersSubpage(title, headersList, onSaved) {
+      const normalize = list => list
+        .map(h => ({ key: h.key.trim(), value: h.value.trim() }))
+        .filter(h => h.key || h.value);
+      const draftHeaders = (headersList || []).length
+        ? headersList.map(h => ({ key: h.key, value: h.value }))
+        : [{ key: '', value: '' }];
+      const initial = JSON.stringify(normalize(headersList || []));
+
+      settingsModal.pushSubpage({
+        title: `${title} · 自定义请求头`,
+        layout: 'single',
+        refreshParent: false,
+        canLeave: () => JSON.stringify(normalize(draftHeaders)) === initial || confirmDiscardChanges(),
+        render(container, ctx) {
+          const sList = createFormSection('请求头');
+          const rowFields = [];
+
+          for (let i = 0; i < draftHeaders.length; i++) {
+            const h = draftHeaders[i];
+            const row = el('div', 'ui-kv-row');
+
+            const keyInput = el('input', 'ui-input');
+            keyInput.placeholder = '名称，如 X-Title';
+            keyInput.value = h.key;
+            const keyField = createField(keyInput);
+            keyInput.oninput = () => {
+              h.key = keyInput.value;
+              keyField.setError('');
+            };
+
+            const valInput = el('input', 'ui-input');
+            valInput.placeholder = '值';
+            valInput.value = h.value;
+            const valField = createField(valInput);
+            valInput.oninput = () => {
+              h.value = valInput.value;
+              valField.setError('');
+            };
+
+            const delBtn = createIconButton('trash', {
+              label: '移除请求头',
+              onClick() {
+                if (draftHeaders.length > 1) draftHeaders.splice(i, 1);
+                else draftHeaders[0] = { key: '', value: '' };
+                ctx.rerender();
+              },
+            });
+
+            rowFields.push({ h, keyField, valField });
+            row.append(keyField.root, valField.root, delBtn);
+            sList.append(row);
+          }
+
+          const addBtn = createButton('添加一行', {
+            icon: 'plus',
+            size: 'sm',
+            onClick() {
+              draftHeaders.push({ key: '', value: '' });
+              ctx.rerender();
+            },
+          });
+
+          const saveBtn = createButton('保存配置', {
+            variant: 'primary',
+            size: 'sm',
+            onClick() {
+              const cleaned = [];
+              for (const { h, keyField, valField } of rowFields) {
+                const k = h.key.trim();
+                const v = h.value.trim();
+                if (!k && !v) continue;
+                if (!k) { keyField.setError('请输入名称'); return; }
+                if (!v) { valField.setError('请输入值'); return; }
+                cleaned.push({ key: k, value: v });
+              }
+              onSaved(cleaned);
+              showToast('请求头已保存', 'success');
+              ctx.back({ force: true });
+            },
+          });
+
+          container.append(sList, createActionBar({ right: [addBtn, saveBtn] }));
+        },
+      });
+    }
+
+    function openOAuthFlowSubpage(provider, { onSuccess } = {}) {
+      const deviceCode = 'PIWB-4928';
+      const authUrl = `https://auth.${provider.id}.example/device`;
+
+      settingsModal.pushSubpage({
+        title: `${provider.name} 授权`,
+        right: createStatus('等待授权', 'accent'),
+        layout: 'single',
+        refreshParent: false,
+        render(container, ctx) {
+          const sStep = createFormSection('授权步骤');
+          const openLinkBtn = createButton('打开授权页', {
+            size: 'sm',
+            icon: 'externalLink',
+            onClick: () => showToast(`已打开 ${provider.name} 授权页`),
+          });
+          const copyCodeBtn = createButton('复制验证码', {
+            size: 'sm',
+            icon: 'copy',
+            onClick() {
+              void navigator.clipboard?.writeText(deviceCode);
+              showToast('已复制验证码', 'success');
+            },
+          });
+          const codeInput = el('input', 'ui-input');
+          codeInput.placeholder = '如需手动回调可粘贴授权码';
+
+          sStep.append(
+            createSettingRow('授权链接', openLinkBtn, { description: authUrl }),
+            createSettingRow('设备验证码', copyCodeBtn, { description: deviceCode }),
+            createSettingRow('回调授权码', codeInput),
+          );
+
+          const cancelBtn = createButton('取消', {
+            variant: 'outline',
+            size: 'sm',
+            onClick: () => ctx.back({ force: true }),
+          });
+          const doneBtn = createButton('完成授权', {
+            variant: 'primary',
+            size: 'sm',
+            onClick() {
+              doneBtn.setLoading(true);
+              setTimeout(() => {
+                doneBtn.setLoading(false);
+                onSuccess?.();
+              }, 450);
+            },
+          });
+
+          container.append(sStep, createActionBar({ right: [cancelBtn, doneBtn] }));
+        },
+      });
+    }
+
+    function openOfficialProviderSubpage(providerId, { fromPicker = false, onBack } = {}) {
       const provider = providersState.find(p => p.id === providerId);
       if (!provider) return;
+
+      const draft = {
+        authMode: provider.authMode,
+        apiKey: provider.apiKey,
+        baseUrl: provider.baseUrl,
+        headers: (provider.headers || []).map(h => ({ ...h })),
+      };
+      let modelQuery = '';
+
+      const isDirty = () => draft.authMode === 'apikey' && (
+        draft.apiKey !== provider.apiKey ||
+        draft.baseUrl !== provider.baseUrl ||
+        JSON.stringify(draft.headers) !== JSON.stringify(provider.headers || [])
+      );
 
       const statusBadge = () => createStatus(provider.connected ? '已连接' : '未连接', provider.connected ? 'success' : 'muted');
 
@@ -888,20 +1283,25 @@ function section(title, rightControl = null) {
         title: provider.name,
         right: statusBadge(),
         layout: 'single',
+        onBack,
+        canLeave: () => !isDirty() || confirmDiscardChanges(),
         render(container, ctx) {
           const sAuth = createFormSection('连接配置');
-          const authSeg = createSegmented({
-            value: provider.authMode,
-            options: [
-              { value: 'oauth', label: 'OAuth 账号' },
-              { value: 'apikey', label: 'API Key' },
-            ],
-            onChange(next) {
-              provider.authMode = next;
-              ctx.rerender();
-            },
-          });
-          sAuth.append(createSettingRow('认证方式', authSeg.root));
+          const supports = provider.supports || ['oauth', 'apikey'];
+          if (supports.length > 1) {
+            const authSeg = createSegmented({
+              value: draft.authMode,
+              options: [
+                { value: 'oauth', label: 'OAuth 账号' },
+                { value: 'apikey', label: 'API Key' },
+              ],
+              onChange(next) {
+                draft.authMode = next;
+                ctx.rerender();
+              },
+            });
+            sAuth.append(createSettingRow('认证方式', authSeg.root));
+          }
 
           const disconnectBtn = provider.connected
             ? createButton('退出登录', {
@@ -914,95 +1314,364 @@ function section(title, rightControl = null) {
                   onConfirm() {
                     provider.connected = false;
                     provider.apiKey = '';
+                    draft.apiKey = '';
                     showToast(`已退出 ${provider.name}`);
-                    ctx.setHeader({ right: statusBadge() });
-                    ctx.rerender();
+                    if (fromPicker) {
+                      ctx.setHeader({ right: statusBadge() });
+                      ctx.rerender();
+                    } else {
+                      settingsModal.clearSubpages({ refreshRoot: true });
+                    }
                   },
                 }),
               })
             : null;
 
           let primaryBtn;
-          if (provider.authMode === 'oauth') {
+          if (draft.authMode === 'oauth') {
             primaryBtn = createButton(provider.connected ? '重新授权' : '前往 OAuth 登录', {
               variant: provider.connected ? 'default' : 'primary',
               size: 'sm',
               onClick() {
-                provider.connected = true;
-                showToast(`${provider.name} OAuth 授权成功`, 'success');
-                ctx.setHeader({ right: statusBadge() });
-                ctx.rerender();
+                openOAuthFlowSubpage(provider, {
+                  onSuccess() {
+                    const wasConnected = provider.connected;
+                    provider.authMode = 'oauth';
+                    provider.connected = true;
+                    showToast(`${provider.name} 授权成功`, 'success');
+                    if (fromPicker && !wasConnected) {
+                      settingsModal.clearSubpages({ refreshRoot: true });
+                    } else {
+                      ctx.back({ force: true });
+                      ctx.setHeader({ right: statusBadge() });
+                      ctx.rerender();
+                    }
+                  },
+                });
               },
             });
           } else {
-            const keyInput = createPasswordInput({ placeholder: 'sk-...', value: provider.apiKey });
+            const keyInput = createPasswordInput({ placeholder: 'sk-...', value: draft.apiKey });
+            keyInput.input.oninput = () => { draft.apiKey = keyInput.input.value; };
             const urlInput = el('input', 'ui-input');
-            urlInput.value = provider.baseUrl;
-            urlInput.placeholder = '默认官方地址（可选填代理地址）';
+            urlInput.value = draft.baseUrl;
+            urlInput.placeholder = '默认地址（可选填代理地址）';
+            urlInput.oninput = () => { draft.baseUrl = urlInput.value; };
             sAuth.append(
               createSettingRow('API Key', keyInput.root),
               createSettingRow('接口地址', urlInput),
+              createSettingRow(
+                '自定义请求头',
+                createButton('配置', {
+                  size: 'sm',
+                  onClick: () => openHeadersSubpage(provider.name, draft.headers, next => {
+                    draft.headers = next;
+                    ctx.rerender();
+                  }),
+                }),
+                { description: draft.headers.length ? `已配置 ${draft.headers.length} 项` : '' },
+              ),
             );
             primaryBtn = createButton('保存配置', {
               variant: 'primary',
               size: 'sm',
               onClick() {
-                provider.apiKey = keyInput.input.value;
-                provider.baseUrl = urlInput.value;
+                const wasConnected = provider.connected;
+                provider.authMode = 'apikey';
+                provider.apiKey = draft.apiKey;
+                provider.baseUrl = draft.baseUrl;
+                provider.headers = draft.headers.map(h => ({ ...h }));
                 provider.connected = true;
                 showToast(`已保存 ${provider.name} 配置`, 'success');
-                ctx.setHeader({ right: statusBadge() });
-                ctx.rerender();
+                if (fromPicker && !wasConnected) {
+                  settingsModal.clearSubpages({ refreshRoot: true });
+                } else {
+                  ctx.setHeader({ right: statusBadge() });
+                  ctx.rerender();
+                }
               },
             });
           }
 
-          const sModels = createFormSection('可用模型');
-          for (const m of provider.models) {
-            const badges = [m.ctx, ...(m.thinking ? ['思考'] : [])];
-            const sw = createSwitch({
-              checked: m.enabled,
-              label: m.name,
-              onChange(v) { m.enabled = v; showToast(`${m.name} 已${v ? '启用' : '停用'}`); },
-            });
-            sModels.append(createSettingRow(m.name, sw.root, { description: m.id, badges }));
+          const searchModels = createSearchInput({
+            placeholder: '搜索模型…',
+            onChange(q) {
+              modelQuery = q;
+              renderModelRows();
+            },
+          });
+          searchModels.input.value = modelQuery;
+          const refreshModelsBtn = createButton('刷新模型', {
+            icon: 'refresh',
+            size: 'sm',
+            onClick() {
+              refreshModelsBtn.setLoading(true);
+              setTimeout(() => {
+                refreshModelsBtn.setLoading(false);
+                showToast(`已刷新 ${provider.name} 模型列表`, 'success');
+              }, 500);
+            },
+          });
+
+          const sModels = createFormSection('可用模型', { actions: [searchModels.root, refreshModelsBtn] });
+          const headAnchor = sModels.firstElementChild;
+
+          function renderModelRows() {
+            while (headAnchor.nextSibling) headAnchor.nextSibling.remove();
+            const q = modelQuery.trim().toLowerCase();
+            const matched = provider.models.filter(m =>
+              !q || `${m.name} ${m.id}`.toLowerCase().includes(q));
+            if (!matched.length) {
+              sModels.append(createEmptyState({ icon: 'search', title: '无匹配模型' }));
+              return;
+            }
+            for (const m of matched) {
+              const sw = createSwitch({
+                checked: m.enabled,
+                label: m.name,
+                onChange(v) {
+                  m.enabled = v;
+                  showToast(`${m.name} 已${v ? '启用' : '停用'}`);
+                },
+              });
+              sModels.append(createSettingRow(m.name, sw.root, { description: m.id, badges: modelBadges(m) }));
+            }
           }
+          renderModelRows();
 
           container.append(sAuth, sModels, createActionBar({ right: [disconnectBtn, primaryBtn] }));
         },
       });
     }
 
-    function openCustomProviderSubpage(providerId) {
+    function openCustomProviderSubpage(providerId, { fromPicker = false } = {}) {
       const existing = providerId ? providersState.find(p => p.id === providerId) : null;
       const draft = existing
-        ? { ...existing, models: existing.models.map(m => ({ ...m })) }
+        ? {
+            ...existing,
+            headers: (existing.headers || []).map(h => ({ ...h })),
+            models: existing.models.map(m => ({ ...m, cost: { ...(m.cost || {}) } })),
+          }
         : {
             id: 'custom-' + Date.now(),
             name: '',
             custom: true,
             connected: true,
-            protocol: 'openai',
+            protocol: 'openai-completions',
             baseUrl: '',
             apiKey: '',
-            models: [{ id: 'my-model-1', name: '自定义模型 1', ctx: '128K', thinking: false, enabled: true }],
+            headers: [],
+            models: [{
+              id: 'my-model-1',
+              name: '自定义模型 1',
+              contextWindow: 128000,
+              maxTokens: 8192,
+              image: false,
+              thinking: false,
+              defaultThinking: 'auto',
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              enabled: true,
+            }],
           };
+      const snapshot = value => JSON.stringify({
+        name: value.name,
+        protocol: value.protocol,
+        baseUrl: value.baseUrl,
+        apiKey: value.apiKey,
+        headers: value.headers,
+        models: value.models,
+      });
+      const initialSnapshot = snapshot(draft);
+
+      function openModelEditorSubpage(modelIndex, onSaved) {
+        const isEdit = modelIndex != null;
+        const source = isEdit ? draft.models[modelIndex] : null;
+        const modelDraft = source
+          ? { ...source, cost: { input: '', output: '', cacheRead: '', cacheWrite: '', ...(source.cost || {}) } }
+          : {
+              id: '',
+              name: '',
+              contextWindow: 128000,
+              maxTokens: 8192,
+              image: false,
+              thinking: false,
+              defaultThinking: 'auto',
+              cost: { input: '', output: '', cacheRead: '', cacheWrite: '' },
+              enabled: true,
+            };
+        const initialModelSnapshot = JSON.stringify(modelDraft);
+
+        settingsModal.pushSubpage({
+          title: isEdit ? (source.name || source.id) : '添加模型',
+          layout: 'single',
+          refreshParent: false,
+          canLeave: () => JSON.stringify(modelDraft) === initialModelSnapshot || confirmDiscardChanges(),
+          render(container, ctx) {
+            const sInfo = createFormSection('模型信息');
+
+            const idInput = el('input', 'ui-input');
+            idInput.placeholder = '如 deepseek-r1';
+            idInput.value = modelDraft.id;
+            const idField = createField(idInput);
+            idInput.oninput = () => {
+              modelDraft.id = idInput.value;
+              idField.setError('');
+            };
+
+            const nameInput = el('input', 'ui-input');
+            nameInput.placeholder = '选填，默认使用模型 ID';
+            nameInput.value = modelDraft.name;
+            nameInput.oninput = () => { modelDraft.name = nameInput.value; };
+
+            const ctxInput = el('input', 'ui-input');
+            ctxInput.inputMode = 'numeric';
+            ctxInput.placeholder = '128000';
+            ctxInput.value = modelDraft.contextWindow ? String(modelDraft.contextWindow) : '';
+            const ctxField = createField(ctxInput);
+            ctxInput.oninput = () => {
+              modelDraft.contextWindow = ctxInput.value.trim();
+              ctxField.setError('');
+            };
+
+            const maxTokInput = el('input', 'ui-input');
+            maxTokInput.inputMode = 'numeric';
+            maxTokInput.placeholder = '8192';
+            maxTokInput.value = modelDraft.maxTokens ? String(modelDraft.maxTokens) : '';
+            const maxTokField = createField(maxTokInput);
+            maxTokInput.oninput = () => {
+              modelDraft.maxTokens = maxTokInput.value.trim();
+              maxTokField.setError('');
+            };
+
+            sInfo.append(
+              createSettingRow('模型 ID', idField.root),
+              createSettingRow('显示名称', nameInput),
+              createSettingRow('上下文窗口', ctxField.root),
+              createSettingRow('最大输出', maxTokField.root),
+            );
+
+            const sCap = createFormSection('模型能力');
+            const textRow = createSwitchRow('文本输入', { checked: true, disabled: true });
+            const imageRow = createSwitchRow('图片输入', {
+              checked: Boolean(modelDraft.image),
+              onChange(v) { modelDraft.image = v; },
+            });
+            const thinkRow = createSwitchRow('思考推理', {
+              checked: Boolean(modelDraft.thinking),
+              onChange(v) { modelDraft.thinking = v; },
+            });
+            sCap.append(textRow.root, imageRow.root, thinkRow.root);
+
+            const sCost = createFormSection('计费单价（美元 / 百万 Token）');
+            const costFields = {};
+            for (const [key, label, ph] of [
+              ['input', '输入单价', '0'],
+              ['output', '输出单价', '0'],
+              ['cacheRead', '缓存读取', '0'],
+              ['cacheWrite', '缓存写入', '0'],
+            ]) {
+              const inp = el('input', 'ui-input');
+              inp.inputMode = 'decimal';
+              inp.placeholder = ph;
+              const raw = modelDraft.cost[key];
+              inp.value = raw === '' || raw == null ? '' : String(raw);
+              const fld = createField(inp);
+              inp.oninput = () => {
+                modelDraft.cost[key] = inp.value.trim();
+                fld.setError('');
+              };
+              costFields[key] = { inp, fld };
+              sCost.append(createSettingRow(label, fld.root));
+            }
+
+            const deleteModelBtn = isEdit && draft.models.length > 1
+              ? createButton('删除模型', {
+                  variant: 'danger',
+                  size: 'sm',
+                  onClick: () => openConfirmDialog({
+                    title: `删除「${source.name || source.id}」？`,
+                    description: '删除后该模型将从此服务商的模型列表中移除。',
+                    confirmLabel: '删除',
+                    onConfirm() {
+                      draft.models.splice(modelIndex, 1);
+                      showToast('已删除模型', 'success');
+                      ctx.back({ force: true });
+                      onSaved();
+                    },
+                  }),
+                })
+              : null;
+
+            const saveModelBtn = createButton('保存模型', {
+              variant: 'primary',
+              size: 'sm',
+              onClick() {
+                const id = idInput.value.trim();
+                if (!id) {
+                  idField.setError('请输入模型 ID');
+                  return;
+                }
+                const ctxRaw = ctxInput.value.trim();
+                const ctxNum = ctxRaw ? Number(ctxRaw) : 128000;
+                if (ctxRaw && (!Number.isInteger(ctxNum) || ctxNum <= 0)) {
+                  ctxField.setError('请输入正整数');
+                  return;
+                }
+                const maxRaw = maxTokInput.value.trim();
+                const maxNum = maxRaw ? Number(maxRaw) : 8192;
+                if (maxRaw && (!Number.isInteger(maxNum) || maxNum <= 0)) {
+                  maxTokField.setError('请输入正整数');
+                  return;
+                }
+                const parsedCost = {};
+                for (const key of ['input', 'output', 'cacheRead', 'cacheWrite']) {
+                  const raw = costFields[key].inp.value.trim();
+                  const num = raw ? Number(raw) : 0;
+                  if (raw && (!Number.isFinite(num) || num < 0)) {
+                    costFields[key].fld.setError('请输入非负数字');
+                    return;
+                  }
+                  parsedCost[key] = num;
+                }
+                const saved = {
+                  id,
+                  name: nameInput.value.trim() || id,
+                  contextWindow: ctxNum,
+                  maxTokens: maxNum,
+                  image: Boolean(modelDraft.image),
+                  thinking: Boolean(modelDraft.thinking),
+                  cost: parsedCost,
+                  enabled: modelDraft.enabled !== false,
+                };
+                if (isEdit) draft.models[modelIndex] = saved;
+                else draft.models.push(saved);
+                showToast('模型已保存', 'success');
+                ctx.back({ force: true });
+                onSaved();
+              },
+            });
+
+            container.append(sInfo, sCap, sCost, createActionBar({ right: [deleteModelBtn, saveModelBtn] }));
+          },
+        });
+      }
 
       settingsModal.pushSubpage({
-        title: existing ? `${existing.name}（自定义）` : '添加自定义服务商',
+        title: existing ? existing.name : '自定义兼容接口',
         layout: 'single',
+        canLeave: () => snapshot(draft) === initialSnapshot || confirmDiscardChanges(),
         render(container, ctx) {
           const sBase = createFormSection('基础信息');
           const nameInput = el('input', 'ui-input');
           nameInput.placeholder = '例如 DeepSeek / Ollama';
           nameInput.value = draft.name;
+          nameInput.oninput = () => { draft.name = nameInput.value; };
 
-          const protoSeg = createSegmented({
-            value: draft.protocol || 'openai',
-            options: [
-              { value: 'openai', label: 'OpenAI 兼容' },
-              { value: 'anthropic', label: 'Anthropic 兼容' },
-            ],
+          const protoSelect = createSelect({
+            label: '接口协议',
+            value: draft.protocol || 'openai-completions',
+            variant: 'filled',
+            options: API_PROTOCOLS,
             onChange(v) { draft.protocol = v; },
           });
 
@@ -1010,58 +1679,72 @@ function section(title, rightControl = null) {
           urlInput.placeholder = 'https://api.example.com/v1';
           urlInput.value = draft.baseUrl;
           const urlField = createField(urlInput);
+          urlInput.oninput = () => {
+            draft.baseUrl = urlInput.value;
+            urlField.setError('');
+          };
 
           const keyInput = createPasswordInput({ placeholder: '输入 API Key（选填）', value: draft.apiKey });
+          keyInput.input.oninput = () => { draft.apiKey = keyInput.input.value; };
 
           sBase.append(
             createSettingRow('服务商名称', nameInput),
-            createSettingRow('接口协议', protoSeg.root),
+            createSettingRow('接口协议', protoSelect.root),
             createSettingRow('接口地址', urlField.root),
             createSettingRow('API Key', keyInput.root),
+            createSettingRow(
+              '自定义请求头',
+              createButton('配置', {
+                size: 'sm',
+                onClick: () => openHeadersSubpage(draft.name || '自定义兼容接口', draft.headers, next => {
+                  draft.headers = next;
+                  ctx.rerender();
+                }),
+              }),
+              { description: draft.headers.length ? `已配置 ${draft.headers.length} 项` : '' },
+            ),
           );
 
-          const sList = createFormSection('模型列表');
-          const listWrap = el('div');
-
-          function renderCustomModels() {
-            listWrap.replaceChildren();
-            for (let i = 0; i < draft.models.length; i++) {
-              const m = draft.models[i];
-              const badges = [m.ctx || '128K', ...(m.thinking ? ['思考'] : [])];
-              listWrap.append(createSettingRow(
-                m.name || m.id,
-                createIconButton('trash', {
-                  label: '移除模型',
-                  size: 'sm',
-                  onClick() {
-                    draft.models.splice(i, 1);
-                    renderCustomModels();
-                  },
-                }),
-                { description: m.id, badges },
-              ));
-            }
-          }
-          renderCustomModels();
-
-          const addRow = el('div', 'pv-inline-add');
-          const newIdInput = el('input', 'ui-input');
-          newIdInput.placeholder = '模型 ID，如 deepseek-r1';
-          const newNameInput = el('input', 'ui-input');
-          newNameInput.placeholder = '显示名称（选填）';
-          const addModelBtn = createButton('添加', {
-            icon: 'plus',
+          const refreshModelsBtn = createButton('刷新模型', {
+            icon: 'refresh',
+            size: 'sm',
             onClick() {
-              const id = newIdInput.value.trim();
-              if (!id) { showToast('请输入模型 ID', 'error'); return; }
-              draft.models.push({ id, name: newNameInput.value.trim() || id, ctx: '128K', thinking: false, enabled: true });
-              newIdInput.value = '';
-              newNameInput.value = '';
-              renderCustomModels();
+              refreshModelsBtn.setLoading(true);
+              setTimeout(() => {
+                refreshModelsBtn.setLoading(false);
+                showToast(`已刷新 ${draft.name || '服务商'} 模型列表`, 'success');
+              }, 500);
             },
           });
-          addRow.append(newIdInput, newNameInput, addModelBtn);
-          sList.append(listWrap, addRow);
+          const addModelBtn = createButton('添加模型', {
+            icon: 'plus',
+            size: 'sm',
+            onClick: () => openModelEditorSubpage(null, () => ctx.rerender()),
+          });
+          const sList = createFormSection('模型列表', { actions: [refreshModelsBtn, addModelBtn] });
+          for (let i = 0; i < draft.models.length; i++) {
+            const m = draft.models[i];
+            const sw = createSwitch({
+              checked: m.enabled !== false,
+              label: m.name || m.id,
+              onChange(v) {
+                m.enabled = v;
+                showToast(`${m.name || m.id} 已${v ? '启用' : '停用'}`);
+              },
+            });
+            sList.append(createSettingRow(
+              m.name || m.id,
+              [
+                createIconButton('settings', {
+                  label: '配置模型',
+                  size: 'sm',
+                  onClick: () => openModelEditorSubpage(i, () => ctx.rerender()),
+                }),
+                sw.root,
+              ],
+              { description: m.id, badges: modelBadges(m) },
+            ));
+          }
 
           const deleteBtn = existing
             ? createButton('删除服务商', {
@@ -1069,13 +1752,13 @@ function section(title, rightControl = null) {
                 size: 'sm',
                 onClick: () => openConfirmDialog({
                   title: `删除「${existing.name}」？`,
-                  description: '删除后该服务商及其自定义模型配置将从本地移除。',
+                  description: '删除后该服务商及其模型配置将从本地移除。',
                   confirmLabel: '删除',
                   onConfirm() {
                     const idx = providersState.findIndex(p => p.id === existing.id);
                     if (idx >= 0) providersState.splice(idx, 1);
                     showToast(`已删除「${existing.name}」`, 'success');
-                    ctx.back();
+                    settingsModal.clearSubpages({ refreshRoot: true });
                   },
                 }),
               })
@@ -1085,19 +1768,19 @@ function section(title, rightControl = null) {
             variant: 'primary',
             size: 'sm',
             onClick() {
-              const u = urlInput.value.trim();
+              const u = draft.baseUrl.trim();
               if (!/^https?:\/\/.+/.test(u)) {
                 urlField.setError('请输入以 http:// 或 https:// 开头的接口地址');
                 return;
               }
               urlField.setError('');
-              draft.name = nameInput.value.trim() || '自定义服务商';
+              draft.name = draft.name.trim() || '自定义服务商';
               draft.baseUrl = u;
-              draft.apiKey = keyInput.input.value;
               if (existing) Object.assign(existing, draft);
               else providersState.push(draft);
               showToast(`已保存「${draft.name}」`, 'success');
-              ctx.back();
+              if (fromPicker) settingsModal.clearSubpages({ refreshRoot: true });
+              else ctx.back({ force: true });
             },
           });
 
@@ -1106,49 +1789,318 @@ function section(title, rightControl = null) {
       });
     }
 
+    function openAddProviderSubpage() {
+      let query = '';
+      settingsModal.pushSubpage({
+        title: '添加服务商',
+        layout: 'single',
+        render(container) {
+          const search = createSearchInput({
+            placeholder: '搜索服务商…',
+            onChange(q) {
+              query = q;
+              renderPickerList();
+            },
+          });
+          search.input.value = query;
+
+          const sCustom = createFormSection('手动接入');
+          sCustom.append(createSettingRow(
+            '自定义兼容接口',
+            createButton('配置', {
+              size: 'sm',
+              onClick: () => openCustomProviderSubpage(null, { fromPicker: true }),
+            }),
+            { description: 'OpenAI / Anthropic / Gemini 等协议' },
+          ));
+
+          container.append(search.root, sCustom);
+
+          function renderPickerList() {
+            while (sCustom.nextSibling) sCustom.nextSibling.remove();
+            const q = query.trim().toLowerCase();
+            const available = providersState.filter(p => !p.custom && !p.connected);
+            const matched = available.filter(p =>
+              !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
+
+            if (!matched.length) {
+              container.append(createEmptyState({
+                icon: 'search',
+                title: available.length ? '未找到匹配服务商' : '暂无更多可添加的服务商',
+              }));
+              return;
+            }
+
+            const sec = createFormSection('选择服务商');
+            for (const p of matched) {
+              const badges = (p.supports || []).map(m => m === 'oauth' ? 'OAuth' : 'API Key');
+              sec.append(createSettingRow(
+                p.name,
+                createButton('配置', {
+                  size: 'sm',
+                  onClick: () => openOfficialProviderSubpage(p.id, {
+                    fromPicker: true,
+                    onBack: () => renderPickerList(),
+                  }),
+                }),
+                { badges },
+              ));
+            }
+            container.append(sec);
+          }
+
+          renderPickerList();
+        },
+      });
+    }
+
     function renderModelsPane(content) {
       content.replaceChildren();
 
+      const connectedProviders = providersState.filter(p => p.connected);
+      if (defaultModelState.provider !== 'auto' && !connectedProviders.some(p => p.id === defaultModelState.provider)) {
+        defaultModelState.provider = 'auto';
+        defaultModelState.model = '';
+      }
+      const selectedDefProvider = connectedProviders.find(p => p.id === defaultModelState.provider) || null;
+      const providerModels = selectedDefProvider
+        ? selectedDefProvider.models.filter(m => m.enabled).map(m => ({ value: m.id, label: m.name || m.id }))
+        : [];
+      if (selectedDefProvider && !providerModels.some(m => m.value === defaultModelState.model)) {
+        defaultModelState.model = providerModels[0]?.value || '';
+      }
+
       const s1 = createFormSection('默认模型');
-      const defModel = createSelect({
-        value: 'auto',
-        variant: 'ghost',
+      const defProvider = createSelect({
+        value: defaultModelState.provider,
         options: [
           { value: 'auto', label: '跟随 Pi 默认' },
-          { value: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5' },
-          { value: 'deepseek/v4.1-flash', label: 'DeepSeek V4.1 Flash' },
-          { value: 'deepseek/r1', label: 'DeepSeek R1' },
+          ...connectedProviders.map(p => ({ value: p.id, label: p.name })),
         ],
-        onChange: () => showToast('默认模型已保存', 'success'),
+        onChange(next) {
+          defaultModelState.provider = next;
+          const hit = connectedProviders.find(p => p.id === next);
+          defaultModelState.model = hit?.models.find(m => m.enabled)?.id || '';
+          showToast('默认服务商已保存', 'success');
+          renderModelsPane(content);
+        },
       });
-      s1.append(createSettingRow('新对话默认模型', defModel.root));
+      s1.append(createSettingRow('默认服务商', defProvider.root));
 
-      const s2 = createFormSection('服务商账号');
-      for (const p of providersState) {
-        const desc = p.custom
-          ? (p.connected ? `已连接 · ${p.models.length} 个模型` : '未连接')
-          : (p.connected ? `已连接 · ${p.authMode === 'oauth' ? 'OAuth' : 'API Key'}` : '未连接');
-        s2.append(createSettingRow(
-          p.custom ? `${p.name}（自定义）` : p.name,
-          createButton(p.connected ? '管理' : '配置', {
-            size: 'sm',
-            onClick() {
-              if (p.custom) openCustomProviderSubpage(p.id);
-              else openOfficialProviderSubpage(p.id);
-            },
-          }),
-          { description: desc },
-        ));
+      if (selectedDefProvider) {
+        const defModel = createSelect({
+          value: defaultModelState.model,
+          options: providerModels.length ? providerModels : [{ value: '', label: '暂无可用模型' }],
+          onChange(next) {
+            defaultModelState.model = next;
+            showToast('默认模型已保存', 'success');
+          },
+        });
+        s1.append(createSettingRow('默认模型', defModel.root));
+      }
+
+      const defThinking = createSelect({
+        value: defaultModelState.thinking,
+        options: THINKING_LEVEL_OPTIONS,
+        onChange(next) {
+          defaultModelState.thinking = next;
+          showToast('默认思考等级已保存', 'success');
+        },
+      });
+      s1.append(createSettingRow('默认思考等级', defThinking.root));
+
+      const sCompact = createFormSection('上下文压缩');
+      const compactToggle = createSwitchRow('自动压缩', {
+        checked: compactionState.enabled,
+        onChange(v) {
+          compactionState.enabled = v;
+          showToast(v ? '已开启自动压缩' : '已关闭自动压缩', 'success');
+          renderModelsPane(content);
+        },
+      });
+      sCompact.append(compactToggle.root);
+      if (compactionState.enabled) {
+        const reserveInput = el('input', 'ui-input');
+        reserveInput.inputMode = 'numeric';
+        reserveInput.value = String(compactionState.reserveTokens);
+        reserveInput.onchange = () => {
+          const n = Number(reserveInput.value.trim());
+          if (Number.isInteger(n) && n > 0) {
+            compactionState.reserveTokens = n;
+            showToast('预留 Token 已保存', 'success');
+          }
+        };
+        const keepInput = el('input', 'ui-input');
+        keepInput.inputMode = 'numeric';
+        keepInput.value = String(compactionState.keepRecentTokens);
+        keepInput.onchange = () => {
+          const n = Number(keepInput.value.trim());
+          if (Number.isInteger(n) && n > 0) {
+            compactionState.keepRecentTokens = n;
+            showToast('保留最近 Token 已保存', 'success');
+          }
+        };
+        sCompact.append(
+          createSettingRow('预留 Token', reserveInput),
+          createSettingRow('保留最近 Token', keepInput),
+        );
+      }
+
+      const s2 = createFormSection('服务商');
+      if (connectedProviders.length) {
+        for (const p of connectedProviders) {
+          const desc = p.custom
+            ? `已连接 · ${p.models.length} 个模型`
+            : `已连接 · ${p.authMode === 'oauth' ? 'OAuth' : 'API Key'}`;
+          s2.append(createSettingRow(
+            p.name,
+            createButton('管理', {
+              size: 'sm',
+              onClick() {
+                if (p.custom) openCustomProviderSubpage(p.id);
+                else openOfficialProviderSubpage(p.id);
+              },
+            }),
+            { description: desc },
+          ));
+        }
+      } else {
+        s2.append(createEmptyState({ icon: 'cpu', title: '尚未添加服务商' }));
       }
       s2.append(createActionBar({
-        right: createButton('添加自定义服务商', {
+        right: createButton('添加服务商', {
           icon: 'plus',
           size: 'sm',
-          onClick: () => openCustomProviderSubpage(null),
+          onClick: () => openAddProviderSubpage(),
         }),
       }));
 
-      content.append(s1, s2);
+      content.append(s1, sCompact, s2);
+    }
+
+    function renderAdvancedPane(content) {
+      content.replaceChildren();
+      const draft = {
+        budgets: { ...advancedState.budgets },
+        transport: advancedState.transport,
+        cacheWarming: advancedState.cacheWarming,
+        retryEnabled: advancedState.retryEnabled,
+        maxRetries: advancedState.maxRetries,
+        baseDelayMs: advancedState.baseDelayMs,
+        httpIdleTimeoutMs: advancedState.httpIdleTimeoutMs,
+      };
+
+      const sBudget = createFormSection('思考预算（Tokens）');
+      const budgetFields = {};
+      for (const [key, label] of [['minimal', '极低'], ['low', '低'], ['medium', '中'], ['high', '高']]) {
+        const inp = el('input', 'ui-input');
+        inp.inputMode = 'numeric';
+        inp.value = String(draft.budgets[key]);
+        const fld = createField(inp);
+        inp.oninput = () => fld.setError('');
+        budgetFields[key] = { inp, fld };
+        sBudget.append(createSettingRow(label, fld.root));
+      }
+
+      const sConn = createFormSection('连接与缓存');
+      const transportSeg = createSegmented({
+        value: draft.transport,
+        options: [
+          { value: 'auto', label: '自动' },
+          { value: 'sse', label: 'SSE' },
+          { value: 'websocket', label: 'WebSocket' },
+        ],
+        onChange(v) { draft.transport = v; },
+      });
+      const cacheSeg = createSegmented({
+        value: draft.cacheWarming,
+        options: [
+          { value: 'off', label: '关闭' },
+          { value: 'streaming', label: '流式' },
+          { value: 'idle', label: '空闲' },
+        ],
+        onChange(v) { draft.cacheWarming = v; },
+      });
+      sConn.append(
+        createSettingRow('传输方式', transportSeg.root),
+        createSettingRow('缓存预热', cacheSeg.root),
+      );
+
+      const sRetry = createFormSection('重试与超时');
+      const retryRow = createSwitchRow('自动重试', {
+        checked: draft.retryEnabled,
+        onChange(v) { draft.retryEnabled = v; },
+      });
+      const maxRetriesInput = el('input', 'ui-input');
+      maxRetriesInput.inputMode = 'numeric';
+      maxRetriesInput.value = String(draft.maxRetries);
+      const maxRetriesField = createField(maxRetriesInput);
+      maxRetriesInput.oninput = () => maxRetriesField.setError('');
+
+      const baseDelayInput = el('input', 'ui-input');
+      baseDelayInput.inputMode = 'numeric';
+      baseDelayInput.value = String(draft.baseDelayMs);
+      const baseDelayField = createField(baseDelayInput);
+      baseDelayInput.oninput = () => baseDelayField.setError('');
+
+      const idleInput = el('input', 'ui-input');
+      idleInput.inputMode = 'numeric';
+      idleInput.value = String(draft.httpIdleTimeoutMs);
+      const idleField = createField(idleInput);
+      idleInput.oninput = () => idleField.setError('');
+
+      sRetry.append(
+        retryRow.root,
+        createSettingRow('最大重试次数', maxRetriesField.root),
+        createSettingRow('基础重试间隔 (ms)', baseDelayField.root),
+        createSettingRow('空闲超时 (ms)', idleField.root),
+      );
+
+      const resetBtn = createButton('恢复默认', {
+        variant: 'danger',
+        size: 'sm',
+        onClick: () => openConfirmDialog({
+          title: '恢复高级设置默认值？',
+          description: '将把思考预算、连接与缓存、重试与超时参数重置为默认值。',
+          confirmLabel: '恢复默认',
+          onConfirm() {
+            Object.assign(advancedState, advancedDefaults());
+            showToast('已恢复默认设置', 'success');
+            renderAdvancedPane(content);
+          },
+        }),
+      });
+      const saveBtn = createButton('保存设置', {
+        variant: 'primary',
+        size: 'sm',
+        onClick() {
+          for (const key of ['minimal', 'low', 'medium', 'high']) {
+            const n = Number(budgetFields[key].inp.value.trim());
+            if (!Number.isInteger(n) || n <= 0) {
+              budgetFields[key].fld.setError('请输入正整数');
+              return;
+            }
+            draft.budgets[key] = n;
+          }
+          for (const [fieldObj, key] of [
+            [maxRetriesField, 'maxRetries'],
+            [baseDelayField, 'baseDelayMs'],
+            [idleField, 'httpIdleTimeoutMs'],
+          ]) {
+            const inp = fieldObj.root.querySelector('input');
+            const n = Number(inp.value.trim());
+            if (!Number.isInteger(n) || n < 0) {
+              fieldObj.setError('请输入非负整数');
+              return;
+            }
+            draft[key] = n;
+          }
+          Object.assign(advancedState, draft);
+          showToast('高级设置已保存', 'success');
+        },
+      });
+
+      content.append(sBudget, sConn, sRetry, createActionBar({ right: [resetBtn, saveBtn] }));
     }
 
     openSettingsCategory = id => settingsModal.select(id);
