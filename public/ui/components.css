@@ -77,15 +77,21 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-btn.outline:hover:not(:disabled) { background: var(--bg-control); border-color: var(--border-hover); }
 .ui-btn.ghost { background: transparent; color: var(--fg-secondary); }
 .ui-btn.ghost:hover:not(:disabled) { background: var(--bg-control); color: var(--fg); }
-.ui-btn:disabled {
+.ui-btn:disabled:not([data-loading="true"]) {
   background: var(--bg-control);
   border-color: transparent;
   color: var(--fg-muted);
+  opacity: .65;
   cursor: default;
 }
 .ui-btn[data-loading="true"] {
-  cursor: default;
-  opacity: .72;
+  cursor: progress;
+  pointer-events: none;
+}
+.ui-btn.primary[data-loading="true"],
+.ui-btn.accent[data-loading="true"],
+.ui-btn.danger[data-loading="true"] {
+  opacity: .86;
 }
 .ui-spinner {
   width: 13px;
@@ -156,14 +162,11 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-switch input:checked + .ui-switch-track { background: var(--accent); }
 .ui-switch input:checked + .ui-switch-track::after { transform: translateX(16px); }
 .ui-switch input:focus-visible + .ui-switch-track { box-shadow: var(--ring); }
+.ui-switch:has(input:disabled) { cursor: default; }
+.ui-switch input:disabled { cursor: default; }
 .ui-switch input:disabled + .ui-switch-track {
-  background: var(--bg-control);
+  opacity: .45;
   cursor: default;
-}
-.ui-switch input:disabled + .ui-switch-track::after {
-  background: var(--fg-muted);
-  opacity: .4;
-  box-shadow: none;
 }
 
 /* 4. Segmented Control (borderless recessed soft track) */
