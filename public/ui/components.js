@@ -48,8 +48,8 @@ export function createIconButton(icon, { label = '', size = 'md', selected = fal
   return btn;
 }
 
-export function createSwitch({ checked = false, disabled = false, label = '', onChange } = {}) {
-  const wrap = el('label', 'ui-switch');
+export function createSwitch({ checked = false, disabled = false, label = '', onChange, inLabel = false } = {}) {
+  const wrap = el(inLabel ? 'span' : 'label', 'ui-switch');
   const input = document.createElement('input');
   input.type = 'checkbox';
   input.checked = checked;
@@ -113,6 +113,15 @@ export function createField(control, { error = '' } = {}) {
   return { root: wrap, setError };
 }
 
+export function createReadOnlyText({ label = '', text = '' } = {}) {
+  const root = el('div', 'ui-readonly-text t-body', text);
+  if (label) {
+    root.setAttribute('role', 'region');
+    root.ariaLabel = label;
+  }
+  return root;
+}
+
 export function createPasswordInput({ placeholder = '', value = '' } = {}) {
   const wrap = el('div', 'ui-input-wrap');
   const input = el('input', 'ui-input');
@@ -146,8 +155,7 @@ export function createSearchInput({ placeholder = '搜索', onChange } = {}) {
     size: 'sm',
     onClick() {
       input.value = '';
-      clear.hidden = true;
-      onChange?.('');
+      input.dispatchEvent(new Event('input'));
       input.focus();
     },
   });
@@ -377,6 +385,10 @@ export function createSettingRow(label, control, { description = '', badges = []
   const right = el('div', 'ui-row-control');
   if (Array.isArray(control)) right.append(...control);
   else right.append(control);
+  const field = right.querySelector('input, textarea, .ui-select-trigger, .ui-segmented');
+  if (field && !field.hasAttribute('aria-label') && !field.hasAttribute('aria-labelledby')) {
+    field.setAttribute('aria-label', label);
+  }
   row.append(right);
   return row;
 }
@@ -400,7 +412,7 @@ export function createActionBar({ left = [], right = [] } = {}) {
 
 export function createSwitchRow(label, switchOpts = {}) {
   const row = el('label', 'ui-row ui-row-switch');
-  const sw = createSwitch({ ...switchOpts, label: switchOpts.label || label });
+  const sw = createSwitch({ ...switchOpts, label: switchOpts.label || label, inLabel: true });
   const textWrap = el('div', 'ui-row-text');
   textWrap.append(el('span', 'ui-row-label', label));
   if (switchOpts.description) textWrap.append(el('span', 'ui-row-desc', switchOpts.description));
@@ -410,7 +422,7 @@ export function createSwitchRow(label, switchOpts = {}) {
   return { root: row, input: sw.input };
 }
 
-function buildSplitPane({ categories, active, searchable = false, searchPlaceholder = '搜索', renderContent }) {
+function buildSplitPane({ categories, active, searchable = false, searchPlaceholder = '搜索', renderContent, onNavigate }) {
   let activeId = active || categories[0]?.id;
   const body = el('div', 'ui-modal-body');
   const rail = el('div', 'ui-modal-rail');
@@ -436,7 +448,9 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
       if (cat.icon) btn.append(iconEl(cat.icon));
       btn.append(el('span', '', cat.label));
       btn.setAttribute('aria-current', cat.id === activeId ? 'page' : 'false');
-      btn.onclick = () => select(cat.id);
+      btn.onclick = () => {
+        if (cat.id !== activeId) (onNavigate || select)(cat.id);
+      };
       nav.append(btn);
       navItems.push({ cat, btn });
       visibleCount++;
@@ -446,8 +460,9 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
     }
   }
 
+  let search;
   if (searchable) {
-    const search = createSearchInput({
+    search = createSearchInput({
       placeholder: searchPlaceholder,
       onChange: q => renderNav(q),
     });
@@ -455,12 +470,29 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
   }
   rail.append(nav);
 
+  // Keep the current tab visible in the horizontal rail without scrolling the preview page.
+  function revealSelection() {
+    if (nav.scrollWidth <= nav.clientWidth) return;
+    const current = navItems.find(item => item.cat.id === activeId);
+    if (!current) return;
+    const tab = current.btn.getBoundingClientRect();
+    const area = nav.getBoundingClientRect();
+    if (tab.left < area.left) nav.scrollLeft += tab.left - area.left;
+    else if (tab.right > area.right) nav.scrollLeft += tab.right - area.right;
+  }
+  new ResizeObserver(revealSelection).observe(nav);
+
   function select(id, { preserveScroll = false } = {}) {
     activeId = id;
     const hit = categories.find(c => c.id === id) || categories[0];
+    if (search?.input.value && !preserveScroll && !navItems.some(item => item.cat.id === id)) {
+      search.input.value = '';
+      search.input.dispatchEvent(new Event('input'));
+    }
     for (const item of navItems) {
       item.btn.setAttribute('aria-current', item.cat.id === activeId ? 'page' : 'false');
     }
+    revealSelection();
     const prevScroll = preserveScroll ? content.scrollTop : 0;
     content.replaceChildren();
     if (hit) renderContent?.(content, hit.id);
@@ -480,7 +512,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
   };
 }
 
-export function createNavigationModal({ title, categories, active, searchable = true, searchPlaceholder = '搜索设置', renderContent, onClose }) {
+export function createNavigationModal({ title, categories, active, searchable = true, searchPlaceholder = '搜索设置', renderContent, onClose, isDirty, confirmDiscard }) {
   const modal = el('div', 'ui-modal');
   modal.setAttribute('role', 'dialog');
   modal.setAttribute('aria-modal', 'true');
@@ -499,7 +531,12 @@ export function createNavigationModal({ title, categories, active, searchable = 
   const headRight = el('div', 'ui-modal-head-right');
   const headExtra = el('div', 'ui-modal-head-extra');
   headExtra.hidden = true;
-  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: () => onClose?.() });
+  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: async () => {
+    if (!await canLeave()) return;
+    clearSubpages();
+    rootPane.refresh();
+    onClose?.();
+  } });
   headRight.append(headExtra, closeBtn);
   head.append(headLeft, headRight);
 
@@ -509,9 +546,10 @@ export function createNavigationModal({ title, categories, active, searchable = 
     searchable,
     searchPlaceholder,
     renderContent,
+    onNavigate: select,
   });
 
-  /** @type {Array<{ el: HTMLElement, title: string, right: Node | null, onBack?: () => void, canLeave?: () => boolean | Promise<boolean>, refreshParent: boolean }>} */
+  /** @type {Array<{ el: HTMLElement, title: string, right: Node | null, onBack?: () => void, isDirty?: () => boolean, refreshParent: boolean }>} */
   const stack = [];
 
   function syncHeader() {
@@ -549,11 +587,11 @@ export function createNavigationModal({ title, categories, active, searchable = 
     render,
     renderContent: subRenderContent,
     onBack,
-    canLeave,
+    isDirty,
     refreshParent = true,
   }) {
     const wrap = el('div', 'ui-modal-subpage');
-    const entry = { el: wrap, title: subTitle, right, onBack, canLeave, refreshParent };
+    const entry = { el: wrap, title: subTitle, right, onBack, isDirty, refreshParent };
 
     const ctx = {
       back: ({ force = true } = {}) => popSubpage({ force }),
@@ -597,19 +635,24 @@ export function createNavigationModal({ title, categories, active, searchable = 
   }
 
   let leaving = false;
+  // 返回只丢弃栈顶。关闭、跨分类和跨工作区离开时，整条编辑路径只确认一次。
+  async function canLeave(topOnly = false) {
+    if (leaving) return false;
+    const top = stack.at(-1);
+    const dirty = topOnly ? top?.isDirty?.() : isDirty?.() || stack.some(page => page.isDirty?.());
+    if (!dirty) return true;
+    leaving = true;
+    try {
+      return Boolean(await confirmDiscard?.()) && top === stack.at(-1);
+    } finally {
+      leaving = false;
+    }
+  }
+
   async function popSubpage({ force = false } = {}) {
     if (!stack.length || leaving) return false;
     const top = stack[stack.length - 1];
-    if (!force && top.canLeave) {
-      leaving = true;
-      let allowed = true;
-      try {
-        allowed = Boolean(await top.canLeave());
-      } finally {
-        leaving = false;
-      }
-      if (!allowed || stack[stack.length - 1] !== top) return false;
-    }
+    if (!force && (!await canLeave(true) || stack.at(-1) !== top)) return false;
     const popped = stack.pop();
     popped.el.remove();
     popped.onBack?.();
@@ -631,9 +674,12 @@ export function createNavigationModal({ title, categories, active, searchable = 
     if (refreshRoot) rootPane.refresh();
   }
 
-  function select(id) {
+  async function select(id) {
+    if (!stack.length && id === rootPane.getActive()) return true;
+    if (!await canLeave()) return false;
     clearSubpages();
     rootPane.select(id);
+    return true;
   }
 
   modal.append(head, rootPane.root);
@@ -645,6 +691,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
     getActive: () => rootPane.getActive(),
     pushSubpage,
     popSubpage,
+    canLeave,
     clearSubpages,
   };
 }
@@ -657,6 +704,7 @@ export function createStatus(label, tone = 'success') {
 }
 
 export function openConfirmDialog({ title, description = '', confirmLabel = '确认', cancelLabel = '取消', tone = 'danger', onConfirm, onCancel } = {}) {
+  const previousFocus = document.activeElement;
   const backdrop = el('div', 'ui-backdrop');
   const dialog = el('div', 'ui-dialog');
   dialog.setAttribute('role', 'alertdialog');
@@ -672,11 +720,16 @@ export function openConfirmDialog({ title, description = '', confirmLabel = '确
     closed = true;
     document.removeEventListener('keydown', onKey);
     backdrop.remove();
+    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     if (confirmed) onConfirm?.();
     else onCancel?.();
   }
   function onKey(event) {
     if (event.key === 'Escape') dismiss(false);
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      (document.activeElement === okBtn ? cancelBtn : okBtn).focus();
+    }
   }
 
   const actions = el('div', 'ui-dialog-actions');
@@ -693,7 +746,7 @@ export function openConfirmDialog({ title, description = '', confirmLabel = '确
   });
   document.addEventListener('keydown', onKey);
   document.body.append(backdrop);
-  okBtn.focus();
+  (tone === 'danger' ? cancelBtn : okBtn).focus();
   return { close: () => dismiss(false) };
 }
 
