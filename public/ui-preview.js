@@ -5,6 +5,7 @@ import {
   createEmptyState,
   createField,
   createFormSection,
+  createGlobalSearchModal,
   createIconButton,
   createNavigationModal,
   createPasswordInput,
@@ -18,6 +19,7 @@ import {
   el,
   iconEl,
   openConfirmDialog,
+  openGlobalSearchDialog,
   openPopoverMenu,
   showToast,
 } from './ui/components.js';
@@ -174,8 +176,7 @@ function section(title, rightControl = null) {
         const cell = el('button', 'pv-icon-cell');
         cell.type = 'button';
         cell.title = `点击复制图标名：${name}`;
-        cell.innerHTML = ICONS[name] || '';
-        cell.append(el('span', '', name));
+        cell.append(iconEl(name), el('span', '', name));
         cell.onclick = () => {
           void navigator.clipboard?.writeText(name);
           showToast(`已复制图标名：${name}`, 'success');
@@ -291,11 +292,10 @@ function section(title, rightControl = null) {
   fbCard.append(el('div', 'pv-card-label', '轻提示与折叠内容块'));
   const toasts = el('div', 'pv-row-wrap');
   toasts.append(
-    createButton('普通提示', { size: 'sm', onClick: () => showToast('已复制代码内容', 'info') }),
-    createButton('成功提示', { size: 'sm', onClick: () => showToast('密码已更新', 'success') }),
-    createButton('错误提示', { size: 'sm', onClick: () => showToast('API Key 验证失败', 'error') }),
+    createButton('普通提示', { onClick: () => showToast('已复制代码内容', 'info') }),
+    createButton('成功提示', { onClick: () => showToast('密码已更新', 'success') }),
+    createButton('错误提示', { onClick: () => showToast('API Key 验证失败', 'error') }),
     createButton('确认弹窗', {
-      size: 'sm',
       onClick: () => openConfirmDialog({
         title: '删除此对话？',
         description: '删除后该会话的历史记录将从本地移除且无法恢复。',
@@ -344,6 +344,7 @@ function section(title, rightControl = null) {
     },
   });
   const sec = section('四、主页面效果预览（Claude 极简风格）', modeSeg.root);
+  sec.id = 'mainPreview';
   const frame = el('div', 'pv-app-frame');
   let sideCollapsed = false;
 
@@ -352,7 +353,6 @@ function section(title, rightControl = null) {
   const sideHead = el('div', 'pv-side-head');
   const collapseSideBtn = createIconButton('sidebar', {
     label: '收起侧栏',
-    size: 'sm',
     onClick() {
       sideCollapsed = true;
       syncSidebar();
@@ -377,7 +377,7 @@ function section(title, rightControl = null) {
     { title: '新对话', time: '刚刚', mode: 'empty' },
     { title: '梳理登录与配置文件设计', time: '5 分钟前', mode: 'chat' },
     { title: '执行自动化测试并修复报错', time: '生成中', mode: 'streaming', running: true },
-    { title: '整理极简组件库规范', time: '昨天', mode: 'chat' },
+    { title: '整理极简组件库与模型配置规范', time: '昨天', mode: 'chat' },
   ];
   let activeSessionIdx = 0;
   const sessionEls = [];
@@ -436,19 +436,16 @@ function section(title, rightControl = null) {
   const sideFoot = el('div', 'pv-side-foot');
   sideFoot.append(
     createButton('系统设置', {
-      variant: 'ghost',
-      size: 'sm',
       icon: 'settings',
       onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }),
     }),
     createIconButton('logout', {
       label: '退出登录',
-      size: 'sm',
       onClick: () => openConfirmDialog({
         title: '退出当前登录？',
         description: '退出后需要重新输入访问密码才能继续使用。',
         confirmLabel: '退出登录',
-        tone: 'primary',
+        tone: 'danger',
         onConfirm: () => showToast('已退出登录'),
       }),
     }),
@@ -458,9 +455,10 @@ function section(title, rightControl = null) {
   // Chat pane
   const pane = el('div', 'pv-chat-pane');
   const chatTop = el('div', 'pv-chat-top');
+  const chatTopLeft = el('div', 'pv-chat-top-left');
+  const chatTopRight = el('div', 'pv-chat-top-right');
   const expandSideBtn = createIconButton('sidebar', {
     label: '展开侧栏',
-    size: 'sm',
     onClick() {
       sideCollapsed = false;
       syncSidebar();
@@ -470,7 +468,18 @@ function section(title, rightControl = null) {
   const chatTitle = el('span', 't-heading', '新对话');
   const chatDot = el('span', 'ui-dot accent');
   chatDot.hidden = true;
-  chatTop.append(expandSideBtn, chatTitle, chatDot);
+  chatTopLeft.append(expandSideBtn, chatTitle, chatDot);
+
+  let triggerGlobalSearch = () => {};
+  const globalSearchBtn = createIconButton('search', {
+    label: '全局搜索 (Ctrl+K)',
+    onClick: () => triggerGlobalSearch(),
+  });
+  globalSearchBtn.setAttribute('aria-haspopup', 'dialog');
+  globalSearchBtn.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
+  chatTopRight.append(globalSearchBtn);
+
+  chatTop.append(chatTopLeft, chatTopRight);
 
   function syncSidebar() {
     frame.classList.toggle('side-collapsed', sideCollapsed);
@@ -583,7 +592,7 @@ function section(title, rightControl = null) {
     const sendBtn = el('button', streamingMock ? 'pv-send-btn stop' : 'pv-send-btn');
     sendBtn.type = 'button';
     sendBtn.title = sendBtn.ariaLabel = streamingMock ? '停止' : '发送';
-    sendBtn.innerHTML = ICONS[streamingMock ? 'stop' : 'send'];
+    sendBtn.append(iconEl(streamingMock ? 'stop' : 'send'));
     sendBtn.onclick = () => {
       streamingMock = !streamingMock;
       if (streamingMock && mode === 'empty') {
@@ -707,7 +716,6 @@ function section(title, rightControl = null) {
       notice.append(
         noticeText,
         createButton('去配置', {
-          size: 'sm',
           onClick() {
             openSettingsCategory?.('models');
             document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' });
@@ -721,9 +729,133 @@ function section(title, rightControl = null) {
   }
   renderAppFrame();
 
-  // 5. Settings Modal Preview (Unified top header + same-surface white dual-pane + interactive subpages)
+  // 5. Global Search Modal Preview (Unified search for sessions, messages & settings)
   {
-    const secSettings = section('五、系统设置弹窗预览（通栏标题 · 同白底分栏 · 可进入二级子页）');
+    const searchableSessions = [
+      { idx: 1, title: '梳理登录与配置文件设计', meta: '5 分钟前', detail: '默认端口 5600，数据目录隔离在 ./data/' },
+      { idx: 2, title: '执行自动化测试并修复报错', meta: '生成中', detail: '运行本地鉴权接口测试脚本与异常排查' },
+      { idx: 3, title: '整理极简组件库与模型配置规范', meta: '昨天', detail: '统一 32px 控件高度、四级字号与模型服务商弹窗' },
+    ];
+    const searchableMessages = [
+      { idx: 1, title: '梳理登录与配置文件设计', detail: '帮我把默认端口改成 5600，监听 127.0.0.1。', meta: '用户' },
+      { idx: 3, title: '整理极简组件库与模型配置规范', detail: '默认模型与思考等级统一收在模型与服务商一级页中配置。', meta: '助手' },
+      { idx: 2, title: '执行自动化测试并修复报错', detail: '运行一下本地测试，看看鉴权接口有没有问题。', meta: '用户' },
+    ];
+    const searchableSettings = [
+      { catId: 'general', title: '个人资料', detail: '头像、显示名称、首页称呼', keywords: 'profile account avatar name' },
+      { catId: 'appearance', title: '主题模式', detail: '外观 · 跟随系统 / 浅色 / 深色', keywords: 'theme light dark' },
+      { catId: 'appearance', title: '显示思考过程', detail: '外观 · 控制推理链路展示', keywords: 'thinking reasoning' },
+      { catId: 'appearance', title: '工具执行详情', detail: '外观 · 默认展开 / 默认折叠', keywords: 'tools details' },
+      { catId: 'models', title: '默认模型与思考等级', detail: '模型与服务商 · 默认服务商、默认模型', keywords: 'model provider default thinking' },
+      { catId: 'models', title: '上下文自动压缩', detail: '模型与服务商 · 预留 Token 与保留最近 Token', keywords: 'compaction context token' },
+      { catId: 'models', title: '服务商账号管理', detail: '模型与服务商 · Anthropic、DeepSeek、添加服务商', keywords: 'anthropic openai deepseek oauth api key' },
+      { catId: 'security', title: '登录保持时长与修改密码', detail: '安全与登录 · 密码校验、退出站点', keywords: 'password security login logout' },
+      { catId: 'advanced', title: '思考预算（Tokens）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
+      { catId: 'advanced', title: '连接、缓存与自动重试', detail: '高级 · 传输方式、缓存预热、空闲超时', keywords: 'transport sse websocket cache retry timeout' },
+    ];
+
+    function runGlobalSearch(rawQuery) {
+      const q = rawQuery.trim().toLowerCase();
+      if (!q) return [];
+      const words = q.split(/\s+/);
+      const matchText = text => words.every(w => text.toLowerCase().includes(w));
+
+      const titleHits = searchableSessions
+        .filter(s => matchText(`${s.title} ${s.detail}`))
+        .map(s => ({ type: 'session', idx: s.idx, title: s.title, detail: s.detail, meta: s.meta }));
+
+      const msgHits = searchableMessages
+        .filter(m => matchText(`${m.title} ${m.detail}`))
+        .map(m => ({ type: 'session', idx: m.idx, title: m.detail, detail: m.title, meta: m.meta }));
+
+      const settingHits = searchableSettings
+        .filter(s => matchText(`${s.title} ${s.detail} ${s.keywords}`))
+        .slice(0, 6)
+        .map(s => ({ type: 'setting', catId: s.catId, title: s.title, detail: s.detail }));
+
+      return [
+        { label: '会话标题', icon: 'chat', items: titleHits },
+        { label: '消息内容', icon: 'fileText', items: msgHits },
+        { label: '系统设置', icon: 'settings', items: settingHits },
+      ];
+    }
+
+    function handleGlobalSearchSelect(item) {
+      if (item.type === 'session') {
+        const target = demoSessions[item.idx] || demoSessions[1];
+        setActiveSession(item.idx);
+        mode = target.mode;
+        streamingMock = target.mode === 'streaming';
+        modeSeg.setValue(target.mode);
+        renderAppFrame();
+        document.getElementById('mainPreview')?.scrollIntoView({ behavior: 'smooth' });
+        showToast(`已跳转到会话「${target.title}」`);
+      } else if (item.type === 'setting') {
+        openSettingsCategory?.(item.catId);
+        document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' });
+        showToast(`已定位到设置「${item.title}」`);
+      }
+    }
+
+    triggerGlobalSearch = () => {
+      openGlobalSearchDialog({
+        title: '全局搜索',
+        placeholder: '搜索会话、消息或设置…',
+        search: runGlobalSearch,
+        onSelect: handleGlobalSearchSelect,
+      });
+    };
+
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'k') return;
+      if (document.querySelector('.ui-backdrop')) return;
+      event.preventDefault();
+      triggerGlobalSearch();
+    });
+
+    const searchStateSeg = createSegmented({
+      value: 'results',
+      options: [
+        { value: 'results', label: '搜索结果' },
+        { value: 'empty', label: '空输入' },
+        { value: 'none', label: '无结果' },
+      ],
+      onChange(next) {
+        if (next === 'results') embeddedSearch.setQuery('模型');
+        else if (next === 'empty') embeddedSearch.setQuery('');
+        else embeddedSearch.setQuery('不存在的关键词');
+      },
+    });
+
+    const secSearch = section('五、全局搜索弹窗预览（支持实时搜索、方向键选择与跳转）', searchStateSeg.root);
+    secSearch.id = 'globalSearchPreview';
+    const searchStage = el('div', 'pv-search-stage');
+
+    const embeddedSearch = createGlobalSearchModal({
+      title: '全局搜索',
+      placeholder: '搜索会话、消息或设置…',
+      initialQuery: '模型',
+      search: runGlobalSearch,
+      onSelect: handleGlobalSearchSelect,
+      onClose: () => showToast('关闭全局搜索'),
+    });
+    embeddedSearch.input.addEventListener('input', () => {
+      const v = embeddedSearch.input.value.trim();
+      if (!v) searchStateSeg.setValue('empty');
+      else if (runGlobalSearch(v).some(g => g.items.length)) searchStateSeg.setValue('results');
+      else searchStateSeg.setValue('none');
+    });
+
+    searchStage.append(embeddedSearch.root);
+    secSearch.append(searchStage);
+    app.append(secSearch);
+  }
+
+  // 6. Settings Modal Preview (Unified top header + same-surface white dual-pane + interactive subpages)
+  {
+    const secSettings = section('六、系统设置弹窗预览（通栏标题 · 同白底分栏 · 可进入二级子页）');
     secSettings.id = 'settingsPreview';
     const stage = el('div', 'pv-settings-stage');
 
@@ -768,9 +900,9 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
-          { id: 'claude-opus-4.5', name: 'Claude Opus 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'high', enabled: true },
-          { id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', contextWindow: 200000, maxTokens: 8192, image: true, thinking: false, defaultThinking: 'auto', enabled: false },
+          { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, enabled: true },
+          { id: 'claude-opus-4.5', name: 'Claude Opus 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, enabled: true },
+          { id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', contextWindow: 200000, maxTokens: 8192, image: true, thinking: false, enabled: false },
         ],
       },
       {
@@ -784,9 +916,9 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'gpt-5', name: 'GPT-5', contextWindow: 256000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
-          { id: 'gpt-5-mini', name: 'GPT-5 Mini', contextWindow: 128000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
-          { id: 'gpt-4o-mini', name: 'GPT-4o Mini', contextWindow: 128000, maxTokens: 16384, image: true, thinking: false, defaultThinking: 'auto', enabled: false },
+          { id: 'gpt-5', name: 'GPT-5', contextWindow: 256000, maxTokens: 16384, image: true, thinking: true, enabled: true },
+          { id: 'gpt-5-mini', name: 'GPT-5 Mini', contextWindow: 128000, maxTokens: 16384, image: true, thinking: true, enabled: true },
+          { id: 'gpt-4o-mini', name: 'GPT-4o Mini', contextWindow: 128000, maxTokens: 16384, image: true, thinking: false, enabled: false },
         ],
       },
       {
@@ -800,8 +932,8 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', contextWindow: 1000000, maxTokens: 65536, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
-          { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', contextWindow: 1000000, maxTokens: 65536, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', contextWindow: 1000000, maxTokens: 65536, image: true, thinking: true, enabled: true },
+          { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', contextWindow: 1000000, maxTokens: 65536, image: true, thinking: true, enabled: true },
         ],
       },
       {
@@ -815,8 +947,8 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'gpt-4.1', name: 'GPT-4.1', contextWindow: 128000, maxTokens: 16384, image: true, thinking: false, defaultThinking: 'auto', enabled: true },
-          { id: 'claude-sonnet-4', name: 'Claude Sonnet 4', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'gpt-4.1', name: 'GPT-4.1', contextWindow: 128000, maxTokens: 16384, image: true, thinking: false, enabled: true },
+          { id: 'claude-sonnet-4', name: 'Claude Sonnet 4', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, enabled: true },
         ],
       },
       {
@@ -830,8 +962,8 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
-          { id: 'deepseek/deepseek-r1', name: 'DeepSeek R1', contextWindow: 128000, maxTokens: 16384, image: false, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5', contextWindow: 200000, maxTokens: 16384, image: true, thinking: true, enabled: true },
+          { id: 'deepseek/deepseek-r1', name: 'DeepSeek R1', contextWindow: 128000, maxTokens: 16384, image: false, thinking: true, enabled: true },
         ],
       },
       {
@@ -845,7 +977,7 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'grok-3', name: 'Grok 3', contextWindow: 131072, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'grok-3', name: 'Grok 3', contextWindow: 131072, maxTokens: 16384, image: true, thinking: true, enabled: true },
         ],
       },
       {
@@ -859,7 +991,7 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', contextWindow: 128000, maxTokens: 8192, image: false, thinking: false, defaultThinking: 'auto', enabled: true },
+          { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', contextWindow: 128000, maxTokens: 8192, image: false, thinking: false, enabled: true },
         ],
       },
       {
@@ -873,7 +1005,7 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'mistral-large-latest', name: 'Mistral Large', contextWindow: 128000, maxTokens: 8192, image: false, thinking: false, defaultThinking: 'auto', enabled: true },
+          { id: 'mistral-large-latest', name: 'Mistral Large', contextWindow: 128000, maxTokens: 8192, image: false, thinking: false, enabled: true },
         ],
       },
       {
@@ -887,7 +1019,7 @@ function section(title, rightControl = null) {
         apiKey: '',
         headers: [],
         models: [
-          { id: 'gpt-5', name: 'GPT-5', contextWindow: 256000, maxTokens: 16384, image: true, thinking: true, defaultThinking: 'auto', enabled: true },
+          { id: 'gpt-5', name: 'GPT-5', contextWindow: 256000, maxTokens: 16384, image: true, thinking: true, enabled: true },
         ],
       },
       {
@@ -907,7 +1039,6 @@ function section(title, rightControl = null) {
             maxTokens: 8192,
             image: false,
             thinking: true,
-            defaultThinking: 'auto',
             cost: { input: 0.27, output: 1.1, cacheRead: 0.07, cacheWrite: 0.27 },
             enabled: true,
           },
@@ -918,7 +1049,6 @@ function section(title, rightControl = null) {
             maxTokens: 16384,
             image: false,
             thinking: true,
-            defaultThinking: 'high',
             cost: { input: 0.55, output: 2.19, cacheRead: 0.14, cacheWrite: 0.55 },
             enabled: true,
           },
@@ -935,6 +1065,12 @@ function section(title, rightControl = null) {
       { value: 'xhigh', label: '超高' },
       { value: 'max', label: '最高' },
     ];
+
+    const profileState = {
+      displayName: 'Huaye',
+      callName: 'Huaye',
+      customAvatar: false,
+    };
 
     const defaultModelState = {
       provider: 'auto',
@@ -991,12 +1127,45 @@ function section(title, rightControl = null) {
 
         if (catId === 'general') {
           const s1 = createFormSection('个人资料');
+          const initialChar = (profileState.displayName.trim() || 'H').slice(0, 1).toUpperCase();
+          const avatarEl = el('span', profileState.customAvatar ? 'pv-avatar photo' : 'pv-avatar', initialChar);
+          const pickAvatarBtn = createButton('更换', {
+            onClick() {
+              profileState.customAvatar = true;
+              showToast('头像已更新', 'success');
+              settingsModal.refresh();
+            },
+          });
+          const clearAvatarBtn = profileState.customAvatar
+            ? createButton('清除', {
+                onClick() {
+                  profileState.customAvatar = false;
+                  showToast('已清除头像');
+                  settingsModal.refresh();
+                },
+              })
+            : null;
+          const avatarControls = [avatarEl, pickAvatarBtn, clearAvatarBtn].filter(Boolean);
+
           const nameInput = el('input', 'ui-input');
-          nameInput.value = 'Huaye';
+          nameInput.value = profileState.displayName;
+          nameInput.onchange = () => {
+            profileState.displayName = nameInput.value.trim() || 'Huaye';
+            nameInput.value = profileState.displayName;
+            avatarEl.textContent = profileState.displayName.slice(0, 1).toUpperCase();
+            showToast('显示名称已保存', 'success');
+          };
+
           const callInput = el('input', 'ui-input');
-          callInput.value = 'Huaye';
+          callInput.value = profileState.callName;
+          callInput.onchange = () => {
+            profileState.callName = callInput.value.trim() || profileState.displayName;
+            callInput.value = profileState.callName;
+            showToast('首页称呼已保存', 'success');
+          };
+
           s1.append(
-            createSettingRow('头像', el('span', 'pv-avatar lg', 'H')),
+            createSettingRow('头像', avatarControls),
             createSettingRow('显示名称', nameInput),
             createSettingRow('首页称呼', callInput),
           );
@@ -1021,7 +1190,6 @@ function section(title, rightControl = null) {
           });
           const thinkRow = createSwitchRow('显示思考过程', {
             checked: true,
-            description: '在支持推理的模型回复中折叠展示思考链路。',
             onChange: v => showToast(v ? '已开启思考过程' : '已隐藏思考过程'),
           });
           const toolOpt = createSegmented({
@@ -1054,7 +1222,9 @@ function section(title, rightControl = null) {
             onChange: () => showToast('登录保持时长已更新', 'success'),
           });
           const oldPw = createPasswordInput({ placeholder: '输入当前密码' });
+          const oldPwField = createField(oldPw.root);
           const newPw = createPasswordInput({ placeholder: '输入新密码（至少 8 位）' });
+          const newPwField = createField(newPw.root);
           const confirmPw = createPasswordInput({ placeholder: '再次输入新密码' });
           const confirmField = createField(confirmPw.root);
 
@@ -1068,29 +1238,41 @@ function section(title, rightControl = null) {
             confirmField.setError('');
             return true;
           }
-          newPw.input.oninput = validateConfirm;
+          oldPw.input.oninput = () => oldPwField.setError('');
+          newPw.input.oninput = () => {
+            newPwField.setError('');
+            validateConfirm();
+          };
           confirmPw.input.oninput = validateConfirm;
 
           s1.append(
             createSettingRow('登录保持时长', duration.root),
-            createSettingRow('当前密码', oldPw.root),
-            createSettingRow('新密码', newPw.root),
+            createSettingRow('当前密码', oldPwField.root),
+            createSettingRow('新密码', newPwField.root),
             createSettingRow('确认新密码', confirmField.root),
           );
           s1.append(createActionBar({
             right: createButton('更新密码', {
               variant: 'primary',
-              size: 'sm',
               onClick() {
-                if (!newPw.input.value) {
-                  confirmField.setError('请先输入新密码');
+                if (!oldPw.input.value.trim()) {
+                  oldPwField.setError('请输入当前密码');
+                  return;
+                }
+                if (newPw.input.value.length < 8) {
+                  newPwField.setError('新密码长度不能少于 8 位');
                   return;
                 }
                 if (newPw.input.value !== confirmPw.input.value) {
                   confirmField.setError('两次输入的新密码不一致');
                   return;
                 }
+                oldPwField.setError('');
+                newPwField.setError('');
                 confirmField.setError('');
+                oldPw.input.value = '';
+                newPw.input.value = '';
+                confirmPw.input.value = '';
                 showToast('密码已更新', 'success');
               },
             }),
@@ -1101,7 +1283,6 @@ function section(title, rightControl = null) {
             '退出当前登录',
             createButton('退出站点', {
               variant: 'danger',
-              size: 'sm',
               onClick: () => openConfirmDialog({
                 title: '退出当前登录？',
                 description: '退出后需要重新输入访问密码才能继续使用。',
@@ -1173,7 +1354,6 @@ function section(title, rightControl = null) {
 
           const addBtn = createButton('添加一行', {
             icon: 'plus',
-            size: 'sm',
             onClick() {
               draftHeaders.push({ key: '', value: '' });
               ctx.rerender();
@@ -1182,7 +1362,6 @@ function section(title, rightControl = null) {
 
           const saveBtn = createButton('保存配置', {
             variant: 'primary',
-            size: 'sm',
             onClick() {
               const cleaned = [];
               for (const { h, keyField, valField } of rowFields) {
@@ -1216,12 +1395,10 @@ function section(title, rightControl = null) {
         render(container, ctx) {
           const sStep = createFormSection('授权步骤');
           const openLinkBtn = createButton('打开授权页', {
-            size: 'sm',
             icon: 'externalLink',
             onClick: () => showToast(`已打开 ${provider.name} 授权页`),
           });
           const copyCodeBtn = createButton('复制验证码', {
-            size: 'sm',
             icon: 'copy',
             onClick() {
               void navigator.clipboard?.writeText(deviceCode);
@@ -1239,12 +1416,10 @@ function section(title, rightControl = null) {
 
           const cancelBtn = createButton('取消', {
             variant: 'outline',
-            size: 'sm',
             onClick: () => ctx.back({ force: true }),
           });
           const doneBtn = createButton('完成授权', {
             variant: 'primary',
-            size: 'sm',
             onClick() {
               doneBtn.setLoading(true);
               setTimeout(() => {
@@ -1271,7 +1446,7 @@ function section(title, rightControl = null) {
       };
       let modelQuery = '';
 
-      const isDirty = () => draft.authMode === 'apikey' && (
+      const isDirty = () => (
         draft.apiKey !== provider.apiKey ||
         draft.baseUrl !== provider.baseUrl ||
         JSON.stringify(draft.headers) !== JSON.stringify(provider.headers || [])
@@ -1306,7 +1481,6 @@ function section(title, rightControl = null) {
           const disconnectBtn = provider.connected
             ? createButton('退出登录', {
                 variant: 'danger',
-                size: 'sm',
                 onClick: () => openConfirmDialog({
                   title: `退出 ${provider.name}？`,
                   description: '将清除当前保存的凭据，你可以随时重新配置。',
@@ -1331,7 +1505,6 @@ function section(title, rightControl = null) {
           if (draft.authMode === 'oauth') {
             primaryBtn = createButton(provider.connected ? '重新授权' : '前往 OAuth 登录', {
               variant: provider.connected ? 'default' : 'primary',
-              size: 'sm',
               onClick() {
                 openOAuthFlowSubpage(provider, {
                   onSuccess() {
@@ -1363,7 +1536,6 @@ function section(title, rightControl = null) {
               createSettingRow(
                 '自定义请求头',
                 createButton('配置', {
-                  size: 'sm',
                   onClick: () => openHeadersSubpage(provider.name, draft.headers, next => {
                     draft.headers = next;
                     ctx.rerender();
@@ -1374,7 +1546,6 @@ function section(title, rightControl = null) {
             );
             primaryBtn = createButton('保存配置', {
               variant: 'primary',
-              size: 'sm',
               onClick() {
                 const wasConnected = provider.connected;
                 provider.authMode = 'apikey';
@@ -1403,7 +1574,6 @@ function section(title, rightControl = null) {
           searchModels.input.value = modelQuery;
           const refreshModelsBtn = createButton('刷新模型', {
             icon: 'refresh',
-            size: 'sm',
             onClick() {
               refreshModelsBtn.setLoading(true);
               setTimeout(() => {
@@ -1439,7 +1609,8 @@ function section(title, rightControl = null) {
           }
           renderModelRows();
 
-          container.append(sAuth, sModels, createActionBar({ right: [disconnectBtn, primaryBtn] }));
+          if (sAuth.children.length > 1) container.append(sAuth);
+          container.append(sModels, createActionBar({ right: [disconnectBtn, primaryBtn] }));
         },
       });
     }
@@ -1468,7 +1639,6 @@ function section(title, rightControl = null) {
               maxTokens: 8192,
               image: false,
               thinking: false,
-              defaultThinking: 'auto',
               cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
               enabled: true,
             }],
@@ -1495,7 +1665,6 @@ function section(title, rightControl = null) {
               maxTokens: 8192,
               image: false,
               thinking: false,
-              defaultThinking: 'auto',
               cost: { input: '', output: '', cacheRead: '', cacheWrite: '' },
               enabled: true,
             };
@@ -1587,7 +1756,6 @@ function section(title, rightControl = null) {
             const deleteModelBtn = isEdit && draft.models.length > 1
               ? createButton('删除模型', {
                   variant: 'danger',
-                  size: 'sm',
                   onClick: () => openConfirmDialog({
                     title: `删除「${source.name || source.id}」？`,
                     description: '删除后该模型将从此服务商的模型列表中移除。',
@@ -1604,7 +1772,6 @@ function section(title, rightControl = null) {
 
             const saveModelBtn = createButton('保存模型', {
               variant: 'primary',
-              size: 'sm',
               onClick() {
                 const id = idInput.value.trim();
                 if (!id) {
@@ -1695,7 +1862,6 @@ function section(title, rightControl = null) {
             createSettingRow(
               '自定义请求头',
               createButton('配置', {
-                size: 'sm',
                 onClick: () => openHeadersSubpage(draft.name || '自定义兼容接口', draft.headers, next => {
                   draft.headers = next;
                   ctx.rerender();
@@ -1707,7 +1873,6 @@ function section(title, rightControl = null) {
 
           const refreshModelsBtn = createButton('刷新模型', {
             icon: 'refresh',
-            size: 'sm',
             onClick() {
               refreshModelsBtn.setLoading(true);
               setTimeout(() => {
@@ -1718,7 +1883,6 @@ function section(title, rightControl = null) {
           });
           const addModelBtn = createButton('添加模型', {
             icon: 'plus',
-            size: 'sm',
             onClick: () => openModelEditorSubpage(null, () => ctx.rerender()),
           });
           const sList = createFormSection('模型列表', { actions: [refreshModelsBtn, addModelBtn] });
@@ -1737,7 +1901,6 @@ function section(title, rightControl = null) {
               [
                 createIconButton('settings', {
                   label: '配置模型',
-                  size: 'sm',
                   onClick: () => openModelEditorSubpage(i, () => ctx.rerender()),
                 }),
                 sw.root,
@@ -1749,7 +1912,6 @@ function section(title, rightControl = null) {
           const deleteBtn = existing
             ? createButton('删除服务商', {
                 variant: 'danger',
-                size: 'sm',
                 onClick: () => openConfirmDialog({
                   title: `删除「${existing.name}」？`,
                   description: '删除后该服务商及其模型配置将从本地移除。',
@@ -1766,7 +1928,6 @@ function section(title, rightControl = null) {
 
           const saveBtn = createButton('保存配置', {
             variant: 'primary',
-            size: 'sm',
             onClick() {
               const u = draft.baseUrl.trim();
               if (!/^https?:\/\/.+/.test(u)) {
@@ -1808,7 +1969,6 @@ function section(title, rightControl = null) {
           sCustom.append(createSettingRow(
             '自定义兼容接口',
             createButton('配置', {
-              size: 'sm',
               onClick: () => openCustomProviderSubpage(null, { fromPicker: true }),
             }),
             { description: 'OpenAI / Anthropic / Gemini 等协议' },
@@ -1837,7 +1997,6 @@ function section(title, rightControl = null) {
               sec.append(createSettingRow(
                 p.name,
                 createButton('配置', {
-                  size: 'sm',
                   onClick: () => openOfficialProviderSubpage(p.id, {
                     fromPicker: true,
                     onBack: () => renderPickerList(),
@@ -1955,7 +2114,6 @@ function section(title, rightControl = null) {
           s2.append(createSettingRow(
             p.name,
             createButton('管理', {
-              size: 'sm',
               onClick() {
                 if (p.custom) openCustomProviderSubpage(p.id);
                 else openOfficialProviderSubpage(p.id);
@@ -1970,7 +2128,6 @@ function section(title, rightControl = null) {
       s2.append(createActionBar({
         right: createButton('添加服务商', {
           icon: 'plus',
-          size: 'sm',
           onClick: () => openAddProviderSubpage(),
         }),
       }));
@@ -2058,7 +2215,6 @@ function section(title, rightControl = null) {
 
       const resetBtn = createButton('恢复默认', {
         variant: 'danger',
-        size: 'sm',
         onClick: () => openConfirmDialog({
           title: '恢复高级设置默认值？',
           description: '将把思考预算、连接与缓存、重试与超时参数重置为默认值。',
@@ -2072,7 +2228,6 @@ function section(title, rightControl = null) {
       });
       const saveBtn = createButton('保存设置', {
         variant: 'primary',
-        size: 'sm',
         onClick() {
           for (const key of ['minimal', 'low', 'medium', 'high']) {
             const n = Number(budgetFields[key].inp.value.trim());
@@ -2125,7 +2280,7 @@ function section(title, rightControl = null) {
       renderLogin();
     },
   });
-  const sec = section('六、独立登录页预览', loginSeg.root);
+  const sec = section('七、独立登录页预览', loginSeg.root);
   const stage = el('div', 'pv-login-stage');
 
   function renderLogin() {
@@ -2134,10 +2289,7 @@ function section(title, rightControl = null) {
     const head = el('div', 'pv-login-head');
 
     if (loginMode === 'signin') {
-      head.append(
-        el('h2', 't-title', 'PiWeb'),
-        el('p', 't-caption', '请输入访问密码以继续'),
-      );
+      head.append(el('h2', 't-title', 'PiWeb'));
       const form = el('div', 'pv-login-form');
       const pw = createPasswordInput({ placeholder: '访问密码' });
       const pwField = createField(pw.root);
@@ -2165,12 +2317,10 @@ function section(title, rightControl = null) {
       form.append(pwField.root, submit);
       card.append(head, form);
     } else {
-      head.append(
-        el('h2', 't-title', '设置访问密码'),
-        el('p', 't-caption', '首次开启远程访问保护，请设置个人登录密码'),
-      );
+      head.append(el('h2', 't-title', '设置访问密码'));
       const form = el('div', 'pv-login-form');
       const pw1 = createPasswordInput({ placeholder: '新密码（至少 8 位）' });
+      const pw1Field = createField(pw1.root);
       const pw2 = createPasswordInput({ placeholder: '再次输入以确认密码' });
       const pw2Field = createField(pw2.root);
 
@@ -2182,16 +2332,21 @@ function section(title, rightControl = null) {
         pw2Field.setError('');
         return true;
       };
-      pw1.input.oninput = checkMatch;
+      pw1.input.oninput = () => {
+        pw1Field.setError('');
+        checkMatch();
+      };
       pw2.input.oninput = checkMatch;
 
       const submit = createButton('完成设置并进入', {
         variant: 'primary',
         onClick() {
           if (pw1.input.value.length < 8) {
-            pw2Field.setError('密码长度不能少于 8 位');
+            pw1Field.setError('密码长度不能少于 8 位');
+            pw2Field.setError('');
             return;
           }
+          pw1Field.setError('');
           if (!checkMatch() || pw1.input.value !== pw2.input.value) {
             pw2Field.setError('两次输入的密码不一致');
             return;
@@ -2204,7 +2359,7 @@ function section(title, rightControl = null) {
         },
       });
       submit.classList.add('pv-login-submit');
-      form.append(pw1.root, pw2Field.root, submit);
+      form.append(pw1Field.root, pw2Field.root, submit);
       card.append(head, form);
     }
     stage.append(card);

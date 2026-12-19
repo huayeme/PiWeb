@@ -50,7 +50,7 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "HarmonyOS Sans SC", monospace;
 
   /* 4-tier global typography scale */
-  --fs-title: 24px;
+  --fs-title: 22px;
   --lh-title: 1.3;
   --fs-heading: 15px;
   --lh-heading: 1.4;

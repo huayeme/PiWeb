@@ -39,7 +39,7 @@ export function createIconButton(icon, { label = '', size = 'md', selected = fal
   btn.disabled = disabled;
   if (selected) btn.setAttribute('aria-pressed', 'true');
   if (label) btn.title = btn.ariaLabel = label;
-  btn.innerHTML = ICONS[icon] || '';
+  btn.append(iconEl(icon));
   if (onClick) btn.onclick = onClick;
   btn.setSelected = next => {
     if (next) btn.setAttribute('aria-pressed', 'true');
@@ -126,7 +126,7 @@ export function createPasswordInput({ placeholder = '', value = '' } = {}) {
     onClick() {
       visible = !visible;
       input.type = visible ? 'text' : 'password';
-      toggle.innerHTML = ICONS[visible ? 'eyeOff' : 'eye'];
+      toggle.replaceChildren(iconEl(visible ? 'eyeOff' : 'eye'));
       toggle.title = toggle.ariaLabel = visible ? '隐藏密码' : '显示密码';
     },
   });
@@ -490,7 +490,6 @@ export function createNavigationModal({ title, categories, active, searchable = 
   const headLeft = el('div', 'ui-modal-head-left');
   const backBtn = createIconButton('arrowLeft', {
     label: '返回',
-    size: 'sm',
     onClick: () => { void popSubpage(); },
   });
   backBtn.hidden = true;
@@ -500,7 +499,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
   const headRight = el('div', 'ui-modal-head-right');
   const headExtra = el('div', 'ui-modal-head-extra');
   headExtra.hidden = true;
-  const closeBtn = createIconButton('close', { label: `关闭${title}`, size: 'sm', onClick: () => onClose?.() });
+  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: () => onClose?.() });
   headRight.append(headExtra, closeBtn);
   head.append(headLeft, headRight);
 
@@ -681,10 +680,9 @@ export function openConfirmDialog({ title, description = '', confirmLabel = '确
   }
 
   const actions = el('div', 'ui-dialog-actions');
-  const cancelBtn = createButton(cancelLabel, { size: 'sm', onClick: () => dismiss(false) });
+  const cancelBtn = createButton(cancelLabel, { onClick: () => dismiss(false) });
   const okBtn = createButton(confirmLabel, {
     variant: tone === 'danger' ? 'danger' : 'primary',
-    size: 'sm',
     onClick: () => dismiss(true),
   });
   actions.append(cancelBtn, okBtn);
@@ -705,6 +703,203 @@ export function createEmptyState({ icon = 'info', title = '', subtitle = '' } = 
   if (title) wrap.append(el('div', 't-heading', title));
   if (subtitle) wrap.append(el('div', 't-caption', subtitle));
   return wrap;
+}
+
+export function createGlobalSearchModal({
+  title = '全局搜索',
+  placeholder = '搜索会话、消息或设置…',
+  initialQuery = '',
+  search,
+  onSelect,
+  onClose,
+} = {}) {
+  const modal = el('div', 'ui-search-modal');
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-label', title);
+
+  const head = el('div', 'ui-modal-head');
+  const headLeft = el('div', 'ui-modal-head-left');
+  headLeft.append(el('h3', 't-heading', title));
+  const headRight = el('div', 'ui-modal-head-right');
+  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: () => onClose?.() });
+  headRight.append(closeBtn);
+  head.append(headLeft, headRight);
+
+  const fieldWrap = el('div', 'ui-search-modal-field');
+  const resultsWrap = el('div', 'ui-search-results');
+  resultsWrap.setAttribute('role', 'listbox');
+  resultsWrap.setAttribute('aria-label', title);
+  resultsWrap.hidden = true;
+
+  let options = [];
+  let activeIndex = -1;
+
+  function setActive(index, { scroll = true } = {}) {
+    if (!options.length) {
+      activeIndex = -1;
+      return;
+    }
+    activeIndex = ((index % options.length) + options.length) % options.length;
+    options.forEach((btn, i) => btn.setAttribute('aria-selected', String(i === activeIndex)));
+    if (!scroll) return;
+    if (activeIndex === 0) {
+      resultsWrap.scrollTop = 0;
+      return;
+    }
+    const item = options[activeIndex];
+    const top = item.offsetTop;
+    const bottom = top + item.offsetHeight;
+    if (top < resultsWrap.scrollTop) resultsWrap.scrollTop = top;
+    else if (bottom > resultsWrap.scrollTop + resultsWrap.clientHeight) {
+      resultsWrap.scrollTop = bottom - resultsWrap.clientHeight;
+    }
+  }
+
+  function renderResults(rawQuery) {
+    const q = rawQuery.trim();
+    resultsWrap.replaceChildren();
+    resultsWrap.scrollTop = 0;
+    options = [];
+    activeIndex = -1;
+
+    if (!q) {
+      resultsWrap.hidden = true;
+      fieldWrap.classList.remove('has-results');
+      return;
+    }
+
+    const groups = (search?.(q) || []).filter(g => g.items?.length);
+    resultsWrap.hidden = false;
+    fieldWrap.classList.add('has-results');
+
+    if (!groups.length) {
+      resultsWrap.append(createEmptyState({ icon: 'search', title: '没有找到匹配结果' }));
+      return;
+    }
+
+    for (const group of groups) {
+      const sec = el('div', 'ui-search-group');
+      sec.setAttribute('role', 'group');
+      sec.setAttribute('aria-label', group.label);
+      sec.append(el('div', 'ui-search-group-title', group.label));
+
+      for (const item of group.items) {
+        const btn = el('button', 'ui-search-item');
+        btn.type = 'button';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', 'false');
+
+        if (item.icon || group.icon) {
+          btn.append(iconEl(item.icon || group.icon, 'ui-search-item-icon'));
+        }
+        const copy = el('span', 'ui-search-item-copy');
+        copy.append(el('span', 'ui-search-item-title', item.title));
+        if (item.detail) copy.append(el('span', 'ui-search-item-detail', item.detail));
+        btn.append(copy);
+        if (item.meta) btn.append(el('span', 'ui-search-item-meta', item.meta));
+
+        const idx = options.length;
+        btn.onmouseenter = () => setActive(idx, { scroll: false });
+        btn.onpointerdown = e => e.preventDefault();
+        btn.onclick = () => onSelect?.(item);
+        options.push(btn);
+        sec.append(btn);
+      }
+      resultsWrap.append(sec);
+    }
+
+    if (options.length) setActive(0, { scroll: false });
+  }
+
+  const searchField = createSearchInput({
+    placeholder,
+    onChange: q => renderResults(q),
+  });
+  searchField.input.setAttribute('role', 'combobox');
+  searchField.input.setAttribute('aria-autocomplete', 'list');
+  searchField.input.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (options.length && event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActive(activeIndex + 1);
+    } else if (options.length && event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive(activeIndex - 1);
+    } else if (options.length && event.key === 'Home') {
+      event.preventDefault();
+      setActive(0);
+    } else if (options.length && event.key === 'End') {
+      event.preventDefault();
+      setActive(options.length - 1);
+    } else if (options.length && event.key === 'Enter') {
+      event.preventDefault();
+      (options[activeIndex] || options[0]).click();
+    }
+  });
+
+  fieldWrap.append(searchField.root);
+  modal.append(head, fieldWrap, resultsWrap);
+
+  function setQuery(next) {
+    searchField.input.value = next;
+    searchField.input.dispatchEvent(new Event('input'));
+  }
+
+  if (initialQuery) setQuery(initialQuery);
+
+  return {
+    root: modal,
+    input: searchField.input,
+    setQuery,
+    focus: () => {
+      searchField.input.focus();
+      searchField.input.select();
+    },
+  };
+}
+
+export function openGlobalSearchDialog({ title, placeholder, initialQuery = '', search, onSelect, onClose } = {}) {
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const backdrop = el('div', 'ui-backdrop');
+  let closed = false;
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKey);
+    backdrop.remove();
+    onClose?.();
+    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+  }
+
+  function onKey(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+  }
+
+  const dialog = createGlobalSearchModal({
+    title,
+    placeholder,
+    initialQuery,
+    search,
+    onSelect(item) {
+      close();
+      onSelect?.(item);
+    },
+    onClose: close,
+  });
+
+  backdrop.append(dialog.root);
+  backdrop.addEventListener('pointerdown', event => {
+    if (event.target === backdrop) close();
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.append(backdrop);
+  dialog.focus();
+  return { close };
 }
 
 let toastHost = null;
