@@ -291,11 +291,6 @@ input.pv-sess-title {
   border-top: 1px solid var(--hairline);
 }
 .pv-side-user { flex: 1; }
-.pv-history .ui-modal-head-left { gap: var(--sp-4); }
-.pv-history .ui-settings-content {
-  padding: 0 var(--sp-4) var(--gap-item) var(--sp-5);
-}
-.pv-history .ui-row { gap: var(--gap-inline); }
 .pv-avatar {
   width: var(--h-md);
   height: var(--h-md);
@@ -491,10 +486,27 @@ input.pv-sess-title {
   border: 1px solid var(--hairline);
   background: var(--bg-recessed);
 }
-.pv-settings-stage .ui-modal {
+.pv-settings-stage .ui-modal,
+.ui-modal.pv-history {
   width: min(100%, 820px);
   height: min(100%, 540px);
 }
+.pv-history .ui-modal-subpage-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--sp-4) - var(--gap-item));
+  overflow: hidden;
+}
+.pv-history .ui-section-head { flex: none; }
+.pv-history .ui-search { flex: 1; min-width: 0; }
+.pv-history label { cursor: pointer; }
+.pv-history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pv-history-list .ui-row { gap: var(--gap-inline); }
 .pv-settings-stage {
   scroll-margin-top: 50px;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
