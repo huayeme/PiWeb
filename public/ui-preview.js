@@ -558,9 +558,7 @@ function section(title, rightControl = null) {
   });
   expandSideBtn.hidden = true;
   const chatTitle = el('span', 't-heading', '新对话');
-  const chatDot = el('span', 'ui-dot accent');
-  chatDot.hidden = true;
-  chatTopLeft.append(expandSideBtn, chatTitle, chatDot);
+  chatTopLeft.append(expandSideBtn, chatTitle);
 
   let triggerGlobalSearch = () => {};
   const globalSearchBtn = createIconButton('search', {
@@ -702,7 +700,6 @@ function section(title, rightControl = null) {
     sessionEls.forEach((row, i) => row.classList.toggle('active', workspaces.current.sessions[i] === activeSession));
     chatBody.replaceChildren();
     chatFoot.replaceChildren();
-    chatDot.hidden = !streamingMock;
 
     if (mode === 'empty') {
       chatTitle.textContent = '新对话';
@@ -1476,7 +1473,6 @@ function section(title, rightControl = null) {
 
       settingsModal.pushSubpage({
         title: `${provider.name} 授权`,
-        right: createStatus('等待授权', 'accent'),
         layout: 'single',
         refreshParent: false,
         isDirty: () => Boolean(codeInput.value.trim()),
@@ -1537,11 +1533,8 @@ function section(title, rightControl = null) {
         JSON.stringify(normalizeHeaders(draft.headers)) !== JSON.stringify(normalizeHeaders(provider.headers))
       );
 
-      const statusBadge = () => createStatus(provider.connected ? '已连接' : '未连接', provider.connected ? 'success' : 'muted');
-
       settingsModal.pushSubpage({
         title: provider.name,
-        right: statusBadge(),
         layout: 'single',
         onBack,
         isDirty,
@@ -1578,7 +1571,6 @@ function section(title, rightControl = null) {
                     draft.apiKey = '';
                     showToast(`${provider.name} 已断开`);
                     if (fromPicker) {
-                      ctx.setHeader({ right: statusBadge() });
                       ctx.rerender();
                     } else {
                       settingsModal.clearSubpages({ refreshRoot: true });
@@ -1603,7 +1595,6 @@ function section(title, rightControl = null) {
                       settingsModal.clearSubpages({ refreshRoot: true });
                     } else {
                       ctx.back({ force: true });
-                      ctx.setHeader({ right: statusBadge() });
                       ctx.rerender();
                     }
                   },
@@ -1636,7 +1627,6 @@ function section(title, rightControl = null) {
                 if (fromPicker && !wasConnected) {
                   settingsModal.clearSubpages({ refreshRoot: true });
                 } else {
-                  ctx.setHeader({ right: statusBadge() });
                   ctx.rerender();
                 }
               },
@@ -2017,6 +2007,11 @@ function section(title, rightControl = null) {
     }
 
     function openAddProviderSubpage() {
+      function providerRow(name, badges, onClick) {
+        const arrow = createIconButton('chevronRight', { label: `配置 ${name}`, onClick });
+        return createSettingRow(name, arrow, { badges });
+      }
+
       let query = '';
       settingsModal.pushSubpage({
         title: '添加服务商',
@@ -2031,12 +2026,9 @@ function section(title, rightControl = null) {
           });
           search.input.value = query;
 
-          const customRow = createSettingRow(
-            'Custom',
-            createButton('配置', {
-              onClick: () => openCustomProviderSubpage(null, { fromPicker: true }),
-            }),
-            { badges: ['OpenAI', 'Anthropic', 'Gemini'] },
+          const customRow = providerRow(
+            'Custom', ['OpenAI', 'Anthropic', 'Gemini'],
+            () => openCustomProviderSubpage(null, { fromPicker: true }),
           );
 
           container.append(search.root, customRow);
@@ -2059,15 +2051,11 @@ function section(title, rightControl = null) {
 
             for (const p of matched) {
               const badges = (p.supports || []).map(m => m === 'oauth' ? 'OAuth' : keyLabels[p.id] || 'API Key');
-              container.append(createSettingRow(
-                p.name,
-                createButton('配置', {
-                  onClick: () => openOfficialProviderSubpage(p.id, {
-                    fromPicker: true,
-                    onBack: () => renderPickerList(),
-                  }),
+              container.append(providerRow(p.name, badges, () =>
+                openOfficialProviderSubpage(p.id, {
+                  fromPicker: true,
+                  onBack: renderPickerList,
                 }),
-                { badges },
               ));
             }
           }

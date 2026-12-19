@@ -529,15 +529,13 @@ export function createNavigationModal({ title, categories, active, searchable = 
   headLeft.append(backBtn, titleEl);
 
   const headRight = el('div', 'ui-modal-head-right');
-  const headExtra = el('div', 'ui-modal-head-extra');
-  headExtra.hidden = true;
   const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: async () => {
     if (!await canLeave()) return;
     clearSubpages();
     rootPane.refresh();
     onClose?.();
   } });
-  headRight.append(headExtra, closeBtn);
+  headRight.append(closeBtn);
   head.append(headLeft, headRight);
 
   const rootPane = buildSplitPane({
@@ -549,7 +547,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
     onNavigate: select,
   });
 
-  /** @type {Array<{ el: HTMLElement, title: string, right: Node | null, onBack?: () => void, isDirty?: () => boolean, refreshParent: boolean }>} */
+  /** @type {Array<{ el: HTMLElement, title: string, onBack?: () => void, isDirty?: () => boolean, refreshParent: boolean }>} */
   const stack = [];
 
   function syncHeader() {
@@ -560,13 +558,6 @@ export function createNavigationModal({ title, categories, active, searchable = 
     const currentTitle = hasSubpage ? top.title : title;
     titleEl.textContent = currentTitle;
     modal.setAttribute('aria-label', currentTitle);
-    headExtra.replaceChildren();
-    if (hasSubpage && top.right) {
-      headExtra.append(top.right);
-      headExtra.hidden = false;
-    } else {
-      headExtra.hidden = true;
-    }
   }
 
   function syncBodies() {
@@ -578,7 +569,6 @@ export function createNavigationModal({ title, categories, active, searchable = 
 
   function pushSubpage({
     title: subTitle = '',
-    right = null,
     layout = 'single',
     categories: subCategories = [],
     active: subActive,
@@ -591,16 +581,11 @@ export function createNavigationModal({ title, categories, active, searchable = 
     refreshParent = true,
   }) {
     const wrap = el('div', 'ui-modal-subpage');
-    const entry = { el: wrap, title: subTitle, right, onBack, isDirty, refreshParent };
+    const entry = { el: wrap, title: subTitle, onBack, isDirty, refreshParent };
 
     const ctx = {
       back: ({ force = true } = {}) => popSubpage({ force }),
       pushSubpage: next => pushSubpage(next),
-      setHeader({ title: nextTitle, right: nextRight } = {}) {
-        if (nextTitle !== undefined) entry.title = nextTitle;
-        if (nextRight !== undefined) entry.right = nextRight;
-        if (stack[stack.length - 1] === entry) syncHeader();
-      },
       rerender: () => {},
     };
 

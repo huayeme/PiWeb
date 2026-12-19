@@ -605,11 +605,6 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   gap: var(--gap-control);
   flex: none;
 }
-.ui-modal-head-extra {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--gap-inline);
-}
 .ui-modal-subpage {
   flex: 1;
   min-height: 0;

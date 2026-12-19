@@ -230,13 +230,13 @@ export function createWorkspacePreview({ onRename }) {
     if (page === 'prompt') {
       const draft = structuredClone(ws.prompt);
       modal.pushSubpage({
-        title: '项目提示词 · ' + ws.name,
+        title: '项目提示词',
         isDirty: () => JSON.stringify(draft) !== JSON.stringify(ws.prompt),
         render: (body, ctx) => renderPrompt(body, ctx, ws, draft),
       });
     } else if (page === 'resources') {
       modal.pushSubpage({
-        title: '扩展与技能 · ' + ws.name,
+        title: '扩展与技能',
         render: (body, ctx) => renderResources(body, ctx, ws),
       });
     }
