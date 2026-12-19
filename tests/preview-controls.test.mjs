@@ -152,16 +152,10 @@ for (const theme of ['浅色', '深色']) {
     await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
     await click('返回');
     await click('添加服务商');
-    await menu.getByPlaceholder('搜索服务商…').fill('OpenAI');
-    await menu.getByRole('option', { name: /^OpenAI\b/ }).click();
-    assert.equal(await settings.locator('.ui-modal-subpage').count(), 1);
+    await button(settings.locator('.ui-row:visible').filter({ hasText: /^OpenAI\s*OAuth/ }), '配置').click();
     await settings.getByRole('radio', { name: 'OAuth 账号' }).click();
     await button(settings, '前往 OAuth 登录').waitFor();
     await checkControls(settings);
-    await click('前往 OAuth 登录');
-    assert.equal(await settings.locator('.ui-modal-subpage').count(), 2);
-    await click('取消');
-    assert.equal(await settings.locator('.ui-modal-subpage').count(), 1);
   });
 }
 

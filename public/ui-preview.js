@@ -1490,7 +1490,7 @@ function section(title, rightControl = null) {
       });
     }
 
-    function openOfficialProviderSubpage(providerId) {
+    function openOfficialProviderSubpage(providerId, { fromPicker = false, onBack } = {}) {
       const provider = providersState.find(p => p.id === providerId);
       if (!provider) return;
 
@@ -1515,6 +1515,7 @@ function section(title, rightControl = null) {
         title: provider.name,
         right: statusBadge(),
         layout: 'single',
+        onBack,
         isDirty,
         render(container, ctx) {
           const sAuth = createFormSection('连接配置');
@@ -1547,7 +1548,12 @@ function section(title, rightControl = null) {
                     provider.apiKey = '';
                     draft.apiKey = '';
                     showToast(`${provider.name} 已断开`);
-                    settingsModal.clearSubpages({ refreshRoot: true });
+                    if (fromPicker) {
+                      ctx.setHeader({ right: statusBadge() });
+                      ctx.rerender();
+                    } else {
+                      settingsModal.clearSubpages({ refreshRoot: true });
+                    }
                   },
                 }),
               })
@@ -1564,7 +1570,7 @@ function section(title, rightControl = null) {
                     provider.authMode = 'oauth';
                     provider.connected = true;
                     showToast(`${provider.name} 授权成功`, 'success');
-                    if (!wasConnected) {
+                    if (fromPicker && !wasConnected) {
                       settingsModal.clearSubpages({ refreshRoot: true });
                     } else {
                       ctx.back({ force: true });
@@ -1598,7 +1604,7 @@ function section(title, rightControl = null) {
                 provider.headers = normalizeHeaders(draft.headers);
                 provider.connected = true;
                 showToast(`已保存 ${provider.name} 配置`, 'success');
-                if (!wasConnected) {
+                if (fromPicker && !wasConnected) {
                   settingsModal.clearSubpages({ refreshRoot: true });
                 } else {
                   ctx.setHeader({ right: statusBadge() });
@@ -1662,7 +1668,7 @@ function section(title, rightControl = null) {
       });
     }
 
-    function openCustomProviderSubpage(providerId) {
+    function openCustomProviderSubpage(providerId, { fromPicker = false } = {}) {
       const existing = providerId ? providersState.find(p => p.id === providerId) : null;
       const draft = existing
         ? {
@@ -1971,7 +1977,8 @@ function section(title, rightControl = null) {
               if (existing) Object.assign(existing, draft);
               else providersState.push(draft);
               showToast(`已保存「${draft.name}」`, 'success');
-              ctx.back({ force: true });
+              if (fromPicker) settingsModal.clearSubpages({ refreshRoot: true });
+              else ctx.back({ force: true });
             },
           });
 
@@ -1980,27 +1987,65 @@ function section(title, rightControl = null) {
       });
     }
 
-    function openProviderPicker(trigger) {
-      const available = providersState.filter(p => !p.custom && !p.connected);
-      openPopoverMenu({
-        trigger,
-        searchable: true,
-        above: true,
-        searchPlaceholder: '搜索服务商…',
-        groups: [
-          { label: '手动接入', items: [{ value: 'custom', label: '自定义兼容接口' }] },
-          {
-            label: '选择服务商',
-            items: available.map(p => ({
-              value: p.id,
-              label: p.name,
-              meta: p.supports.map(mode => mode === 'oauth' ? 'OAuth' : 'API Key').join(' / '),
-            })),
-          },
-        ],
-        onSelect(item) {
-          if (item.value === 'custom') openCustomProviderSubpage();
-          else openOfficialProviderSubpage(item.value);
+    function openAddProviderSubpage() {
+      let query = '';
+      settingsModal.pushSubpage({
+        title: '添加服务商',
+        layout: 'single',
+        render(container) {
+          const search = createSearchInput({
+            placeholder: '搜索服务商…',
+            onChange(q) {
+              query = q;
+              renderPickerList();
+            },
+          });
+          search.input.value = query;
+
+          const sCustom = createFormSection('手动接入');
+          sCustom.append(createSettingRow(
+            '自定义兼容接口',
+            createButton('配置', {
+              onClick: () => openCustomProviderSubpage(null, { fromPicker: true }),
+            }),
+            { description: 'OpenAI / Anthropic / Gemini 等协议' },
+          ));
+
+          container.append(search.root, sCustom);
+
+          function renderPickerList() {
+            while (sCustom.nextSibling) sCustom.nextSibling.remove();
+            const q = query.trim().toLowerCase();
+            const available = providersState.filter(p => !p.custom && !p.connected);
+            const matched = available.filter(p =>
+              !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
+
+            if (!matched.length) {
+              container.append(createEmptyState({
+                icon: 'search',
+                title: available.length ? '未找到匹配服务商' : '暂无更多可添加的服务商',
+              }));
+              return;
+            }
+
+            const sec = createFormSection('选择服务商');
+            for (const p of matched) {
+              const badges = (p.supports || []).map(m => m === 'oauth' ? 'OAuth' : 'API Key');
+              sec.append(createSettingRow(
+                p.name,
+                createButton('配置', {
+                  onClick: () => openOfficialProviderSubpage(p.id, {
+                    fromPicker: true,
+                    onBack: () => renderPickerList(),
+                  }),
+                }),
+                { badges },
+              ));
+            }
+            container.append(sec);
+          }
+
+          renderPickerList();
         },
       });
     }
@@ -2116,13 +2161,12 @@ function section(title, rightControl = null) {
       } else {
         s2.append(createEmptyState({ icon: 'cpu', title: '尚未添加服务商' }));
       }
-      const addProvider = createButton('添加服务商', {
-        icon: 'plus',
-        onClick: () => openProviderPicker(addProvider),
-      });
-      addProvider.setAttribute('aria-haspopup', 'listbox');
-      addProvider.setAttribute('aria-expanded', 'false');
-      s2.append(createActionBar({ right: addProvider }));
+      s2.append(createActionBar({
+        right: createButton('添加服务商', {
+          icon: 'plus',
+          onClick: () => openAddProviderSubpage(),
+        }),
+      }));
 
       content.append(s1, sCompact, s2);
     }
