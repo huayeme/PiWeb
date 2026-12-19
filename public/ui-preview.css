@@ -494,19 +494,17 @@ input.pv-sess-title {
 .pv-history .ui-modal-subpage-body {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--sp-4) - var(--gap-item));
+  gap: var(--gap-inline);
   overflow: hidden;
 }
 .pv-history .ui-section-head { flex: none; }
 .pv-history .ui-search { flex: 1; min-width: 0; }
-.pv-history label { cursor: pointer; }
-.pv-history-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.pv-history-selection {
+  margin-right: auto;
+  padding-left: var(--sp-3);
 }
-.pv-history-list .ui-row { gap: var(--gap-inline); }
+.pv-history label { cursor: pointer; }
+.pv-history-list { overscroll-behavior: contain; }
 .pv-settings-stage {
   scroll-margin-top: 50px;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);

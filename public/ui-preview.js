@@ -521,6 +521,7 @@ function section(title, rightControl = null) {
   function showHistory() {
     openHistory({
       workspace: workspaces.current,
+      createRow: createSessionRow,
       onOpen: selectSession,
       onRestore: items => setArchived(items, false),
       onDelete: deleteSessions,
@@ -590,13 +591,26 @@ function section(title, rightControl = null) {
     });
   }
 
-  function appendSession(item) {
-    const row = el('div', 'pv-sess');
+  function createSessionRow(item) {
+    const root = el('div', 'pv-sess');
     const main = el('div', 'pv-sess-main');
     const title = el('button', 'pv-sess-title');
     title.type = 'button';
     const time = el('span', 'pv-sess-time');
     main.append(title, time);
+    root.append(main);
+
+    function sync() {
+      root.classList.toggle('active', activeSession === item);
+      title.setAttribute('aria-current', String(activeSession === item));
+      title.title = title.textContent = item.title;
+      time.textContent = item.generation === 'running' ? '刚刚' : sessionMeta(item);
+    }
+    return { root, title, sync };
+  }
+
+  function appendSession(item) {
+    const { root: row, title, sync } = createSessionRow(item);
     row.onclick = () => selectSession(item);
 
     const acts = el('div', 'pv-sess-acts');
@@ -616,11 +630,8 @@ function section(title, rightControl = null) {
       title.focus({ preventScroll: true });
     };
     function syncRow() {
-      row.classList.toggle('active', activeSession === item);
-      title.setAttribute('aria-current', String(activeSession === item));
-      title.title = title.textContent = item.title;
+      sync();
       const running = item.generation === 'running';
-      time.textContent = running ? '刚刚' : sessionMeta(item);
       acts.replaceChildren();
       if (running || item.unread) {
         const status = el('span', running ? 'ui-spinner' : 'ui-dot accent');
@@ -632,7 +643,7 @@ function section(title, rightControl = null) {
     }
     sessionViews.set(item, syncRow);
     syncRow();
-    row.append(main, acts);
+    row.append(acts);
     sideList.append(row);
   }
   renderSessions();
