@@ -442,12 +442,15 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     workspaceName.title = workspaceName.textContent = workspaces.current.name;
   }
   syncWorkspaceName();
-  sideHead.append(workspaceName, collapseSideBtn);
+  sideHead.append(iconEl('folder', 'pv-workspace-icon'), workspaceName, collapseSideBtn);
 
-  const newBtn = createButton('新建对话', { icon: 'newChat', onClick: startBlankChat });
-  newBtn.classList.add('pv-side-new');
+  const newBtn = createButton('新建对话', { icon: 'newChat', variant: 'ghost', onClick: startBlankChat });
+  const sideNav = el('nav', 'pv-side-nav');
+  sideNav.ariaLabel = '工作区操作';
+  sideNav.append(newBtn);
   function startBlankChat() {
-    selectSession(null);
+    if (activeSession.mode !== 'empty') selectSession(null);
+    chatBody.querySelector('textarea')?.focus({ preventScroll: true });
   }
 
   const sideList = el('div', 'pv-side-list');
@@ -533,7 +536,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       items.forEach(appendSession);
     }
     if (favorites.length) group('收藏', favorites);
-    if (recent.length || !favorites.length) group('最近', recent);
+    if (recent.length || !favorites.length) group('最近对话', recent);
   }
 
   const branchSuffix = / · 分支\d+$/;
@@ -714,13 +717,13 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
         opener.setAttribute('aria-current', String(activeSession === item));
       }
       setSessionTitle(title, item.title);
-      time.textContent = item.generation === 'running' ? '刚刚' : sessionMeta(item);
+      time.textContent = sessionMeta(item);
     }
-    return { root, title, sync };
+    return { root, title, time, sync };
   }
 
   function appendSession(item) {
-    const { root: row, title, sync } = createSessionRow(item);
+    const { root: row, title, time, sync } = createSessionRow(item);
     row.onclick = () => selectSession(item);
 
     const acts = el('div', 'pv-sess-acts');
@@ -744,11 +747,13 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       const compacting = Boolean(item.compaction);
       const running = item.generation === 'running' || compacting;
       acts.replaceChildren();
-      if (running || item.unread) {
-        const status = el('span', running ? 'ui-spinner' : 'ui-dot accent');
-        status.setAttribute('role', 'img');
-        status.ariaLabel = compacting ? '压缩中' : running ? '运行中' : '未读';
-        acts.append(status);
+      if (running) {
+        time.prepend(el('span', 'ui-spinner'));
+      } else if (item.unread) {
+        const dot = el('span', 'ui-dot accent');
+        dot.setAttribute('role', 'img');
+        dot.ariaLabel = '未读';
+        acts.append(dot);
       }
       if (!running) acts.append(more);
     }
@@ -772,7 +777,9 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     });
   }
 
-  const sideFoot = el('div', 'pv-side-foot');
+  const sideFoot = el('button', 'pv-side-foot');
+  sideFoot.type = 'button';
+  sideFoot.setAttribute('aria-haspopup', 'listbox');
   const sideAvatar = el('span', 'pv-avatar');
   sideAvatar.setAttribute('aria-hidden', 'true');
   const sideUser = el('span', 'pv-side-user');
@@ -787,15 +794,20 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     }
   }
   syncProfile();
-  sideFoot.append(
-    sideAvatar, sideUser,
-    createIconButton('settings', {
-      label: '系统设置',
-      onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }),
-    }),
-    createIconButton('logout', { label: '退出站点', onClick: confirmLogout }),
-  );
-  side.append(sideHead, newBtn, sideList, sideFoot);
+  sideFoot.title = '账户与系统设置';
+  sideFoot.append(sideAvatar, sideUser, iconEl('chevronUp'));
+  sideFoot.onclick = () => openPopoverMenu({
+    trigger: sideFoot, above: true,
+    groups: [
+      { items: [{ value: 'settings', label: '系统设置', icon: 'settings' }] },
+      { dividerBefore: true, items: [{ value: 'logout', label: '退出站点', icon: 'logout' }] },
+    ],
+    onSelect({ value }) {
+      if (value === 'logout') confirmLogout();
+      else document.getElementById('settingsPreview').scrollIntoView({ behavior: 'smooth' });
+    },
+  });
+  side.append(sideHead, sideNav, sideList, sideFoot);
 
   // Chat pane
   const pane = el('div', 'pv-chat-pane');
@@ -814,13 +826,18 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
   chatTopLeft.append(expandSideBtn, chatTitle);
 
   let triggerGlobalSearch = () => {};
-  const globalSearchBtn = createIconButton('search', {
-    label: '全局搜索 (Ctrl+K)',
-    onClick: () => triggerGlobalSearch(),
+  const globalSearchBtn = createButton('全局搜索', {
+    icon: 'search', variant: 'ghost', onClick: () => triggerGlobalSearch(),
   });
+  globalSearchBtn.append(el('kbd', '', navigator.platform.startsWith('Mac') ? '⌘ K' : 'Ctrl K'));
   globalSearchBtn.setAttribute('aria-haspopup', 'dialog');
   globalSearchBtn.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
-  chatTopRight.append(globalSearchBtn);
+  const sessionSettings = createButton('会话设置', {
+    icon: 'sliders', size: 'sm', variant: 'ghost',
+    onClick: () => openSessionSettings(activeSession, confirmDiscardChanges),
+  });
+  sessionSettings.setAttribute('aria-haspopup', 'dialog');
+  chatTopRight.append(sessionSettings);
 
   chatTop.append(chatTopLeft, chatTopRight);
 
@@ -828,6 +845,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     frame.classList.toggle('side-collapsed', sideCollapsed && !compact.matches);
     expandSideBtn.hidden = !sideCollapsed || compact.matches;
     side.inert = sideCollapsed || compact.matches;
+    (side.inert ? chatTopRight : sideNav).append(globalSearchBtn);
     if (compact.matches) chatTopLeft.prepend(workspaceName);
     else if (workspaceName.parentElement !== sideHead) sideHead.prepend(workspaceName);
   }
@@ -952,15 +970,25 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
   layoutPrompt.querySelector('.ui-alert-bar-text').prepend(iconEl('quote'));
   layoutPrompt.querySelector('.ui-attachment:last-child').prepend(iconEl('fileText', 'ui-attachment-icon'));
 
+  function messageText(parts) {
+    return parts.filter(part => !part.matches('details'))
+      .map(part => (part.querySelector('pre') || part).innerText).join('\n\n');
+  }
+
   function copyPreview(event) {
     showCopyFeedback(event.currentTarget);
   }
 
+  function addCodeHeader(code, language, onClick = copyPreview) {
+    const header = el('div', 'pv-code-head');
+    const copy = createIconButton('copy', { label: '复制代码', size: 'sm', onClick });
+    header.append(el('span', 't-caption', language), copy);
+    code.prepend(header);
+  }
+
   function layoutReply() {
     const reply = document.getElementById('layoutReply').content.cloneNode(true);
-    const copy = createIconButton('copy', { label: '复制代码', size: 'sm', onClick: copyPreview });
-    copy.classList.add('pv-code-copy');
-    reply.querySelector('.pv-code').prepend(copy);
+    addCodeHeader(reply.querySelector('.pv-code'), 'CSS');
     return reply.children;
   }
 
@@ -984,14 +1012,14 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     const replyActions = el('div', 'pv-msg-actions');
     const quoteReply = createIconButton('quote', {
       label: '引用回复', size: 'sm',
-      onClick: () => setQuote(content.filter(part => !part.matches('details')).map(part => part.textContent).join(' ')),
+      onClick: () => setQuote(messageText(content)),
     });
     const resetReply = createIconButton('refresh', {
       label: '重置', size: 'sm', onClick: () => showToast('重置回复'),
     });
     const forkReply = createIconButton('fork', { label: '分支', size: 'sm' });
     replyActions.append(
-      createIconButton('copy', { label: '复制回复', size: 'sm', onClick: e => copyText(reply.innerText, { button: e.currentTarget }) }),
+      createIconButton('copy', { label: '复制回复', size: 'sm', onClick: e => copyText(messageText(content), { button: e.currentTarget }) }),
       quoteReply, resetReply, forkReply,
     );
     reply.append(...content, replyActions);
@@ -1005,6 +1033,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
 
   function syncReadOnly() {
     if (activeSession.archived) closePromptEditor?.();
+    sessionSettings.hidden = activeSession.mode === 'empty' || !!activeSession.archived;
     chatFoot.hidden = activeSession.mode === 'empty' || !!activeSession.archived;
     for (const button of writableActions) button.hidden = !!activeSession.archived;
   }
@@ -1055,16 +1084,20 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     const box = el('div', 'pv-composer');
     const ta = document.createElement('textarea');
     ta.rows = 1;
-    ta.placeholder = '输入消息…';
+    ta.ariaLabel = '输入消息';
+    ta.placeholder = item.mode === 'empty' ? '输入消息，或将文件拖到这里…' : '继续提问…';
     ta.value = item.messageDraft ?? '';
-    ta.oninput = () => { item.messageDraft = ta.value; };
+    ta.oninput = () => { item.messageDraft = ta.value; syncSendState(); };
 
     const bar = el('div', 'pv-composer-bar');
     const left = el('div', 'pv-composer-left');
 
     if (!attachmentDrafts.has(item)) attachmentDrafts.set(item, createAttachmentBar({ above: true }));
     const attachments = attachmentDrafts.get(item);
-    attachments.root.oninput = () => ta.focus({ preventScroll: true });
+    attachments.root.oninput = () => {
+      syncSendState();
+      ta.focus({ preventScroll: true });
+    };
     box.onpaste = event => {
       if (item.archived || !event.clipboardData) return;
       const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
@@ -1098,7 +1131,9 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     modelBtn.type = 'button';
     modelBtn.setAttribute('aria-expanded', 'false');
     const modelLabel = el('span');
-    modelBtn.append(modelLabel);
+    modelBtn.title = '选择模型';
+    modelBtn.setAttribute('aria-haspopup', 'listbox');
+    modelBtn.append(modelLabel, iconEl('chevronDown'));
     modelBtn.onclick = () => {
       const groups = modelGroups();
       if (!groups.length) return openSettingsCategory('models');
@@ -1116,7 +1151,11 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       });
     };
 
-    const thinkBtn = el('button', 'ui-thinking-btn', selectedThinking.label);
+    const thinkBtn = el('button', 'ui-thinking-btn');
+    const thinkLabel = el('span', '', selectedThinking.label);
+    thinkBtn.title = '思考等级';
+    thinkBtn.setAttribute('aria-haspopup', 'listbox');
+    thinkBtn.append('思考', thinkLabel, iconEl('chevronDown'));
     thinkBtn.type = 'button';
     thinkBtn.setAttribute('aria-expanded', 'false');
     thinkBtn.onclick = () => {
@@ -1135,7 +1174,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
         }],
         onSelect(item) {
           selectedThinking = item;
-          thinkBtn.textContent = item.label;
+          thinkLabel.textContent = item.label;
         },
       });
     };
@@ -1144,14 +1183,19 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     left.append(attachments.addButton, pill);
 
     const right = el('div', 'pv-composer-right');
-    const sendBtn = createIconButton('send', { label: '发送' });
+    const sendBtn = createIconButton('arrowUp', { label: '发送' });
+    sendBtn.classList.add('pv-send');
+    function syncSendState() {
+      sendBtn.disabled = !item.compaction && item.generation !== 'running' && !ta.value.trim() && attachments.root.hidden;
+    }
     syncComposer = () => {
       const compacting = Boolean(item.compaction);
       const running = item.generation === 'running' || compacting;
       if (running) closePromptEditor?.();
       for (const button of idleActions) button.disabled = running;
       sendBtn.title = sendBtn.ariaLabel = compacting ? '停止压缩' : running ? '停止' : '发送';
-      sendBtn.replaceChildren(iconEl(running ? 'stop' : 'send'));
+      sendBtn.replaceChildren(iconEl(running ? 'stop' : 'arrowUp'));
+      syncSendState();
       syncReply?.(item.generation);
     };
 
@@ -1189,6 +1233,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
 
   function renderAppFrame() {
     const { mode } = activeSession;
+    newBtn.setAttribute('aria-current', String(mode === 'empty'));
     closePromptEditor = null;
     writableActions.length = 0;
     idleActions.length = 0;
@@ -1267,9 +1312,8 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
 
     const answer = el('p', 't-body', '已经更新默认监听配置，首次启动时会自动在项目根目录生成配置文件：');
     const code = el('div', 'pv-code');
-    const copyCode = createIconButton('copy', { label: '复制代码', size: 'sm', onClick: () => copyText(code.querySelector('pre').textContent, { button: copyCode }) });
-    copyCode.classList.add('pv-code-copy');
-    code.append(copyCode, el('pre', '', '{\n  "host": "127.0.0.1",\n  "port": 5600,\n  "secureCookies": false,\n  "trustedProxies": []\n}'));
+    addCodeHeader(code, 'JSON', event => copyText(code.querySelector('pre').textContent, { button: event.currentTarget }));
+    code.append(el('pre', '', '{\n  "host": "127.0.0.1",\n  "port": 5600,\n  "secureCookies": false,\n  "trustedProxies": []\n}'));
 
     appendTurn(stream, turn, think, readTool, editTool, answer, code);
   }
@@ -1300,10 +1344,11 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     const actions = appendTurn(stream, turn, liveThink, errTool, runTool, liveText);
     return function syncReply(generation) {
       actions.hidden = generation === 'running';
-      setToolStatus(liveThink, generation);
+      setToolStatus(liveThink, 'done');
       setToolStatus(runTool, generation);
-      liveText.textContent = '工作区内没有 .env 文件，这符合数据目录隔离规则。已完成首条登录校验用例。';
-      if (generation === 'running') liveText.append('测试正在继续运行', el('span', 'pv-cursor'));
+      liveText.textContent = '未找到 .env 文件，不影响本次测试。首条登录校验已通过。';
+      if (generation === 'running') liveText.append('正在运行其余测试', el('span', 'pv-cursor'));
+      if (generation === 'stopped') liveText.append('已停止生成。');
     };
   }
 

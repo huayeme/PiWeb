@@ -96,6 +96,7 @@
   --h-md: 32px;
   --h-lg: 38px;
   --h-modal: 580px;
+  --h-search: 544px;
   --w-chat: 640px;
   --w-setting-control: 256px;
   --w-setting-action: calc((var(--w-setting-control) - var(--gap-inline)) / 2);

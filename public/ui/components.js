@@ -232,6 +232,7 @@ export function createAttachmentBar({ files = [], above = false } = {}) {
           const next = item.nextElementSibling || item.previousElementSibling;
           item.remove();
           root.hidden = !root.childElementCount;
+          root.dispatchEvent(new Event('input'));
           (next?.lastElementChild || addButton).focus({ preventScroll: true });
         },
       }));
@@ -327,7 +328,10 @@ window.addEventListener('resize', () => {
 document.addEventListener('scroll', event => {
   if (!activeMenu) return;
   if (event.target instanceof Node && activeMenu.menu.contains(event.target)) return;
-  closeMenu();
+  // 聚焦按钮引发的滚动事件可能晚于菜单打开，只有锚点移动才关闭。
+  const { trigger, anchor } = activeMenu;
+  const rect = trigger.getBoundingClientRect();
+  if (rect.x !== anchor.x || rect.y !== anchor.y) closeMenu();
 }, true);
 
 export function openPopoverMenu({ trigger, groups, value, searchable = false, searchPlaceholder = '搜索…', above = false, onSelect }) {
@@ -425,6 +429,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   activeMenu = {
     menu,
     trigger,
+    anchor: trigger.getBoundingClientRect(),
     onKeyDown(event) {
       if (!optionBtns.length) return;
       if (event.key === 'ArrowDown') {
@@ -886,6 +891,8 @@ export function createSearchItem({ icon, title, detail, meta }) {
   return btn;
 }
 
+let searchListId = 0;
+
 export function createGlobalSearchModal({
   title = '全局搜索',
   placeholder = '搜索会话、消息或设置…',
@@ -899,15 +906,15 @@ export function createGlobalSearchModal({
   modal.setAttribute('aria-modal', 'true');
   modal.setAttribute('aria-label', title);
 
-  const head = el('div', 'ui-modal-head');
-  const headLeft = el('div', 'ui-modal-head-left');
-  headLeft.append(el('h3', 't-heading', title));
-  const headRight = el('div', 'ui-modal-head-right');
-  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: () => onClose?.() });
-  headRight.append(closeBtn);
-  head.append(headLeft, headRight);
-
   const fieldWrap = el('div', 'ui-search-modal-field');
+  const closeBtn = createButton('关闭', { variant: 'ghost', size: 'sm', onClick: () => onClose?.() });
+  closeBtn.ariaLabel = `关闭${title}`;
+  const footer = el('div', 'ui-search-footer t-caption');
+  const count = el('span');
+  const hints = el('span', 'ui-search-hints');
+  hints.append(el('kbd', '', '↑'), el('kbd', '', '↓'), '选择', el('kbd', '', 'Enter'), '打开');
+  footer.append(count, hints);
+  footer.hidden = true;
   const resultsWrap = el('div', 'ui-search-results');
   resultsWrap.setAttribute('role', 'listbox');
   resultsWrap.setAttribute('aria-label', title);
@@ -923,6 +930,7 @@ export function createGlobalSearchModal({
     }
     activeIndex = ((index % options.length) + options.length) % options.length;
     options.forEach((btn, i) => btn.setAttribute('aria-selected', String(i === activeIndex)));
+    searchField.input.setAttribute('aria-activedescendant', options[activeIndex].id);
     if (!scroll) return;
     if (activeIndex === 0) {
       resultsWrap.scrollTop = 0;
@@ -943,6 +951,9 @@ export function createGlobalSearchModal({
     resultsWrap.scrollTop = 0;
     options = [];
     activeIndex = -1;
+    footer.hidden = true;
+    searchField.input.setAttribute('aria-expanded', String(!!q));
+    searchField.input.removeAttribute('aria-activedescendant');
 
     if (!q) {
       resultsWrap.hidden = true;
@@ -955,10 +966,12 @@ export function createGlobalSearchModal({
     fieldWrap.classList.add('has-results');
 
     if (!groups.length) {
-      resultsWrap.append(createEmptyState({ title: '没有找到匹配结果' }));
+      resultsWrap.append(createEmptyState({ title: '没有找到匹配结果', subtitle: '试试更短的关键词，或检查拼写。' }));
       return;
     }
 
+    const terms = q.split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const match = new RegExp(`(${terms.join('|')})`, 'gi');
     for (const group of groups) {
       const sec = el('div', 'ui-search-group');
       sec.setAttribute('role', 'group');
@@ -967,11 +980,18 @@ export function createGlobalSearchModal({
 
       for (const item of group.items) {
         const btn = createSearchItem({ ...item, icon: item.icon || group.icon });
+        for (const line of btn.querySelectorAll('.ui-search-item-copy > span')) {
+          const parts = line.textContent.split(match);
+          if (parts.length === 1) continue;
+          line.replaceChildren(...parts.map((text, i) => i % 2 ? el('mark', '', text) : text));
+          break;
+        }
+        btn.id = `${resultsWrap.id}-${options.length}`;
         btn.setAttribute('role', 'option');
         btn.setAttribute('aria-selected', 'false');
 
         const idx = options.length;
-        btn.onmouseenter = () => setActive(idx, { scroll: false });
+        btn.onmousemove = () => { if (idx !== activeIndex) setActive(idx, { scroll: false }); };
         btn.onpointerdown = e => e.preventDefault();
         btn.onclick = () => onSelect?.(item);
         options.push(btn);
@@ -980,13 +1000,19 @@ export function createGlobalSearchModal({
       resultsWrap.append(sec);
     }
 
-    if (options.length) setActive(0, { scroll: false });
+    count.textContent = `${title} · ${options.length} 条结果`;
+    footer.hidden = false;
+    setActive(0, { scroll: false });
   }
 
   const searchField = createSearchInput({
     placeholder,
     onChange: q => renderResults(q),
   });
+  resultsWrap.id = `search-results-${++searchListId}`;
+  searchField.input.ariaLabel = title;
+  searchField.input.setAttribute('aria-controls', resultsWrap.id);
+  searchField.input.setAttribute('aria-expanded', 'false');
   searchField.input.setAttribute('role', 'combobox');
   searchField.input.setAttribute('aria-autocomplete', 'list');
   searchField.input.addEventListener('keydown', event => {
@@ -1009,8 +1035,8 @@ export function createGlobalSearchModal({
     }
   });
 
-  fieldWrap.append(searchField.root);
-  modal.append(head, fieldWrap, resultsWrap);
+  fieldWrap.append(searchField.root, closeBtn);
+  modal.append(fieldWrap, resultsWrap, footer);
 
   function setQuery(next) {
     searchField.input.value = next;

@@ -135,6 +135,9 @@ export function openSessionSettings(item, confirmDiscard) {
   const head = el('div', 'ui-modal-head');
   const left = el('div', 'ui-modal-head-left');
   left.append(el('h3', 't-heading', '会话设置'));
+  const scope = el('span', 't-caption', item.title);
+  scope.title = item.title;
+  left.append(scope);
   const right = el('div', 'ui-modal-head-right');
   const close = createIconButton('close', { label: '关闭会话设置', onClick: requestClose });
   right.append(close);
