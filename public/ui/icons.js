@@ -24,6 +24,8 @@ export const ICONS = Object.freeze({
   // 2. Chat & Composer
   newChat: svg('<path d="M10.25 3.25H6A2.75 2.75 0 0 0 3.25 6v8A2.75 2.75 0 0 0 6 16.75h8A2.75 2.75 0 0 0 16.75 14V9.75"/><path d="M14.3 3.1a1.7 1.7 0 0 1 2.4 2.4l-6.1 6.1a1.6 1.6 0 0 1-.7.4l-2.3.6.6-2.3a1.6 1.6 0 0 1 .4-.7Z"/>'),
   chat: svg('<path d="M5.75 3.5h8.5a3 3 0 0 1 3 3v5.75a3 3 0 0 1-3 3H8.5l-3.45 2.15a.65.65 0 0 1-1-.55V14.8a3 3 0 0 1-1.3-2.55V6.5a3 3 0 0 1 3-3Z"/>'),
+  quote: svg('<path d="M8.5 9.5c0 3.5-1.75 6-4.75 7.25l-1-2.25c1.5-.9 2.5-2.1 2.75-3.75h-.75a2 2 0 0 1-2-2v-3.5a2 2 0 0 1 2-2h1.75a2 2 0 0 1 2 2ZM17.25 9.5c0 3.5-1.75 6-4.75 7.25l-1-2.25c1.5-.9 2.5-2.1 2.75-3.75h-.75a2 2 0 0 1-2-2v-3.5a2 2 0 0 1 2-2h1.75a2 2 0 0 1 2 2Z"/>'),
+  fork: svg('<circle cx="5" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="10" cy="15" r="2"/><path d="M5 7v1a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V7M10 10v3"/>'),
   send: svg('<path d="M16.65 3.35 12.1 16.3a.7.7 0 0 1-1.3.04L8.85 11.15 3.66 9.2a.7.7 0 0 1 .04-1.3Z"/><line x1="16.4" y1="3.6" x2="8.85" y2="11.15"/>'),
   stop: svg('<rect x="3.5" y="3.5" width="13" height="13" rx="3.25"/>'),
   sparkles: svg('<path d="M10 2.75Q10.4 9.6 17.25 10Q10.4 10.4 10 17.25Q9.6 10.4 2.75 10Q9.6 9.6 10 2.75Z"/>'),
@@ -109,7 +111,7 @@ export const ICON_GROUPS = Object.freeze([
   },
   {
     label: '对话与输入',
-    icons: ['newChat', 'chat', 'send', 'stop', 'sparkles', 'brain', 'paperclip', 'image', 'mic', 'globe', 'history', 'pin', 'bookmark', 'star', 'archive', 'share'],
+    icons: ['newChat', 'chat', 'quote', 'fork', 'send', 'stop', 'sparkles', 'brain', 'paperclip', 'image', 'mic', 'globe', 'history', 'pin', 'bookmark', 'star', 'archive', 'share'],
   },
   {
     label: '编辑与操作',

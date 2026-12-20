@@ -333,7 +333,8 @@ input.pv-sess-title {
   gap: var(--gap-inline);
   min-width: 0;
 }
-.pv-chat-top-left .t-heading {
+.pv-chat-top-left .t-heading,
+.pv-chat-foot .ui-alert-bar-text .t-body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -383,7 +384,9 @@ input.pv-sess-title {
 }
 .pv-composer textarea {
   width: 100%;
-  min-height: 24px;
+  field-sizing: content;
+  min-height: var(--sp-6);
+  max-height: 4lh;
   padding: 0;
   border: 0;
   outline: 0;
@@ -450,18 +453,29 @@ input.pv-sess-title {
   flex-direction: column;
   gap: var(--gap-section);
 }
+.pv-stream > .ui-section,
+.pv-msg-user { scroll-margin-block: var(--gap-section); }
+.pv-msg-user,
+.pv-msg-ai {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-control);
+}
 .pv-msg-user {
   align-self: flex-end;
+  align-items: flex-end;
   max-width: 82%;
   text-align: right;
   font-size: var(--fs-body);
   line-height: var(--lh-body);
   color: var(--fg);
 }
+.pv-msg-user > span {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .pv-msg-ai {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-control);
   padding-top: var(--sp-5);
   border-top: 1px solid var(--hairline);
 }
@@ -478,7 +492,7 @@ input.pv-sess-title {
 .pv-msg-actions {
   display: flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--gap-inline);
 }
 
 /* Settings & Search Modal Embedded Preview (16:9 desktop viewport stage) */

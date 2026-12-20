@@ -817,12 +817,156 @@ function section(title, rightControl = null) {
 
   const chatBody = el('div', 'pv-chat-body');
   const chatFoot = el('div', 'pv-chat-foot');
-  const regenerate = createIconButton('refresh', {
-    label: '重新生成', size: 'sm', onClick: () => showToast('重新生成回复'),
-  });
+  // 引用或附件撑高输入区时，只让原本停在底部的对话跟随。
+  let chatHeight = 0;
+  new ResizeObserver(() => {
+    const height = chatBody.clientHeight;
+    if (height < chatHeight && chatBody.scrollHeight - chatBody.scrollTop <= chatHeight + 1) {
+      chatBody.scrollTop = chatBody.scrollHeight;
+    }
+    chatHeight = height;
+  }).observe(chatBody);
+
+  const quoteBar = el('div', 'ui-alert-bar');
+  quoteBar.setAttribute('role', 'group');
+  quoteBar.ariaLabel = '引用消息';
+  const quoteContent = el('div', 'ui-alert-bar-text');
+  const quoteText = el('span', 't-body');
+  quoteText.setAttribute('aria-live', 'polite');
+  quoteContent.append(iconEl('quote'), quoteText);
+  quoteBar.append(quoteContent, createIconButton('close', { label: '取消引用', onClick: () => setQuote('') }));
+
+  function syncQuote() {
+    const text = activeSession.quoteDraft || '';
+    quoteBar.hidden = !text;
+    quoteText.title = quoteText.textContent = text;
+  }
+
+  function setQuote(text) {
+    if (activeSession.archived) return;
+    activeSession.quoteDraft = text.replace(/\s+/g, ' ').trim();
+    syncQuote();
+    chatFoot.querySelector('textarea')?.focus({ preventScroll: true });
+  }
+
+  const writableActions = [];
+  const idleActions = [];
+  let closePromptEditor;
+
+  function openPromptEditor(message, text, trigger, turn) {
+    closePromptEditor?.();
+    const previousScroll = chatBody.scrollTop;
+    const atBottom = chatBody.scrollHeight - chatBody.clientHeight - previousScroll <= 1;
+    const editor = el('div', 'ui-section');
+    const input = el('textarea', 'ui-textarea');
+    input.ariaLabel = '编辑提问';
+    input.rows = 3;
+    input.value = text.textContent;
+
+    function close(restoreFocus = false) {
+      editor.replaceWith(message);
+      closePromptEditor = null;
+      chatBody.scrollTop = atBottom ? chatBody.scrollHeight : previousScroll;
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    }
+
+    const cancel = createButton('取消', { onClick: () => close(true) });
+    const send = createButton('发送', {
+      variant: 'primary', disabled: true,
+      onClick() {
+        // 只修改这条预览对话里的提问，不发送请求。
+        turn.question = input.value.trim();
+        text.textContent = turn.question;
+        close(true);
+        embeddedSearch.setQuery(embeddedSearch.input.value);
+      },
+    });
+    input.oninput = () => {
+      const value = input.value.trim();
+      send.disabled = !value || value === text.textContent;
+    };
+    editor.onkeydown = event => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      close(true);
+    };
+    editor.append(input, createActionBar({ right: [cancel, send] }));
+    closePromptEditor = close;
+    message.replaceWith(editor);
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+    if (atBottom) chatBody.scrollTop = chatBody.scrollHeight;
+    editor.scrollIntoView({ block: 'nearest', container: 'nearest', behavior: 'instant' });
+  }
+
+  function forkFromPrompt(turn) {
+    const source = activeSession;
+    const index = source.turns.indexOf(turn);
+    if (index < 0 || source.archived || source.compaction || source.generation === 'running') return;
+
+    const sessions = workspaces.current.sessions;
+    const base = chatTitle.textContent.replace(/^分支(?: \d+)? · /, '');
+    const titles = new Set(sessions.map(item => item.title));
+    let title = '分支 · ' + base;
+    for (let n = 2; titles.has(title); n++) title = '分支 ' + n + ' · ' + base;
+
+    // 只保留提问之前的完整轮次，选中的问题作为新对话的未发送草稿。
+    const turns = structuredClone(source.turns.slice(0, index));
+    const branch = {
+      title, time: '刚刚', mode: 'chat', turns, messageDraft: turn.question,
+      prompt: structuredClone(source.prompt), tools: structuredClone(source.tools),
+    };
+    sessions.unshift(branch);
+    renderSessions();
+    selectSession(branch);
+    embeddedSearch.setQuery(embeddedSearch.input.value);
+    sideList.querySelector('.pv-sess.active')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+    const input = chatFoot.querySelector('textarea');
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function appendTurn(stream, turn, ...content) {
+    const user = el('div', 'pv-msg-user');
+    const promptText = el('span', '', turn.question);
+    const promptActions = el('div', 'pv-msg-actions');
+    const quotePrompt = createIconButton('quote', {
+      label: '引用提问', size: 'sm', onClick: () => setQuote(promptText.textContent),
+    });
+    const editPrompt = createIconButton('edit', {
+      label: '编辑提问', size: 'sm', onClick: () => openPromptEditor(user, promptText, editPrompt, turn),
+    });
+    const forkPrompt = createIconButton('fork', {
+      label: '从此提问创建分支', size: 'sm', onClick: () => forkFromPrompt(turn),
+    });
+    promptActions.append(createIconButton('copy', { label: '复制提问', size: 'sm' }), quotePrompt, editPrompt, forkPrompt);
+    user.append(promptText, promptActions);
+
+    const reply = el('div', 'pv-msg-ai');
+    const replyActions = el('div', 'pv-msg-actions');
+    const quoteReply = createIconButton('quote', {
+      label: '引用回复', size: 'sm',
+      onClick: () => setQuote(content.filter(part => !part.matches('details')).map(part => part.textContent).join(' ')),
+    });
+    const resetReply = createIconButton('refresh', {
+      label: '重置', size: 'sm', onClick: () => showToast('重置回复'),
+    });
+    const forkReply = createIconButton('fork', { label: '分支', size: 'sm' });
+    replyActions.append(
+      createIconButton('copy', { label: '复制回复', size: 'sm', onClick: () => copyText(reply.innerText, '回复已复制') }),
+      quoteReply, resetReply, forkReply,
+    );
+    reply.append(...content, replyActions);
+    stream.append(user, reply);
+    writableActions.push(quotePrompt, editPrompt, forkPrompt, quoteReply, resetReply, forkReply);
+    idleActions.push(editPrompt, forkPrompt, resetReply, forkReply);
+    return replyActions;
+  }
+
   function syncReadOnly() {
+    if (activeSession.archived) closePromptEditor?.();
     chatFoot.hidden = activeSession.mode === 'empty' || !!activeSession.archived;
-    regenerate.hidden = !!activeSession.archived;
+    for (const button of writableActions) button.hidden = !!activeSession.archived;
   }
   pane.append(chatTop, chatBody, chatFoot);
   frame.append(side, pane);
@@ -964,7 +1108,8 @@ function section(title, rightControl = null) {
     syncComposer = () => {
       const compacting = Boolean(item.compaction);
       const running = item.generation === 'running' || compacting;
-      regenerate.disabled = compacting;
+      if (running) closePromptEditor?.();
+      for (const button of idleActions) button.disabled = running;
       sendBtn.title = sendBtn.ariaLabel = compacting ? '停止压缩' : running ? '停止' : '发送';
       sendBtn.replaceChildren(iconEl(running ? 'stop' : 'send'));
       syncReply?.(item.generation);
@@ -983,7 +1128,10 @@ function section(title, rightControl = null) {
     sendBtn.onclick = () => {
       if (item.compaction) return finishCompaction(item, true);
       if (item.generation !== 'running' && submitCompaction()) return;
-      if (item.generation !== 'running') attachments.clear();
+      if (item.generation !== 'running') {
+        attachments.clear();
+        if (item.quoteDraft) setQuote('');
+      }
       if (activeSession.mode === 'empty') {
         const demo = workspaces.current.sessions.find(s => !s.archived && s.mode === 'streaming' && !s.compaction);
         selectSession(demo, 'streaming');
@@ -1001,8 +1149,12 @@ function section(title, rightControl = null) {
 
   function renderAppFrame() {
     const { mode } = activeSession;
+    closePromptEditor = null;
+    writableActions.length = 0;
+    idleActions.length = 0;
     chatBody.replaceChildren();
-    chatFoot.replaceChildren();
+    chatFoot.replaceChildren(quoteBar);
+    syncQuote();
 
     if (mode === 'empty') {
       chatTitle.textContent = '新对话';
@@ -1013,101 +1165,105 @@ function section(title, rightControl = null) {
       chatBody.className = 'pv-chat-body empty-mode';
       chatBody.append(createEmptyState({ title: '预览模式下不读取文件内容' }));
       chatFoot.append(buildComposer());
-    } else if (mode === 'chat') {
-      chatTitle.textContent = activeSession?.title || '对话流';
-      chatBody.className = 'pv-chat-body';
-
-      const stream = el('div', 'pv-stream');
-      stream.append(el('div', 'pv-msg-user', activeSession?.role === '助手' ? activeSession.detail :
-        activeSession?.message || '帮我把默认端口改成 5600，监听 127.0.0.1。'));
-
-      const ai = el('div', 'pv-msg-ai');
-      const think = makeToolBlock({
-        name: '',
-        target: '思考过程',
-        status: '',
-        body: '1. 先读取 server.mjs 确认当前默认监听端口与环境变量。\n2. 检查配置结构，保持只监听 127.0.0.1 并更新默认端口为 5600。',
-        open: false,
-        mono: false,
-      });
-      const readTool = makeToolBlock({
-        name: 'read',
-        target: 'server.mjs',
-        status: 'done',
-        body: 'const HOST = process.env.HOST || "127.0.0.1";\nconst PORT = Number(process.env.PORT || 5599);',
-        open: false,
-      });
-      const editTool = makeToolBlock({
-        name: 'edit',
-        target: 'piweb.config.json',
-        status: 'done',
-        body: '{\n  "host": "127.0.0.1",\n  "port": 5600\n}',
-        open: true,
-      });
-
-      const answer = el('p', 't-body', '已经更新默认监听配置，首次启动时会自动在项目根目录生成配置文件：');
-      const code = el('div', 'pv-code');
-      const copyCode = createIconButton('copy', { label: '复制代码', size: 'sm', onClick: () => copyText(code.querySelector('pre').textContent, '代码已复制') });
-      copyCode.classList.add('pv-code-copy');
-      code.append(copyCode, el('pre', '', '{\n  "host": "127.0.0.1",\n  "port": 5600,\n  "secureCookies": false,\n  "trustedProxies": []\n}'));
-
-      const msgActs = el('div', 'pv-msg-actions');
-      msgActs.append(
-        createIconButton('copy', { label: '复制回复', size: 'sm', onClick: () => copyText(ai.innerText, '回复已复制') }),
-        regenerate,
-      );
-
-      if (activeSession?.role === '助手') ai.append(el('p', 't-body', activeSession.message), msgActs);
-      else ai.append(think, readTool, editTool, answer, code, msgActs);
-      stream.append(ai);
-      chatBody.append(stream);
-      chatFoot.append(buildComposer());
     } else {
-      chatTitle.textContent = activeSession?.title || '生成与异常';
+      const live = mode === 'streaming';
+      chatTitle.textContent = activeSession.title || (live ? '生成与异常' : '对话流');
       chatBody.className = 'pv-chat-body';
 
       const stream = el('div', 'pv-stream');
-      stream.append(el('div', 'pv-msg-user', '运行一下本地测试，看看鉴权接口有没有问题。'));
-
-      const ai = el('div', 'pv-msg-ai');
-      const liveThink = makeToolBlock({
-        name: '',
-        target: '思考过程',
-        body: '先检查环境配置文件是否存在，再运行接口测试脚本验证登录态校验逻辑…',
-        open: true,
-        mono: false,
-      });
-      const errTool = makeToolBlock({
-        name: 'read',
-        target: '.env',
-        status: 'error',
-        body: 'Error: ENOENT: no such file or directory, open "./data/workspace/.env"',
-        open: true,
-      });
-      const runTool = makeToolBlock({
-        name: 'bash',
-        target: 'npm test',
-        body: '> piweb@0.1.0 test\n> node --test tests/auth.test.mjs\n\n✔ POST /api/auth/login rejects invalid password (18ms)',
-        open: true,
-      });
-
-      const liveText = el('p', 't-body');
-      function syncReply(generation) {
-        setToolStatus(liveThink, generation);
-        setToolStatus(runTool, generation);
-        liveText.textContent = '工作区内没有 .env 文件，这符合数据目录隔离规则。已完成首条登录校验用例。';
-        if (generation === 'running') liveText.append('测试正在继续运行', el('span', 'pv-cursor'));
+      const turns = activeSession.turns ??= exampleTurns(activeSession);
+      let syncReply;
+      for (const turn of turns) {
+        if (turn.live) syncReply = appendLiveExample(stream, turn);
+        else if (turn.config) appendConfigTurn(stream, turn);
+        else appendTurn(stream, turn, el('p', 't-body', turn.answer));
       }
-
-      ai.append(liveThink, errTool, runTool, liveText);
-      stream.append(ai);
       chatBody.append(stream);
-
       chatFoot.append(buildComposer(syncReply));
     }
     syncReadOnly();
     syncAppearance();
     syncModel();
+    chatHeight = chatBody.clientHeight;
+    chatBody.scrollTop = mode === 'chat' ? chatBody.scrollHeight : 0;
+  }
+
+  function exampleTurns(item) {
+    if (item.mode === 'streaming') {
+      return [{ question: item.message || '运行一下本地测试，看看鉴权接口有没有问题。', live: true }];
+    }
+    if (item.role === '助手') return [{ question: item.detail, answer: item.message }];
+    return [
+      { question: item.message || '帮我把默认端口改成 5600，监听 127.0.0.1。', config: true },
+      { question: '重启后要再改一次端口吗？', answer: '不用。端口已经写入 piweb.config.json，重启后会继续使用 5600。' },
+      { question: '那同一个局域网里的其他电脑能访问吗？', answer: '不能。服务只监听 127.0.0.1，只有这台电脑能访问。' },
+    ];
+  }
+
+  function appendConfigTurn(stream, turn) {
+    const think = makeToolBlock({
+      name: '',
+      target: '思考过程',
+      status: '',
+      body: '1. 先读取 server.mjs 确认当前默认监听端口与环境变量。\n2. 检查配置结构，保持只监听 127.0.0.1 并更新默认端口为 5600。',
+      open: false,
+      mono: false,
+    });
+    const readTool = makeToolBlock({
+      name: 'read',
+      target: 'server.mjs',
+      status: 'done',
+      body: 'const HOST = process.env.HOST || "127.0.0.1";\nconst PORT = Number(process.env.PORT || 5599);',
+      open: false,
+    });
+    const editTool = makeToolBlock({
+      name: 'edit',
+      target: 'piweb.config.json',
+      status: 'done',
+      body: '{\n  "host": "127.0.0.1",\n  "port": 5600\n}',
+      open: true,
+    });
+
+    const answer = el('p', 't-body', '已经更新默认监听配置，首次启动时会自动在项目根目录生成配置文件：');
+    const code = el('div', 'pv-code');
+    const copyCode = createIconButton('copy', { label: '复制代码', size: 'sm', onClick: () => copyText(code.querySelector('pre').textContent, '代码已复制') });
+    copyCode.classList.add('pv-code-copy');
+    code.append(copyCode, el('pre', '', '{\n  "host": "127.0.0.1",\n  "port": 5600,\n  "secureCookies": false,\n  "trustedProxies": []\n}'));
+
+    appendTurn(stream, turn, think, readTool, editTool, answer, code);
+  }
+
+  function appendLiveExample(stream, turn) {
+    const liveThink = makeToolBlock({
+      name: '',
+      target: '思考过程',
+      body: '先检查环境配置文件是否存在，再运行接口测试脚本验证登录态校验逻辑…',
+      open: true,
+      mono: false,
+    });
+    const errTool = makeToolBlock({
+      name: 'read',
+      target: '.env',
+      status: 'error',
+      body: 'Error: ENOENT: no such file or directory, open "./data/workspace/.env"',
+      open: true,
+    });
+    const runTool = makeToolBlock({
+      name: 'bash',
+      target: 'npm test',
+      body: '> piweb@0.1.0 test\n> node --test tests/auth.test.mjs\n\n✔ POST /api/auth/login rejects invalid password (18ms)',
+      open: true,
+    });
+
+    const liveText = el('p', 't-body');
+    const actions = appendTurn(stream, turn, liveThink, errTool, runTool, liveText);
+    return function syncReply(generation) {
+      actions.hidden = generation === 'running';
+      setToolStatus(liveThink, generation);
+      setToolStatus(runTool, generation);
+      liveText.textContent = '工作区内没有 .env 文件，这符合数据目录隔离规则。已完成首条登录校验用例。';
+      if (generation === 'running') liveText.append('测试正在继续运行', el('span', 'pv-cursor'));
+    };
   }
 
   // 5. Global Search Modal Preview (Unified search for sessions, messages & settings)
@@ -1140,14 +1296,24 @@ function section(title, rightControl = null) {
       const words = q.split(/\s+/);
       const matchText = text => words.every(w => text.toLowerCase().includes(w));
 
-      const sessions = workspaces.current.sessions.map((s, idx) => ({ ...s, idx }));
+      // 对话和搜索共用当前轮次，分支的输入草稿不算已发送消息。
+      const sessions = workspaces.current.sessions.map((s, idx) => {
+        const turns = s.importPreview ? [] : s.turns ?? exampleTurns(s);
+        const detail = s.role === '助手' ? turns[0].question : s.detail ?? turns.at(-1)?.question ?? '';
+        return { ...s, idx, turns, detail };
+      });
       const titleHits = sessions
         .filter(s => matchText(`${s.title} ${s.detail}`))
         .map(s => ({ type: 'session', idx: s.idx, title: s.title, detail: s.detail, meta: sessionMeta(s) }));
 
-      const msgHits = sessions
-        .filter(s => s.message && matchText(`${s.title} ${s.message}`))
-        .map(s => ({ type: 'session', idx: s.idx, title: s.message, detail: s.title, meta: s.role || '用户' }));
+      const msgHits = [];
+      for (const s of sessions) {
+        for (const [turnIndex, turn] of s.turns.entries()) {
+          const title = s.role === '助手' ? turn.answer : turn.question;
+          if (!matchText(turnIndex === 0 ? `${s.title} ${title}` : title)) continue;
+          msgHits.push({ type: 'message', idx: s.idx, turnIndex, title, detail: s.title, meta: s.role || '用户' });
+        }
+      }
 
       const settingHits = searchableSettings
         .filter(s => matchText(`${s.title} ${s.detail} ${s.keywords}`))
@@ -1162,10 +1328,13 @@ function section(title, rightControl = null) {
     }
 
     async function handleGlobalSearchSelect(item) {
-      if (item.type === 'session') {
+      if (item.type === 'session' || item.type === 'message') {
         const target = workspaces.current.sessions[item.idx];
         if (!target) return;
         selectSession(target);
+        if (item.type === 'message') {
+          chatBody.querySelectorAll('.pv-msg-user')[item.turnIndex]?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+        }
         document.getElementById('mainPreview')?.scrollIntoView({ behavior: 'smooth' });
         showToast(`已跳转到会话「${target.title}」`);
       } else if (item.type === 'setting') {

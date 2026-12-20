@@ -206,6 +206,135 @@ for (const theme of ['浅色', '深色']) {
   });
 }
 
+async function openConversation(t) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ colorScheme: 'light' });
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const main = page.locator('#mainPreview');
+  await main.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await main.getByRole('radio', { name: '对话流' }).click();
+  const body = main.locator('.pv-chat-body');
+  const draft = main.locator('.pv-composer textarea');
+  const rows = main.locator('.pv-side .pv-sess-title');
+  return { page, main, body, draft, rows };
+}
+
+test('多轮消息各自保留操作按钮，替换和取消引用不影响文字、附件或阅读位置', async t => {
+  const { page, main, body, draft, rows } = await openConversation(t);
+  const labels = await body.locator('.pv-msg-actions').evaluateAll(groups =>
+    groups.map(group => [...group.children].map(button => button.ariaLabel)));
+  assert.deepEqual(labels, Array(3).fill([
+    ['复制提问', '引用提问', '编辑提问', '从此提问创建分支'],
+    ['复制回复', '引用回复', '重置', '分支'],
+  ]).flat());
+  await checkControls(main);
+  const quote = main.getByRole('group', { name: '引用消息' });
+  await draft.fill('保留文字');
+  await button(body, '引用提问').last().click();
+  assert.equal(await quote.innerText(), await body.locator('.pv-msg-user').last().innerText());
+  assert.ok(await draft.evaluate(el => el === document.activeElement));
+  await draft.evaluate(el => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['sample'], 'sample.txt'));
+    el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
+  });
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.pv-chat-body');
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+  });
+  assert.equal((await quote.boundingBox()).width, (await main.locator('.pv-composer').boundingBox()).width);
+  await button(body, '引用回复').first().click();
+  assert.match(await quote.innerText(), /^已经更新默认监听配置/);
+  assert.ok(await quote.locator('.t-body').evaluate(el => el.scrollWidth > el.clientWidth));
+  const position = await body.evaluate(el => el.scrollTop);
+  await button(main, '取消引用').click();
+  assert.equal(await body.evaluate(el => el.scrollTop), position);
+  assert.ok(await quote.isHidden());
+  assert.equal(await draft.inputValue(), '保留文字');
+  assert.ok(await button(main, '移除 sample.txt').isVisible());
+  await button(body, '引用提问').last().click();
+  await rows.last().click();
+  assert.ok(await quote.isHidden());
+  await rows.first().click();
+  assert.ok(await quote.isVisible());
+});
+
+test('原地编辑提问支持取消、Esc 和多行修改，分支仅带入前文和所选问题', async t => {
+  const { page, main, body, draft, rows } = await openConversation(t);
+  const original = await rows.first().innerText();
+  const questions = body.locator('.pv-msg-user');
+  const initial = await questions.allInnerTexts();
+  const edit = button(body, '编辑提问');
+  const input = body.getByRole('textbox', { name: '编辑提问' });
+  const send = button(body, '发送');
+  const fork = button(body, '从此提问创建分支');
+  await draft.fill('原对话草稿');
+  const scroll = await body.evaluate(el => el.scrollTop);
+  await edit.nth(1).click();
+  assert.equal(await input.inputValue(), initial[1]);
+  assert.ok(await send.isDisabled());
+  await checkControls(body);
+  const area = await input.boundingBox();
+  assert.equal((await send.boundingBox()).y - area.y - area.height, 20);
+  await input.fill('取消这次修改');
+  await input.press('Escape');
+  assert.equal(await body.evaluate(el => el.scrollTop), scroll);
+  await edit.last().click();
+  await input.fill('  ');
+  assert.ok(await send.isDisabled());
+  await button(body, '取消').click();
+  assert.deepEqual(await questions.allInnerTexts(), initial);
+  const changed = '能从另一台电脑访问吗？\n暂时不要修改配置。';
+  await edit.last().click();
+  await input.fill(changed);
+  await send.click();
+  assert.equal(await rows.count(), 3);
+  assert.equal(await questions.last().innerText(), changed);
+  await fork.last().click();
+  assert.equal(await rows.count(), 4);
+  assert.deepEqual(await questions.allInnerTexts(), initial.slice(0, 2));
+  assert.equal(await body.locator('.pv-msg-ai').count(), 2);
+  assert.equal(await draft.inputValue(), changed);
+  assert.ok(await draft.evaluate(el => el === document.activeElement && el.scrollHeight === el.clientHeight));
+  await draft.fill('分支草稿');
+  await edit.last().click();
+  await input.fill('仅改分支');
+  await send.click();
+  await button(main.locator('.pv-side'), original).click();
+  assert.equal(await draft.inputValue(), '原对话草稿');
+  assert.equal(await questions.nth(1).innerText(), initial[1]);
+  await rows.first().click();
+  assert.equal(await draft.inputValue(), '分支草稿');
+  await fork.first().click();
+  assert.equal(await questions.count(), 0);
+  assert.equal(await draft.inputValue(), initial[0]);
+  const search = page.locator('#globalSearchPreview');
+  await search.locator('input').fill('仅改分支');
+  const hit = search.locator('.ui-search-item-title').filter({ hasText: '仅改分支' });
+  assert.equal(await hit.count(), 1);
+  await hit.click();
+  assert.equal(await questions.last().innerText(), '仅改分支');
+  assert.equal(await draft.inputValue(), '分支草稿');
+});
+
+test('编辑提问后全局搜索不再显示旧提问', async t => {
+  const { page, body } = await openConversation(t);
+  const old = await body.locator('.pv-msg-user').first().innerText();
+  const changed = '把本地端口改成 5610。';
+  await button(body, '编辑提问').first().click();
+  await body.getByRole('textbox', { name: '编辑提问' }).fill(changed);
+  await button(body, '发送').click();
+  const search = page.locator('#globalSearchPreview');
+  await search.locator('input').fill(old);
+  assert.equal(await search.getByText(old, { exact: true }).count(), 0);
+  await search.locator('input').fill(changed);
+  await search.getByText(changed, { exact: true }).click();
+  assert.equal(await body.locator('.pv-msg-user').first().innerText(), changed);
+  assert.equal(await body.evaluate(el => el.scrollTop), 0);
+});
+
 test('附件预览与输入框共用图片和文件菜单，支持多选、放大和移除', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -920,7 +1049,9 @@ test('历史管理只列出当前工作区的归档对话，查看只读，恢�
   assert.equal(await dialog.count(), 0);
   assert.equal(await main.locator('.pv-chat-top').innerText(), name);
   assert.ok(await main.locator('.pv-composer').isHidden());
-  assert.equal(await button(main, '重新生成').count(), 0);
+  assert.equal(await button(main, '重置').count(), 0);
+  assert.deepEqual(await main.locator('.pv-msg-actions button:visible').evaluateAll(nodes => nodes.map(n => n.ariaLabel)),
+    Array(3).fill(['复制提问', '复制回复']).flat());
   await openHistory(page);
   await button(dialog, '选择').click();
   await archived.click();
@@ -931,7 +1062,8 @@ test('历史管理只列出当前工作区的归档对话，查看只读，恢�
   assert.deepEqual(await side.locator('.pv-side-group').allInnerTexts(), ['收藏', '最近']);
   assert.equal(await row.locator('.pv-sess-title').getAttribute('aria-current'), 'true');
   assert.ok(await main.locator('.pv-composer').isVisible());
-  assert.ok(await button(main, '重新生成').isVisible());
+  assert.equal(await button(main, '重置').count(), 3);
+  assert.equal(await button(main, '从此提问创建分支').count(), 3);
 
   await button(settings, '工作区').click();
   await button(settings, '切换').click();
