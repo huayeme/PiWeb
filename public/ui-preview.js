@@ -34,6 +34,13 @@ import {
 
 const root = document.documentElement;
 const app = document.getElementById('app');
+const standalone = new URLSearchParams(location.search).has('app');
+if (standalone) {
+  document.title = 'PiWeb · 交互预览';
+  app.className = 'pv-standalone';
+} else {
+  document.querySelector('.pv-header').hidden = false;
+}
 
 // Top theme toggle
 let settingsThemeOpt = null;
@@ -43,11 +50,11 @@ function applyPreviewTheme(next) {
   themeMode = next;
   const resolved = next === 'system' ? (systemDark.matches ? 'dark' : 'light') : next;
   root.dataset.theme = resolved;
-  themeSegmented.setValue(resolved);
+  themeSegmented?.setValue(resolved);
   settingsThemeOpt?.setValue(next);
 }
 
-const themeSegmented = createSegmented({
+const themeSegmented = standalone ? null : createSegmented({
   label: '切换预览主题',
   value: root.dataset.theme || 'light',
   options: [
@@ -58,7 +65,7 @@ const themeSegmented = createSegmented({
     applyPreviewTheme(next);
   },
 });
-document.getElementById('themeSwitch').append(themeSegmented.root);
+if (themeSegmented) document.getElementById('themeSwitch').append(themeSegmented.root);
 
 systemDark.addEventListener('change', () => {
   if (themeMode === 'system') applyPreviewTheme('system');
@@ -84,7 +91,7 @@ function section(title, rightControl = null) {
 }
 
 // 1. Colors, Typography & Spacing
-{
+if (!standalone) {
   const sec = section('一、色彩、字号与留白规范');
   const grid = el('div', 'pv-grid-2');
 
@@ -170,7 +177,7 @@ function section(title, rightControl = null) {
 }
 
 // 2. Icons
-{
+if (!standalone) {
   const total = Object.keys(ICONS).length;
   const search = createSearchInput({
     placeholder: `搜索 ${total} 个图标…`,
@@ -223,7 +230,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
   </svg>`;
 
 // 3. Base Components
-{
+if (!standalone) {
   const sec = section('三、基础组件');
   sec.id = 'componentsPreview';
   const grid = el('div', 'pv-grid-2');
@@ -387,7 +394,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
   let modelGroups, syncModel;
   let selectedThinking = { value: 'high', label: '高' };
 
-  const modeSeg = createSegmented({
+  const modeSeg = standalone ? null : createSegmented({
     value: 'empty',
     options: [
       { value: 'empty', label: '空态首页' },
@@ -398,8 +405,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       selectSession(workspaces.current.sessions.find(s => !s.archived && s.mode === next), next);
     },
   });
-  const sec = section('四、主页面', modeSeg.root);
-  sec.id = 'mainPreview';
+  const sec = modeSeg && section('四、主页面', modeSeg.root);
   const frame = el('div', 'pv-app-frame');
   let sideCollapsed = false;
 
@@ -428,6 +434,9 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
   }
 
   let settingsModal, embeddedSearch, openSettingsCategory;
+  function refreshSearchPreview() {
+    if (embeddedSearch) embeddedSearch.setQuery(embeddedSearch.input.value);
+  }
   const workspaceName = el('span', 'pv-side-name t-heading');
   const workspaces = createWorkspacePreview({
     onRename: syncWorkspaceName,
@@ -435,7 +444,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       syncWorkspaceName();
       renderSessions();
       startBlankChat();
-      embeddedSearch.setQuery(embeddedSearch.input.value);
+      refreshSearchPreview();
     },
   });
   function syncWorkspaceName() {
@@ -495,9 +504,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     sessionViews.get(item)?.();
     if (item === activeSession) syncComposer();
     // 后台完成时不要重置正在用键盘浏览的搜索结果。
-    if (!embeddedSearch.root.contains(document.activeElement)) {
-      embeddedSearch.setQuery(embeddedSearch.input.value);
-    }
+    if (!embeddedSearch?.root.contains(document.activeElement)) refreshSearchPreview();
   }
 
   function sessionMeta(item) {
@@ -514,7 +521,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     sessionViews.get(previous)?.();
     sessionViews.get(activeSession)?.();
     historyView?.syncCurrent();
-    modeSeg.setValue(activeSession.mode);
+    modeSeg?.setValue(activeSession.mode);
     renderAppFrame();
     // 首屏保留运行中的样例，首次打开后开始模拟完成。
     if (activeSession.generation === 'running' && !activeSession.replyTimer) {
@@ -570,7 +577,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       setSessionTitle(title, item.title);
       input.replaceWith(title);
       if (activeSession === item) setSessionTitle(chatTitle, item.title);
-      embeddedSearch.setQuery(embeddedSearch.input.value);
+      refreshSearchPreview();
     };
     title.replaceWith(input);
     input.select();
@@ -603,7 +610,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
         time: '刚刚', mode: 'chat', importPreview: true, detail: '导入预览', message: '',
       });
       renderSessions();
-      embeddedSearch.setQuery(embeddedSearch.input.value);
+      refreshSearchPreview();
       showToast('已将对话预览添加到「' + workspace.name + '」', 'success');
     };
     const choose = createButton('选择文件', { onClick: () => picker.click() });
@@ -621,7 +628,8 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       onLeave() { historyView = null; },
       onOpen(item) {
         selectSession(item);
-        sec.scrollIntoView({ behavior: 'smooth' });
+        if (standalone) settingsModal.requestClose();
+        else sec.scrollIntoView({ behavior: 'smooth' });
       },
       onRestore: items => setArchived(items, false),
       onDelete: deleteSessions,
@@ -653,7 +661,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
         renderSessions();
         if (removed.has(activeSession)) startBlankChat();
         if (settingsModal.getActive() === 'workspace') settingsModal.refresh();
-        embeddedSearch.setQuery(embeddedSearch.input.value);
+        refreshSearchPreview();
         onDeleted?.();
         showToast('已删除' + subject, 'success');
       },
@@ -791,7 +799,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     sideAvatar, sideUser,
     createIconButton('settings', {
       label: '系统设置',
-      onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }),
+      onClick: () => openSettingsCategory(),
     }),
     createIconButton('logout', { label: '退出站点', onClick: confirmLogout }),
   );
@@ -898,7 +906,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
         turn.question = input.value.trim();
         text.textContent = turn.question;
         close(true);
-        embeddedSearch.setQuery(embeddedSearch.input.value);
+        refreshSearchPreview();
       },
     });
     input.oninput = () => {
@@ -940,7 +948,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     sessions.unshift(branch);
     renderSessions();
     selectSession(branch);
-    embeddedSearch.setQuery(embeddedSearch.input.value);
+    refreshSearchPreview();
     sideList.querySelector('.pv-sess.active')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
     const input = chatFoot.querySelector('textarea');
     input.focus({ preventScroll: true });
@@ -1020,8 +1028,13 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
   }
   pane.append(chatTop, chatBody, chatFoot);
   frame.append(side, pane);
-  sec.append(frame);
-  app.append(sec);
+  if (sec) {
+    sec.id = 'mainPreview';
+    sec.append(frame);
+    app.append(sec);
+  } else {
+    app.append(frame);
+  }
 
   function syncAppearance() {
     const greeting = chatBody.querySelector('h2');
@@ -1400,7 +1413,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
         if (item.type === 'message') {
           chatBody.querySelectorAll('.pv-msg-user')[item.turnIndex]?.scrollIntoView({ block: 'nearest', container: 'nearest' });
         }
-        document.getElementById('mainPreview')?.scrollIntoView({ behavior: 'smooth' });
+        sec?.scrollIntoView({ behavior: 'smooth' });
         showToast(`已跳转到会话「${target.title}」`);
       } else if (item.type === 'setting') {
         if (!await openSettingsCategory(item.catId, item.page)) return;
@@ -1426,50 +1439,67 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       triggerGlobalSearch();
     });
 
-    const searchStateSeg = createSegmented({
-      value: 'results',
-      options: [
-        { value: 'results', label: '搜索结果' },
-        { value: 'empty', label: '空输入' },
-        { value: 'none', label: '无结果' },
-      ],
-      onChange(next) {
-        if (next === 'results') embeddedSearch.setQuery('模型');
-        else if (next === 'empty') embeddedSearch.setQuery('');
-        else embeddedSearch.setQuery('不存在的关键词');
-      },
-    });
+    if (!standalone) {
+      const searchStateSeg = createSegmented({
+        value: 'results',
+        options: [
+          { value: 'results', label: '搜索结果' },
+          { value: 'empty', label: '空输入' },
+          { value: 'none', label: '无结果' },
+        ],
+        onChange(next) {
+          if (next === 'results') embeddedSearch.setQuery('模型');
+          else if (next === 'empty') embeddedSearch.setQuery('');
+          else embeddedSearch.setQuery('不存在的关键词');
+        },
+      });
 
-    const secSearch = section('五、全局搜索', searchStateSeg.root);
-    secSearch.id = 'globalSearchPreview';
-    const searchStage = el('div', 'pv-search-stage');
+      const secSearch = section('五、全局搜索', searchStateSeg.root);
+      secSearch.id = 'globalSearchPreview';
+      const searchStage = el('div', 'pv-search-stage');
 
-    embeddedSearch = createGlobalSearchModal({
-      title: '全局搜索',
-      placeholder: '搜索会话、消息或设置…',
-      initialQuery: '模型',
-      search: runGlobalSearch,
-      onSelect: handleGlobalSearchSelect,
-      onClose: () => sec.scrollIntoView({ behavior: 'smooth' }),
-    });
-    embeddedSearch.input.addEventListener('input', () => {
-      const v = embeddedSearch.input.value.trim();
-      if (!v) searchStateSeg.setValue('empty');
-      else if (runGlobalSearch(v).some(g => g.items.length)) searchStateSeg.setValue('results');
-      else searchStateSeg.setValue('none');
-    });
+      embeddedSearch = createGlobalSearchModal({
+        title: '全局搜索',
+        placeholder: '搜索会话、消息或设置…',
+        initialQuery: '模型',
+        search: runGlobalSearch,
+        onSelect: handleGlobalSearchSelect,
+        onClose: () => sec.scrollIntoView({ behavior: 'smooth' }),
+      });
+      embeddedSearch.input.addEventListener('input', () => {
+        const v = embeddedSearch.input.value.trim();
+        if (!v) searchStateSeg.setValue('empty');
+        else if (runGlobalSearch(v).some(g => g.items.length)) searchStateSeg.setValue('results');
+        else searchStateSeg.setValue('none');
+      });
 
-    searchStage.append(embeddedSearch.root);
-    secSearch.append(searchStage);
-    app.append(secSearch);
+      searchStage.append(embeddedSearch.root);
+      secSearch.append(searchStage);
+      app.append(secSearch);
+    }
   }
 
   // 6. Settings Modal Preview (Unified top header + same-surface white dual-pane + interactive subpages)
   {
-    const secSettings = section('六、系统设置');
-    secSettings.id = 'settingsPreview';
-    const stage = el('div', 'pv-settings-stage');
-    stage.id = 'workspace';
+    const stage = el('div', standalone ? 'ui-backdrop' : 'pv-settings-stage');
+    let settingsTrigger;
+
+    function closeSettings() {
+      if (!standalone) return sec.scrollIntoView({ behavior: 'smooth' });
+      document.body.removeEventListener('keydown', onSettingsKey);
+      stage.remove();
+      app.inert = false;
+      if (settingsTrigger?.isConnected) settingsTrigger.focus({ preventScroll: true });
+    }
+
+    function onSettingsKey(event) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      // 菜单、确认框和归档选择模式先处理自己的 Escape。
+      if (document.querySelector('.ui-menu') || (event.target !== document.body && !stage.contains(event.target))) return;
+      event.preventDefault();
+      event.stopPropagation(); // 同一次 Escape 不能继续关闭刚弹出的放弃更改确认框。
+      settingsModal.requestClose();
+    }
 
     const API_PROTOCOLS = [
       { value: 'openai-completions', label: 'OpenAI Chat Completions' },
@@ -1753,7 +1783,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     let rootDirty;
     let loginDuration = '30';
 
-    const startCategory = { '#models': 'models', '#privacy': 'privacy' }[location.hash];
+    const startCategory = !standalone ? { '#models': 'models', '#privacy': 'privacy' }[location.hash] : undefined;
     settingsModal = createNavigationModal({
       title: '系统设置',
       active: startCategory ?? 'general',
@@ -1770,9 +1800,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       ],
       isDirty: () => rootDirty?.(),
       confirmDiscard: confirmDiscardChanges,
-      onClose() {
-        document.getElementById('mainPreview').scrollIntoView({ behavior: 'smooth' });
-      },
+      onClose: closeSettings,
       renderContent(content, catId) {
         rootDirty = null;
         settingsThemeOpt = null;
@@ -2886,21 +2914,41 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       content.append(sBudget, sConn, sRetry, createActionBar({ right: [resetBtn, saveBtn] }));
     }
 
+    stage.append(settingsModal.root);
+    if (standalone) {
+      settingsModal.root.tabIndex = -1;
+      stage.onpointerdown = event => {
+        if (event.target !== stage) return;
+        event.preventDefault();
+        settingsModal.requestClose();
+      };
+    } else {
+      const secSettings = section('六、系统设置');
+      secSettings.id = 'settingsPreview';
+      stage.id = 'workspace';
+      secSettings.append(stage);
+      app.append(secSettings);
+      if (location.hash === '#workspace') settingsModal.select('workspace');
+      if (startCategory) stage.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+
     openSettingsCategory = async (id, page) => {
-      if (!await settingsModal.select(id)) return false;
+      if (id && !await settingsModal.select(id)) return false;
+      if (standalone) {
+        closeMenu();
+        settingsTrigger = document.activeElement;
+        app.inert = true;
+        document.body.append(stage);
+        document.body.addEventListener('keydown', onSettingsKey);
+        settingsModal.root.focus({ preventScroll: true });
+      }
       if (page === archiveEntry.page) showHistory();
       else if (page === systemPromptEntry.page) openPromptPage(settingsModal, systemPrompt);
       else if (page) workspaces.open(page, settingsModal);
-      secSettings.scrollIntoView({ behavior: 'smooth' });
+      if (!standalone) stage.parentElement.scrollIntoView({ behavior: 'smooth' });
       return true;
     };
-    if (location.hash === '#workspace') settingsModal.select('workspace');
-
-    stage.append(settingsModal.root);
-    secSettings.append(stage);
-    app.append(secSettings);
-    if (startCategory) stage.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
-  if (location.hash === '#mainPreview') selectSession(workspaces.current.sessions[0]);
+  if (!standalone && location.hash === '#mainPreview') selectSession(workspaces.current.sessions[0]);
   else renderAppFrame();
 }

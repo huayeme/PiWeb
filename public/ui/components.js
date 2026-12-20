@@ -660,12 +660,13 @@ export function createNavigationModal({ title, categories, active, searchable = 
   headLeft.append(backBtn, titleEl);
 
   const headRight = el('div', 'ui-modal-head-right');
-  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: async () => {
+  async function requestClose() {
     if (!await canLeave()) return;
     clearSubpages();
     rootPane.refresh();
     onClose?.();
-  } });
+  }
+  const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: requestClose });
   headRight.append(closeBtn);
   head.append(headLeft, headRight);
 
@@ -802,6 +803,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
 
   return {
     root: modal,
+    requestClose,
     select,
     refresh: () => rootPane.refresh(),
     getActive: () => rootPane.getActive(),

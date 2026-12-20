@@ -178,6 +178,15 @@
   overflow: hidden;
   transition: grid-template-columns 200ms var(--ease);
 }
+/* 独立入口直接铺满视口，保留组件预览里的侧栏和正文尺寸。 */
+.pv-standalone > .pv-app-frame {
+  height: 100dvh;
+  min-height: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 .pv-app-frame.side-collapsed {
   grid-template-columns: 0 minmax(0, 1fr);
 }

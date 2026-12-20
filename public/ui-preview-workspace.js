@@ -275,6 +275,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
     name.onkeydown = e => {
       if (e.isComposing) return;
       if (e.key === 'Escape') {
+        if (name.value !== ws.name) e.preventDefault();
         name.value = ws.name;
         field.setError('');
       }
