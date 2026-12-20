@@ -1,5 +1,5 @@
 import {
-  closeMenu, createButton, createCheckbox, createEmptyState, createIconButton,
+  closeMenu, createActionBar, createButton, createCheckbox, createEmptyState, createIconButton,
   createSearchInput, el,
 } from './ui/components.js';
 
@@ -22,12 +22,10 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   head.append(left, right);
 
   const body = el('div', 'ui-modal-subpage-body');
-  const toolbar = el('div', 'ui-section-head');
   const list = el('div', 'pv-side-list pv-history-list');
   let rows = [];
   let visibleRows = [];
   let empty;
-  let selecting = false;
   const search = createSearchInput({
     placeholder: '搜索对话标题',
     onChange() {
@@ -36,11 +34,6 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
     },
   });
   search.input.ariaLabel = '搜索已归档对话标题';
-  const multi = createIconButton('checkCircle', {
-    label: '多选',
-    onClick: () => setSelecting(!selecting),
-  });
-  multi.setAttribute('aria-pressed', 'false');
 
   const summary = el('div', 'ui-row-control pv-history-selection');
   const selectAll = el('label', 'ui-row-control');
@@ -56,55 +49,41 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   countLabel.setAttribute('aria-live', 'polite');
   summary.append(selectAll, countLabel);
 
-  const bulk = el('div', 'ui-row-control');
-  const restoreButton = createButton('取消归档', { onClick: () => restore(selected()) });
+  const exportButton = createButton('导出', { onClick: () => onExport(exportButton, selected()) });
+  exportButton.setAttribute('aria-haspopup', 'listbox');
+  exportButton.setAttribute('aria-expanded', 'false');
+  const restoreButton = createButton('取消归档', {
+    onClick() {
+      onRestore(selected());
+      render();
+    },
+  });
   const deleteButton = createButton('删除', { variant: 'danger', onClick: () => onDelete(selected(), render) });
-  bulk.append(restoreButton, deleteButton);
-  summary.hidden = bulk.hidden = true;
-  toolbar.append(multi, search.root, bulk);
-  body.append(toolbar, summary, list);
+  const actions = createActionBar({ left: summary, right: [exportButton, restoreButton, deleteButton] });
+  body.append(search.root, list, actions);
   dialog.append(head, body);
   backdrop.append(dialog);
-
-  function setSelecting(next) {
-    selecting = next;
-    summary.hidden = bulk.hidden = !next;
-    multi.setAttribute('aria-pressed', String(next));
-    multi.title = next ? '退出多选' : '多选';
-    for (const row of rows) {
-      row.check.checked = false;
-      row.check.hidden = !next;
-      row.actions.hidden = next;
-      row.title.tabIndex = next ? -1 : 0;
-      if (!next) row.sync();
-    }
-    syncSelection();
-    const target = multi.disabled ? search.input : multi;
-    target.focus({ preventScroll: true });
-  }
 
   function selected() {
     return rows.filter(row => row.check.checked).map(row => row.item);
   }
 
   function syncSelection() {
-    multi.disabled = !selecting && !visibleRows.length;
-    if (selecting) {
-      for (const row of rows) row.root.classList.toggle('active', row.check.checked);
+    let count = 0;
+    let hiddenCount = 0;
+    for (const { root, check } of rows) {
+      root.classList.toggle('active', check.checked);
+      if (!check.checked) continue;
+      count++;
+      if (root.hidden) hiddenCount++;
     }
-    const count = selected().length;
-    const visibleCount = visibleRows.filter(row => row.check.checked).length;
+    const visibleCount = count - hiddenCount;
     all.disabled = !visibleRows.length;
     all.checked = visibleCount > 0 && visibleCount === visibleRows.length;
     all.indeterminate = visibleCount > 0 && visibleCount < visibleRows.length;
-    countLabel.textContent = '已选 ' + count + ' 项' +
-      (count > visibleCount ? '（含未显示的 ' + (count - visibleCount) + ' 项）' : '');
-    restoreButton.disabled = deleteButton.disabled = !count;
-  }
-
-  function restore(items) {
-    onRestore(items);
-    render();
+    const hiddenText = hiddenCount ? '（其中 ' + hiddenCount + ' 项未显示）' : '';
+    countLabel.textContent = count ? '已选 ' + count + ' 项' + hiddenText : '';
+    exportButton.disabled = restoreButton.disabled = deleteButton.disabled = !count;
   }
 
   function filterRows() {
@@ -118,7 +97,7 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   }
 
   function render() {
-    const index = visibleRows.findIndex(row => row.root.contains(document.activeElement));
+    const fromAction = actions.contains(document.activeElement);
     const scroll = list.scrollTop;
     const archived = workspace.sessions.filter(item => item.archived);
     list.replaceChildren();
@@ -129,40 +108,25 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
       root.setAttribute('role', 'group');
       root.ariaLabel = item.title;
       const check = createCheckbox({ label: '选择 ' + item.title, onChange: syncSelection });
-      check.hidden = true;
-      const actions = el('div', 'ui-row-control');
-      root.onclick = event => {
-        if (event.target === check || actions.contains(event.target)) return;
-        if (selecting) {
-          check.focus({ preventScroll: true });
-          check.click();
-          return;
-        }
+      row.title.onclick = () => {
         close();
         onOpen(item);
       };
-      const download = createIconButton('download', { label: '导出', onClick: () => onExport(download) });
-      download.setAttribute('aria-haspopup', 'listbox');
-      download.setAttribute('aria-expanded', 'false');
-      actions.append(
-        download,
-        createIconButton('undo', { label: '取消归档', onClick: () => restore([item]) }),
-        createIconButton('trash', { label: '删除对话', onClick: () => onDelete([item], render) }),
-      );
+      root.onclick = event => {
+        if (event.target === check || row.title.contains(event.target)) return;
+        check.focus({ preventScroll: true });
+        check.click();
+      };
       root.prepend(check);
-      root.append(actions);
       list.append(root);
-      return { ...row, item, check, actions };
+      return { root, item, check };
     });
     empty = createEmptyState({ title: rows.length ? '没有找到匹配结果' : '暂无已归档对话' });
     list.append(empty);
+    actions.hidden = !rows.length;
     filterRows();
-    if (selecting) setSelecting(false);
     list.scrollTop = scroll;
-    if (index >= 0) {
-      const next = visibleRows[Math.min(index, visibleRows.length - 1)];
-      (next?.title ?? search.input).focus({ preventScroll: true });
-    }
+    if (fromAction) search.input.focus({ preventScroll: true });
   }
 
   function close() {
@@ -176,8 +140,10 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   backdrop.onkeydown = event => {
     if (event.key === 'Escape' && !event.isComposing && !dialog.querySelector('[aria-expanded="true"]')) {
       event.preventDefault();
-      if (selecting) setSelecting(false);
-      else close();
+      if (!selected().length) return close();
+      if (actions.contains(document.activeElement)) search.input.focus({ preventScroll: true });
+      for (const row of rows) row.check.checked = false;
+      syncSelection();
     }
     if (event.key !== 'Tab') return;
     closeMenu();

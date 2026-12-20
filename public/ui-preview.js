@@ -525,8 +525,9 @@ function section(title, rightControl = null) {
       onOpen: selectSession,
       onRestore: items => setArchived(items, false),
       onDelete: deleteSessions,
-      onExport: trigger => openPopoverMenu({
-        trigger, groups: [{ items: exportOptions }], onSelect: previewExport,
+      onExport: (trigger, items) => openPopoverMenu({
+        trigger, above: true, groups: [{ items: exportOptions }],
+        onSelect: option => previewExport(option, items.length),
       }),
     });
   }
@@ -561,8 +562,8 @@ function section(title, rightControl = null) {
   const exportOptions = ['Markdown', 'JSON', 'HTML', 'JSONL', 'PDF'].map(value => ({
     value, label: '导出 ' + value, icon: 'download',
   }));
-  function previewExport({ value }) {
-    showToast('导出预览 · ' + value);
+  function previewExport({ value }, count = 1) {
+    showToast('导出预览 · ' + value + (count > 1 ? ' · ' + count + ' 条对话' : ''));
   }
 
   function openSessionMenu(item, trigger, title) {
