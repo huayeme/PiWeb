@@ -75,6 +75,8 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-btn.accent:hover:not(:disabled) { background: var(--accent-hover); }
 .ui-btn.danger { background: var(--danger); color: var(--fg-on-accent); }
 .ui-btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
+.ui-btn.destructive { background: var(--danger-soft); color: var(--danger-fg); }
+.ui-btn.destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 16%, var(--bg-panel)); }
 .ui-btn.outline { background: transparent; border-color: var(--border-strong); color: var(--fg); }
 .ui-btn.outline:hover:not(:disabled) { background: var(--bg-control); border-color: var(--border-hover); }
 .ui-btn.ghost { background: transparent; color: var(--fg-secondary); }
@@ -650,6 +652,26 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 }
 .ui-actions-group:has(> :nth-child(2)) { min-width: min(100%, var(--w-setting-control)); }
 
+.ui-form-actions {
+  flex: none;
+  margin: 0;
+  padding: var(--gap-item) var(--pad-panel-x);
+  border-top: 1px solid var(--hairline);
+  background: var(--bg-panel);
+}
+.ui-form-actions > .t-caption { margin-left: auto; margin-right: var(--sp-1); }
+.ui-modal .ui-btn:disabled:not([data-loading="true"]) { color: var(--fg-secondary); opacity: .8; }
+.ui-modal .ui-field { scroll-margin-block: var(--gap-item); }
+.ui-modal .ui-section-sub, .ui-modal .ui-row-desc { color: var(--fg-secondary); }
+.ui-row-link {
+  width: 100%;
+  text-align: left;
+  border-radius: var(--r-md);
+}
+.ui-row-link:hover { background: var(--bg-subtle); }
+.ui-row-link .ui-icon { width: var(--h-md); color: var(--fg-secondary); }
+.ui-row-link svg { width: 18px; height: 18px; }
+
 /* 9. Unified-Header Same-Surface Settings Modal (Claude Settings structure) */
 .ui-backdrop {
   position: fixed;
@@ -958,7 +980,9 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   padding: var(--sp-3);
 }
 .ui-search-modal-field .ui-search { min-width: 0; }
-.ui-search-modal-field > .ui-btn.outline { min-width: auto; padding-inline: var(--sp-4); }
+.ui-search-modal-field > .ui-btn.destructive { background: var(--danger-soft); color: var(--danger-fg); }
+.ui-btn.destructive:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 16%, var(--bg-panel)); }
+.ui-btn.outline { min-width: auto; padding-inline: var(--sp-4); }
 .ui-search-modal-field .ui-search-icon,
 .ui-search-modal-field .ui-input::placeholder { color: var(--fg-secondary); }
 .ui-search-modal-field.has-results { border-bottom: 1px solid var(--hairline); }

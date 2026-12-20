@@ -69,12 +69,17 @@ const isTrusted = ws => ws.policy === 'inherit' ? ws.trustedByPi : ws.policy ===
 
 function renderResources(body, ctx, ws) {
   const trusted = isTrusted(ws);
-  const reload = createButton('重新加载', {
+  const pending = ws.resources.filter(item => (item.override ?? item.enabled) !== item.loaded).length;
+  const reload = createButton(pending ? `重新加载 (${pending})` : '重新加载', {
     icon: 'refresh', disabled: !trusted,
     onClick() {
-      for (const item of ws.resources) item.loaded = item.override ?? item.enabled;
-      ctx.rerender();
-      showToast(`已重新加载，共 ${ws.resources.length} 项资源、${ws.packages.length} 个资源包`, 'success');
+      reload.setLoading(true);
+      setTimeout(() => {
+        if (!reload.isConnected) return;
+        for (const item of ws.resources) item.loaded = item.override ?? item.enabled;
+        ctx.rerender();
+        showToast(`已重新加载，共 ${ws.resources.length} 项资源、${ws.packages.length} 个资源包`, 'success');
+      }, 500);
     },
   });
   const list = createFormSection('项目资源', {
@@ -92,14 +97,14 @@ function renderResources(body, ctx, ws) {
       },
     });
     const restore = createIconButton('undo', {
-      label: '恢复继承设置', disabled: !trusted || item.override == null,
+      label: '恢复继承设置：' + item.name, disabled: !trusted || item.override == null,
       onClick() {
         delete item.override;
         ctx.rerender();
       },
     });
     const remove = createIconButton('trash', {
-      label: '备份并移除' + item.name, disabled: !trusted,
+      label: '备份并移除：' + item.name, disabled: !trusted,
       onClick: () => openConfirmDialog({
         title: '备份并移除「' + item.name + '」？', confirmLabel: '备份并移除',
         description: '将 ' + item.path + ' 移至资源备份目录。',
@@ -123,10 +128,10 @@ function renderResources(body, ctx, ws) {
     for (const pkg of ws.packages) {
       const action = pkg.managed ? '卸载' : '移除来源';
       const remove = createButton(action, {
-        variant: 'danger', disabled: !trusted,
+        variant: 'destructive', disabled: !trusted,
         onClick: () => openConfirmDialog({
           title: action + '「' + pkg.name + '」？', confirmLabel: action,
-          description: pkg.managed ? '此工作区将不再加载该资源包。' : '保留本地文件。',
+          description: pkg.managed ? '将卸载此工作区的资源包，此后不再加载。' : '仅移除来源，保留本地文件。',
           onConfirm() {
             ws.packages = ws.packages.filter(p => p !== pkg);
             ctx.rerender();
@@ -194,7 +199,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
         input.select();
       },
     });
-    const change = createButton('切换', { type: 'submit', variant: 'danger' });
+    const change = createButton('切换', { type: 'submit', variant: 'primary' });
     function syncActions() {
       const dir = input.value.trim();
       const key = directoryKey(dir);

@@ -44,7 +44,7 @@ export function openHistory(modal, { title, workspace, createRow, onOpen, onRest
     },
   });
   const deleteButton = createButton('删除', {
-    variant: 'danger',
+    variant: 'destructive',
     onClick: () => onDelete(selected(), () => setSelecting(false)),
   });
   const commands = [exportButton, restoreButton, deleteButton];

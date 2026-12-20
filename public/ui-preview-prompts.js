@@ -1,5 +1,5 @@
 import {
-  createActionBar, createButton, createFormSection, createIconButton, createReadOnlyText,
+  setFormActions, createButton, createFormSection, createIconButton, createReadOnlyText,
   createSwitch, createSwitchRow, el, openConfirmDialog, showToast,
 } from './ui/components.js';
 
@@ -68,31 +68,20 @@ function renderProjectPrompt(body, draft, sources) {
 export function openPromptPage(modal, prompt, sources) {
   const title = sources ? '项目提示词' : '系统提示词';
   const draft = structuredClone(prompt);
+  const isDirty = () => JSON.stringify(draft) !== JSON.stringify(prompt);
   modal.pushSubpage({
-    title,
-    isDirty: () => JSON.stringify(draft) !== JSON.stringify(prompt),
+    title, isDirty,
     render(body, ctx) {
       if (sources) renderProjectPrompt(body, draft, sources);
       else renderPromptInput(body, '系统指令', draft, { rows: 16 });
 
-      const reset = createButton('重置', {
-        variant: 'danger',
+      const reset = createButton('清空指令', {
         onClick: () => openConfirmDialog({
-          title: '重置' + title + '？', confirmLabel: '重置',
-          description: sources
-            ? '清空并启用项目指令。' + (sources.length ? '恢复使用当前目录的 AGENTS.md，上级目录的开关保持不变。' : '')
-            : '清空并启用系统指令。',
+          title: '清空' + title + '？', confirmLabel: '清空指令',
+          description: '只清空编辑框中的内容。保存后生效，开关状态不变。',
           onConfirm() {
-            prompt.enabled = true;
-            prompt.body = '';
-            if (sources) {
-              prompt.files = { ...draft.files };
-              for (const file of sources) {
-                if (!file.parent) prompt.files[file.path] = true;
-              }
-            }
-            ctx.back();
-            showToast(title + '已重置', 'success');
+            draft.body = '';
+            ctx.rerender();
           },
         }),
       });
@@ -104,7 +93,10 @@ export function openPromptPage(modal, prompt, sources) {
           showToast(title + '已保存', 'success');
         },
       });
-      body.append(createActionBar({ right: [reset, save] }));
+      setFormActions(body, {
+        left: reset, submit: save, isDirty,
+        syncLeft: () => { reset.disabled = !draft.body; },
+      });
     },
   });
 }
@@ -168,7 +160,9 @@ export function openSessionSettings(item, confirmDiscard) {
       showToast('会话设置已保存', 'success');
     },
   });
-  body.append(createActionBar({ right: [cancel, save] }));
+  const isDirty = () => JSON.stringify(draft) !== JSON.stringify(initial);
+  dialog.append(head, body);
+  setFormActions(body, { cancel, submit: save, isDirty });
 
   function dismiss() {
     backdrop.remove();
@@ -176,7 +170,7 @@ export function openSessionSettings(item, confirmDiscard) {
   }
 
   async function requestClose() {
-    if (JSON.stringify(draft) !== JSON.stringify(initial) && !await confirmDiscard()) return;
+    if (isDirty() && !await confirmDiscard()) return;
     dismiss();
   }
 
@@ -192,12 +186,12 @@ export function openSessionSettings(item, confirmDiscard) {
       event.stopPropagation();
       requestClose();
     }
-    if (event.key === 'Tab' && (event.shiftKey ? event.target === close || event.target === dialog : event.target === save)) {
+    const last = save.disabled ? cancel : save;
+    if (event.key === 'Tab' && (event.shiftKey ? event.target === close || event.target === dialog : event.target === last)) {
       event.preventDefault();
-      (event.shiftKey ? save : close).focus();
+      (event.shiftKey ? last : close).focus();
     }
   };
-  dialog.append(head, body);
   backdrop.append(dialog);
   document.body.append(backdrop);
   field.focus({ preventScroll: true });

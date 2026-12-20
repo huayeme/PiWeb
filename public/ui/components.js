@@ -113,6 +113,7 @@ export function createSegmented({ options, value, label = '', onChange } = {}) {
 export function createField(control, { error = '' } = {}) {
   const wrap = el('div', 'ui-field');
   const errEl = el('div', 'ui-field-error');
+  errEl.setAttribute('role', 'alert');
   const inputTarget = control.matches?.('input, textarea') ? control : control.querySelector?.('input, textarea');
 
   function setError(msg) {
@@ -129,7 +130,12 @@ export function createField(control, { error = '' } = {}) {
 
   wrap.append(control, errEl);
   setError(error);
-  return { root: wrap, setError };
+  function fail(message) {
+    setError(message);
+    inputTarget?.focus({ preventScroll: true });
+    wrap.scrollIntoView({ block: 'nearest', container: 'nearest' });
+  }
+  return { root: wrap, setError, fail };
 }
 
 export function createReadOnlyText({ label = '', text = '' } = {}) {
@@ -500,8 +506,12 @@ export function createDivider() {
   return el('div', 'ui-divider');
 }
 
-export function createSettingRow(label, control, { description = '', badges = [] } = {}) {
-  const row = el('div', 'ui-row');
+export function createSettingRow(label, control, { description = '', badges = [], onClick } = {}) {
+  const row = onClick ? el('button', 'ui-row ui-row-link') : el('div', 'ui-row');
+  if (onClick) {
+    row.type = 'button';
+    row.onclick = onClick;
+  }
   const textWrap = el('div', 'ui-row-text');
   if (badges.length) {
     const labelWrap = el('div', 'ui-row-label-wrap');
@@ -539,6 +549,38 @@ export function createActionBar({ left = [], right = [] } = {}) {
     bar.append(rightGroup);
   }
   return bar;
+}
+
+// 操作栏是滚动区的兄弟节点，长表单也不会遮住最后一项。
+export function setFormActions(body, { submit, left, cancel, isDirty, blocked, syncLeft, pending = '有未保存的更改' }) {
+  const bar = createActionBar({ left, right: [cancel, submit] });
+  bar.classList.add('ui-form-actions');
+  const note = el('span', 't-caption');
+  note.setAttribute('role', 'status');
+  bar.lastElementChild.before(note);
+  body.after(bar);
+  function sync() {
+    syncLeft?.();
+    const reason = blocked?.();
+    const dirty = isDirty();
+    submit.disabled = !!reason || !dirty;
+    const text = reason || (dirty ? pending : '');
+    if (note.textContent !== text) note.textContent = text;
+  }
+  if (isDirty) {
+    body.oninput = body.onchange = body.onclick = sync;
+    sync();
+  }
+  return sync;
+}
+
+function renderPane(body, render, preserveScroll = true) {
+  const top = preserveScroll ? body.scrollTop : 0;
+  body.oninput = body.onchange = body.onclick = null;
+  body.parentElement.querySelector(':scope > .ui-form-actions')?.remove();
+  body.replaceChildren();
+  render();
+  body.scrollTop = top;
 }
 
 export function createSwitchRow(label, switchOpts = {}) {
@@ -624,10 +666,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
       item.btn.setAttribute('aria-current', item.cat.id === activeId ? 'page' : 'false');
     }
     revealSelection();
-    const prevScroll = preserveScroll ? content.scrollTop : 0;
-    content.replaceChildren();
-    if (hit) renderContent?.(content, hit.id);
-    content.scrollTop = prevScroll;
+    renderPane(content, () => renderContent?.(content, hit.id), preserveScroll);
   }
 
   main.append(content);
@@ -734,14 +773,9 @@ export function createNavigationModal({ title, categories, active, searchable = 
       wrap.append(split.root);
     } else {
       const scroll = el('div', 'ui-modal-subpage-body');
-      ctx.rerender = () => {
-        const prevScroll = scroll.scrollTop;
-        scroll.replaceChildren();
-        render?.(scroll, ctx);
-        scroll.scrollTop = prevScroll;
-      };
-      render?.(scroll, ctx);
       wrap.append(scroll);
+      ctx.rerender = () => renderPane(scroll, () => render?.(scroll, ctx));
+      ctx.rerender();
     }
 
     stack.push(entry);
@@ -804,6 +838,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
   return {
     root: modal,
     requestClose,
+    escape: () => stack.length ? popSubpage() : requestClose(),
     select,
     refresh: () => rootPane.refresh(),
     getActive: () => rootPane.getActive(),

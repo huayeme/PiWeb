@@ -28,6 +28,7 @@ import {
   openConfirmDialog,
   openGlobalSearchDialog,
   openPopoverMenu,
+  setFormActions,
   showCopyFeedback,
   showToast,
 } from './ui/components.js';
@@ -1498,7 +1499,7 @@ if (!standalone) {
       if (document.querySelector('.ui-menu') || (event.target !== document.body && !stage.contains(event.target))) return;
       event.preventDefault();
       event.stopPropagation(); // 同一次 Escape 不能继续关闭刚弹出的放弃更改确认框。
-      settingsModal.requestClose();
+      settingsModal.escape();
     }
 
     const API_PROTOCOLS = [
@@ -1818,12 +1819,15 @@ if (!standalone) {
           });
           const clearAvatarBtn = profileState.customAvatar
             ? createButton('清除', {
-                variant: 'danger',
-                onClick() {
-                  profileState.customAvatar = false;
-                  showToast('已清除头像');
-                  settingsModal.refresh();
-                },
+                variant: 'destructive',
+                onClick: () => openConfirmDialog({
+                  title: '清除头像？', description: '将改用显示名称的首字作为头像。', confirmLabel: '清除头像',
+                  onConfirm() {
+                    profileState.customAvatar = false;
+                    settingsModal.refresh();
+                    showToast('已清除头像');
+                  },
+                }),
               })
             : null;
           const avatarControls = [avatarEl, pickAvatarBtn, clearAvatarBtn].filter(Boolean);
@@ -1899,7 +1903,8 @@ if (!standalone) {
         } else if (catId === 'privacy') {
           renderPrivacy(content);
         } else if (catId === 'security') {
-          const s1 = createFormSection('登录安全');
+          const login = createFormSection('登录会话');
+          const password = createFormSection('修改密码');
           const duration = createSelect({
             value: loginDuration,
             options: [
@@ -1938,25 +1943,29 @@ if (!standalone) {
           };
           confirmPw.input.oninput = validateConfirm;
 
-          s1.append(
+          const logout = createButton('退出站点', { onClick: confirmLogout });
+          login.append(
             createSettingRow('登录保持时长', duration.root),
+            createSettingRow('当前登录', logout),
+          );
+          password.append(
             createSettingRow('当前密码', oldPwField.root),
             createSettingRow('新密码', newPwField.root),
             createSettingRow('确认新密码', confirmField.root),
           );
           const updatePassword = createButton('更新密码', {
-            variant: 'primary',
+            variant: 'primary', disabled: true,
             onClick() {
               if (!oldPw.input.value.trim()) {
-                oldPwField.setError('请输入当前密码');
+                oldPwField.fail('请输入当前密码');
                 return;
               }
               if (newPw.input.value.length < 8) {
-                newPwField.setError('新密码长度不能少于 8 位');
+                newPwField.fail('新密码长度不能少于 8 位');
                 return;
               }
               if (newPw.input.value !== confirmPw.input.value) {
-                confirmField.setError('两次输入的新密码不一致');
+                confirmField.fail('两次输入的新密码不一致');
                 return;
               }
               oldPwField.setError('');
@@ -1965,11 +1974,15 @@ if (!standalone) {
               oldPw.input.value = '';
               newPw.input.value = '';
               confirmPw.input.value = '';
+              updatePassword.disabled = true;
               showToast('密码已更新', 'success');
             },
           });
-          const logout = createButton('退出站点', { variant: 'danger', onClick: confirmLogout });
-          content.append(s1, createActionBar({ right: [logout, updatePassword] }));
+          password.oninput = () => {
+            updatePassword.disabled = !oldPw.input.value.trim() || !newPw.input.value || !confirmPw.input.value;
+          };
+          password.append(createActionBar({ right: updatePassword }));
+          content.append(login, password);
         } else if (catId === 'advanced') {
           renderAdvancedPane(content);
         }
@@ -2010,7 +2023,7 @@ if (!standalone) {
             valueField.setError('');
           };
           row.append(field.root);
-          return { input, setError: field.setError };
+          return { input, setError: field.setError, fail: field.fail };
         }
         const keyField = inputFor('key', '请求头名称', '名称，如 X-Title');
         const valueField = inputFor('value', '请求头值', '值');
@@ -2037,8 +2050,7 @@ if (!standalone) {
           const hasValue = Boolean(header.value.trim());
           if (hasKey === hasValue) continue;
           const missing = hasKey ? value : key;
-          missing.setError(hasKey ? '请输入值' : '请输入名称');
-          missing.input.focus();
+          missing.fail(hasKey ? '请输入值' : '请输入名称');
           return false;
         }
         return true;
@@ -2091,9 +2103,32 @@ if (!standalone) {
             },
           });
 
-          container.append(sStep, createActionBar({ right: [cancelBtn, doneBtn] }));
+          container.append(sStep);
+          setFormActions(container, { cancel: cancelBtn, submit: doneBtn });
         },
       });
+    }
+
+    function createModelRefresh(getName, blocked) {
+      function sync() {
+        const reason = blocked();
+        button.title = reason;
+        button.disabled = !!reason || button.dataset.loading === 'true';
+      }
+      const button = createButton('刷新模型', {
+        icon: 'refresh',
+        onClick() {
+          button.setLoading(true);
+          setTimeout(() => {
+            if (!button.isConnected) return;
+            button.setLoading(false);
+            sync();
+            if (!button.disabled) showToast(`已刷新 ${getName()} 模型列表`, 'success');
+          }, 500);
+        },
+      });
+      sync();
+      return { button, sync };
     }
 
     function openOfficialProviderSubpage(providerId, { fromPicker = false, onBack } = {}) {
@@ -2105,15 +2140,15 @@ if (!standalone) {
         apiKey: provider.apiKey,
         baseUrl: provider.baseUrl,
         headers: (provider.headers || []).map(h => ({ ...h })),
+        models: provider.models.map(m => ({ ...m })),
       };
       let modelQuery = '';
 
-      const isDirty = () => (
-        draft.authMode !== provider.authMode ||
-        draft.apiKey !== provider.apiKey ||
-        draft.baseUrl !== provider.baseUrl ||
-        JSON.stringify(normalizeHeaders(draft.headers)) !== JSON.stringify(normalizeHeaders(provider.headers))
-      );
+      const isDirty = () => draft.models.some((m, i) => m.enabled !== provider.models[i].enabled) ||
+        draft.authMode !== provider.authMode || (draft.authMode === 'apikey' && (
+          draft.apiKey !== provider.apiKey || draft.baseUrl !== provider.baseUrl ||
+          JSON.stringify(normalizeHeaders(draft.headers)) !== JSON.stringify(normalizeHeaders(provider.headers))
+        ));
 
       settingsModal.pushSubpage({
         title: provider.name,
@@ -2143,7 +2178,7 @@ if (!standalone) {
           const disconnectLabel = authorized ? '取消授权' : '断开连接';
           const disconnectBtn = provider.connected
             ? createButton(disconnectLabel, {
-                variant: 'danger',
+                variant: 'destructive',
                 onClick: () => openConfirmDialog({
                   title: authorized ? `取消 ${provider.name} 的授权？` : `断开与 ${provider.name} 的连接？`,
                   description: authorized
@@ -2166,9 +2201,15 @@ if (!standalone) {
               })
             : null;
 
-          let primaryBtn, headersSection;
-          if (draft.authMode === 'oauth') {
-            primaryBtn = createButton(authorized ? '重新授权' : '前往授权', {
+          let headersSection;
+          const oauth = draft.authMode === 'oauth';
+          function blocked() {
+            if (oauth) return authorized ? '' : '请先完成授权';
+            return draft.apiKey.trim() ? '' : `请先填写 ${keyLabel}`;
+          }
+          const refresh = createModelRefresh(() => provider.name, blocked);
+          if (oauth) {
+            const authorize = createButton(authorized ? '重新授权' : '前往授权', {
               variant: provider.connected ? 'default' : 'primary',
               onClick() {
                 openOAuthFlowSubpage(provider, {
@@ -2187,9 +2228,10 @@ if (!standalone) {
                 });
               },
             });
+            sAuth.append(createSettingRow('OAuth 授权', authorized ? [disconnectBtn, authorize] : authorize));
           } else {
             const keyInput = createPasswordInput({ placeholder: keyLabels[provider.id] || 'sk-...', value: draft.apiKey });
-            keyInput.input.oninput = () => { draft.apiKey = keyInput.input.value; };
+            keyInput.input.oninput = () => { draft.apiKey = keyInput.input.value; refresh.sync(); };
             const urlInput = el('input', 'ui-input');
             urlInput.value = draft.baseUrl;
             urlInput.placeholder = '默认地址（可选填代理地址）';
@@ -2199,24 +2241,9 @@ if (!standalone) {
               createSettingRow('接口地址', urlInput),
             );
             headersSection = createHeadersSection(draft.headers);
-            primaryBtn = createButton('保存配置', {
-              variant: 'primary',
-              onClick() {
-                if (!headersSection.validate()) return;
-                const wasConnected = provider.connected;
-                provider.authMode = 'apikey';
-                provider.apiKey = draft.apiKey;
-                provider.baseUrl = draft.baseUrl;
-                provider.headers = normalizeHeaders(draft.headers);
-                provider.connected = true;
-                showToast(`已保存 ${provider.name} 配置`, 'success');
-                if (fromPicker && !wasConnected) {
-                  settingsModal.clearSubpages({ refreshRoot: true });
-                } else {
-                  ctx.rerender();
-                }
-              },
-            });
+          }
+          if (disconnectBtn && !(oauth && authorized)) {
+            sAuth.append(createSettingRow(authorized ? '当前 OAuth 授权' : '当前连接', disconnectBtn));
           }
 
           const searchModels = createSearchInput({
@@ -2227,24 +2254,13 @@ if (!standalone) {
             },
           });
           searchModels.input.value = modelQuery;
-          const refreshModelsBtn = createButton('刷新模型', {
-            icon: 'refresh',
-            onClick() {
-              refreshModelsBtn.setLoading(true);
-              setTimeout(() => {
-                refreshModelsBtn.setLoading(false);
-                showToast(`已刷新 ${provider.name} 模型列表`, 'success');
-              }, 500);
-            },
-          });
-
-          const sModels = createFormSection('可用模型', { actions: [searchModels.root, refreshModelsBtn] });
+          const sModels = createFormSection('可用模型', { actions: [searchModels.root, refresh.button] });
           const headAnchor = sModels.firstElementChild;
 
           function renderModelRows() {
             while (headAnchor.nextSibling) headAnchor.nextSibling.remove();
             const q = modelQuery.trim().toLowerCase();
-            const matched = provider.models.filter(m =>
+            const matched = draft.models.filter(m =>
               !q || `${m.name} ${m.id}`.toLowerCase().includes(q));
             if (!matched.length) {
               sModels.append(createEmptyState({ title: q ? '无匹配模型' : '暂无可用对话模型' }));
@@ -2253,12 +2269,8 @@ if (!standalone) {
             for (const m of matched) {
               const sw = createSwitch({
                 checked: m.enabled,
-                label: m.name,
-                onChange(v) {
-                  m.enabled = v;
-                  syncModel();
-                  showToast(`${m.name} 已${v ? '启用' : '停用'}`);
-                },
+                label: m.name, disabled: oauth && !authorized,
+                onChange(v) { m.enabled = v; },
               });
               sModels.append(createSettingRow(m.name || m.id, sw.root, { description: m.name && m.name !== m.id ? m.id : '', badges: modelBadges(m) }));
             }
@@ -2268,7 +2280,26 @@ if (!standalone) {
 
           if (sAuth.children.length > 1) container.append(sAuth);
           if (headersSection) container.append(headersSection.root);
-          container.append(sModels, createActionBar({ right: [disconnectBtn, primaryBtn] }));
+          container.append(sModels);
+          if (oauth && !authorized) return;
+          const save = createButton('保存配置', {
+            variant: 'primary',
+            onClick() {
+              if (!oauth) {
+                if (!headersSection.validate()) return;
+                provider.authMode = 'apikey';
+                provider.apiKey = draft.apiKey;
+                provider.baseUrl = draft.baseUrl;
+                provider.headers = normalizeHeaders(draft.headers);
+                provider.connected = true;
+              }
+              provider.models = draft.models;
+              showToast(`已保存 ${provider.name} 配置`, 'success');
+              if (fromPicker) settingsModal.clearSubpages({ refreshRoot: true });
+              else ctx.back();
+            },
+          });
+          setFormActions(container, { submit: save, isDirty, blocked });
         },
       });
     }
@@ -2301,6 +2332,7 @@ if (!standalone) {
         models: value.models,
       });
       const initialSnapshot = snapshot(draft);
+      const isDirty = () => snapshot(draft) !== initialSnapshot;
 
       function openModelEditorSubpage(modelIndex, onSaved) {
         const isEdit = modelIndex != null;
@@ -2321,12 +2353,13 @@ if (!standalone) {
         const modelSnapshot = () => JSON.stringify(modelDraft, (_, value) =>
           typeof value === 'number' ? String(value) : value);
         const initialModelSnapshot = modelSnapshot();
+        const modelChanged = () => modelSnapshot() !== initialModelSnapshot;
 
         settingsModal.pushSubpage({
           title: isEdit ? (source.name || source.id) : '添加模型',
           layout: 'single',
           refreshParent: false,
-          isDirty: () => modelSnapshot() !== initialModelSnapshot,
+          isDirty: modelChanged,
           render(container, ctx) {
             const sInfo = createFormSection('模型信息');
 
@@ -2406,15 +2439,15 @@ if (!standalone) {
             }
 
             const deleteModelBtn = isEdit && draft.models.length > 1
-              ? createButton('删除模型', {
-                  variant: 'danger',
+              ? createButton('移除模型', {
+                  variant: 'destructive',
                   onClick: () => openConfirmDialog({
-                    title: `删除「${source.name || source.id}」？`,
-                    description: '删除后该模型将从此服务商的模型列表中移除。',
-                    confirmLabel: '删除',
+                    title: `移除「${source.name || source.id}」？`,
+                    description: '仅从服务商草稿中移除，保存配置后生效。',
+                    confirmLabel: '移除',
                     onConfirm() {
                       draft.models.splice(modelIndex, 1);
-                      showToast('已删除模型', 'success');
+                      showToast('已从草稿移除，保存配置后生效');
                       ctx.back({ force: true });
                       onSaved();
                     },
@@ -2422,24 +2455,24 @@ if (!standalone) {
                 })
               : null;
 
-            const saveModelBtn = createButton('保存模型', {
+            const saveModelBtn = createButton('应用到草稿', {
               variant: 'primary',
               onClick() {
                 const id = idInput.value.trim();
                 if (!id) {
-                  idField.setError('请输入模型 ID');
+                  idField.fail('请输入模型 ID');
                   return;
                 }
                 const ctxRaw = ctxInput.value.trim();
                 const ctxNum = ctxRaw ? Number(ctxRaw) : 128000;
                 if (ctxRaw && (!Number.isInteger(ctxNum) || ctxNum <= 0)) {
-                  ctxField.setError('请输入正整数');
+                  ctxField.fail('请输入正整数');
                   return;
                 }
                 const maxRaw = maxTokInput.value.trim();
                 const maxNum = maxRaw ? Number(maxRaw) : 8192;
                 if (maxRaw && (!Number.isInteger(maxNum) || maxNum <= 0)) {
-                  maxTokField.setError('请输入正整数');
+                  maxTokField.fail('请输入正整数');
                   return;
                 }
                 const parsedCost = {};
@@ -2447,7 +2480,7 @@ if (!standalone) {
                   const raw = costFields[key].inp.value.trim();
                   const num = raw ? Number(raw) : 0;
                   if (raw && (!Number.isFinite(num) || num < 0)) {
-                    costFields[key].fld.setError('请输入非负数字');
+                    costFields[key].fld.fail('请输入非负数字');
                     return;
                   }
                   parsedCost[key] = num;
@@ -2464,13 +2497,18 @@ if (!standalone) {
                 };
                 if (isEdit) draft.models[modelIndex] = saved;
                 else draft.models.push(saved);
-                showToast('模型已保存', 'success');
+                showToast('已应用到草稿，保存配置后生效');
                 ctx.back({ force: true });
                 onSaved();
               },
             });
 
-            container.append(sInfo, sCap, sCost, createActionBar({ right: [deleteModelBtn, saveModelBtn] }));
+            container.append(sInfo, sCap, sCost);
+            setFormActions(container, {
+              left: deleteModelBtn, submit: saveModelBtn, isDirty: modelChanged,
+              blocked: () => idInput.value.trim() ? '' : '请先填写模型 ID',
+              pending: '保存服务商配置后生效',
+            });
           },
         });
       }
@@ -2478,7 +2516,7 @@ if (!standalone) {
       settingsModal.pushSubpage({
         title: existing ? existing.name : '自定义兼容接口',
         layout: 'single',
-        isDirty: () => snapshot(draft) !== initialSnapshot,
+        isDirty,
         render(container, ctx) {
           const sBase = createFormSection('基础信息');
           const nameInput = el('input', 'ui-input');
@@ -2491,7 +2529,7 @@ if (!standalone) {
             value: draft.protocol || 'openai-completions',
             variant: 'filled',
             options: API_PROTOCOLS,
-            onChange(v) { draft.protocol = v; },
+            onChange(v) { draft.protocol = v; syncActions(); },
           });
 
           const urlInput = el('input', 'ui-input');
@@ -2501,6 +2539,7 @@ if (!standalone) {
           urlInput.oninput = () => {
             draft.baseUrl = urlInput.value;
             urlField.setError('');
+            refresh.sync();
           };
 
           const keyInput = createPasswordInput({ placeholder: '输入 API Key（选填）', value: draft.apiKey });
@@ -2514,36 +2553,31 @@ if (!standalone) {
           );
           const headersSection = createHeadersSection(draft.headers);
 
-          const refreshModelsBtn = createButton('刷新模型', {
-            icon: 'refresh',
-            onClick() {
-              refreshModelsBtn.setLoading(true);
-              setTimeout(() => {
-                refreshModelsBtn.setLoading(false);
-                showToast(`已刷新 ${draft.name || '服务商'} 模型列表`, 'success');
-              }, 500);
-            },
-          });
+          function validEndpoint() {
+            const url = draft.baseUrl.trim();
+            return /^https?:\/\//i.test(url) && URL.canParse(url);
+          }
+          const refresh = createModelRefresh(
+            () => draft.name || '服务商',
+            () => validEndpoint() ? '' : '请先填写有效的接口地址',
+          );
           const addModelBtn = createButton('添加模型', {
             icon: 'plus',
             onClick: () => openModelEditorSubpage(null, () => ctx.rerender()),
           });
-          const sList = createFormSection('模型列表', { actions: [refreshModelsBtn, addModelBtn] });
+          const sList = createFormSection('模型列表', { actions: [refresh.button, addModelBtn] });
           for (let i = 0; i < draft.models.length; i++) {
             const m = draft.models[i];
             const sw = createSwitch({
               checked: m.enabled !== false,
               label: m.name || m.id,
-              onChange(v) {
-                m.enabled = v;
-                showToast(`${m.name || m.id} 已${v ? '启用' : '停用'}`);
-              },
+              onChange(v) { m.enabled = v; },
             });
             sList.append(createSettingRow(
               m.name || m.id,
               [
                 createIconButton('settings', {
-                  label: '配置模型',
+                  label: `配置模型：${m.name || m.id}`,
                   onClick: () => openModelEditorSubpage(i, () => ctx.rerender()),
                 }),
                 sw.root,
@@ -2554,7 +2588,7 @@ if (!standalone) {
 
           const deleteBtn = existing
             ? createButton('删除服务商', {
-                variant: 'danger',
+                variant: 'destructive',
                 onClick: () => openConfirmDialog({
                   title: `删除「${existing.name}」？`,
                   description: '删除后该服务商及其模型配置将从本地移除。',
@@ -2573,8 +2607,8 @@ if (!standalone) {
             variant: 'primary',
             onClick() {
               const u = draft.baseUrl.trim();
-              if (!/^https?:\/\/.+/.test(u)) {
-                urlField.setError('请输入以 http:// 或 https:// 开头的接口地址');
+              if (!validEndpoint()) {
+                urlField.fail('请输入以 http:// 或 https:// 开头的接口地址');
                 return;
               }
               urlField.setError('');
@@ -2590,15 +2624,20 @@ if (!standalone) {
             },
           });
 
-          container.append(sBase, headersSection.root, sList, createActionBar({ right: [deleteBtn, saveBtn] }));
+          container.append(sBase, headersSection.root, sList);
+          const syncActions = setFormActions(container, {
+            left: deleteBtn, submit: saveBtn, isDirty,
+            blocked: () => draft.baseUrl.trim() ? '' : '请先填写接口地址',
+          });
         },
       });
     }
 
     function openAddProviderSubpage() {
       function providerRow(name, badges, onClick) {
-        const arrow = createIconButton('chevronRight', { label: `配置 ${name}`, onClick });
-        return createSettingRow(name, arrow, { badges });
+        const choice = createSettingRow(name, iconEl('chevronRight'), { badges, onClick });
+        choice.ariaLabel = `配置 ${name}`;
+        return choice;
       }
 
       let query = '';
@@ -2755,7 +2794,8 @@ if (!standalone) {
         );
       }
 
-      const s2 = createFormSection('服务商');
+      const addProvider = createButton('添加服务商', { icon: 'plus', onClick: openAddProviderSubpage });
+      const s2 = createFormSection('服务商', { actions: addProvider });
       if (connectedProviders.length) {
         for (const p of connectedProviders) {
           s2.append(createSettingRow(
@@ -2772,38 +2812,31 @@ if (!standalone) {
       } else {
         s2.append(createEmptyState({ icon: 'cpu', title: '尚未添加服务商' }));
       }
-      s2.append(createActionBar({
-        right: createButton('添加服务商', {
-          icon: 'plus',
-          onClick: () => openAddProviderSubpage(),
-        }),
-      }));
-
       content.append(s1, sCompact, s2);
     }
 
     function renderAdvancedPane(content) {
       content.replaceChildren();
-      const draft = {
-        budgets: { ...advancedState.budgets },
-        transport: advancedState.transport,
-        cacheWarming: advancedState.cacheWarming,
-        retryEnabled: advancedState.retryEnabled,
-        maxRetries: advancedState.maxRetries,
-        baseDelayMs: advancedState.baseDelayMs,
-        httpIdleTimeoutMs: advancedState.httpIdleTimeoutMs,
-      };
+      const draft = structuredClone(advancedState);
+      const defaults = advancedDefaults();
 
+      const fields = [];
+      function integerRow(label, key, { group, min = 0 } = {}) {
+        const input = el('input', 'ui-input');
+        input.inputMode = 'numeric';
+        const field = createField(input);
+        const values = () => group ? draft[group] : draft;
+        input.value = values()[key];
+        input.oninput = () => {
+          values()[key] = input.value.trim();
+          field.setError('');
+        };
+        fields.push({ input, field, key, values, min });
+        return createSettingRow(label, field.root);
+      }
       const sBudget = createFormSection('思考预算（Tokens）');
-      const budgetFields = {};
       for (const [key, label] of [['minimal', '极低'], ['low', '低'], ['medium', '中'], ['high', '高']]) {
-        const inp = el('input', 'ui-input');
-        inp.inputMode = 'numeric';
-        inp.value = String(draft.budgets[key]);
-        const fld = createField(inp);
-        inp.oninput = () => fld.setError('');
-        budgetFields[key] = { inp, fld };
-        sBudget.append(createSettingRow(label, fld.root));
+        sBudget.append(integerRow(label, key, { group: 'budgets', min: 1 }));
       }
 
       const sConn = createFormSection('连接与缓存');
@@ -2835,83 +2868,54 @@ if (!standalone) {
         checked: draft.retryEnabled,
         onChange(v) { draft.retryEnabled = v; },
       });
-      const maxRetriesInput = el('input', 'ui-input');
-      maxRetriesInput.inputMode = 'numeric';
-      maxRetriesInput.value = String(draft.maxRetries);
-      const maxRetriesField = createField(maxRetriesInput);
-      maxRetriesInput.oninput = () => maxRetriesField.setError('');
-
-      const baseDelayInput = el('input', 'ui-input');
-      baseDelayInput.inputMode = 'numeric';
-      baseDelayInput.value = String(draft.baseDelayMs);
-      const baseDelayField = createField(baseDelayInput);
-      baseDelayInput.oninput = () => baseDelayField.setError('');
-
-      const idleInput = el('input', 'ui-input');
-      idleInput.inputMode = 'numeric';
-      idleInput.value = String(draft.httpIdleTimeoutMs);
-      const idleField = createField(idleInput);
-      idleInput.oninput = () => idleField.setError('');
-
-      const snapshot = () => JSON.stringify([
-        ...Object.values(budgetFields).map(({ inp }) => inp.value.trim()),
-        draft.transport, draft.cacheWarming, draft.retryEnabled,
-        maxRetriesInput.value.trim(), baseDelayInput.value.trim(), idleInput.value.trim(),
-      ]);
-      let saved = snapshot();
-      rootDirty = () => snapshot() !== saved;
-
       sRetry.append(
         retryRow.root,
-        createSettingRow('最大重试次数', maxRetriesField.root),
-        createSettingRow('基础重试间隔 (ms)', baseDelayField.root),
-        createSettingRow('空闲超时 (ms)', idleField.root),
+        integerRow('最大重试次数', 'maxRetries'),
+        integerRow('基础重试间隔 (ms)', 'baseDelayMs'),
+        integerRow('空闲超时 (ms)', 'httpIdleTimeoutMs'),
       );
 
+      const snapshot = state => JSON.stringify(state, (_, value) => typeof value === 'number' ? String(value) : value);
+      rootDirty = () => snapshot(draft) !== snapshot(advancedState);
       const resetBtn = createButton('恢复默认', {
-        variant: 'danger',
-        onClick: () => openConfirmDialog({
-          title: '恢复高级设置默认值？',
-          description: '将把思考预算、连接与缓存、重试与超时参数重置为默认值。',
-          confirmLabel: '恢复默认',
-          onConfirm() {
-            Object.assign(advancedState, advancedDefaults());
-            showToast('已恢复默认设置', 'success');
-            renderAdvancedPane(content);
-          },
-        }),
+        onClick() {
+          Object.assign(draft, structuredClone(defaults));
+          transportSeg.setValue(draft.transport);
+          cacheSeg.setValue(draft.cacheWarming);
+          retryRow.input.checked = draft.retryEnabled;
+          for (const { input, field, key, values } of fields) {
+            input.value = values()[key];
+            field.setError('');
+          }
+          syncActions();
+          showToast(rootDirty() ? '已填入默认值，保存后生效' : '已还原为默认值');
+        },
       });
       const saveBtn = createButton('保存设置', {
         variant: 'primary',
         onClick() {
-          for (const key of ['minimal', 'low', 'medium', 'high']) {
-            const n = Number(budgetFields[key].inp.value.trim());
-            if (!Number.isInteger(n) || n <= 0) {
-              budgetFields[key].fld.setError('请输入正整数');
+          for (const { input, field, min } of fields) {
+            const n = Number(input.value);
+            if (!input.value.trim() || !Number.isInteger(n) || n < min) {
+              field.fail(min ? '请输入正整数' : '请输入非负整数');
               return;
             }
-            draft.budgets[key] = n;
           }
-          for (const [fieldObj, key] of [
-            [maxRetriesField, 'maxRetries'],
-            [baseDelayField, 'baseDelayMs'],
-            [idleField, 'httpIdleTimeoutMs'],
-          ]) {
-            const inp = fieldObj.root.querySelector('input');
-            const n = Number(inp.value.trim());
-            if (!inp.value.trim() || !Number.isInteger(n) || n < 0) {
-              fieldObj.setError('请输入非负整数');
-              return;
-            }
-            draft[key] = n;
+          for (const { input, key, values } of fields) {
+            values()[key] = Number(input.value);
+            input.value = values()[key];
           }
           Object.assign(advancedState, structuredClone(draft));
-          saved = snapshot();
+          syncActions();
           showToast('高级设置已保存', 'success');
         },
       });
 
-      content.append(sBudget, sConn, sRetry, createActionBar({ right: [resetBtn, saveBtn] }));
+      content.append(sBudget, sConn, sRetry);
+      const syncActions = setFormActions(content, {
+        left: resetBtn, submit: saveBtn, isDirty: rootDirty,
+        syncLeft: () => { resetBtn.disabled = snapshot(draft) === snapshot(defaults); },
+      });
     }
 
     stage.append(settingsModal.root);
