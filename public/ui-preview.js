@@ -424,19 +424,8 @@ function section(title, rightControl = null) {
   }
 
   const sideList = el('div', 'pv-side-list');
-  const listActions = createIconButton('moreHorizontal', {
-    label: '对话列表操作',
-    onClick() {
-      openPopoverMenu({
-        trigger: listActions,
-        groups: [{ items: [{ value: 'history', label: '历史管理', icon: 'history' }] }],
-        onSelect: showHistory,
-      });
-    },
-  });
-  listActions.setAttribute('aria-haspopup', 'listbox');
-  listActions.setAttribute('aria-expanded', 'false');
   const sessionViews = new Map();
+  let historyView;
   let syncComposer;
 
   // 每条对话独立演示回复。切到别处继续计时，停止后不再触发完成提醒。
@@ -468,6 +457,7 @@ function section(title, rightControl = null) {
     activeSession.unread = false;
     sessionViews.get(previous)?.();
     sessionViews.get(activeSession)?.();
+    historyView?.syncCurrent();
     modeSeg.setValue(activeSession.mode);
     renderAppFrame();
     // 首屏保留运行中的样例，首次打开后开始模拟完成。
@@ -483,10 +473,7 @@ function section(title, rightControl = null) {
     const favorites = visible.filter(item => item.starred);
     const recent = visible.filter(item => !item.starred);
     function group(label, items) {
-      const header = el('div', 'pv-side-group ui-section-head');
-      header.append(el('span', '', label));
-      if (!sideList.firstChild) header.append(listActions);
-      sideList.append(header);
+      sideList.append(el('div', 'pv-side-group ui-section-head', label));
       items.forEach(appendSession);
     }
     if (favorites.length) group('收藏', favorites);
@@ -518,11 +505,21 @@ function section(title, rightControl = null) {
     input.select();
   }
 
+  const archiveEntry = {
+    catId: 'privacy', page: 'archive', title: '已归档对话',
+    detail: '数据与隐私', keywords: '历史管理 归档会话 数据隐私 archive privacy',
+  };
+
   function showHistory() {
-    openHistory({
+    historyView = openHistory(settingsModal, {
+      title: archiveEntry.title,
       workspace: workspaces.current,
       createRow: createSessionRow,
-      onOpen: selectSession,
+      onLeave() { historyView = null; },
+      onOpen(item) {
+        selectSession(item);
+        sec.scrollIntoView({ behavior: 'smooth' });
+      },
       onRestore: items => setArchived(items, false),
       onDelete: deleteSessions,
       onExport: (trigger, items) => openPopoverMenu({
@@ -536,6 +533,7 @@ function section(title, rightControl = null) {
     for (const item of items) item.archived = archived;
     if (items.includes(activeSession)) syncReadOnly();
     renderSessions();
+    if (archived) historyView?.renderList();
   }
 
   function deleteSessions(items, onDeleted) {
@@ -592,18 +590,22 @@ function section(title, rightControl = null) {
     });
   }
 
-  function createSessionRow(item) {
-    const root = el('div', 'pv-sess');
-    const main = el('div', 'pv-sess-main');
-    const title = el('button', 'pv-sess-title');
-    title.type = 'button';
+  function createSessionRow(item, tag = 'div') {
+    const root = el(tag, 'pv-sess');
+    const main = el('span', 'pv-sess-main');
+    // 侧栏标题旁另有菜单，归档页则让整行成为一个按钮或复选框标签。
+    const title = el(tag === 'div' ? 'button' : 'span', 'pv-sess-title');
+    const opener = tag === 'div' ? title : root;
+    if (tag !== 'label') opener.type = 'button';
     const time = el('span', 'pv-sess-time');
     main.append(title, time);
     root.append(main);
 
     function sync() {
-      root.classList.toggle('active', activeSession === item);
-      title.setAttribute('aria-current', String(activeSession === item));
+      if (tag !== 'label') {
+        root.classList.toggle('active', activeSession === item);
+        opener.setAttribute('aria-current', String(activeSession === item));
+      }
       title.title = title.textContent = item.title;
       time.textContent = item.generation === 'running' ? '刚刚' : sessionMeta(item);
     }
@@ -651,7 +653,7 @@ function section(title, rightControl = null) {
 
   function confirmLogout() {
     openConfirmDialog({
-      title: '退出当前登录？',
+      title: '退出站点？',
       description: '退出后需要重新输入访问密码才能继续使用。',
       confirmLabel: '退出站点',
       tone: 'danger',
@@ -683,7 +685,7 @@ function section(title, rightControl = null) {
       label: '系统设置',
       onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }),
     }),
-    createIconButton('logout', { label: '退出登录', onClick: confirmLogout }),
+    createIconButton('logout', { label: '退出站点', onClick: confirmLogout }),
   );
   side.append(sideHead, newBtn, sideList, sideFoot);
 
@@ -976,6 +978,7 @@ function section(title, rightControl = null) {
       { catId: 'models', title: '上下文自动压缩', detail: '模型与服务商 · 预留 Token 与保留最近 Token', keywords: 'compaction context token' },
       { catId: 'models', title: '服务商账号管理', detail: '模型与服务商 · 添加与管理服务商', keywords: 'anthropic openai deepseek oauth api key' },
       ...workspaceEntries,
+      archiveEntry,
       { catId: 'security', title: '登录保持时长与修改密码', detail: '安全与登录 · 密码校验、退出站点', keywords: 'password security login logout' },
       { catId: 'advanced', title: '思考预算（Tokens）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
       { catId: 'advanced', title: '连接、缓存与自动重试', detail: '高级 · 传输方式、缓存预热、空闲超时', keywords: 'transport sse websocket cache retry timeout' },
@@ -1375,6 +1378,7 @@ function section(title, rightControl = null) {
         { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true, keywords: 'theme 浅色 深色 问候 思考 工具' },
         { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: 'provider api key deepseek anthropic openai 压缩 compaction' },
         { id: 'workspace', label: '工作区', icon: 'folder', keywords: workspaceEntries.map(s => `${s.title} ${s.detail} ${s.keywords}`).join(' ') },
+        { id: 'privacy', label: '数据与隐私', icon: 'database', keywords: `${archiveEntry.title} ${archiveEntry.keywords}` },
         { id: 'security', label: '安全与登录', icon: 'shield', keywords: 'password session 密码 登录 退出' },
         { id: 'advanced', label: '高级', icon: 'wrench', dividerBefore: true, keywords: 'budget transport cache retry 预算 传输 缓存 重试 超时' },
       ],
@@ -1478,6 +1482,8 @@ function section(title, rightControl = null) {
           renderModelsPane(content);
         } else if (catId === 'workspace') {
           workspaces.render(content, settingsModal);
+        } else if (catId === 'privacy') {
+          content.append(createSettingRow(archiveEntry.title, createButton('管理', { onClick: showHistory })));
         } else if (catId === 'security') {
           const s1 = createFormSection('登录安全');
           const duration = createSelect({
@@ -2488,7 +2494,8 @@ function section(title, rightControl = null) {
 
     openSettingsCategory = async (id, page) => {
       if (!await settingsModal.select(id)) return false;
-      if (page) workspaces.open(page, settingsModal);
+      if (page === archiveEntry.page) showHistory();
+      else if (page) workspaces.open(page, settingsModal);
       secSettings.scrollIntoView({ behavior: 'smooth' });
       return true;
     };

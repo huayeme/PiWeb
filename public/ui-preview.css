@@ -246,6 +246,8 @@
   gap: var(--sp-1);
   text-align: left;
 }
+/* 没有行尾操作列时，标题和时间也要留出与行首相同的边距。 */
+.pv-sess-main:last-child { margin-inline-end: var(--sp-3); }
 .pv-sess-title {
   font-size: var(--fs-body);
   color: var(--fg);
@@ -486,12 +488,11 @@ input.pv-sess-title {
   border: 1px solid var(--hairline);
   background: var(--bg-recessed);
 }
-.pv-settings-stage .ui-modal,
-.ui-modal.pv-history {
+.pv-settings-stage .ui-modal {
   width: min(100%, 820px);
   height: min(100%, 540px);
 }
-.pv-history .ui-modal-subpage-body {
+.ui-modal-subpage-body.pv-history {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -500,9 +501,7 @@ input.pv-sess-title {
   flex: none;
   margin-bottom: var(--gap-control);
 }
-.pv-history .pv-sess-title { align-self: flex-start; max-width: 100%; }
 .pv-history .ui-actions { flex-wrap: wrap; }
-.pv-history-selection { padding-left: var(--sp-3); }
 .pv-history label { cursor: pointer; }
 .pv-history-list { overscroll-behavior: contain; }
 .pv-settings-stage {

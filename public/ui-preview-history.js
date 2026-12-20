@@ -1,28 +1,13 @@
 import {
-  closeMenu, createActionBar, createButton, createCheckbox, createEmptyState, createIconButton,
+  closeMenu, createActionBar, createButton, createCheckbox, createEmptyState,
   createSearchInput, el,
 } from './ui/components.js';
 
-export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete, onExport }) {
+export function openHistory(modal, { title, workspace, createRow, onOpen, onRestore, onDelete, onExport, onLeave }) {
   const trigger = document.activeElement;
-  const backdrop = el('div', 'ui-backdrop');
-  const dialog = el('div', 'ui-modal pv-history');
-  const title = '已归档对话';
-  dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-modal', 'true');
-  dialog.tabIndex = -1;
-  dialog.ariaLabel = title;
-
-  const head = el('div', 'ui-modal-head');
-  const left = el('div', 'ui-modal-head-left');
-  const right = el('div', 'ui-modal-head-right');
-  const closeButton = createIconButton('close', { label: '关闭' + title, onClick: close });
-  left.append(el('h3', 't-heading', title));
-  right.append(closeButton);
-  head.append(left, right);
-
-  const body = el('div', 'ui-modal-subpage-body');
   const list = el('div', 'pv-side-list pv-history-list');
+  let selecting = false;
+  const modeButton = createButton('选择', { onClick: () => setSelecting(!selecting) });
   let rows = [];
   let visibleRows = [];
   let empty;
@@ -35,7 +20,7 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   });
   search.input.ariaLabel = '搜索已归档对话标题';
 
-  const summary = el('div', 'ui-row-control pv-history-selection');
+  const selection = el('div', 'ui-row-control');
   const selectAll = el('label', 'ui-row-control');
   const all = createCheckbox({
     label: '全选当前列表',
@@ -47,7 +32,7 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   selectAll.append(all, el('span', '', '全选'));
   const countLabel = el('span', 't-caption');
   countLabel.setAttribute('aria-live', 'polite');
-  summary.append(selectAll, countLabel);
+  selection.append(modeButton, selectAll, countLabel);
 
   const exportButton = createButton('导出', { onClick: () => onExport(exportButton, selected()) });
   exportButton.setAttribute('aria-haspopup', 'listbox');
@@ -55,20 +40,30 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
   const restoreButton = createButton('取消归档', {
     onClick() {
       onRestore(selected());
-      render();
+      setSelecting(false);
     },
   });
-  const deleteButton = createButton('删除', { variant: 'danger', onClick: () => onDelete(selected(), render) });
-  const actions = createActionBar({ left: summary, right: [exportButton, restoreButton, deleteButton] });
-  body.append(search.root, list, actions);
-  dialog.append(head, body);
-  backdrop.append(dialog);
+  const deleteButton = createButton('删除', {
+    variant: 'danger',
+    onClick: () => onDelete(selected(), () => setSelecting(false)),
+  });
+  const commands = [exportButton, restoreButton, deleteButton];
+  const actions = createActionBar({ left: selection, right: commands });
+
+  function setSelecting(next) {
+    selecting = next;
+    renderList();
+    const focus = modeButton.disabled ? search.input : modeButton;
+    focus.focus({ preventScroll: true });
+  }
 
   function selected() {
-    return rows.filter(row => row.check.checked).map(row => row.item);
+    return rows.filter(row => row.check?.checked).map(row => row.item);
   }
 
   function syncSelection() {
+    modeButton.disabled = !selecting && !visibleRows.length;
+    if (!selecting) return;
     let count = 0;
     let hiddenCount = 0;
     for (const { root, check } of rows) {
@@ -81,9 +76,8 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
     all.disabled = !visibleRows.length;
     all.checked = visibleCount > 0 && visibleCount === visibleRows.length;
     all.indeterminate = visibleCount > 0 && visibleCount < visibleRows.length;
-    const hiddenText = hiddenCount ? '（其中 ' + hiddenCount + ' 项未显示）' : '';
-    countLabel.textContent = count ? '已选 ' + count + ' 项' + hiddenText : '';
-    exportButton.disabled = restoreButton.disabled = deleteButton.disabled = !count;
+    countLabel.textContent = hiddenCount ? `已选 ${count}（隐藏 ${hiddenCount}）` : `已选 ${count} 项`;
+    for (const button of commands) button.disabled = !count;
   }
 
   function filterRows() {
@@ -96,66 +90,69 @@ export function openHistory({ workspace, createRow, onOpen, onRestore, onDelete,
     syncSelection();
   }
 
-  function render() {
-    const fromAction = actions.contains(document.activeElement);
+  function renderList() {
     const scroll = list.scrollTop;
+    const checked = new Set(selected());
     const archived = workspace.sessions.filter(item => item.archived);
+    if (!archived.length) selecting = false;
+    actions.hidden = !archived.length;
+    modeButton.querySelector('.ui-btn-label').textContent = selecting ? '取消选择' : '选择';
+    selectAll.hidden = countLabel.hidden = !selecting;
+    for (const button of commands) button.hidden = !selecting;
     list.replaceChildren();
     rows = archived.map(item => {
-      const row = createRow(item);
-      const { root } = row;
-      row.sync();
-      root.setAttribute('role', 'group');
-      root.ariaLabel = item.title;
-      const check = createCheckbox({ label: '选择 ' + item.title, onChange: syncSelection });
-      row.title.onclick = () => {
-        close();
-        onOpen(item);
-      };
-      root.onclick = event => {
-        if (event.target === check || row.title.contains(event.target)) return;
-        check.focus({ preventScroll: true });
-        check.click();
-      };
-      root.prepend(check);
+      const { root, sync } = createRow(item, selecting ? 'label' : 'button');
+      sync();
       list.append(root);
+      if (!selecting) {
+        root.ariaLabel = item.title;
+        root.onclick = () => {
+          page.back();
+          onOpen(item);
+        };
+        return { root, item, sync };
+      }
+      const check = createCheckbox({ label: '选择 ' + item.title, onChange: syncSelection });
+      check.checked = checked.has(item);
+      root.prepend(check);
       return { root, item, check };
     });
     empty = createEmptyState({ title: rows.length ? '没有找到匹配结果' : '暂无已归档对话' });
     list.append(empty);
-    actions.hidden = !rows.length;
     filterRows();
     list.scrollTop = scroll;
-    if (fromAction) search.input.focus({ preventScroll: true });
   }
 
-  function close() {
-    closeMenu();
-    backdrop.remove();
-    trigger?.focus({ preventScroll: true });
+  function onKeyDown(event) {
+    if (event.key !== 'Escape' || event.isComposing || exportButton.ariaExpanded === 'true') return;
+    event.preventDefault();
+    if (selecting) setSelecting(false);
+    else page.back();
   }
-  backdrop.onpointerdown = event => {
-    if (event.target === backdrop) close();
-  };
-  backdrop.onkeydown = event => {
-    if (event.key === 'Escape' && !event.isComposing && !dialog.querySelector('[aria-expanded="true"]')) {
-      event.preventDefault();
-      if (!selected().length) return close();
-      if (actions.contains(document.activeElement)) search.input.focus({ preventScroll: true });
-      for (const row of rows) row.check.checked = false;
-      syncSelection();
-    }
-    if (event.key !== 'Tab') return;
-    closeMenu();
-    const controls = [...dialog.querySelectorAll('input:enabled, button:enabled')]
-      .filter(n => n.tabIndex >= 0 && n.getClientRects().length);
-    const first = controls[0], last = controls.at(-1);
-    if (event.target === dialog || event.target === (event.shiftKey ? first : last)) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus();
-    }
-  };
-  document.body.append(backdrop);
-  render();
+
+  const page = modal.pushSubpage({
+    title,
+    refreshParent: false,
+    render(body) {
+      body.classList.add('pv-history');
+      body.append(search.root, list, actions);
+      renderList();
+    },
+    onBack() {
+      closeMenu();
+      modal.root.removeEventListener('keydown', onKeyDown);
+      onLeave();
+      if (modal.root.contains(trigger)) queueMicrotask(() => trigger.focus({ preventScroll: true }));
+    },
+  });
+  modal.root.addEventListener('keydown', onKeyDown);
   search.input.focus({ preventScroll: true });
+  return {
+    renderList,
+    syncCurrent() {
+      // 预览中可以从侧栏或全局搜索切换对话。选择模式的高亮只跟随勾选。
+      if (selecting) return;
+      for (const row of rows) row.sync();
+    },
+  };
 }
