@@ -4,6 +4,7 @@ import { createWorkspacePreview, workspaceEntries } from './ui-preview-workspace
 import {
   closeMenu,
   createActionBar,
+  createAttachmentBar,
   createButton,
   createCheckbox,
   createEmptyState,
@@ -213,6 +214,26 @@ function section(title, rightControl = null) {
   sec.id = 'componentsPreview';
   const grid = el('div', 'pv-grid-2');
 
+  // Attachments
+  const attachmentCard = el('div', 'pv-card');
+  const attachmentRow = el('div', 'pv-row-wrap');
+  const landscape = new File([`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a9ccde"/><stop offset=".6" stop-color="#ffebca"/></linearGradient>
+    <path fill="url(#sky)" d="M0 0h800v500H0z"/>
+    <circle cx="490" cy="165" r="64" fill="#ffae72"/>
+    <path fill="#99b9bd" d="M0 195Q120 260 226 210T420 246T610 210T800 155V500H0Z"/>
+    <path fill="#568a95" d="M0 300Q100 214 255 282T514 305T800 218V500H0Z"/>
+    <path fill="#245665" d="M0 332Q120 290 281 373T599 365T800 310V500H0Z"/>
+    <path fill="#133c48" d="M0 430Q150 377 355 435T800 399V500H0Z"/>
+  </svg>`], '远山.svg', { type: 'image/svg+xml' });
+  const attachments = createAttachmentBar({ files: [
+    landscape,
+    { name: '产品需求.pdf', size: 1468006 },
+    { name: 'README.md', size: 4915 },
+  ] });
+  attachmentRow.append(attachments.root, attachments.addButton);
+  attachmentCard.append(el('div', 'pv-card-label', '附件预览'), attachmentRow);
+
   // Buttons & Icon buttons
   const btnCard = el('div', 'pv-card');
   btnCard.append(el('div', 'pv-card-label', '按钮与图标按钮'));
@@ -347,7 +368,7 @@ function section(title, rightControl = null) {
   );
 
   grid.append(btnCard, selCard, inputCard, fbCard);
-  sec.append(grid, readOnlyCard);
+  sec.append(attachmentCard, grid, readOnlyCard);
   app.append(sec);
 }
 
@@ -775,7 +796,11 @@ function section(title, rightControl = null) {
     return details;
   }
 
+  // 输入框会随切换对话重建，附件和已解码的缩略图只留在本页对应的草稿中。
+  const attachmentDrafts = new WeakMap();
+
   function buildComposer(syncReply) {
+    const item = activeSession;
     const box = el('div', 'pv-composer');
     const ta = document.createElement('textarea');
     ta.rows = 1;
@@ -784,7 +809,36 @@ function section(title, rightControl = null) {
     const bar = el('div', 'pv-composer-bar');
     const left = el('div', 'pv-composer-left');
 
-    const plusBtn = createIconButton('plus', { label: '添加', onClick: () => showToast('扩展入口占位') });
+    if (!attachmentDrafts.has(item)) attachmentDrafts.set(item, createAttachmentBar({ above: true }));
+    const attachments = attachmentDrafts.get(item);
+    attachments.root.oninput = () => ta.focus({ preventScroll: true });
+    box.onpaste = event => {
+      if (item.archived || !event.clipboardData) return;
+      const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
+      if (!images.length) return;
+      event.preventDefault();
+      attachments.addFiles(images);
+    };
+    pane.ondragover = event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = item.archived ? 'none' : 'copy';
+      box.classList.toggle('dragover', !item.archived);
+    };
+    pane.ondragleave = event => {
+      if (!pane.contains(event.relatedTarget)) box.classList.remove('dragover');
+    };
+    pane.ondrop = event => {
+      box.classList.remove('dragover');
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      if (item.archived) return;
+      const files = Array.from(event.dataTransfer.items)
+        .filter(entry => entry.kind === 'file' && !entry.webkitGetAsEntry?.()?.isDirectory)
+        .map(entry => entry.getAsFile()).filter(Boolean);
+      if (files.length) attachments.addFiles(files);
+    };
+
     const pill = el('div', 'ui-model-pill');
 
     const modelBtn = el('button', 'ui-model-btn');
@@ -834,7 +888,7 @@ function section(title, rightControl = null) {
     };
 
     pill.append(modelBtn, thinkBtn);
-    left.append(plusBtn, pill);
+    left.append(attachments.addButton, pill);
 
     const right = el('div', 'pv-composer-right');
     const sendBtn = createIconButton('send', { label: '发送' });
@@ -845,6 +899,7 @@ function section(title, rightControl = null) {
       syncReply?.(activeSession.generation);
     };
     sendBtn.onclick = () => {
+      if (item.generation !== 'running') attachments.clear();
       if (activeSession.mode === 'empty') {
         const demo = workspaces.current.sessions.find(s => !s.archived && s.mode === 'streaming');
         selectSession(demo, 'streaming');
@@ -856,7 +911,7 @@ function section(title, rightControl = null) {
     right.append(sendBtn);
 
     bar.append(left, right);
-    box.append(ta, bar);
+    box.append(attachments.root, ta, bar);
     return box;
   }
 

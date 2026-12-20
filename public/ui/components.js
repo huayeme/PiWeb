@@ -130,6 +130,116 @@ export function createReadOnlyText({ label = '', text = '' } = {}) {
   return root;
 }
 
+function attachmentSize(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit++;
+  }
+  return `${Number(bytes.toFixed(1))} ${units[unit]}`;
+}
+
+function previewAttachment(file) {
+  const dialog = el('dialog', 'ui-attachment-preview');
+  dialog.ariaLabel = file.name;
+  const image = el('img');
+  image.alt = file.name;
+  image.src = URL.createObjectURL(file);
+  const close = createIconButton('close', { label: '关闭图片', onClick: () => dialog.close() });
+  dialog.append(image, close);
+  dialog.onkeydown = event => event.stopPropagation();
+  dialog.onclick = event => {
+    if (event.target === dialog) dialog.close();
+  };
+  dialog.onclose = () => {
+    URL.revokeObjectURL(image.src);
+    dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export function createAttachmentBar({ files = [], above = false } = {}) {
+  const root = el('div', 'ui-attachments');
+  root.setAttribute('role', 'group');
+  root.ariaLabel = '附件';
+  const picker = el('input');
+  picker.type = 'file';
+  picker.multiple = true;
+  picker.onchange = () => {
+    addFiles(picker.files);
+    picker.value = '';
+  };
+  const addButton = createIconButton('plus', {
+    label: '添加附件',
+    onClick: () => openPopoverMenu({
+      trigger: addButton,
+      above,
+      groups: [{ items: [
+        { value: 'image', label: '图片', icon: 'image' },
+        { value: 'file', label: '文件', icon: 'file' },
+      ] }],
+      onSelect({ value }) {
+        picker.accept = value === 'image' ? 'image/*' : '';
+        picker.click();
+      },
+    }),
+  });
+  addButton.setAttribute('aria-haspopup', 'listbox');
+
+  function addFiles(items) {
+    for (const file of items) {
+      const item = el('div', 'ui-attachment');
+      const info = el('div', 'ui-attachment-info');
+      info.title = file.name;
+      const name = el('span', 'ui-attachment-name t-body');
+      const dot = file.name.lastIndexOf('.');
+      const split = dot > 0 ? dot : file.name.length;
+      name.append(el('span', '', file.name.slice(0, split)), file.name.slice(split));
+      info.append(name, el('span', 't-caption', attachmentSize(file.size)));
+      const icon = iconEl('fileText', 'ui-attachment-icon');
+      item.append(icon, info);
+      if (file.type?.startsWith('image/')) {
+        const thumb = el('button', 'ui-attachment-thumb');
+        thumb.type = 'button';
+        thumb.title = thumb.ariaLabel = `放大 ${file.name}`;
+        thumb.onclick = () => previewAttachment(file);
+        const image = el('img');
+        image.alt = '';
+        image.onload = () => {
+          URL.revokeObjectURL(image.src);
+          icon.replaceWith(thumb);
+        };
+        image.onerror = () => URL.revokeObjectURL(image.src);
+        thumb.append(image);
+        image.src = URL.createObjectURL(file);
+      }
+      item.append(createIconButton('close', {
+        label: `移除 ${file.name}`,
+        onClick() {
+          const next = item.nextElementSibling || item.previousElementSibling;
+          item.remove();
+          root.hidden = !root.childElementCount;
+          (next?.lastElementChild || addButton).focus({ preventScroll: true });
+        },
+      }));
+      root.append(item);
+    }
+    root.hidden = !root.childElementCount;
+    root.scrollTop = root.scrollHeight;
+    if (items.length) root.dispatchEvent(new Event('input'));
+  }
+
+  function clear() {
+    root.replaceChildren();
+    root.hidden = true;
+  }
+
+  addFiles(files);
+  return { root, addButton, addFiles, clear };
+}
+
 export function createPasswordInput({ placeholder = '', value = '' } = {}) {
   const wrap = el('div', 'ui-input-wrap');
   const input = el('input', 'ui-input');

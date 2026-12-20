@@ -259,6 +259,83 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   user-select: text;
 }
 
+.ui-attachments {
+  --thumb-size: calc(var(--h-md) + var(--gap-inline));
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+  max-width: 100%;
+  max-height: calc(2 * (var(--thumb-size) + 2 * var(--sp-2)) + var(--gap-inline));
+  overflow-y: auto;
+}
+.ui-attachment {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+  width: 14em;
+  max-width: 100%;
+  padding: var(--sp-2);
+  border-radius: var(--r-lg);
+  background: var(--bg-control);
+}
+.ui-attachment-icon,
+.ui-attachment-thumb {
+  flex: none;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  color: var(--fg-secondary);
+}
+.ui-attachment-icon svg { width: 18px; height: 18px; }
+.ui-attachment-thumb { cursor: zoom-in; }
+.ui-attachment-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.ui-attachment-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ui-attachment-name {
+  display: flex;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ui-attachment-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-attachment > .ui-icon-btn:hover { background: var(--bg-control-hover); }
+.ui-attachment-preview {
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-modal);
+}
+.ui-attachment-preview::backdrop { background: var(--scrim); }
+html:has(.ui-attachment-preview:modal) { overflow: hidden; }
+.ui-attachment-preview img {
+  display: block;
+  min-width: var(--w-setting-control);
+  max-width: calc(100vw - 2 * var(--sp-8));
+  max-height: calc(100vh - 2 * var(--sp-8));
+  object-fit: contain;
+}
+.ui-attachment-preview > .ui-icon-btn {
+  position: fixed;
+  top: var(--sp-6);
+  right: var(--sp-6);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
+}
+
 .ui-field {
   display: flex;
   flex-direction: column;

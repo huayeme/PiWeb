@@ -375,6 +375,12 @@ input.pv-sess-title {
   border-color: var(--border-hover);
   box-shadow: var(--shadow-sm);
 }
+.pv-composer:has(textarea:focus-visible) { box-shadow: var(--ring); }
+.pv-composer textarea:focus-visible { box-shadow: none; }
+.pv-composer.dragover {
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
 .pv-composer textarea {
   width: 100%;
   min-height: 24px;

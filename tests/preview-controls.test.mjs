@@ -205,6 +205,110 @@ for (const theme of ['浅色', '深色']) {
   });
 }
 
+test('附件预览与输入框共用图片和文件菜单，支持多选、放大和移除', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 920 }, colorScheme: 'light' });
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const gallery = page.locator('#componentsPreview');
+  const composer = page.locator('#mainPreview .pv-composer');
+  const sample = await gallery.locator('.ui-attachment-thumb img').screenshot();
+  await composer.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const before = await composer.boundingBox();
+  const list = composer.locator('.ui-attachments');
+  assert.ok(await list.isHidden());
+  const choose = async (name, files) => {
+    await button(composer, '添加附件').click();
+    const menu = page.locator('.ui-menu');
+    assert.deepEqual(await menu.getByRole('option').allInnerTexts(), ['图片', '文件']);
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'), menu.getByRole('option', { name }).click(),
+    ]);
+    assert.ok(chooser.isMultiple());
+    assert.equal(await chooser.element().getAttribute('accept'), name === '图片' ? 'image/*' : '');
+    await chooser.setFiles(files);
+  };
+  await choose('图片', [{ name: '样例.png', mimeType: 'image/png', buffer: sample }]);
+  assert.ok(await composer.locator('textarea').evaluate(node => node === document.activeElement));
+  const thumb = button(list, '放大 样例.png');
+  await thumb.click();
+  const viewer = page.getByRole('dialog', { name: '样例.png' });
+  await viewer.locator('img').evaluate(img => img.decode());
+  assert.ok((await viewer.boundingBox()).width > (await thumb.boundingBox()).width);
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'detached' });
+  assert.ok(await thumb.evaluate(node => node === document.activeElement));
+  await choose('文件', ['说明.md', '很长的文件名仍要显示扩展名.txt'].map(name => ({
+    name, mimeType: 'text/plain', buffer: Buffer.alloc(1024),
+  })));
+  assert.equal(await list.locator('.ui-attachment').count(), 3);
+  assert.equal(await list.getByText('1 KB', { exact: true }).count(), 2);
+  assert.equal((await list.boundingBox()).height, 56);
+  assert.equal((await composer.boundingBox()).x, before.x);
+  for (const name of ['说明.md', '样例.png', '很长的文件名仍要显示扩展名.txt']) {
+    await button(list, '移除 ' + name).click();
+  }
+  assert.ok(await list.isHidden());
+  assert.equal((await composer.boundingBox()).height, before.height);
+  assert.equal(await gallery.locator('.ui-attachment').count(), 3);
+});
+
+test('粘贴图片与拖入文件只影响当前对话，普通文字仍可粘贴，归档只读', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 920 }, colorScheme: 'light' });
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const main = page.locator('#mainPreview');
+  const pane = main.locator('.pv-chat-pane');
+  const composer = main.locator('.pv-composer');
+  const input = composer.locator('textarea');
+  const rows = main.locator('.pv-sess-title');
+  const bar = composer.locator('.pv-composer-bar');
+  await rows.first().click();
+  const initial = await bar.boundingBox();
+  await input.fill('草稿');
+  const paste = await input.evaluate(node => {
+    const clipboardData = new DataTransfer();
+    const send = () => node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    clipboardData.setData('text/plain', '保留普通粘贴');
+    const text = send();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"/>';
+    clipboardData.items.add(new File([svg], '截图.svg', { type: 'image/svg+xml' }));
+    return [text, send()];
+  });
+  assert.deepEqual(paste, [true, false]);
+  await button(main, '放大 截图.svg').waitFor();
+  assert.equal(await input.inputValue(), '草稿');
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    for (let i = 1; i <= 6; i++) data.items.add(new File(['样例'], i + '.txt'));
+    return data;
+  });
+  await pane.dispatchEvent('dragover', { dataTransfer });
+  assert.ok(await composer.evaluate(node => node.classList.contains('dragover')));
+  await pane.dispatchEvent('drop', { dataTransfer });
+  const list = composer.locator('.ui-attachments');
+  assert.equal(await list.locator('.ui-attachment').count(), 7);
+  assert.ok(await list.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth));
+  assert.deepEqual(await bar.boundingBox(), initial);
+  await rows.last().click();
+  assert.ok(await list.isHidden());
+  await rows.first().click();
+  assert.equal(await list.locator('.ui-attachment').count(), 7);
+  await button(main, '发送').click();
+  assert.ok(await list.isHidden());
+  await pane.dispatchEvent('drop', { dataTransfer });
+  await button(main, '停止').click();
+  assert.equal(await list.locator('.ui-attachment').count(), 6);
+  const history = await openHistory(page);
+  await history.locator('.pv-history-list .pv-sess').first().click();
+  await pane.dispatchEvent('drop', { dataTransfer });
+  assert.ok(await composer.isHidden());
+  assert.equal(await list.locator('.ui-attachment').count(), 0);
+});
+
 test('侧栏固定显示当前工作区，头像和用户名与设置同步', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
