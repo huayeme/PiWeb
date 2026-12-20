@@ -328,10 +328,7 @@ window.addEventListener('resize', () => {
 document.addEventListener('scroll', event => {
   if (!activeMenu) return;
   if (event.target instanceof Node && activeMenu.menu.contains(event.target)) return;
-  // 聚焦按钮引发的滚动事件可能晚于菜单打开，只有锚点移动才关闭。
-  const { trigger, anchor } = activeMenu;
-  const rect = trigger.getBoundingClientRect();
-  if (rect.x !== anchor.x || rect.y !== anchor.y) closeMenu();
+  closeMenu();
 }, true);
 
 export function openPopoverMenu({ trigger, groups, value, searchable = false, searchPlaceholder = '搜索…', above = false, onSelect }) {
@@ -429,7 +426,6 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   activeMenu = {
     menu,
     trigger,
-    anchor: trigger.getBoundingClientRect(),
     onKeyDown(event) {
       if (!optionBtns.length) return;
       if (event.key === 'ArrowDown') {
@@ -907,7 +903,7 @@ export function createGlobalSearchModal({
   modal.setAttribute('aria-label', title);
 
   const fieldWrap = el('div', 'ui-search-modal-field');
-  const closeBtn = createButton('关闭', { variant: 'ghost', size: 'sm', onClick: () => onClose?.() });
+  const closeBtn = createButton('关闭', { variant: 'outline', onClick: () => onClose?.() });
   closeBtn.ariaLabel = `关闭${title}`;
   const footer = el('div', 'ui-search-footer t-caption');
   const count = el('span');

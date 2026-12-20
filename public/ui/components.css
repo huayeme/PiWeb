@@ -694,13 +694,6 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ui-modal-head-left > .t-caption {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ui-modal-head-left:has(> .t-caption) .t-heading { flex: none; }
 .ui-modal-head-right {
   display: inline-flex;
   align-items: center;
@@ -804,7 +797,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   text-align: left;
   font-size: var(--fs-caption);
   font-weight: var(--fw-regular);
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   border-bottom: 1px solid var(--hairline);
 }
 .ui-table td {
@@ -965,6 +958,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   padding: var(--sp-3);
 }
 .ui-search-modal-field .ui-search { min-width: 0; }
+.ui-search-modal-field > .ui-btn.outline { min-width: auto; padding-inline: var(--sp-4); }
 .ui-search-modal-field .ui-search-icon,
 .ui-search-modal-field .ui-input::placeholder { color: var(--fg-secondary); }
 .ui-search-modal-field.has-results { border-bottom: 1px solid var(--hairline); }
@@ -983,6 +977,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   background: var(--bg-control);
 }
 .ui-search-hints kbd:last-child { margin-left: var(--sp-2); }
+.ui-search-results :is(.ui-search-item-detail, .ui-search-item-meta) { color: var(--fg-secondary); }
 .ui-search-item mark { background: transparent; color: var(--accent-fg); font-weight: var(--fw-medium); }
 .ui-search-results {
   position: relative;
@@ -1053,7 +1048,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-search-item-detail {
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1062,7 +1057,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   flex: none;
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   white-space: nowrap;
 }
 

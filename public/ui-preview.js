@@ -442,15 +442,12 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     workspaceName.title = workspaceName.textContent = workspaces.current.name;
   }
   syncWorkspaceName();
-  sideHead.append(iconEl('folder', 'pv-workspace-icon'), workspaceName, collapseSideBtn);
+  sideHead.append(workspaceName, collapseSideBtn);
 
-  const newBtn = createButton('新建对话', { icon: 'newChat', variant: 'ghost', onClick: startBlankChat });
-  const sideNav = el('nav', 'pv-side-nav');
-  sideNav.ariaLabel = '工作区操作';
-  sideNav.append(newBtn);
+  const newBtn = createButton('新建对话', { icon: 'newChat', onClick: startBlankChat });
+  newBtn.classList.add('pv-side-new');
   function startBlankChat() {
-    if (activeSession.mode !== 'empty') selectSession(null);
-    chatBody.querySelector('textarea')?.focus({ preventScroll: true });
+    selectSession(null);
   }
 
   const sideList = el('div', 'pv-side-list');
@@ -536,7 +533,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       items.forEach(appendSession);
     }
     if (favorites.length) group('收藏', favorites);
-    if (recent.length || !favorites.length) group('最近对话', recent);
+    if (recent.length || !favorites.length) group('最近', recent);
   }
 
   const branchSuffix = / · 分支\d+$/;
@@ -717,13 +714,13 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
         opener.setAttribute('aria-current', String(activeSession === item));
       }
       setSessionTitle(title, item.title);
-      time.textContent = sessionMeta(item);
+      time.textContent = item.generation === 'running' ? '刚刚' : sessionMeta(item);
     }
-    return { root, title, time, sync };
+    return { root, title, sync };
   }
 
   function appendSession(item) {
-    const { root: row, title, time, sync } = createSessionRow(item);
+    const { root: row, title, sync } = createSessionRow(item);
     row.onclick = () => selectSession(item);
 
     const acts = el('div', 'pv-sess-acts');
@@ -747,13 +744,11 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       const compacting = Boolean(item.compaction);
       const running = item.generation === 'running' || compacting;
       acts.replaceChildren();
-      if (running) {
-        time.prepend(el('span', 'ui-spinner'));
-      } else if (item.unread) {
-        const dot = el('span', 'ui-dot accent');
-        dot.setAttribute('role', 'img');
-        dot.ariaLabel = '未读';
-        acts.append(dot);
+      if (running || item.unread) {
+        const status = el('span', running ? 'ui-spinner' : 'ui-dot accent');
+        status.setAttribute('role', 'img');
+        status.ariaLabel = compacting ? '压缩中' : running ? '运行中' : '未读';
+        acts.append(status);
       }
       if (!running) acts.append(more);
     }
@@ -777,9 +772,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     });
   }
 
-  const sideFoot = el('button', 'pv-side-foot');
-  sideFoot.type = 'button';
-  sideFoot.setAttribute('aria-haspopup', 'listbox');
+  const sideFoot = el('div', 'pv-side-foot');
   const sideAvatar = el('span', 'pv-avatar');
   sideAvatar.setAttribute('aria-hidden', 'true');
   const sideUser = el('span', 'pv-side-user');
@@ -794,20 +787,15 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     }
   }
   syncProfile();
-  sideFoot.title = '账户与系统设置';
-  sideFoot.append(sideAvatar, sideUser, iconEl('chevronUp'));
-  sideFoot.onclick = () => openPopoverMenu({
-    trigger: sideFoot, above: true,
-    groups: [
-      { items: [{ value: 'settings', label: '系统设置', icon: 'settings' }] },
-      { dividerBefore: true, items: [{ value: 'logout', label: '退出站点', icon: 'logout' }] },
-    ],
-    onSelect({ value }) {
-      if (value === 'logout') confirmLogout();
-      else document.getElementById('settingsPreview').scrollIntoView({ behavior: 'smooth' });
-    },
-  });
-  side.append(sideHead, sideNav, sideList, sideFoot);
+  sideFoot.append(
+    sideAvatar, sideUser,
+    createIconButton('settings', {
+      label: '系统设置',
+      onClick: () => document.getElementById('settingsPreview')?.scrollIntoView({ behavior: 'smooth' }),
+    }),
+    createIconButton('logout', { label: '退出站点', onClick: confirmLogout }),
+  );
+  side.append(sideHead, newBtn, sideList, sideFoot);
 
   // Chat pane
   const pane = el('div', 'pv-chat-pane');
@@ -826,18 +814,13 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
   chatTopLeft.append(expandSideBtn, chatTitle);
 
   let triggerGlobalSearch = () => {};
-  const globalSearchBtn = createButton('全局搜索', {
-    icon: 'search', variant: 'ghost', onClick: () => triggerGlobalSearch(),
+  const globalSearchBtn = createIconButton('search', {
+    label: '全局搜索 (Ctrl+K)',
+    onClick: () => triggerGlobalSearch(),
   });
-  globalSearchBtn.append(el('kbd', '', navigator.platform.startsWith('Mac') ? '⌘ K' : 'Ctrl K'));
   globalSearchBtn.setAttribute('aria-haspopup', 'dialog');
   globalSearchBtn.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
-  const sessionSettings = createButton('会话设置', {
-    icon: 'sliders', size: 'sm', variant: 'ghost',
-    onClick: () => openSessionSettings(activeSession, confirmDiscardChanges),
-  });
-  sessionSettings.setAttribute('aria-haspopup', 'dialog');
-  chatTopRight.append(sessionSettings);
+  chatTopRight.append(globalSearchBtn);
 
   chatTop.append(chatTopLeft, chatTopRight);
 
@@ -845,7 +828,6 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     frame.classList.toggle('side-collapsed', sideCollapsed && !compact.matches);
     expandSideBtn.hidden = !sideCollapsed || compact.matches;
     side.inert = sideCollapsed || compact.matches;
-    (side.inert ? chatTopRight : sideNav).append(globalSearchBtn);
     if (compact.matches) chatTopLeft.prepend(workspaceName);
     else if (workspaceName.parentElement !== sideHead) sideHead.prepend(workspaceName);
   }
@@ -1033,7 +1015,6 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
 
   function syncReadOnly() {
     if (activeSession.archived) closePromptEditor?.();
-    sessionSettings.hidden = activeSession.mode === 'empty' || !!activeSession.archived;
     chatFoot.hidden = activeSession.mode === 'empty' || !!activeSession.archived;
     for (const button of writableActions) button.hidden = !!activeSession.archived;
   }
@@ -1155,7 +1136,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     const thinkLabel = el('span', '', selectedThinking.label);
     thinkBtn.title = '思考等级';
     thinkBtn.setAttribute('aria-haspopup', 'listbox');
-    thinkBtn.append('思考', thinkLabel, iconEl('chevronDown'));
+    thinkBtn.append(thinkLabel, iconEl('chevronDown'));
     thinkBtn.type = 'button';
     thinkBtn.setAttribute('aria-expanded', 'false');
     thinkBtn.onclick = () => {
@@ -1183,7 +1164,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     left.append(attachments.addButton, pill);
 
     const right = el('div', 'pv-composer-right');
-    const sendBtn = createIconButton('arrowUp', { label: '发送' });
+    const sendBtn = createIconButton('send', { label: '发送' });
     sendBtn.classList.add('pv-send');
     function syncSendState() {
       sendBtn.disabled = !item.compaction && item.generation !== 'running' && !ta.value.trim() && attachments.root.hidden;
@@ -1194,7 +1175,7 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
       if (running) closePromptEditor?.();
       for (const button of idleActions) button.disabled = running;
       sendBtn.title = sendBtn.ariaLabel = compacting ? '停止压缩' : running ? '停止' : '发送';
-      sendBtn.replaceChildren(iconEl(running ? 'stop' : 'arrowUp'));
+      sendBtn.replaceChildren(iconEl(running ? 'stop' : 'send'));
       syncSendState();
       syncReply?.(item.generation);
     };
@@ -1233,7 +1214,6 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
 
   function renderAppFrame() {
     const { mode } = activeSession;
-    newBtn.setAttribute('aria-current', String(mode === 'empty'));
     closePromptEditor = null;
     writableActions.length = 0;
     idleActions.length = 0;
@@ -1344,11 +1324,10 @@ const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="5
     const actions = appendTurn(stream, turn, liveThink, errTool, runTool, liveText);
     return function syncReply(generation) {
       actions.hidden = generation === 'running';
-      setToolStatus(liveThink, 'done');
+      setToolStatus(liveThink, generation);
       setToolStatus(runTool, generation);
-      liveText.textContent = '未找到 .env 文件，不影响本次测试。首条登录校验已通过。';
-      if (generation === 'running') liveText.append('正在运行其余测试', el('span', 'pv-cursor'));
-      if (generation === 'stopped') liveText.append('已停止生成。');
+      liveText.textContent = '工作区内没有 .env 文件，这符合数据目录隔离规则。已完成首条登录校验用例。';
+      if (generation === 'running') liveText.append('测试正在继续运行', el('span', 'pv-cursor'));
     };
   }
 
