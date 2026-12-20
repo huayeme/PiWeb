@@ -1,5 +1,6 @@
 import { ICON_GROUPS, ICONS } from './ui/icons.js';
 import { openHistory } from './ui-preview-history.js';
+import { openPromptPage, openSessionSettings } from './ui-preview-prompts.js';
 import { createWorkspacePreview, workspaceEntries } from './ui-preview-workspace.js';
 import {
   closeMenu,
@@ -458,6 +459,34 @@ function section(title, rightControl = null) {
     if (state === 'running') {
       item.replyTimer = setTimeout(() => setGeneration(item, 'done'), 6000);
     }
+    syncSessionActivity(item);
+  }
+
+  // 压缩只演示状态，不改动对话内容，也不生成新消息或未读提醒。
+  function startCompaction(item, instructions = '') {
+    if (item.archived || item.generation === 'running' || item.compaction) return false;
+    if (item.mode === 'empty') {
+      showToast('当前会话无需压缩');
+      return false;
+    }
+    if (item !== activeSession) selectSession(item);
+    item.compaction = {
+      instructions,
+      timer: setTimeout(() => finishCompaction(item), 6000),
+    };
+    syncSessionActivity(item);
+    showToast('正在压缩上下文');
+    return true;
+  }
+
+  function finishCompaction(item, stopped = false) {
+    clearTimeout(item.compaction.timer);
+    item.compaction = null;
+    syncSessionActivity(item);
+    showToast(stopped ? '已停止压缩' : '上下文已压缩', stopped ? 'info' : 'success');
+  }
+
+  function syncSessionActivity(item) {
     sessionViews.get(item)?.();
     if (item === activeSession) syncComposer();
     // 后台完成时不要重置正在用键盘浏览的搜索结果。
@@ -467,6 +496,7 @@ function section(title, rightControl = null) {
   }
 
   function sessionMeta(item) {
+    if (item.compaction) return '压缩中';
     if (item.generation === 'running') return '生成中';
     if (item.generation === 'stopped') return '已停止';
     return item.time;
@@ -530,6 +560,38 @@ function section(title, rightControl = null) {
     catId: 'privacy', page: 'archive', title: '已归档对话',
     detail: '数据与隐私', keywords: '历史管理 归档会话 数据隐私 archive privacy',
   };
+  const importEntry = {
+    catId: 'privacy', title: '导入对话',
+    detail: '数据与隐私', keywords: '导入会话 选择文件 Pi JSONL import',
+  };
+
+  function renderPrivacy(content) {
+    const workspace = workspaces.current;
+    const picker = el('input');
+    picker.type = 'file';
+    picker.accept = '.jsonl,application/x-ndjson';
+    picker.hidden = true;
+    picker.onchange = () => {
+      const file = picker.files[0];
+      picker.value = '';
+      if (!file || workspace !== workspaces.current) return;
+      if (!/\.jsonl$/i.test(file.name)) return showToast('请选择 Pi JSONL 文件', 'error');
+
+      // 仅用文件名展示导入后的对话位置，不读取、上传或保存文件。
+      workspace.sessions.unshift({
+        title: file.name.slice(0, -6).trim() || file.name,
+        time: '刚刚', mode: 'chat', importPreview: true, detail: '导入预览', message: '',
+      });
+      renderSessions();
+      embeddedSearch.setQuery(embeddedSearch.input.value);
+      showToast('已将对话预览添加到「' + workspace.name + '」', 'success');
+    };
+    const choose = createButton('选择文件', { onClick: () => picker.click() });
+    content.append(
+      createSettingRow(archiveEntry.title, createButton('管理', { onClick: showHistory })),
+      createSettingRow(importEntry.title, [choose, picker]),
+    );
+  }
 
   function showHistory() {
     historyView = openHistory(settingsModal, {
@@ -592,6 +654,8 @@ function section(title, rightControl = null) {
         { items: [
           { value: 'rename', label: '重命名', icon: 'edit' },
           { value: 'star', label: item.starred ? '取消收藏' : '收藏', icon: 'star' },
+          { value: 'settings', label: '会话设置', icon: 'settings' },
+          { value: 'compact', label: '压缩上下文', icon: 'minimize' },
         ] },
         { dividerBefore: true, items: exportOptions },
         { dividerBefore: true, items: [
@@ -602,6 +666,8 @@ function section(title, rightControl = null) {
       onSelect(option) {
         const { value } = option;
         if (value === 'rename') return queueMicrotask(() => renameSession(item, title));
+        if (value === 'settings') return openSessionSettings(item, confirmDiscardChanges);
+        if (value === 'compact') return startCompaction(item);
         if (value === 'delete') return deleteSessions([item]);
         if (value === 'archive') return setArchived([item], true);
         if (value !== 'star') return previewExport(option);
@@ -655,12 +721,13 @@ function section(title, rightControl = null) {
     };
     function syncRow() {
       sync();
-      const running = item.generation === 'running';
+      const compacting = Boolean(item.compaction);
+      const running = item.generation === 'running' || compacting;
       acts.replaceChildren();
       if (running || item.unread) {
         const status = el('span', running ? 'ui-spinner' : 'ui-dot accent');
         status.setAttribute('role', 'img');
-        status.ariaLabel = running ? '运行中' : '未读';
+        status.ariaLabel = compacting ? '压缩中' : running ? '运行中' : '未读';
         acts.append(status);
       }
       if (!running) acts.append(more);
@@ -805,6 +872,8 @@ function section(title, rightControl = null) {
     const ta = document.createElement('textarea');
     ta.rows = 1;
     ta.placeholder = '输入消息…';
+    ta.value = item.messageDraft ?? '';
+    ta.oninput = () => { item.messageDraft = ta.value; };
 
     const bar = el('div', 'pv-composer-bar');
     const left = el('div', 'pv-composer-left');
@@ -893,15 +962,30 @@ function section(title, rightControl = null) {
     const right = el('div', 'pv-composer-right');
     const sendBtn = createIconButton('send', { label: '发送' });
     syncComposer = () => {
-      const running = activeSession.generation === 'running';
-      sendBtn.title = sendBtn.ariaLabel = running ? '停止' : '发送';
+      const compacting = Boolean(item.compaction);
+      const running = item.generation === 'running' || compacting;
+      regenerate.disabled = compacting;
+      sendBtn.title = sendBtn.ariaLabel = compacting ? '停止压缩' : running ? '停止' : '发送';
       sendBtn.replaceChildren(iconEl(running ? 'stop' : 'send'));
-      syncReply?.(activeSession.generation);
+      syncReply?.(item.generation);
+    };
+
+    function submitCompaction() {
+      const match = /^\/compact(?:\s+([\s\S]*))?$/.exec(ta.value.trim());
+      if (!match) return false;
+      if (startCompaction(item, match[1])) ta.value = item.messageDraft = '';
+      return true;
+    }
+    ta.onkeydown = event => {
+      if (event.key !== 'Enter' || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (submitCompaction()) event.preventDefault();
     };
     sendBtn.onclick = () => {
+      if (item.compaction) return finishCompaction(item, true);
+      if (item.generation !== 'running' && submitCompaction()) return;
       if (item.generation !== 'running') attachments.clear();
       if (activeSession.mode === 'empty') {
-        const demo = workspaces.current.sessions.find(s => !s.archived && s.mode === 'streaming');
+        const demo = workspaces.current.sessions.find(s => !s.archived && s.mode === 'streaming' && !s.compaction);
         selectSession(demo, 'streaming');
         if (activeSession.generation === 'running') return;
       }
@@ -924,6 +1008,11 @@ function section(title, rightControl = null) {
       chatTitle.textContent = '新对话';
       chatBody.className = 'pv-chat-body empty-mode';
       chatBody.append(el('h2', 't-title', '今天想做点什么？'), buildComposer());
+    } else if (activeSession.importPreview) {
+      chatTitle.textContent = activeSession.title;
+      chatBody.className = 'pv-chat-body empty-mode';
+      chatBody.append(createEmptyState({ title: '预览模式下不读取文件内容' }));
+      chatFoot.append(buildComposer());
     } else if (mode === 'chat') {
       chatTitle.textContent = activeSession?.title || '对话流';
       chatBody.className = 'pv-chat-body';
@@ -1022,6 +1111,10 @@ function section(title, rightControl = null) {
   }
 
   // 5. Global Search Modal Preview (Unified search for sessions, messages & settings)
+  const systemPromptEntry = {
+    catId: 'models', page: 'systemPrompt', title: '系统提示词',
+    detail: '模型与服务商', keywords: '系统指令 全局提示词 system prompt',
+  };
   {
     const searchableSettings = [
       { catId: 'general', title: '个人资料', detail: '头像、显示名称、首页称呼', keywords: 'profile account avatar name' },
@@ -1030,10 +1123,12 @@ function section(title, rightControl = null) {
       { catId: 'appearance', title: '显示思考过程', detail: '外观 · 控制推理链路展示', keywords: 'thinking reasoning' },
       { catId: 'appearance', title: '工具执行详情', detail: '外观 · 默认展开 / 默认折叠', keywords: 'tools details' },
       { catId: 'models', title: '默认模型与思考等级', detail: '模型与服务商 · 默认服务商、默认模型', keywords: 'model provider default thinking' },
+      systemPromptEntry,
       { catId: 'models', title: '上下文自动压缩', detail: '模型与服务商 · 预留 Token 与保留最近 Token', keywords: 'compaction context token' },
       { catId: 'models', title: '服务商账号管理', detail: '模型与服务商 · 添加与管理服务商', keywords: 'anthropic openai deepseek oauth api key' },
       ...workspaceEntries,
       archiveEntry,
+      importEntry,
       { catId: 'security', title: '登录保持时长与修改密码', detail: '安全与登录 · 密码校验、退出站点', keywords: 'password security login logout' },
       { catId: 'advanced', title: '思考预算（Tokens）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
       { catId: 'advanced', title: '连接、缓存与自动重试', detail: '高级 · 传输方式、缓存预热、空闲超时', keywords: 'transport sse websocket cache retry timeout' },
@@ -1051,7 +1146,7 @@ function section(title, rightControl = null) {
         .map(s => ({ type: 'session', idx: s.idx, title: s.title, detail: s.detail, meta: sessionMeta(s) }));
 
       const msgHits = sessions
-        .filter(s => matchText(`${s.title} ${s.message}`))
+        .filter(s => s.message && matchText(`${s.title} ${s.message}`))
         .map(s => ({ type: 'session', idx: s.idx, title: s.message, detail: s.title, meta: s.role || '用户' }));
 
       const settingHits = searchableSettings
@@ -1404,6 +1499,7 @@ function section(title, rightControl = null) {
       if (label) label.textContent = current?.label || '配置模型';
     };
 
+    const systemPrompt = { enabled: true, body: '回答简洁准确，先给出结论，再说明依据。' };
     const compactionState = {
       enabled: true,
       reserveTokens: 16384,
@@ -1423,17 +1519,18 @@ function section(title, rightControl = null) {
     let rootDirty;
     let loginDuration = '30';
 
+    const startCategory = { '#models': 'models', '#privacy': 'privacy' }[location.hash];
     settingsModal = createNavigationModal({
       title: '系统设置',
-      active: 'general',
+      active: startCategory ?? 'general',
       searchable: true,
       searchPlaceholder: '搜索',
       categories: [
         { id: 'general', label: '账户与常规', icon: 'sliders', keywords: 'profile account 名称 头像' },
         { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true, keywords: 'theme 浅色 深色 问候 思考 工具' },
-        { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: 'provider api key deepseek anthropic openai 压缩 compaction' },
+        { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: `provider api key deepseek anthropic openai 压缩 compaction ${systemPromptEntry.title} ${systemPromptEntry.keywords}` },
         { id: 'workspace', label: '工作区', icon: 'folder', keywords: workspaceEntries.map(s => `${s.title} ${s.detail} ${s.keywords}`).join(' ') },
-        { id: 'privacy', label: '数据与隐私', icon: 'database', keywords: `${archiveEntry.title} ${archiveEntry.keywords}` },
+        { id: 'privacy', label: '数据与隐私', icon: 'database', keywords: [archiveEntry, importEntry].map(s => `${s.title} ${s.keywords}`).join(' ') },
         { id: 'security', label: '安全与登录', icon: 'shield', keywords: 'password session 密码 登录 退出' },
         { id: 'advanced', label: '高级', icon: 'wrench', dividerBefore: true, keywords: 'budget transport cache retry 预算 传输 缓存 重试 超时' },
       ],
@@ -1538,7 +1635,7 @@ function section(title, rightControl = null) {
         } else if (catId === 'workspace') {
           workspaces.render(content, settingsModal);
         } else if (catId === 'privacy') {
-          content.append(createSettingRow(archiveEntry.title, createButton('管理', { onClick: showHistory })));
+          renderPrivacy(content);
         } else if (catId === 'security') {
           const s1 = createFormSection('登录安全');
           const duration = createSelect({
@@ -1958,13 +2055,16 @@ function section(title, rightControl = null) {
               cost: { input: '', output: '', cacheRead: '', cacheWrite: '' },
               enabled: true,
             };
-        const initialModelSnapshot = JSON.stringify(modelDraft);
+        // 初值是数字，输入框回传字符串。按显示值比较，保留空值与 0 的区别。
+        const modelSnapshot = () => JSON.stringify(modelDraft, (_, value) =>
+          typeof value === 'number' ? String(value) : value);
+        const initialModelSnapshot = modelSnapshot();
 
         settingsModal.pushSubpage({
           title: isEdit ? (source.name || source.id) : '添加模型',
           layout: 'single',
           refreshParent: false,
-          isDirty: () => JSON.stringify(modelDraft) !== initialModelSnapshot,
+          isDirty: () => modelSnapshot() !== initialModelSnapshot,
           render(container, ctx) {
             const sInfo = createFormSection('模型信息');
 
@@ -2349,7 +2449,12 @@ function section(title, rightControl = null) {
           showToast('默认思考等级已保存', 'success');
         },
       });
-      s1.append(createSettingRow('默认思考等级', defThinking.root));
+      s1.append(
+        createSettingRow('默认思考等级', defThinking.root),
+        createSettingRow(systemPromptEntry.title, createButton('编辑', {
+          onClick: () => openPromptPage(settingsModal, systemPrompt),
+        })),
+      );
 
       const sCompact = createFormSection('上下文压缩');
       const compactToggle = createSwitchRow('自动压缩', {
@@ -2550,6 +2655,7 @@ function section(title, rightControl = null) {
     openSettingsCategory = async (id, page) => {
       if (!await settingsModal.select(id)) return false;
       if (page === archiveEntry.page) showHistory();
+      else if (page === systemPromptEntry.page) openPromptPage(settingsModal, systemPrompt);
       else if (page) workspaces.open(page, settingsModal);
       secSettings.scrollIntoView({ behavior: 'smooth' });
       return true;
@@ -2559,6 +2665,7 @@ function section(title, rightControl = null) {
     stage.append(settingsModal.root);
     secSettings.append(stage);
     app.append(secSettings);
+    if (startCategory) stage.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
   renderAppFrame();
 }

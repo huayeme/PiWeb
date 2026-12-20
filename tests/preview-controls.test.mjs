@@ -17,6 +17,7 @@ async function openHistory(page) {
 
 // Serve only the static preview, including its actual fonts. No running app or workspace required.
 async function openPreview(page, theme) {
+  await page.setViewportSize({ width: 1440, height: 920 });
   await page.route('**/*', route => {
     const { pathname } = new URL(route.request().url());
     if (!/^\/(ui-preview[.-]|ui\/|vendor\/fonts\/)/.test(pathname)) return route.abort();
@@ -246,12 +247,26 @@ test('附件预览与输入框共用图片和文件菜单，支持多选、放�
   assert.equal(await list.getByText('1 KB', { exact: true }).count(), 2);
   assert.equal((await list.boundingBox()).height, 56);
   assert.equal((await composer.boundingBox()).x, before.x);
+  const right = async locator => locator.evaluate(node => Math.round(node.getBoundingClientRect().right));
+  assert.equal(await right(list.locator('.ui-attachment').last()), await right(composer.locator('textarea')));
   for (const name of ['说明.md', '样例.png', '很长的文件名仍要显示扩展名.txt']) {
     await button(list, '移除 ' + name).click();
   }
   assert.ok(await list.isHidden());
   assert.equal((await composer.boundingBox()).height, before.height);
   assert.equal(await gallery.locator('.ui-attachment').count(), 3);
+  const add = button(gallery, '添加附件');
+  await add.evaluate(n => n.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await add.click();
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'), page.locator('.ui-menu').getByRole('option', { name: '文件' }).click(),
+  ]);
+  await picker.setFiles(['一', '二', '三'].map(name => ({
+    name: name + '.txt', mimeType: 'text/plain', buffer: Buffer.from(name),
+  })));
+  const demo = await gallery.locator('.ui-attachments').boundingBox();
+  assert.equal(demo.height, 120);
+  assert.equal((await add.boundingBox()).x - (demo.x + demo.width), 8);
 });
 
 test('粘贴图片与拖入文件只影响当前对话，普通文字仍可粘贴，归档只读', async t => {
@@ -307,6 +322,192 @@ test('粘贴图片与拖入文件只影响当前对话，普通文字仍可粘�
   await pane.dispatchEvent('drop', { dataTransfer });
   assert.ok(await composer.isHidden());
   assert.equal(await list.locator('.ui-attachment').count(), 0);
+});
+
+async function checkPanelSpacing(panel, { fits = false } = {}) {
+  const spacing = await panel.evaluate(node => {
+    const rect = el => el.getBoundingClientRect();
+    const children = el => [...el.children].filter(n => n.getClientRects().length);
+    const blocks = children(node);
+    const between = (a, b) => rect(b).top - rect(a).bottom;
+    const first = blocks[0];
+    const result = {
+      left: rect(first).left - rect(node).left, right: rect(node).right - rect(first).right,
+      top: rect(first).top - rect(node).top + node.scrollTop,
+      sections: [], headings: [], actions: [], overflow: node.scrollHeight - node.clientHeight,
+    };
+    for (const [i, block] of blocks.entries()) {
+      if (block.matches('.ui-actions')) result.actions.push(between(blocks[i-1], block));
+      if (!block.matches('.ui-section')) continue;
+      if (i) result.sections.push(between(blocks[i-1], block));
+      const [heading, content] = children(block);
+      if (!content || !heading.matches('.ui-section-head,.ui-section-title')) continue;
+      const start = content.matches('.ui-row,.ui-kv-row,.ui-empty') ? children(content) : [content];
+      result.headings.push(Math.min(...start.map(n => between(heading, n))));
+    }
+    return result;
+  });
+  assert.equal(spacing.left, 32);
+  assert.equal(spacing.right, 32);
+  assert.equal(spacing.top, 24);
+  for (const gap of spacing.headings) assert.equal(gap, 16);
+  for (const gap of spacing.sections) assert.equal(gap, 24);
+  for (const gap of spacing.actions) assert.equal(gap, 20);
+  if (fits) assert.equal(spacing.overflow, 0, '默认短表单不应产生无意义的滚动');
+}
+
+test('项目与系统提示词保留留白，折叠不留空行，保存后按作用域恢复', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const settings = page.locator('#workspace');
+  const click = name => button(settings, name).click();
+  const body = settings.locator('.ui-modal-subpage-body:visible');
+  const output = body.getByRole('region', { name: '提示词预览' });
+  await click('编辑');
+  await checkPanelSpacing(body, { fits: true });
+  const bounds = await body.boundingBox();
+  const project = body.getByLabel('项目指令', { exact: true });
+  await project.fill('<b>测试</b>');
+  const parent = body.getByRole('checkbox', { name: /上级目录/ });
+  await parent.press('Space');
+  await checkPanelSpacing(body);
+  assert.deepEqual(await body.boundingBox(), bounds);
+  assert.match(await output.innerText(), /<b>测试<\/b>[\s\S]*保留英文标识符/);
+  assert.equal(await output.locator('b').count(), 0);
+  await parent.press('Space');
+  await checkPanelSpacing(body, { fits: true });
+  assert.doesNotMatch(await output.innerText(), /保留英文标识符/);
+  await click('保存');
+  await click('模型与服务商');
+  await click('编辑');
+  await checkPanelSpacing(body, { fits: true });
+  const system = body.getByLabel('系统指令', { exact: true });
+  await system.fill('系统示例');
+  await click('保存');
+  await click('工作区');
+  await click('编辑');
+  assert.equal(await project.inputValue(), '<b>测试</b>');
+  await click('返回');
+  await click('切换');
+  await body.getByText('Sandbox', { exact: true }).click();
+  await click('编辑');
+  assert.notEqual(await project.inputValue(), '<b>测试</b>');
+  await click('返回');
+  await click('模型与服务商');
+  await click('编辑');
+  assert.equal(await system.inputValue(), '系统示例');
+  await click('返回');
+  await click('添加服务商');
+  await click('配置 Custom');
+  await checkPanelSpacing(body, { fits: true });
+});
+
+test('会话设置不重复标题，工具和提示词独立保存，取消离开不丢草稿', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const main = page.locator('#mainPreview');
+  const rows = main.locator('.pv-sess');
+  const dialog = page.getByRole('dialog', { name: '会话设置' });
+  const prompt = dialog.getByLabel('会话提示词', { exact: true });
+  const tool = dialog.getByRole('checkbox', { name: 'grep', exact: true });
+  const open = async row => {
+    await row.hover();
+    await button(row, '更多操作').click();
+    await page.getByRole('option', { name: '会话设置', exact: true }).click();
+  };
+  await main.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await open(rows.first());
+  assert.equal(await dialog.locator('.ui-modal-head').innerText(), '会话设置');
+  assert.equal(await dialog.locator('.ui-row-desc').count(), 10);
+  assert.equal(await dialog.locator('.ui-row-switch :checked').count(), 4);
+  await checkPanelSpacing(dialog.locator('.ui-modal-subpage-body'));
+  await checkControls(dialog);
+  await prompt.fill('只核对当前对话');
+  await tool.press('Space');
+  await page.keyboard.press('Escape');
+  const discard = page.getByRole('alertdialog');
+  await button(discard, '继续编辑').click();
+  assert.equal(await prompt.inputValue(), '只核对当前对话');
+  assert.ok(await tool.isChecked());
+  await button(dialog, '保存').click();
+  await open(rows.last());
+  assert.equal(await prompt.inputValue(), '');
+  assert.ok(!await tool.isChecked());
+  await button(dialog, '取消').click();
+  await open(rows.first());
+  assert.equal(await prompt.inputValue(), '只核对当前对话');
+  assert.ok(await tool.isChecked());
+  await tool.press('Space');
+  await button(dialog, '关闭会话设置').click();
+  await button(discard, '放弃更改').click();
+  await open(rows.first());
+  assert.ok(await tool.isChecked());
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.count(), 0);
+});
+
+test('压缩只显示全局提示，菜单与指令共用停止按钮，切换对话保留各自状态', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const main = page.locator('#mainPreview');
+  const rows = main.locator('.pv-sess');
+  const composer = main.locator('.pv-composer');
+  const input = composer.locator('textarea');
+  const toast = page.locator('.ui-toast').last();
+  await main.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await rows.first().hover();
+  await button(rows.first(), '更多操作').click();
+  await page.getByRole('option', { name: '压缩上下文', exact: true }).click();
+  assert.equal(await toast.innerText(), '正在压缩上下文');
+  assert.doesNotMatch(await composer.innerText(), /压缩/);
+  assert.equal(await rows.first().getByRole('img', { name: '压缩中' }).count(), 1);
+  await rows.last().locator('.pv-sess-title').click();
+  assert.ok(await button(main, '发送').isVisible());
+  await input.fill('/compact 只保留结论');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await main.getByRole('img', { name: '压缩中' }).count(), 2);
+  await button(main, '停止压缩').click();
+  assert.equal(await toast.innerText(), '已停止压缩');
+  await rows.first().locator('.pv-sess-title').click();
+  assert.ok(await button(main, '停止压缩').isVisible());
+  await page.locator('.ui-toast').getByText('上下文已压缩', { exact: true }).waitFor({ timeout: 7500 });
+  assert.ok(await button(main, '发送').isVisible());
+  assert.equal(await main.getByRole('img', { name: '压缩中' }).count(), 0);
+});
+
+test('从搜索到数据与隐私，导入只用文件名且仅在当前工作区出现', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  await page.keyboard.press('Control+k');
+  const search = page.locator('.ui-backdrop input');
+  await search.fill('导入对话');
+  await search.press('Enter');
+  const settings = page.locator('#workspace');
+  const choose = button(settings, '选择文件');
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), choose.click()]);
+  await picker.setFiles({ name: '一条对话.jsonl', mimeType: 'application/x-ndjson', buffer: Buffer.from('不应展示的正文') });
+  const main = page.locator('#mainPreview');
+  const imported = button(main, '一条对话');
+  await imported.click();
+  assert.equal(await main.locator('.pv-chat-top-left').innerText(), '一条对话');
+  assert.doesNotMatch(await main.innerText(), /不应展示的正文/);
+  await button(settings, '工作区').click();
+  await button(settings, '切换').click();
+  await settings.getByText('Sandbox', { exact: true }).click();
+  assert.equal(await imported.count(), 0);
 });
 
 test('侧栏固定显示当前工作区，头像和用户名与设置同步', async t => {
@@ -579,7 +780,7 @@ test('收藏和最近只保留分组名，已归档对话从数据与隐私或�
   const settings = page.locator('#workspace');
   await button(settings, '数据与隐私').click();
   const content = settings.locator('.ui-settings-content');
-  assert.equal(await content.innerText(), '已归档对话\n管理');
+  assert.equal(await content.innerText(), '已归档对话\n管理\n导入对话\n选择文件');
   const manage = button(content, '管理');
   assert.equal((await manage.boundingBox()).y - (await content.boundingBox()).y, 24);
   await page.keyboard.press('Control+k');
@@ -669,7 +870,7 @@ test('对话菜单分组平铺，每项有图标，五种格式均可直接导�
     assert.ok(await menu.locator('.ui-menu-list').evaluate(n => n.scrollHeight === n.clientHeight));
   }
   await open();
-  await checkItems(['重命名', '收藏', '—', ...exports, '—', '归档', '删除对话']);
+  await checkItems(['重命名', '收藏', '会话设置', '压缩上下文', '—', ...exports, '—', '归档', '删除对话']);
   for (const format of formats) {
     await choose('导出 ' + format);
     assert.equal(await menu.count(), 0);
@@ -884,11 +1085,18 @@ test('归档全选只影响筛选结果，隐藏计数不挤动底栏，退出�
   await field.fill(title);
   assert.equal(await rows.filter({ visible: true }).count(), 1);
   assert.ok(await field.evaluate(n => n === document.activeElement));
-  for (const width of [1440, 1024, 900, 861]) {
-    await page.setViewportSize({ width, height: 920 });
-    assert.equal((await bar.boundingBox()).height, 32, '底栏应保持单行，视口宽度 ' + width);
+  const checkBar = async () => {
+    assert.equal((await bar.boundingBox()).height, 32, '底栏应保持单行，视口宽度 ' + page.viewportSize().width);
     assert.equal(await bar.evaluate(n => n.scrollWidth - n.clientWidth), 0);
-  }
+  };
+  await checkBar();
+  await t.test('窄桌面归档底栏', async () => {
+    for (const width of [1024, 900, 861]) {
+      await page.setViewportSize({ width, height: 920 });
+      await checkBar();
+    }
+    await page.setViewportSize({ width: 1440, height: 920 });
+  });
   await all.uncheck();
   assert.equal(await rows.locator('input:checked').count(), total - 1);
   assert.equal(await bar.locator('.t-caption').innerText(), `已选 ${total - 1}（隐藏 ${total - 1}）`);
@@ -1054,7 +1262,18 @@ test('搜索无匹配时只显示文字，保留输入框中的搜索图标和�
   const settings = page.locator('#workspace');
   await button(settings, '模型与服务商').click();
   await button(settings, '添加服务商').click();
+  const names = settings.locator('.ui-modal-subpage-body:visible .ui-row-label');
+  const providerSearch = settings.locator('.ui-modal-subpage-body:visible .ui-search input');
+  assert.equal(await names.count(), 42);
+  await providerSearch.fill('oPeNaI');
+  assert.deepEqual(await names.allInnerTexts(), ['Custom', 'OpenAI', 'Azure OpenAI', 'OpenAI Codex']);
+  await button(settings, '配置 OpenAI').click();
+  await button(settings, '返回').click();
+  assert.equal(await providerSearch.inputValue(), 'oPeNaI');
+  await providerSearch.fill('无关关键词');
+  assert.deepEqual(await names.allInnerTexts(), ['Custom']);
   await checkEmpty(settings, '未找到匹配服务商', 12);
+  assert.equal(await names.count(), 42);
   await button(settings, '配置 OpenAI').click();
   await checkEmpty(settings, '无匹配模型', 16);
 });
@@ -1095,6 +1314,47 @@ test('已添加的服务商统一显示启用的模型数，包含全部停用�
   await click('保存配置');
   await count('DeepSeek', 0);
   await count('Anthropic', 3);
+});
+
+test('模型数值改回原值直接返回，跨页丢弃多层草稿只确认一次', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await openPreview(page, '浅色');
+  const settings = page.locator('#workspace');
+  const click = name => button(settings, name).click();
+  const dialog = page.getByRole('alertdialog');
+  const editor = settings.locator('.ui-modal-subpage-body:visible');
+  await click('模型与服务商');
+  await button(settings.locator('.ui-row:visible').filter({ hasText: 'DeepSeek' }), '管理').click();
+  const configure = button(settings, '配置模型').first();
+  await configure.click();
+  await checkPanelSpacing(editor);
+  for (const label of ['上下文窗口', '最大输出', '输入单价', '输出单价', '缓存读取', '缓存写入']) {
+    const field = editor.getByLabel(label, { exact: true });
+    const initial = await field.inputValue();
+    await field.fill('15');
+    await field.fill(initial);
+  }
+  await click('返回');
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await settings.locator('.ui-modal-head').innerText(), 'DeepSeek');
+  const header = editor.getByLabel('请求头值', { exact: true });
+  await header.fill('保留草稿');
+  await configure.click();
+  const context = editor.getByLabel('上下文窗口', { exact: true });
+  await context.fill('4096');
+  await click('关闭系统设置');
+  await button(dialog, '继续编辑').click();
+  assert.equal(await context.inputValue(), '4096');
+  await page.keyboard.press('Control+k');
+  const query = page.locator('.ui-backdrop input');
+  await query.fill('切换工作区');
+  await query.press('Enter');
+  await button(dialog, '放弃更改').click();
+  await settings.getByRole('dialog', { name: '切换工作区' }).waitFor();
+  assert.equal(await dialog.count(), 0);
 });
 
 test('自定义请求头随服务商编辑、校验和保存，模型编辑返回保留草稿', async t => {

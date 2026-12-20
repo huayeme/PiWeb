@@ -264,7 +264,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   display: flex;
   flex-wrap: wrap;
   gap: var(--gap-inline);
-  max-width: 100%;
+  max-width: min(100%, var(--w-chat));
   max-height: calc(2 * (var(--thumb-size) + 2 * var(--sp-2)) + var(--gap-inline));
   overflow-y: auto;
 }
@@ -273,6 +273,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   align-items: center;
   gap: var(--gap-inline);
   width: 14em;
+  flex-basis: max(14em, (100% - 2 * var(--gap-inline)) / 3);
   max-width: 100%;
   padding: var(--sp-2);
   border-radius: var(--r-lg);
@@ -446,6 +447,8 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   box-shadow: var(--shadow-md);
   overflow-y: auto;
 }
+/* 分组操作菜单按内容展开，避免末组操作被选择列表的高度上限截断。 */
+.ui-menu:has(> .ui-menu-list > .ui-divider) { max-height: 55vh; }
 .ui-menu-search { padding: var(--sp-1) var(--sp-1) var(--sp-2); }
 .ui-menu-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; }
 .ui-menu-list:has(> .ui-divider) { gap: 0; }
@@ -658,7 +661,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 }
 .ui-modal {
   width: min(100%, 840px);
-  height: min(100%, 580px);
+  height: min(100%, var(--h-modal));
   display: flex;
   flex-direction: column;
   border-radius: var(--r-xl);

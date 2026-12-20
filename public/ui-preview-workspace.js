@@ -1,13 +1,14 @@
 import {
-  createActionBar, createButton, createEmptyState, createField, createFormSection,
+  createButton, createEmptyState, createField, createFormSection,
   createIconButton, createReadOnlyText, createSearchItem, createSegmented, createSettingRow,
   createSwitch, el, iconEl, openConfirmDialog, showToast,
 } from './ui/components.js';
+import { openPromptPage } from './ui-preview-prompts.js';
 
 export const workspaceEntries = [
   { catId: 'workspace', title: '工作区', detail: '名称、目录、会话数量、信任策略', keywords: 'workspace 项目信任 路径' },
   { catId: 'workspace', page: 'switch', title: '切换工作区', detail: '工作区路径、常用工作区', keywords: '收藏 目录 switch favorites' },
-  { catId: 'workspace', page: 'prompt', title: '项目提示词', detail: '工作区 · 项目指令、追加指令、AGENTS.md', keywords: 'prompt 说明文件 上级目录 当前目录 预览' },
+  { catId: 'workspace', page: 'prompt', title: '项目提示词', detail: '工作区 · 项目指令、AGENTS.md', keywords: 'prompt 说明文件 上级目录 当前目录 预览' },
   { catId: 'workspace', page: 'resources', title: '扩展与技能', detail: '工作区 · 项目资源、资源包', keywords: 'extensions skills 重新加载 扫描' },
 ];
 
@@ -23,6 +24,7 @@ function example(id, name, trusted) {
       title: studio ? '梳理登录与配置文件设计' : '配置本地示例服务',
       time: '5 分钟前', mode: 'chat', unread: true, detail: '默认端口 5600，数据目录隔离在 ./data/',
       message: '帮我把默认端口改成 5600，监听 127.0.0.1。',
+      prompt: { enabled: true, body: '你是后端工程师，重点检查配置变更对已有部署的影响。' },
     },
     {
       title: studio ? '执行自动化测试并修复报错' : '验证示例项目的登录接口',
@@ -50,10 +52,9 @@ function example(id, name, trusted) {
     id, name, dir: 'D:/Projects/' + name, sessions,
     policy: 'inherit', trustedByPi: trusted,
     prompt: {
-      enabled: true, appendEnabled: true,
+      enabled: true,
       files: Object.fromEntries(sources.map(file => [file.path, !file.parent])),
       body: studio ? '复用基础组件，保持浅色和深色主题一致。' : '示例应能在本地独立运行，不依赖外部服务。',
-      append: studio ? '完成后列出影响的页面和验证结果。' : '',
     },
     sources,
     resources: [
@@ -65,95 +66,6 @@ function example(id, name, trusted) {
 }
 
 const isTrusted = ws => ws.policy === 'inherit' ? ws.trustedByPi : ws.policy === 'trust';
-
-function renderPrompt(body, ctx, ws, draft) {
-  const preview = createFormSection('提示词预览');
-  const output = createReadOnlyText({ label: '提示词预览' });
-  preview.append(output);
-
-  function updatePreview() {
-    const parts = [
-      draft.enabled && draft.body.trim(),
-      draft.appendEnabled && draft.append.trim(),
-      ...ws.sources.filter(file => draft.files[file.path]).map(file => file.text),
-    ];
-    output.textContent = parts.filter(Boolean).join('\n') || '暂无内容';
-  }
-
-  function editor(label, key, enabledKey) {
-    const input = el('textarea', 'ui-textarea');
-    input.ariaLabel = label;
-    input.rows = 3;
-    input.maxLength = 100000;
-    input.value = draft[key];
-    input.disabled = !draft[enabledKey];
-    input.oninput = () => {
-      draft[key] = input.value;
-      updatePreview();
-    };
-    const toggle = createSwitch({
-      label: '启用' + label, checked: draft[enabledKey],
-      onChange(value) {
-        draft[enabledKey] = value;
-        input.disabled = !value;
-        updatePreview();
-      },
-    });
-    const section = createFormSection(label, { actions: toggle.root });
-    section.append(input);
-    return section;
-  }
-  body.append(
-    editor('项目指令', 'body', 'enabled'),
-    editor('追加指令', 'append', 'appendEnabled'),
-  );
-
-  for (const [index, file] of ws.sources.entries()) {
-    const label = '使用' + file.label;
-    const content = createReadOnlyText({ label: file.label + ' 正文（只读）', text: file.text });
-    content.id = 'workspace-prompt-file-' + index;
-    content.hidden = !draft.files[file.path];
-    const include = createSwitch({
-      label,
-      checked: draft.files[file.path],
-      onChange(value) {
-        draft.files[file.path] = value;
-        content.hidden = !value;
-        updatePreview();
-      },
-    });
-    include.input.setAttribute('aria-controls', content.id);
-    const section = createFormSection(label, { actions: include.root });
-    section.append(content);
-    body.append(section);
-  }
-
-  const reset = createButton('重置', {
-    variant: 'danger',
-    onClick: () => openConfirmDialog({
-      title: '重置项目提示词？', confirmLabel: '重置',
-      description: '清空并启用项目指令和追加指令，恢复使用当前目录的 AGENTS.md。上级目录的开关保持不变。',
-      onConfirm() {
-        ws.prompt = { enabled: true, appendEnabled: true, body: '', append: '', files: { ...draft.files } };
-        for (const file of ws.sources) {
-          if (!file.parent) ws.prompt.files[file.path] = true;
-        }
-        ctx.back();
-        showToast('项目提示词已重置', 'success');
-      },
-    }),
-  });
-  const save = createButton('保存', {
-    variant: 'primary',
-    onClick() {
-      ws.prompt = draft;
-      ctx.back();
-      showToast('项目提示词已保存', 'success');
-    },
-  });
-  body.append(preview, createActionBar({ right: [reset, save] }));
-  updatePreview();
-}
 
 function renderResources(body, ctx, ws) {
   const trusted = isTrusted(ws);
@@ -237,7 +149,7 @@ function emptyWorkspace(dir) {
   return {
     name: dir.split(/[\\/]/).filter(Boolean).at(-1) || dir,
     dir, sessions: [], policy: 'inherit', trustedByPi: false,
-    prompt: { enabled: true, appendEnabled: true, files: {}, body: '', append: '' },
+    prompt: { enabled: true, files: {}, body: '' },
     sources: [], resources: [], packages: [],
   };
 }
@@ -340,12 +252,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
     if (page === 'switch') {
       modal.pushSubpage({ title: '切换工作区', render: renderSwitcher });
     } else if (page === 'prompt') {
-      const draft = structuredClone(ws.prompt);
-      modal.pushSubpage({
-        title: '项目提示词',
-        isDirty: () => JSON.stringify(draft) !== JSON.stringify(ws.prompt),
-        render: (body, ctx) => renderPrompt(body, ctx, ws, draft),
-      });
+      openPromptPage(modal, ws.prompt, ws.sources);
     } else if (page === 'resources') {
       modal.pushSubpage({
         title: '扩展与技能',
