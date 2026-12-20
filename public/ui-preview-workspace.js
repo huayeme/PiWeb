@@ -1,7 +1,7 @@
 import {
   createButton, createEmptyState, createField, createFormSection,
   createIconButton, createReadOnlyText, createSearchItem, createSegmented, createSettingRow,
-  createSwitch, el, iconEl, openConfirmDialog, showToast,
+  createSwitch, el, iconEl, openConfirmDialog, showCopyFeedback, showToast,
 } from './ui/components.js';
 import { openPromptPage } from './ui-preview-prompts.js';
 
@@ -295,7 +295,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
       async onClick() {
         try {
           await navigator.clipboard.writeText(ws.dir);
-          showToast('目录已复制', 'success');
+          showCopyFeedback(copy);
         } catch {
           document.getSelection()?.selectAllChildren(dir);
           showToast('请手动复制选中的目录');

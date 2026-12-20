@@ -48,6 +48,17 @@ export function createIconButton(icon, { label = '', size = 'md', selected = fal
   return btn;
 }
 
+export function showCopyFeedback(button) {
+  const check = iconEl('check');
+  check.style.color = 'var(--success)';
+  button.querySelector('.ui-icon').replaceWith(check);
+  // 再次点击会替换旧对勾，上一轮动画结束时不会提前恢复新图标。
+  const fade = check.animate([{ opacity: 1 }, { opacity: 0 }], {
+    delay: 1850, duration: 150, fill: 'forwards',
+  });
+  fade.onfinish = () => check.replaceWith(iconEl('copy'));
+}
+
 export function createCheckbox({ label, onChange }) {
   const input = el('input', 'ui-checkbox');
   input.type = 'checkbox';

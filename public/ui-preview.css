@@ -168,7 +168,8 @@
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
   width: 100%;
-  aspect-ratio: 16 / 9;
+  /* 同一画幅容纳带附件、表格和代码的整轮问答。 */
+  aspect-ratio: 11 / 8;
   min-height: 540px;
   border-radius: var(--r-xl);
   border: 1px solid var(--border);
@@ -255,6 +256,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.pv-branch-title {
+  display: flex;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.pv-branch-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 input.pv-sess-title {
   min-width: 0;
@@ -475,6 +485,12 @@ input.pv-sess-title {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.pv-msg-context {
+  align-self: flex-end;
+  max-width: 100%;
+}
+.pv-msg-context .pv-msg-user { max-width: 100%; }
+.pv-msg-context .ui-attachment-thumb { cursor: default; }
 .pv-msg-ai {
   padding-top: var(--sp-5);
   border-top: 1px solid var(--hairline);

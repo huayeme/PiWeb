@@ -28,6 +28,7 @@ import {
   openConfirmDialog,
   openGlobalSearchDialog,
   openPopoverMenu,
+  showCopyFeedback,
   showToast,
 } from './ui/components.js';
 
@@ -63,13 +64,14 @@ systemDark.addEventListener('change', () => {
   if (themeMode === 'system') applyPreviewTheme('system');
 });
 
-async function copyText(text, message) {
+async function copyText(text, { button, message }) {
   try {
     await navigator.clipboard.writeText(text);
-    showToast(message, 'success');
   } catch {
-    showToast('复制失败，请手动复制', 'error');
+    return showToast('复制失败，请手动复制', 'error');
   }
+  if (button) showCopyFeedback(button);
+  else showToast(message, 'success');
 }
 
 function section(title, rightControl = null) {
@@ -193,7 +195,7 @@ function section(title, rightControl = null) {
         cell.title = `点击复制图标名：${name}`;
         cell.append(iconEl(name), el('span', '', name));
         cell.onclick = () => {
-          void copyText(name, `已复制图标名：${name}`);
+          void copyText(name, { message: `已复制图标名：${name}` });
         };
         grid.append(cell);
       }
@@ -209,6 +211,17 @@ function section(title, rightControl = null) {
   app.append(sec);
 }
 
+// 组件展示和对话里的静态缩略图共用同一张插画。
+const landscape = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a9ccde"/><stop offset=".6" stop-color="#ffebca"/></linearGradient>
+    <path fill="url(#sky)" d="M0 0h800v500H0z"/>
+    <circle cx="490" cy="165" r="64" fill="#ffae72"/>
+    <path fill="#99b9bd" d="M0 195Q120 260 226 210T420 246T610 210T800 155V500H0Z"/>
+    <path fill="#568a95" d="M0 300Q100 214 255 282T514 305T800 218V500H0Z"/>
+    <path fill="#245665" d="M0 332Q120 290 281 373T599 365T800 310V500H0Z"/>
+    <path fill="#133c48" d="M0 430Q150 377 355 435T800 399V500H0Z"/>
+  </svg>`;
+
 // 3. Base Components
 {
   const sec = section('三、基础组件');
@@ -218,17 +231,8 @@ function section(title, rightControl = null) {
   // Attachments
   const attachmentCard = el('div', 'pv-card');
   const attachmentRow = el('div', 'pv-row-wrap');
-  const landscape = new File([`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
-    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a9ccde"/><stop offset=".6" stop-color="#ffebca"/></linearGradient>
-    <path fill="url(#sky)" d="M0 0h800v500H0z"/>
-    <circle cx="490" cy="165" r="64" fill="#ffae72"/>
-    <path fill="#99b9bd" d="M0 195Q120 260 226 210T420 246T610 210T800 155V500H0Z"/>
-    <path fill="#568a95" d="M0 300Q100 214 255 282T514 305T800 218V500H0Z"/>
-    <path fill="#245665" d="M0 332Q120 290 281 373T599 365T800 310V500H0Z"/>
-    <path fill="#133c48" d="M0 430Q150 377 355 435T800 399V500H0Z"/>
-  </svg>`], '远山.svg', { type: 'image/svg+xml' });
   const attachments = createAttachmentBar({ files: [
-    landscape,
+    new File([landscape], '远山.svg', { type: 'image/svg+xml' }),
     { name: '产品需求.pdf', size: 1468006 },
     { name: 'README.md', size: 4915 },
   ] });
@@ -254,6 +258,7 @@ function section(title, rightControl = null) {
       label,
       selected,
       onClick() {
+        if (icon === 'copy') return showCopyFeedback(iconBtn);
         if (icon === 'sidebar') iconBtn.setSelected(iconBtn.getAttribute('aria-pressed') !== 'true');
         showToast(label);
       },
@@ -531,6 +536,21 @@ function section(title, rightControl = null) {
     if (recent.length || !favorites.length) group('最近', recent);
   }
 
+  const branchSuffix = / · 分支\d+$/;
+
+  function setSessionTitle(node, text) {
+    node.title = text;
+    const base = text.replace(branchSuffix, '');
+    if (base === text) {
+      node.textContent = text;
+      return;
+    }
+    // 标题过长时只省略原名，保留分支编号。
+    const line = el('span', 'pv-branch-title');
+    line.append(el('span', '', base), text.slice(base.length));
+    node.replaceChildren(line);
+  }
+
   function renameSession(item, title) {
     const input = el('input', 'pv-sess-title');
     input.ariaLabel = '对话名称';
@@ -547,9 +567,9 @@ function section(title, rightControl = null) {
     };
     input.onblur = () => {
       item.title = input.value.trim() || item.title;
-      title.title = title.textContent = item.title;
+      setSessionTitle(title, item.title);
       input.replaceWith(title);
-      if (activeSession === item) chatTitle.textContent = item.title;
+      if (activeSession === item) setSessionTitle(chatTitle, item.title);
       embeddedSearch.setQuery(embeddedSearch.input.value);
     };
     title.replaceWith(input);
@@ -693,7 +713,7 @@ function section(title, rightControl = null) {
         root.classList.toggle('active', activeSession === item);
         opener.setAttribute('aria-current', String(activeSession === item));
       }
-      title.title = title.textContent = item.title;
+      setSessionTitle(title, item.title);
       time.textContent = item.generation === 'running' ? '刚刚' : sessionMeta(item);
     }
     return { root, title, sync };
@@ -905,10 +925,11 @@ function section(title, rightControl = null) {
     if (index < 0 || source.archived || source.compaction || source.generation === 'running') return;
 
     const sessions = workspaces.current.sessions;
-    const base = chatTitle.textContent.replace(/^分支(?: \d+)? · /, '');
+    const base = chatTitle.textContent.replace(branchSuffix, '');
     const titles = new Set(sessions.map(item => item.title));
-    let title = '分支 · ' + base;
-    for (let n = 2; titles.has(title); n++) title = '分支 ' + n + ' · ' + base;
+    let n = 1;
+    while (titles.has(`${base} · 分支${n}`)) n++;
+    const title = `${base} · 分支${n}`;
 
     // 只保留提问之前的完整轮次，选中的问题作为新对话的未发送草稿。
     const turns = structuredClone(source.turns.slice(0, index));
@@ -926,6 +947,23 @@ function section(title, rightControl = null) {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
+  const layoutPrompt = document.getElementById('layoutPrompt').content.firstElementChild;
+  layoutPrompt.querySelector('img').src = 'data:image/svg+xml,' + encodeURIComponent(landscape);
+  layoutPrompt.querySelector('.ui-alert-bar-text').prepend(iconEl('quote'));
+  layoutPrompt.querySelector('.ui-attachment:last-child').prepend(iconEl('fileText', 'ui-attachment-icon'));
+
+  function copyPreview(event) {
+    showCopyFeedback(event.currentTarget);
+  }
+
+  function layoutReply() {
+    const reply = document.getElementById('layoutReply').content.cloneNode(true);
+    const copy = createIconButton('copy', { label: '复制代码', size: 'sm', onClick: copyPreview });
+    copy.classList.add('pv-code-copy');
+    reply.querySelector('.pv-code').prepend(copy);
+    return reply.children;
+  }
+
   function appendTurn(stream, turn, ...content) {
     const user = el('div', 'pv-msg-user');
     const promptText = el('span', '', turn.question);
@@ -939,7 +977,7 @@ function section(title, rightControl = null) {
     const forkPrompt = createIconButton('fork', {
       label: '从此提问创建分支', size: 'sm', onClick: () => forkFromPrompt(turn),
     });
-    promptActions.append(createIconButton('copy', { label: '复制提问', size: 'sm' }), quotePrompt, editPrompt, forkPrompt);
+    promptActions.append(createIconButton('copy', { label: '复制提问', size: 'sm', onClick: copyPreview }), quotePrompt, editPrompt, forkPrompt);
     user.append(promptText, promptActions);
 
     const reply = el('div', 'pv-msg-ai');
@@ -953,11 +991,13 @@ function section(title, rightControl = null) {
     });
     const forkReply = createIconButton('fork', { label: '分支', size: 'sm' });
     replyActions.append(
-      createIconButton('copy', { label: '复制回复', size: 'sm', onClick: () => copyText(reply.innerText, '回复已复制') }),
+      createIconButton('copy', { label: '复制回复', size: 'sm', onClick: e => copyText(reply.innerText, { button: e.currentTarget }) }),
       quoteReply, resetReply, forkReply,
     );
     reply.append(...content, replyActions);
-    stream.append(user, reply);
+    const prompt = turn.layout ? layoutPrompt.cloneNode(true) : user;
+    if (turn.layout) prompt.append(user);
+    stream.append(prompt, reply);
     writableActions.push(quotePrompt, editPrompt, forkPrompt, quoteReply, resetReply, forkReply);
     idleActions.push(editPrompt, forkPrompt, resetReply, forkReply);
     return replyActions;
@@ -1157,17 +1197,17 @@ function section(title, rightControl = null) {
     syncQuote();
 
     if (mode === 'empty') {
-      chatTitle.textContent = '新对话';
+      setSessionTitle(chatTitle, '新对话');
       chatBody.className = 'pv-chat-body empty-mode';
       chatBody.append(el('h2', 't-title', '今天想做点什么？'), buildComposer());
     } else if (activeSession.importPreview) {
-      chatTitle.textContent = activeSession.title;
+      setSessionTitle(chatTitle, activeSession.title);
       chatBody.className = 'pv-chat-body empty-mode';
       chatBody.append(createEmptyState({ title: '预览模式下不读取文件内容' }));
       chatFoot.append(buildComposer());
     } else {
       const live = mode === 'streaming';
-      chatTitle.textContent = activeSession.title || (live ? '生成与异常' : '对话流');
+      setSessionTitle(chatTitle, activeSession.title || (live ? '生成与异常' : '对话流'));
       chatBody.className = 'pv-chat-body';
 
       const stream = el('div', 'pv-stream');
@@ -1176,6 +1216,7 @@ function section(title, rightControl = null) {
       for (const turn of turns) {
         if (turn.live) syncReply = appendLiveExample(stream, turn);
         else if (turn.config) appendConfigTurn(stream, turn);
+        else if (turn.layout) appendTurn(stream, turn, ...layoutReply());
         else appendTurn(stream, turn, el('p', 't-body', turn.answer));
       }
       chatBody.append(stream);
@@ -1195,8 +1236,8 @@ function section(title, rightControl = null) {
     if (item.role === '助手') return [{ question: item.detail, answer: item.message }];
     return [
       { question: item.message || '帮我把默认端口改成 5600，监听 127.0.0.1。', config: true },
-      { question: '重启后要再改一次端口吗？', answer: '不用。端口已经写入 piweb.config.json，重启后会继续使用 5600。' },
-      { question: '那同一个局域网里的其他电脑能访问吗？', answer: '不能。服务只监听 127.0.0.1，只有这台电脑能访问。' },
+      { question: '登录页怎么排才能让表单不挡住插画？', answer: layoutPrompt.querySelector('.ui-alert-bar-text').textContent },
+      { question: '用这张图，左右两栏的宽度怎么设？给我一段 CSS。', layout: true },
     ];
   }
 
@@ -1226,7 +1267,7 @@ function section(title, rightControl = null) {
 
     const answer = el('p', 't-body', '已经更新默认监听配置，首次启动时会自动在项目根目录生成配置文件：');
     const code = el('div', 'pv-code');
-    const copyCode = createIconButton('copy', { label: '复制代码', size: 'sm', onClick: () => copyText(code.querySelector('pre').textContent, '代码已复制') });
+    const copyCode = createIconButton('copy', { label: '复制代码', size: 'sm', onClick: () => copyText(code.querySelector('pre').textContent, { button: copyCode }) });
     copyCode.classList.add('pv-code-copy');
     code.append(copyCode, el('pre', '', '{\n  "host": "127.0.0.1",\n  "port": 5600,\n  "secureCookies": false,\n  "trustedProxies": []\n}'));
 
@@ -1974,7 +2015,7 @@ function section(title, rightControl = null) {
           const copyCodeBtn = createButton('复制验证码', {
             icon: 'copy',
             onClick() {
-              void copyText(deviceCode, '已复制验证码');
+              void copyText(deviceCode, { button: copyCodeBtn });
             },
           });
           sStep.append(
@@ -2836,5 +2877,6 @@ function section(title, rightControl = null) {
     app.append(secSettings);
     if (startCategory) stage.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
-  renderAppFrame();
+  if (location.hash === '#mainPreview') selectSession(workspaces.current.sessions[0]);
+  else renderAppFrame();
 }
