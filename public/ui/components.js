@@ -348,16 +348,14 @@ document.addEventListener('scroll', event => {
   closeMenu();
 }, true);
 
+const MENU_MAX_WIDTH_RATIO = 1.6;
+
 export function openPopoverMenu({ trigger, groups, value, searchable = false, searchPlaceholder = '搜索…', above = false, onSelect }) {
   if (activeMenu?.trigger === trigger) { closeMenu(); return; }
   closeMenu();
   const menu = el('div', 'ui-menu');
   menu.setAttribute('role', 'listbox');
-  const thinkingMenu = mobile && trigger.classList.contains('ui-thinking-btn');
-  if (thinkingMenu) menu.classList.add('ui-thinking-menu');
-  const matchWidth = !thinkingMenu && !trigger.classList.contains('ui-icon-btn');
-  const centeredModel = mobile && trigger.classList.contains('ui-model-btn');
-  let modelWidth = 0;
+  if (trigger.classList.contains('ui-thinking-btn')) menu.classList.add('ui-thinking-menu');
   let query = '';
   let optionBtns = [];
   let activeIndex = -1;
@@ -396,13 +394,21 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   }
   function positionMenu() {
     const rect = trigger.getBoundingClientRect();
-    if (matchWidth) menu.style.setProperty('--trigger-width', `${Math.max(rect.width, modelWidth)}px`);
     const gap = 5;
     const margin = 8;
+    const viewport = window.visualViewport;
+    const start = (viewport?.offsetLeft ?? 0) + margin;
+    const available = Math.max(0, (viewport?.width ?? window.innerWidth) - 2 * margin);
+    // 优先等宽；内容较长时沿中轴展开，触及边缘后平移而不压缩内边距。
+    // 纯图标不代表内容宽度，只受可见区域限制。
+    const limit = trigger.classList.contains('ui-icon-btn') ? available : Math.min(available, rect.width * MENU_MAX_WIDTH_RATIO);
+    menu.style.width = `${Math.min(limit, Math.max(rect.width, contentWidth))}px`;
+    const width = menu.getBoundingClientRect().width;
+    const centered = rect.left + (rect.width - width) / 2;
+    menu.style.left = `${Math.max(start, Math.min(centered, start + available - width))}px`;
 
     // 输入法改变可见区域时，浮层跟随触发按钮，优先让列表内部滚动。
     if (mobile) {
-      const viewport = window.visualViewport;
       const top = (viewport?.offsetTop || 0) + margin;
       const bottom = top + (viewport?.height || window.innerHeight) - 2 * margin;
       const up = rect.top - gap - top;
@@ -411,9 +417,6 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
       const height = menu.offsetHeight;
       const placeUp = above ? up >= height : down < height;
       menu.style.top = `${placeUp ? rect.top - gap - height : rect.bottom + gap}px`;
-      const width = menu.getBoundingClientRect().width;
-      const left = centeredModel || thinkingMenu ? rect.left + (rect.width - width) / 2 : rect.left;
-      menu.style.left = `${Math.max(margin, Math.min(left, window.innerWidth - margin - width))}px`;
       return;
     }
     const h = menu.offsetHeight;
@@ -421,9 +424,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
     const fitsBelow = rect.bottom + gap + h <= window.innerHeight - margin;
     const placeUp = above ? (fitsAbove || !fitsBelow) : (!fitsBelow && fitsAbove);
     const top = placeUp ? Math.max(margin, rect.top - gap - h) : Math.min(window.innerHeight - margin - h, rect.bottom + gap);
-    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - menu.offsetWidth));
     menu.style.top = `${top}px`;
-    menu.style.left = `${left}px`;
   }
 
   function renderList() {
@@ -436,7 +437,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
         `${group.label || ''} ${item.label} ${item.meta || ''}`.toLowerCase().includes(q));
       if (!items.length) continue;
       if (group.dividerBefore && optionBtns.length) listEl.append(createDivider());
-      if (group.label) listEl.append(el('div', 'ui-menu-group t-group', group.label));
+      if (group.label) listEl.append(el('div', 'ui-menu-group t-menu-group', group.label));
       for (const item of items) {
         const btn = el('button', 'ui-menu-item ui-option');
         btn.type = 'button';
@@ -480,12 +481,8 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   renderList();
   menu.append(listEl);
   document.body.append(menu);
-  if (centeredModel) {
-    // 只量一次完整列表，避免搜索筛选时浮层左右跳动。
-    menu.classList.add('measure-model-menu');
-    modelWidth = Math.ceil(menu.getBoundingClientRect().width);
-    menu.classList.remove('measure-model-menu');
-  }
+  // 按完整列表的自然宽度测量一次，搜索过滤时保持宽度和中轴稳定。
+  const contentWidth = menu.getBoundingClientRect().width;
   positionMenu();
 
   if (activeIndex >= 0) {
@@ -551,7 +548,7 @@ export function createSelect({ options, value, label = '', variant = 'filled', o
 
 export function createFormSection(title, { subtitle = '', actions = null } = {}) {
   const sec = el('div', 'ui-section');
-  const heading = el('h4', 'ui-section-title t-heading', title);
+  const heading = el('h4', 'ui-section-title t-section', title);
   if (actions) {
     const head = el('div', 'ui-section-head');
     head.append(heading);
@@ -654,7 +651,8 @@ export function createSwitchRow(label, switchOpts = {}) {
 }
 
 function buildSplitPane({ categories, active, searchable = false, searchPlaceholder = '搜索', renderContent, onNavigate }) {
-  let activeId = active || categories[0]?.id;
+  const drillDown = mobile && !!onNavigate;
+  let activeId = drillDown ? null : active || categories[0]?.id;
   const body = el('div', 'ui-modal-body');
   const rail = el('div', 'ui-modal-rail');
   const nav = el('nav', 'ui-settings-nav');
@@ -676,8 +674,12 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
       }
       const btn = el('button', 'ui-nav-item ui-option');
       btn.type = 'button';
-      if (cat.icon) btn.append(iconEl(cat.icon));
-      btn.append(el('span', '', cat.label));
+      if (drillDown && cat.renderProfile) cat.renderProfile(btn);
+      else {
+        if (cat.icon) btn.append(iconEl(cat.icon));
+        btn.append(el('span', '', cat.label));
+      }
+      if (drillDown) btn.append(iconEl('chevronRight', 'ui-nav-chevron'));
       btn.setAttribute('aria-current', cat.id === activeId ? 'page' : 'false');
       btn.onclick = async () => {
         if (cat.id !== activeId && await (onNavigate || select)(cat.id) === false) return;
@@ -714,8 +716,21 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
   }
   new ResizeObserver(revealSelection).observe(nav);
 
-  function select(id, { preserveScroll = false } = {}) {
+  function select(id, { preserveScroll = false, resetSearch = false } = {}) {
     activeId = id;
+    if (drillDown) {
+      rail.hidden = !!id;
+      main.hidden = !id;
+      if (!id) {
+        if (resetSearch && search) {
+          search.input.value = '';
+          search.input.dispatchEvent(new Event('input'));
+          nav.scrollTop = 0;
+        } else renderNav(search?.input.value);
+        renderPane(content, () => {}, false);
+        return;
+      }
+    }
     const hit = categories.find(c => c.id === id) || categories[0];
     if (search?.input.value && !preserveScroll && !navItems.some(item => item.cat.id === id)) {
       search.input.value = '';
@@ -730,7 +745,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
 
   main.append(content);
   body.append(rail, main);
-  renderNav();
+  if (!drillDown) renderNav();
   select(activeId);
 
   return {
@@ -739,6 +754,21 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
     refresh: () => select(activeId, { preserveScroll: true }),
     getActive: () => activeId,
   };
+}
+
+export function trapModalTab(event, modal) {
+  if (event.key !== 'Tab' || event.defaultPrevented || event.isComposing) return;
+  // 子页切换、筛选和表单校验都会改变可聚焦的首尾控件。
+  const controls = [...modal.querySelectorAll('button, input, textarea, select, a[href], [tabindex]')]
+    .filter(node => node.tabIndex >= 0 && !node.matches(':disabled') && !node.closest('[inert]')
+      && node.checkVisibility({ visibilityProperty: true }));
+  const first = controls[0];
+  const last = controls.at(-1);
+  const current = document.activeElement;
+  if (!controls.includes(current) || current === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    ((event.shiftKey ? last : first) || modal).focus();
+  }
 }
 
 export function createNavigationModal({ title, categories, active, searchable = true, searchPlaceholder = '搜索设置', renderContent, onClose, isDirty, confirmDiscard }) {
@@ -751,9 +781,9 @@ export function createNavigationModal({ title, categories, active, searchable = 
   const headLeft = el('div', 'ui-modal-head-left');
   const backBtn = createIconButton('arrowLeft', {
     label: '返回',
-    onClick: () => { void popSubpage(); },
+    onClick: () => { void goBack(); },
   });
-  backBtn.hidden = true;
+  backBtn.hidden = !mobile;
   const titleEl = el('h3', 't-heading', title);
   headLeft.append(backBtn, titleEl);
 
@@ -761,11 +791,14 @@ export function createNavigationModal({ title, categories, active, searchable = 
   async function requestClose() {
     if (!await canLeave()) return;
     clearSubpages();
-    rootPane.refresh();
+    if (mobile) {
+      rootPane.select(null, { resetSearch: true });
+      syncHeader();
+    } else rootPane.refresh();
     onClose?.();
   }
   const closeBtn = createIconButton('close', { label: `关闭${title}`, onClick: requestClose });
-  headRight.append(closeBtn);
+  if (!mobile) headRight.append(closeBtn);
   head.append(headLeft, headRight);
 
   const rootPane = buildSplitPane({
@@ -783,9 +816,10 @@ export function createNavigationModal({ title, categories, active, searchable = 
   function syncHeader() {
     const top = stack[stack.length - 1];
     const hasSubpage = Boolean(top);
-    head.classList.toggle('has-back', hasSubpage);
-    backBtn.hidden = !hasSubpage;
-    const currentTitle = hasSubpage ? top.title : title;
+    head.classList.toggle('has-back', mobile || hasSubpage);
+    backBtn.hidden = !mobile && !hasSubpage;
+    const category = mobile && categories.find(cat => cat.id === rootPane.getActive());
+    const currentTitle = top?.title || category?.label || title;
     titleEl.textContent = currentTitle;
     modal.setAttribute('aria-label', currentTitle);
   }
@@ -849,7 +883,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
   async function canLeave(topOnly = false) {
     if (leaving) return false;
     const top = stack.at(-1);
-    const dirty = topOnly ? top?.isDirty?.() : isDirty?.() || stack.some(page => page.isDirty?.());
+    const dirty = topOnly ? top?.isDirty?.() : (rootPane.getActive() && isDirty?.()) || stack.some(page => page.isDirty?.());
     if (!dirty) return true;
     leaving = true;
     try {
@@ -889,15 +923,24 @@ export function createNavigationModal({ title, categories, active, searchable = 
     if (!await canLeave()) return false;
     clearSubpages();
     rootPane.select(id);
+    syncHeader();
+    if (mobile) modal.focus({ preventScroll: true });
     return true;
   }
 
+  function goBack() {
+    if (stack.length) return popSubpage();
+    if (mobile && rootPane.getActive()) return select(null);
+    return requestClose();
+  }
+
   modal.append(head, rootPane.root);
+  syncHeader();
 
   return {
     root: modal,
     requestClose,
-    escape: () => stack.length ? popSubpage() : requestClose(),
+    escape: goBack,
     select,
     refresh: () => rootPane.refresh(),
     getActive: () => rootPane.getActive(),
@@ -983,11 +1026,24 @@ export function createSearchItem({ icon, title, detail, meta }) {
   return btn;
 }
 
+export function createSearchHighlighter(query) {
+  const terms = query.split(/\s+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!terms.length) return () => null;
+  const match = new RegExp(`(${terms.join('|')})`, 'gi');
+  return (line, trimPrefix = false) => {
+    const parts = line.textContent.split(match);
+    if (parts.length === 1) return null;
+    if (trimPrefix && parts[0].length > 8) parts[0] = '…' + parts[0].slice(-8);
+    line.replaceChildren(...parts.map((text, i) => i % 2 ? el('mark', '', text) : text));
+    return line.querySelector('mark');
+  };
+}
+
 let searchListId = 0;
 
 export function createGlobalSearchModal({
   title = '全局搜索',
-  placeholder = '搜索会话、消息或设置…',
+  placeholder = '搜索对话、消息或设置…',
   initialQuery = '',
   search,
   onSelect,
@@ -1062,8 +1118,7 @@ export function createGlobalSearchModal({
       return;
     }
 
-    const terms = q.split(/\s+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const match = new RegExp(`(${terms.join('|')})`, 'gi');
+    const highlight = createSearchHighlighter(q);
     for (const group of groups) {
       const sec = el('div', 'ui-search-group');
       sec.setAttribute('role', 'group');
@@ -1074,10 +1129,7 @@ export function createGlobalSearchModal({
         const btn = createSearchItem({ ...item, icon: item.icon || group.icon });
         if (q) {
           for (const line of btn.querySelectorAll('.ui-search-item-copy > span')) {
-            const parts = line.textContent.split(match);
-            if (parts.length === 1) continue;
-            if (mobile && parts[0].length > 8) parts[0] = '…' + parts[0].slice(-8);
-            line.replaceChildren(...parts.map((text, i) => i % 2 ? el('mark', '', text) : text));
+            if (!highlight(line, mobile)) continue;
             break;
           }
         }
@@ -1171,6 +1223,7 @@ export function openGlobalSearchDialog({ title, placeholder, initialQuery = '', 
   }
 
   function onKey(event) {
+    trapModalTab(event, dialog.root);
     if (event.key === 'Escape') {
       event.preventDefault();
       close();

@@ -1,0 +1,204 @@
+// Node 20+，安装 playwright 和 Chromium 后运行：node --test tests/ui.test.cjs
+// 已有 Chromium 可用 CHROMIUM_PATH 指定可执行文件。
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+let browser;
+before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }); });
+after(async () => { await browser?.close(); });
+
+// 用真实排版结果检查层级，而非只检查选择器或样式表内容。
+async function typography(page, selector) {
+  return page.locator(selector).first().evaluate(node => {
+    const s = getComputedStyle(node);
+    return { size: parseFloat(s.fontSize), weight: Number(s.fontWeight), color: s.color };
+  });
+}
+
+async function checkHeading(page, selector, size) {
+  const heading = await typography(page, selector);
+  assert.equal(heading.size, size, selector);
+  assert.equal(heading.weight, 600, selector);
+}
+
+async function checkGroup(page, heading, item) {
+  const group = await typography(page, heading);
+  const row = await typography(page, item);
+  assert.ok(group.size < row.size, `${heading} ${group.size}px 应小于 ${item} ${row.size}px`);
+  assert.notEqual(group.color, row.color, `${heading} 与选项颜色相同`);
+}
+
+async function checkMenu(page, trigger) {
+  const menu = page.locator('.ui-menu');
+  const rect = await menu.boundingBox();
+  const { width, height } = page.viewportSize();
+  const anchor = await trigger.boundingBox();
+  const icon = await trigger.evaluate(node => node.classList.contains('ui-icon-btn'));
+  const limit = Math.min(icon ? Infinity : anchor.width * 1.6, width - 16);
+  assert.ok(rect.width >= Math.min(anchor.width, limit) && rect.width <= limit, '菜单宽度超出约束');
+  const center = anchor.x + (anchor.width - rect.width) / 2;
+  const left = Math.max(8, Math.min(center, width - 8 - rect.width));
+  assert.ok(Math.abs(rect.x - left) < 0.5, `菜单未居中或未避让边缘：${rect.x}，预期 ${left}`);
+  assert.ok(rect.y >= 0 && rect.y + rect.height <= height, '菜单超出视口');
+  const items = menu.locator('.ui-menu-item');
+  assert.ok(await items.count() > 0);
+  assert.deepEqual(await items.evaluateAll(nodes => nodes.filter(n => {
+    const s = getComputedStyle(n);
+    return s.paddingLeft !== '8px' || s.paddingRight !== '8px';
+  }).map(n => n.textContent)), [], '菜单项左右留白不统一');
+}
+
+async function checkTouch(page, selector) {
+  const buttons = page.locator(selector);
+  assert.ok(await buttons.count() > 0, selector);
+  const errors = await buttons.evaluateAll(nodes => nodes.flatMap(node => {
+    if (getComputedStyle(node).webkitTapHighlightColor !== 'rgba(0, 0, 0, 0)') {
+      return [`${node.ariaLabel}: 浏览器原生触摸高亮未关闭`];
+    }
+    const hit = getComputedStyle(node, '::after');
+    const width = node.offsetWidth - parseFloat(hit.left) - parseFloat(hit.right);
+    const height = node.offsetHeight - parseFloat(hit.top) - parseFloat(hit.bottom);
+    if (hit.content === 'none' || width !== height || width < 36) return [`${node.ariaLabel}: ${width}×${height}`];
+    const next = node.nextElementSibling;
+    if (next?.matches('.ui-icon-btn, .ui-model-pill')) {
+      const gap = next.getBoundingClientRect().left - node.getBoundingClientRect().right;
+      const extra = next.matches('.ui-icon-btn') ? -parseFloat(getComputedStyle(next, '::after').left) : 0;
+      if (gap < extra - parseFloat(hit.right)) return [`${node.ariaLabel}: 触摸区域重叠`];
+    }
+    return [];
+  }));
+  assert.deepEqual(errors, [], '图标触摸区域异常');
+}
+
+async function checkMobileSettings(page) {
+  await page.getByRole('button', { name: '系统设置', exact: true }).click();
+  const modal = page.locator('.pv-mobile-settings .ui-modal');
+  const title = modal.locator('.ui-modal-head h3');
+  const back = modal.getByRole('button', { name: '返回', exact: true });
+  const nav = modal.locator('.ui-settings-nav');
+  const size = page.viewportSize();
+  assert.deepEqual(await modal.boundingBox(), { x: 0, y: 0, ...size });
+  const categories = ['账户与常规', '外观', '模型与服务商', '工作区', '数据与隐私', '安全与登录', '高级'];
+  for (const name of categories) {
+    await nav.getByText(name, { exact: true }).click();
+    assert.equal(await title.innerText(), name);
+    assert.equal(await nav.isVisible(), false);
+    assert.ok(await modal.locator('.ui-settings-content').evaluate(n => n.scrollWidth <= n.clientWidth), name);
+    if (name === '模型与服务商') {
+      await modal.getByText('编辑', { exact: true }).click();
+      assert.equal(await title.innerText(), '系统提示词');
+      await page.goBack();
+      await title.filter({ hasText: name }).waitFor();
+    }
+    if (name === '高级') {
+      await modal.getByLabel('空闲超时 (ms)').fill('8888');
+      await page.goBack();
+      await page.getByRole('button', { name: '继续编辑' }).click();
+      assert.equal(await modal.getByLabel('空闲超时 (ms)').inputValue(), '8888');
+      await back.click();
+      await page.getByRole('button', { name: '放弃更改' }).click();
+    } else await back.click();
+    await nav.waitFor();
+  }
+  await page.goBack();
+  await modal.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => !history.state?.settings);
+  assert.ok(await page.locator('.pv-side').isVisible());
+}
+
+for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
+  for (const colorScheme of ['light', 'dark']) {
+    test(`${width}×${height} ${colorScheme}`, { timeout: 20000 }, async t => {
+      const mobile = width < 600;
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, colorScheme, reducedMotion: 'reduce' });
+      t.after(() => page.close());
+      page.setDefaultTimeout(10000);
+      // 离线加载预览，不要求启动服务或占用固定端口。
+      await page.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== 'http://piweb.test') return route.abort();
+        return route.fulfill({ path: path.join(__dirname, '../public', url.pathname) });
+      });
+      await page.goto('http://piweb.test/' + (mobile ? 'mobile/index.html' : 'index.html?app'));
+      await page.locator('.pv-greeting').waitFor();
+      await checkHeading(page, '.pv-greeting', 20);
+      await checkHeading(page, '.pv-chat-top .t-heading', 16);
+      if (!mobile) {
+        await page.locator('button[aria-label="系统设置"]').click();
+        await page.locator('.ui-settings-nav').getByText('外观').click();
+        await page.getByText(colorScheme === 'dark' ? '深色' : '浅色', { exact: true }).click();
+        await checkHeading(page, '.ui-modal-head-left h3', 16);
+        await checkHeading(page, '.ui-section-title', 15);
+        assert.equal((await typography(page, '.ui-row-label')).size, 14);
+        await page.locator('.ui-settings-nav').getByText('高级').click();
+        await page.getByLabel('空闲超时 (ms)').press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement.ariaLabel), '关闭系统设置');
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await page.evaluate(() => document.activeElement.ariaLabel), '空闲超时 (ms)');
+        await page.keyboard.press('Escape');
+      } else {
+        await page.locator('.pv-composer textarea').fill('测试');
+        await checkTouch(page, '.pv-chat-top .ui-icon-btn, .pv-composer-bar .ui-icon-btn');
+        await page.locator('.pv-composer textarea').fill('');
+      }
+      assert.equal(await page.locator('html').getAttribute('data-theme'), colorScheme);
+      await page.evaluate(() => document.fonts.ready);
+      const model = page.locator('.ui-model-btn');
+      await model.click();
+      assert.deepEqual(await model.evaluate(n => [getComputedStyle(n).paddingLeft, getComputedStyle(n).paddingRight]), ['8px', '8px']);
+      await checkMenu(page, model);
+      await checkGroup(page, '.ui-menu-group.t-menu-group', '.ui-menu-label');
+      assert.equal((await typography(page, '.ui-menu-group.t-menu-group')).size, 11);
+      assert.equal((await typography(page, '.ui-menu-label')).size, 12);
+      await page.keyboard.press('Escape');
+      for (const selector of ['.ui-thinking-btn', '.pv-composer-left .ui-icon-btn']) {
+        const trigger = page.locator(selector);
+        await trigger.click();
+        await checkMenu(page, trigger);
+        assert.ok(await page.locator('.ui-menu-label').evaluateAll(labels => labels.every(n => n.scrollWidth <= n.clientWidth)));
+        await page.keyboard.press('Escape');
+      }
+      // 用同一公共菜单覆盖短内容、超长名称和左右两个临界位置。
+      const anchor = page.locator('#test-anchor');
+      await page.evaluate(() => {
+        const button = document.createElement('button');
+        button.id = 'test-anchor';
+        button.style.cssText = 'position:fixed;top:100px;height:32px';
+        document.body.append(button);
+      });
+      for (const [x, triggerWidth, long] of [[width / 2 - 60, 120, false], [0, 120, true], [width - 120, 120, true], [0, 240, true]]) {
+        await anchor.evaluate((node, w) => { node.style.width = `${w}px`; }, triggerWidth);
+        await anchor.evaluate(async (trigger, { x, long }) => {
+          const { openPopoverMenu } = await import('/ui/components.js');
+          trigger.style.left = `${x}px`;
+          const label = long ? '长名称'.repeat(30) : '短名称';
+          openPopoverMenu({ trigger, groups: [{ items: [{ value: 'test', label }] }] });
+        }, { x, long });
+        await checkMenu(page, anchor);
+        assert.equal((await page.locator('.ui-menu').boundingBox()).width, long ? Math.min(triggerWidth * 1.6, width - 16) : triggerWidth);
+        assert.equal(await page.locator('.ui-menu-label').evaluate(n => n.scrollWidth > n.clientWidth && getComputedStyle(n).textOverflow === 'ellipsis'), long);
+        await page.keyboard.press('Escape');
+      }
+      await anchor.evaluate(n => n.remove());
+      await page.locator('.pv-chat-top button[aria-label*="搜索"]').click();
+      await page.locator('.ui-search-modal input').fill('登录');
+      await checkGroup(page, '.ui-search-group-title', '.ui-search-item-title');
+      for (const key of ['Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
+        await page.keyboard.press(key);
+        assert.ok(await page.evaluate(() => !!document.activeElement.closest('.ui-search-modal')), '焦点离开搜索框');
+      }
+      await page.keyboard.press('Escape');
+      if (mobile) await page.locator('[aria-label="展开侧栏"]').click();
+      await checkHeading(page, '.pv-side-head .pv-side-name', 16);
+      await checkGroup(page, '.pv-side-group', '.pv-sess-title');
+      if (mobile) {
+        await checkTouch(page, '.pv-side .ui-icon-btn');
+        await checkMobileSettings(page);
+      }
+      await page.locator('.pv-sess').first().click();
+      if (mobile) await checkTouch(page, '.pv-msg-actions .ui-icon-btn, .pv-code-head .ui-icon-btn');
+    });
+  }
+}

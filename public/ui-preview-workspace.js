@@ -6,7 +6,7 @@ import {
 import { openPromptPage } from './ui-preview-prompts.js';
 
 export const workspaceEntries = [
-  { catId: 'workspace', title: '工作区', detail: '名称、目录、会话数量、信任策略', keywords: 'workspace 项目信任 路径' },
+  { catId: 'workspace', title: '工作区', detail: '名称、目录、对话数量、信任策略', keywords: 'workspace 项目信任 路径 会话数量' },
   { catId: 'workspace', page: 'switch', title: '切换工作区', detail: '工作区路径、已收藏的工作区', keywords: '收藏工作区 常用工作区 目录 switch favorites' },
   { catId: 'workspace', page: 'prompt', title: '项目提示词', detail: '工作区 · 项目指令、AGENTS.md', keywords: 'prompt 说明文件 上级目录 当前目录 预览' },
   { catId: 'workspace', page: 'resources', title: '扩展与技能', detail: '工作区 · 项目资源、资源包', keywords: 'extensions skills 重新加载 扫描' },
@@ -34,7 +34,7 @@ function example(id, name, trusted) {
   ];
   if (studio) sessions.push({
     title: '整理极简组件库与模型配置规范', time: '昨天', mode: 'chat', role: '助手',
-    detail: '统一 32px 控件高度、四级字号与模型服务商弹窗',
+    detail: '统一 32px 控件高度、字号层级与模型服务商弹窗',
     message: '默认模型与思考等级统一收在模型与服务商一级页中配置。',
   });
   if (studio) {
@@ -313,7 +313,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
     info.append(
       createSettingRow('名称', field.root),
       createSettingRow('目录', path),
-      createSettingRow('会话数量', el('span', 't-body', ws.sessions.length)),
+      createSettingRow('对话数量', el('span', 't-body', ws.sessions.length)),
     );
 
     const project = createFormSection('项目配置');

@@ -1,6 +1,6 @@
 import {
   setFormActions, createButton, createFormSection, createIconButton, createReadOnlyText,
-  createSwitch, createSwitchRow, el,
+  createSwitch, createSwitchRow, el, showToast,
 } from './ui/components.js';
 
 function renderPromptInput(body, label, draft, { rows, onChange }) {
@@ -80,6 +80,7 @@ export function openPromptPage(modal, prompt, sources) {
         onClick() {
           Object.assign(prompt, draft);
           ctx.back();
+          showToast(title + '已保存', 'success');
         },
       });
       setFormActions(body, { submit: save, isDirty });
@@ -109,12 +110,12 @@ export function openSessionSettings(item, confirmDiscard) {
   dialog.tabIndex = -1;
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.ariaLabel = '会话设置';
+  dialog.ariaLabel = '对话设置';
   const head = el('div', 'ui-modal-head');
   const left = el('div', 'ui-modal-head-left');
-  left.append(el('h3', 't-heading', '会话设置'));
+  left.append(el('h3', 't-heading', '对话设置'));
   const right = el('div', 'ui-modal-head-right');
-  const close = createIconButton('close', { label: '关闭会话设置', onClick: requestClose });
+  const close = createIconButton('close', { label: '关闭对话设置', onClick: requestClose });
   right.append(close);
   head.append(left, right);
   const body = el('div', 'ui-modal-subpage-body');
@@ -124,7 +125,7 @@ export function openSessionSettings(item, confirmDiscard) {
     tools: item.tools ?? defaultTools,
   };
   const draft = structuredClone(initial);
-  const field = renderPromptInput(body, '会话提示词', draft.prompt, { rows: 3 });
+  const field = renderPromptInput(body, '对话提示词', draft.prompt, { rows: 3 });
   const tools = createFormSection('工具');
   for (const { name, description } of toolCatalog) {
     const row = createSwitchRow(name, {
@@ -143,6 +144,7 @@ export function openSessionSettings(item, confirmDiscard) {
       item.prompt = draft.prompt;
       item.tools = draft.tools;
       dismiss();
+      showToast('对话设置已保存', 'success');
     },
   });
   const isDirty = () => JSON.stringify(draft) !== JSON.stringify(initial);

@@ -17,6 +17,7 @@ import {
   createNavigationModal,
   createPasswordInput,
   createReadOnlyText,
+  createSearchHighlighter,
   createSearchInput,
   createSegmented,
   createSelect,
@@ -32,6 +33,7 @@ import {
   setFormActions,
   showCopyFeedback,
   showToast,
+  trapModalTab,
 } from './ui/components.js';
 
 const root = document.documentElement;
@@ -122,13 +124,15 @@ if (!standalone) {
   colorCard.append(swatches);
 
   const typeCard = el('div', 'pv-card');
-  typeCard.append(el('div', 'pv-card-label', '全局四级字号层级'));
+  typeCard.append(el('div', 'pv-card-label', '全局字号层级'));
   const list = el('div', 'pv-type-list');
   const tiers = [
-    ['t-title', '今天想做点什么？', 'Title · 22px / 600'],
-    ['t-heading', '模型与服务商', 'Heading · 15px / 600'],
+    ['t-title', '今天想聊点什么？', 'Title · 20px / 600'],
+    ['t-heading', '系统设置', 'Heading · 16px / 600'],
+    ['t-section', '默认模型', 'Section · 15px / 600'],
     ['t-body', '流式回复与工具执行过程保持一致的阅读节奏。', 'Body · 14px / 400'],
     ['t-caption', '5 分钟前 · DeepSeek V4.1 · 128K', 'Caption · 12px / 400'],
+    ['t-menu-group', 'Anthropic', 'Menu group · 11px / 500'],
   ];
   for (const [cls, sample, spec] of tiers) {
     const row = el('div', 'pv-type-item');
@@ -355,7 +359,7 @@ if (!standalone) {
     createButton('确认弹窗', {
       onClick: () => openConfirmDialog({
         title: '删除此对话？',
-        description: '删除后该会话的历史记录将从本地移除且无法恢复。',
+        description: '删除后该对话的历史记录将从本地移除且无法恢复。',
         confirmLabel: '删除',
         onConfirm: () => showToast('已删除对话', 'success'),
       }),
@@ -443,6 +447,7 @@ if (!standalone) {
   }
 
   let settingsModal, embeddedSearch, openSettingsCategory;
+  let returnToChat = false;
   function refreshSearchPreview() {
     if (embeddedSearch) embeddedSearch.setQuery(embeddedSearch.input.value);
   }
@@ -494,7 +499,7 @@ if (!standalone) {
   function startCompaction(item, instructions = '') {
     if (item.archived || item.generation === 'running' || item.compaction) return false;
     if (item.mode === 'empty') {
-      showToast('当前会话无需压缩');
+      showToast('当前对话无需压缩');
       return false;
     }
     if (item !== activeSession) selectSession(item);
@@ -529,7 +534,7 @@ if (!standalone) {
   }
 
   function selectSession(item, mode = 'empty') {
-    drawer?.close();
+    if (!settingsModal?.root.isConnected) drawer?.close();
     closeCompactSide();
     const previous = activeSession;
     activeSession = item ?? { mode, generation: mode === 'streaming' ? 'running' : undefined };
@@ -630,10 +635,15 @@ if (!standalone) {
       showToast('已将对话预览添加到「' + workspace.name + '」', 'success');
     };
     const choose = createButton('选择文件', { onClick: () => picker.click() });
-    content.append(
+    const rows = [
       createSettingRow(archiveEntry.title, createButton('管理', { onClick: showHistory })),
       createSettingRow(importEntry.title, [choose, picker]),
-    );
+    ];
+    if (mobile) {
+      const section = el('div', 'ui-section');
+      section.append(...rows);
+      content.append(section);
+    } else content.append(...rows);
   }
 
   function showHistory() {
@@ -643,6 +653,7 @@ if (!standalone) {
       createRow: createSessionRow,
       onLeave() { historyView = null; },
       onOpen(item) {
+        returnToChat = !!mobile;
         selectSession(item);
         if (standalone) settingsModal.requestClose();
         else sec.scrollIntoView({ behavior: 'smooth' });
@@ -702,7 +713,7 @@ if (!standalone) {
           { value: 'rename', label: '重命名', icon: 'edit' },
           { value: 'star', label: item.starred ? '取消收藏' : '收藏', icon: 'star' },
           ...mobile ? [] : [
-            { value: 'settings', label: '会话设置', icon: 'settings' },
+            { value: 'settings', label: '对话设置', icon: 'settings' },
             { value: 'compact', label: '压缩上下文', icon: 'minimize' },
           ],
         ] },
@@ -822,13 +833,10 @@ if (!standalone) {
   }
   syncProfile();
   sideFoot.append(sideAvatar, sideUser);
-  if (!mobile) sideFoot.append(
-    createIconButton('settings', {
-      label: '系统设置',
-      onClick: () => openSettingsCategory(),
-    }),
-    createIconButton('logout', { label: '退出站点', onClick: confirmLogout }),
-  );
+  sideFoot.append(createIconButton('settings', {
+    label: '系统设置', onClick: () => openSettingsCategory(),
+  }));
+  if (!mobile) sideFoot.append(createIconButton('logout', { label: '退出站点', onClick: confirmLogout }));
   side.append(sideHead, newBtn, sideList, sideFoot);
 
   // Chat pane
@@ -851,7 +859,7 @@ if (!standalone) {
 
   let triggerGlobalSearch = () => {};
   const globalSearchBtn = createIconButton('search', {
-    label: mobile ? '搜索会话或消息' : '全局搜索 (Ctrl+K)',
+    label: mobile ? '搜索对话或消息' : '全局搜索 (Ctrl+K)',
     onClick: () => triggerGlobalSearch(),
   });
   globalSearchBtn.setAttribute('aria-haspopup', 'dialog');
@@ -1058,7 +1066,7 @@ if (!standalone) {
     const regenerateReply = createIconButton('refresh', {
       label: '重新生成回复', size: 'sm', onClick: () => showToast('重新生成回复'),
     });
-    const forkReply = createIconButton('fork', { label: '分支', size: 'sm' });
+    const forkReply = createIconButton('fork', { label: '从此回复创建分支', size: 'sm' });
     replyActions.append(
       createIconButton('copy', { label: '复制回复', size: 'sm', onClick: e => copyText(messageText(content), { button: e.currentTarget }) }),
       quoteReply, regenerateReply, forkReply,
@@ -1298,7 +1306,7 @@ if (!standalone) {
       setGeneration(activeSession, activeSession.generation === 'running' ? 'stopped' : 'running');
     };
     syncComposer();
-    right.append(sendBtn);
+    right.append(createIconButton('mic', { label: '语音输入' }), sendBtn);
 
     bar.append(left, right);
     box.append(attachments.root, ta, bar);
@@ -1317,7 +1325,7 @@ if (!standalone) {
     if (mode === 'empty') {
       setSessionTitle(chatTitle, '新对话');
       chatBody.className = 'pv-chat-body empty-mode';
-      chatBody.append(el('h2', 'pv-greeting t-heading', '今天想聊点什么？'), buildComposer());
+      chatBody.append(el('h2', 'pv-greeting t-title', '今天想聊点什么？'), buildComposer());
     } else if (activeSession.importPreview) {
       setSessionTitle(chatTitle, activeSession.title);
       chatBody.className = 'pv-chat-body empty-mode';
@@ -1449,7 +1457,7 @@ if (!standalone) {
     archiveEntry,
     importEntry,
     { catId: 'security', title: '登录保持时长与修改密码', detail: '安全与登录 · 密码校验、退出站点', keywords: 'password security login logout session' },
-    { catId: 'advanced', title: '思考预算（Tokens）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
+    { catId: 'advanced', title: '思考预算（Token）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
     { catId: 'advanced', title: '连接与缓存', detail: '高级 · 传输方式、缓存预热', keywords: 'transport sse websocket cache' },
     { catId: 'advanced', title: '重试与超时', detail: '高级 · 自动重试、最大重试次数、基础重试间隔、空闲超时', keywords: 'retry timeout' },
   ];
@@ -1508,7 +1516,7 @@ if (!standalone) {
         .map(s => ({ type: 'setting', ...s, words }));
 
       return [
-        { label: '会话', icon: 'chat', items: titleHits },
+        { label: '对话', icon: 'chat', items: titleHits },
         { label: '消息内容', icon: 'fileText', items: msgHits },
         { label: '系统设置', icon: 'settings', items: settingHits },
       ];
@@ -1522,8 +1530,13 @@ if (!standalone) {
         if (item.type === 'message') {
           const selector = (item.role || target.role) === '助手' ? '.pv-msg-ai' : '.pv-msg-user';
           const message = chatBody.querySelectorAll(selector)[item.turnIndex];
-          if (mobile && message) mobile.revealMatch(message, item.query);
-          else message?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+          const text = message?.querySelector(':scope > span, :scope > p');
+          const mark = text && !text.childElementCount && createSearchHighlighter(item.query)(text);
+          const targetNode = mark || message;
+          if (targetNode) {
+            chatBody.scrollTop += targetNode.getBoundingClientRect().top - chatBody.getBoundingClientRect().top
+              - (chatBody.clientHeight - targetNode.offsetHeight) / 2;
+          }
         }
         sec?.scrollIntoView({ behavior: 'smooth' });
       } else if (item.type === 'setting') {
@@ -1536,7 +1549,7 @@ if (!standalone) {
       let untrack;
       const dialog = openGlobalSearchDialog({
         title: '全局搜索',
-        placeholder: mobile ? '搜索会话或消息…' : '搜索会话、消息或设置…',
+        placeholder: mobile ? '搜索对话或消息…' : '搜索对话、消息或设置…',
         search: runGlobalSearch,
         onSelect: handleGlobalSearchSelect,
         onClose: () => untrack?.(),
@@ -1575,7 +1588,7 @@ if (!standalone) {
 
       embeddedSearch = createGlobalSearchModal({
         title: '全局搜索',
-        placeholder: '搜索会话、消息或设置…',
+        placeholder: '搜索对话、消息或设置…',
         initialQuery: '模型',
         search: runGlobalSearch,
         onSelect: handleGlobalSearchSelect,
@@ -1597,18 +1610,29 @@ if (!standalone) {
   // 6. Settings Modal Preview (Unified top header + same-surface white dual-pane + interactive subpages)
   {
     const stage = el('div', standalone ? 'ui-backdrop' : 'pv-settings-stage');
-    let settingsTrigger;
+    let settingsTrigger, stopTracking;
+    if (mobile) stage.classList.add('pv-mobile-settings');
 
     function closeSettings() {
       if (!standalone) return sec.scrollIntoView({ behavior: 'smooth' });
       document.body.removeEventListener('keydown', onSettingsKey);
       stage.remove();
+      stopTracking?.(returnToChat);
+      returnToChat = false;
       app.inert = false;
       if (settingsTrigger?.isConnected) settingsTrigger.focus({ preventScroll: true });
     }
 
     function onSettingsKey(event) {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === 'Tab') {
+        const modal = settingsModal.root;
+        if (!stage.contains(event.target) && event.target !== document.body && !event.target.closest('.ui-menu')) return;
+        closeMenu({ restoreFocus: true });
+        trapModalTab(event, modal);
+        return;
+      }
+      if (event.key !== 'Escape') return;
       // 菜单、确认框和归档选择模式先处理自己的 Escape。
       if (document.querySelector('.ui-menu') || (event.target !== document.body && !stage.contains(event.target))) return;
       event.preventDefault();
@@ -1877,7 +1901,7 @@ if (!standalone) {
       if (label) label.textContent = current?.label || '配置模型';
     };
 
-    if (!mobile) mountSettings();
+    mountSettings();
     function mountSettings() {
     const systemPrompt = { enabled: true, body: '回答简洁准确，先给出结论，再说明依据。' };
     const compactionState = {
@@ -1904,9 +1928,16 @@ if (!standalone) {
       title: '系统设置',
       active: startCategory ?? 'general',
       searchable: true,
-      searchPlaceholder: '搜索',
+      searchPlaceholder: mobile ? '搜索设置' : '搜索',
       categories: [
-        { id: 'general', label: '账户与常规', icon: 'sliders' },
+        { id: 'general', label: '账户与常规', icon: 'sliders', renderProfile(button) {
+          const avatar = el('span', 'pv-avatar');
+          syncProfile(avatar);
+          avatar.ariaHidden = 'true';
+          const text = el('span', 'pv-profile-text');
+          text.append(el('span', 't-heading', profileState.displayName), el('span', 't-caption', this.label));
+          button.append(avatar, text);
+        } },
         { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true },
         { id: 'models', label: '模型与服务商', icon: 'cpu' },
         { id: 'workspace', label: '工作区', icon: 'folder' },
@@ -2418,6 +2449,7 @@ if (!standalone) {
               provider.models = draft.models;
               if (fromPicker) settingsModal.clearSubpages({ refreshRoot: true });
               else ctx.back();
+              showToast('服务商设置已保存', 'success');
             },
           });
           setFormActions(container, { submit: save, isDirty });
@@ -2608,6 +2640,7 @@ if (!standalone) {
                 }
                 ctx.back();
                 onSaved();
+                showToast(existing ? '模型已保存' : '服务商和模型已保存', 'success');
               },
             });
 
@@ -2744,7 +2777,9 @@ if (!standalone) {
           const saveBtn = createButton('保存', {
             variant: 'primary',
             onClick() {
-              if (validateProvider()) saveProvider();
+              if (!validateProvider()) return;
+              saveProvider();
+              showToast('服务商设置已保存', 'success');
             },
           });
 
@@ -2876,40 +2911,37 @@ if (!standalone) {
       );
 
       const sCompact = createFormSection('上下文压缩');
+      function tokenRow(label, key) {
+        const input = el('input', 'ui-input');
+        input.inputMode = 'numeric';
+        input.value = String(compactionState[key]);
+        input.onchange = () => {
+          const n = Number(input.value.trim());
+          if (!Number.isInteger(n) || n <= 0) {
+            input.value = String(compactionState[key]);
+            showToast(`${label} 需为正整数，已恢复原值`, 'error');
+            return;
+          }
+          input.value = String(n);
+          if (n === compactionState[key]) return;
+          compactionState[key] = n;
+          showToast(`${label} 已保存`, 'success');
+        };
+        return createSettingRow(label, input);
+      }
+      const tokenRows = [tokenRow('预留 Token', 'reserveTokens'), tokenRow('保留最近 Token', 'keepRecentTokens')];
+      function syncTokenRows() {
+        for (const row of tokenRows) row.hidden = !compactionState.enabled;
+      }
       const compactToggle = createSwitchRow('自动压缩', {
         checked: compactionState.enabled,
         onChange(v) {
           compactionState.enabled = v;
-          renderModelsPane(content);
+          syncTokenRows();
         },
       });
-      sCompact.append(compactToggle.root);
-      if (compactionState.enabled) {
-        const reserveInput = el('input', 'ui-input');
-        reserveInput.inputMode = 'numeric';
-        reserveInput.value = String(compactionState.reserveTokens);
-        reserveInput.onchange = () => {
-          const n = Number(reserveInput.value.trim());
-          if (Number.isInteger(n) && n > 0) {
-            compactionState.reserveTokens = n;
-            showToast('预留 Token 已保存', 'success');
-          }
-        };
-        const keepInput = el('input', 'ui-input');
-        keepInput.inputMode = 'numeric';
-        keepInput.value = String(compactionState.keepRecentTokens);
-        keepInput.onchange = () => {
-          const n = Number(keepInput.value.trim());
-          if (Number.isInteger(n) && n > 0) {
-            compactionState.keepRecentTokens = n;
-            showToast('保留最近 Token 已保存', 'success');
-          }
-        };
-        sCompact.append(
-          createSettingRow('预留 Token', reserveInput),
-          createSettingRow('保留最近 Token', keepInput),
-        );
-      }
+      sCompact.append(compactToggle.root, ...tokenRows);
+      syncTokenRows();
 
       const addProvider = createButton('添加服务商', { icon: 'plus', onClick: openAddProviderSubpage });
       const s2 = createFormSection('服务商', { actions: addProvider });
@@ -2951,7 +2983,7 @@ if (!standalone) {
         fields.push({ input, field, key, values, min });
         return createSettingRow(label, field.root);
       }
-      const sBudget = createFormSection('思考预算（Tokens）');
+      const sBudget = createFormSection('思考预算（Token）');
       for (const [key, label] of [['minimal', '极低'], ['low', '低'], ['medium', '中'], ['high', '高']]) {
         sBudget.append(integerRow(label, key, { group: 'budgets', min: 1 }));
       }
@@ -3023,6 +3055,7 @@ if (!standalone) {
           }
           Object.assign(advancedState, structuredClone(draft));
           syncActions();
+          showToast('高级设置已保存', 'success');
         },
       });
 
@@ -3058,6 +3091,7 @@ if (!standalone) {
         settingsTrigger = document.activeElement;
         app.inert = true;
         document.body.append(stage);
+        if (mobile) stopTracking = mobile.trackSettings(settingsModal.root);
         document.body.addEventListener('keydown', onSettingsKey);
         settingsModal.root.focus({ preventScroll: true });
       }

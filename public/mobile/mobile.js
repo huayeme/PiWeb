@@ -1,6 +1,6 @@
 import { closeMenu, el } from '../ui/components.js';
 
-// 手机端只处理可见视口、手势和返回。控件和会话状态由共享预览维护。
+// 手机端控制可见视口、手势和返回，控件和对话状态由共享预览维护。
 function fitViewport() {
   const viewport = window.visualViewport;
   if (!viewport || viewport.scale !== 1) return;
@@ -34,7 +34,7 @@ export function mountDrawer({ side, pane, expand, collapse }) {
   const shade = el('div', 'pv-side-shade');
   side.before(shade);
   side.id = 'sessionDrawer';
-  side.ariaLabel = '会话侧栏';
+  side.ariaLabel = '对话侧栏';
   expand.setAttribute('aria-controls', side.id);
   let confirmDialog;
   function toggle(open) {
@@ -91,18 +91,19 @@ export function trackSearch(dialog) {
   };
 }
 
-export function revealMatch(message, query) {
-  const text = message.querySelector(':scope > span, :scope > p');
-  let target = message;
-  if (text && query && !text.childElementCount) {
-    const content = text.textContent;
-    const index = content.toLowerCase().indexOf(query.toLowerCase());
-    if (index >= 0) {
-      target = el('mark', '', content.slice(index, index + query.length));
-      text.replaceChildren(content.slice(0, index), target, content.slice(index + query.length));
-    }
+// 设置只占用一条浏览器历史，内部逐级返回与 Escape 共用未保存保护和浮层优先级。
+export function trackSettings(root) {
+  const state = { ...history.state, settings: true };
+  const push = () => history.pushState(state, '');
+  function back() {
+    push();
+    const target = document.querySelector('.ui-dialog') || root;
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   }
-  const body = message.closest('.pv-chat-body');
-  body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top
-    - (body.clientHeight - target.offsetHeight) / 2;
+  push();
+  window.addEventListener('popstate', back);
+  return (toChat = false) => {
+    window.removeEventListener('popstate', back);
+    if (history.state?.settings) history.go(toChat && state.drawer ? -2 : -1);
+  };
 }

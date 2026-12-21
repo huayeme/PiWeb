@@ -1,4 +1,5 @@
 *, *::before, *::after { box-sizing: border-box; }
+html { -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 
 body {
@@ -33,14 +34,16 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-icon { display: inline-grid; place-items: center; flex: none; line-height: 0; }
 .ui-icon svg { display: block; }
 
-/* 4-tier global text classes */
+/* Global text classes */
 .t-title { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: -0.015em; color: var(--fg); }
-.t-heading { margin: 0; font-size: var(--fs-heading); line-height: var(--lh-heading); font-weight: var(--fw-semibold); color: var(--fg); }
+.t-heading, .t-section { margin: 0; font-size: var(--fs-heading); line-height: var(--lh-heading); font-weight: var(--fw-semibold); color: var(--fg); }
+.t-section { font-size: var(--fs-section); }
 .t-body { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-regular); color: var(--fg); }
-.t-caption, .t-group, .t-meta { margin: 0; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-regular); color: var(--fg-secondary); }
+.t-caption, .t-group, .t-menu-group, .t-meta { margin: 0; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-regular); color: var(--fg-secondary); }
 
 /* 同一辅助字号：分组用于扫读，描述解释内容，时间等元信息退后一级。 */
-.t-group { font-weight: var(--fw-medium); }
+.t-group, .t-menu-group { font-weight: var(--fw-medium); }
+.t-menu-group { font-size: var(--fs-menu-group); color: var(--fg-muted); }
 .t-meta { color: var(--fg-muted); }
 
 @keyframes ui-spin {
@@ -92,7 +95,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   background: var(--bg-control);
   border-color: transparent;
   color: var(--fg-muted);
-  opacity: var(--disabled-opacity);
+  opacity: var(--disabled-button-opacity, var(--disabled-opacity));
   cursor: default;
 }
 .ui-btn[data-loading="true"] {
@@ -454,8 +457,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-menu {
   position: fixed;
   z-index: 90;
-  width: var(--trigger-width, max-content);
-  max-width: min(var(--trigger-width, 176px), 100vw - 16px);
+  width: max-content;
   max-height: min(320px, 55vh);
   display: flex;
   flex-direction: column;
@@ -496,8 +498,6 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   text-align: left;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
-/* 短选择器给两个汉字留足宽度；操作菜单保留图标和原有内边距。 */
-.ui-menu-item:not(:has(.ui-menu-icon)) { padding-inline: clamp(0px, (100% - 2em) / 2, var(--sp-2)); }
 .ui-menu-label, .ui-menu-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu-label { flex: 0 0 auto; max-width: 100%; }
 .ui-menu-item:has(.ui-menu-icon) .ui-menu-label { flex-shrink: 1; }
