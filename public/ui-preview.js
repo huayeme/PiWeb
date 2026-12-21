@@ -604,14 +604,8 @@ if (!standalone) {
     input.select();
   }
 
-  const archiveEntry = {
-    catId: 'privacy', page: 'archive', title: '已归档对话',
-    detail: '数据与隐私', keywords: '历史管理 归档会话 数据隐私 archive privacy',
-  };
-  const importEntry = {
-    catId: 'privacy', title: '导入对话',
-    detail: '数据与隐私', keywords: '导入会话 选择文件 Pi JSONL import',
-  };
+  const archiveEntry = { catId: 'privacy', page: 'archive', title: '已归档对话', detail: '数据与隐私' };
+  const importEntry = { catId: 'privacy', title: '导入对话', detail: '数据与隐私' };
 
   function renderPrivacy(content) {
     const workspace = workspaces.current;
@@ -1439,39 +1433,41 @@ if (!standalone) {
   }
 
   // 5. Global Search Modal Preview (Unified search for sessions, messages & settings)
-  const systemPromptEntry = {
-    catId: 'models', page: 'systemPrompt', title: '系统提示词',
-    detail: '模型与服务商', keywords: '系统指令 全局提示词 system prompt',
-  };
+  // 只检索界面上的标题和设置项名称，分区说明仅用于展示。
+  const systemPromptEntry = { catId: 'models', page: 'systemPrompt', title: '系统提示词', detail: '模型与服务商' };
+  function settingRows(catId, section, titles) {
+    return titles.map(title => ({ catId, title, section, detail: section }));
+  }
   const searchableSettings = [
-    { catId: 'general', title: '个人资料', detail: '头像、显示名称、首页称呼', keywords: 'profile account avatar name' },
-    { catId: 'appearance', title: '主题模式', detail: '外观 · 跟随系统 / 浅色 / 深色', keywords: 'theme light dark' },
-    { catId: 'appearance', title: '在首页显示个人问候语', detail: '外观', keywords: 'greeting' },
-    { catId: 'appearance', title: '显示思考过程', detail: '外观 · 控制推理链路展示', keywords: 'thinking reasoning' },
-    { catId: 'appearance', title: '工具执行详情', detail: '外观 · 默认展开 / 默认折叠', keywords: 'tools details' },
-    { catId: 'models', title: '默认模型与思考等级', section: '默认模型', detail: '模型与服务商 · 默认服务商、默认模型', keywords: 'model provider default thinking' },
+    { catId: 'general', title: '个人资料', detail: '账户与常规' },
+    ...settingRows('general', '个人资料', ['头像', '显示名称', '首页称呼']),
+    ...settingRows('appearance', '界面与阅读', ['主题模式', '在首页显示个人问候语', '显示思考过程', '工具执行详情']),
+    ...settingRows('models', '默认模型', ['默认服务商', '默认模型', '默认思考等级']),
     systemPromptEntry,
-    { catId: 'models', title: '上下文自动压缩', section: '上下文压缩', detail: '模型与服务商 · 预留 Token 与保留最近 Token', keywords: 'compaction context token' },
-    { catId: 'models', title: '服务商账号管理', section: '服务商', detail: '模型与服务商 · 添加与管理服务商', keywords: 'anthropic openai deepseek oauth api key' },
+    { catId: 'models', title: '上下文压缩', detail: '模型与服务商' },
+    ...settingRows('models', '上下文压缩', ['自动压缩', '预留 Token', '保留最近 Token']),
+    { catId: 'models', title: '服务商', detail: '模型与服务商' },
     ...workspaceEntries,
     archiveEntry,
     importEntry,
-    { catId: 'security', title: '登录保持时长与修改密码', detail: '安全与登录 · 密码校验、退出站点', keywords: 'password security login logout session' },
-    { catId: 'advanced', title: '思考预算（Token）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
-    { catId: 'advanced', title: '连接与缓存', detail: '高级 · 传输方式、缓存预热', keywords: 'transport sse websocket cache' },
-    { catId: 'advanced', title: '重试与超时', detail: '高级 · 自动重试、最大重试次数、基础重试间隔、空闲超时', keywords: 'retry timeout' },
+    ...settingRows('security', '登录会话', ['登录保持时长', '当前登录', '退出站点']),
+    { catId: 'security', title: '修改密码', detail: '安全与登录' },
+    { catId: 'advanced', title: '思考预算（Token）', detail: '高级' },
+    ...settingRows('advanced', '思考预算（Token）', ['极低', '低', '中', '高']),
+    { catId: 'advanced', title: '连接与缓存', detail: '高级' },
+    ...settingRows('advanced', '连接与缓存', ['传输方式', '缓存预热']),
+    { catId: 'advanced', title: '重试与超时', detail: '高级' },
+    ...settingRows('advanced', '重试与超时', ['自动重试', '最大重试次数', '基础重试间隔 (ms)', '空闲超时 (ms)']),
   ];
 
-  const settingText = entry => `${entry.title} ${entry.detail} ${entry.keywords}`.toLowerCase();
-
-  function revealSetting({ section, title }, words) {
+  function revealSetting({ section, title }) {
     const pane = settingsModal.root.querySelector('.ui-modal-subpage:not([hidden]) .ui-modal-subpage-body')
       || settingsModal.root.querySelector('.ui-settings-content');
     const heading = [...pane.querySelectorAll('.ui-section-title')].find(el => el.textContent === (section || title));
     const group = heading?.closest('.ui-section');
-    const labels = (group || pane).querySelectorAll('.ui-row-label, .ui-section-title');
-    const match = [...labels].find(el => words.every(word => el.textContent.toLowerCase().includes(word)));
-    const target = match?.closest('.ui-row, .ui-section') || group;
+    const labels = (group || pane).querySelectorAll('.ui-row-label, .ui-btn-label');
+    const match = [...labels].find(el => el.textContent === title);
+    const target = match?.closest('.ui-row') || match || heading;
     target?.scrollIntoView({ block: 'center', container: 'nearest' });
   }
 
@@ -1511,9 +1507,9 @@ if (!standalone) {
       }
 
       const settingHits = mobile ? [] : searchableSettings
-        .filter(s => matchText(settingText(s)))
+        .filter(s => matchText(s.title))
         .slice(0, 6)
-        .map(s => ({ type: 'setting', ...s, words }));
+        .map(s => ({ type: 'setting', ...s }));
 
       return [
         { label: '对话', icon: 'chat', items: titleHits },
@@ -1541,7 +1537,7 @@ if (!standalone) {
         sec?.scrollIntoView({ behavior: 'smooth' });
       } else if (item.type === 'setting') {
         if (!await openSettingsCategory(item.catId, item.page)) return;
-        revealSetting(item, item.words);
+        revealSetting(item);
       }
     }
 
@@ -1948,11 +1944,11 @@ if (!standalone) {
         const entries = searchableSettings.filter(item => item.catId === category.id);
         return {
           ...category,
-          keywords: entries.map(settingText).join(' '),
+          matches: query => entries.some(item => item.title.toLowerCase().includes(query)),
           onSearch(query) {
-            const hit = entries.find(item => item.section === query || item.title === query)
-              || entries.find(item => settingText(item).includes(query));
-            if (hit) revealSetting(hit, [query]);
+            const hit = entries.find(item => item.title.toLowerCase() === query)
+              || entries.find(item => item.title.toLowerCase().includes(query));
+            if (hit) revealSetting(hit);
           },
         };
       }),

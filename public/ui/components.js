@@ -667,7 +667,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
     const q = filter.trim().toLowerCase();
     let visibleCount = 0;
     for (const cat of categories) {
-      const hit = !q || `${cat.label} ${cat.keywords || ''}`.toLowerCase().includes(q);
+      const hit = !q || cat.label.toLowerCase().includes(q) || cat.matches?.(q);
       if (!hit) continue;
       if (cat.dividerBefore && visibleCount > 0 && !q) {
         nav.append(el('div', 'ui-nav-divider'));

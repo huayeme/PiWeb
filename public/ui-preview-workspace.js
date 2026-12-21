@@ -6,10 +6,11 @@ import {
 import { openPromptPage } from './ui-preview-prompts.js';
 
 export const workspaceEntries = [
-  { catId: 'workspace', title: '工作区', detail: '名称、目录、对话数量、信任策略', keywords: 'workspace 项目信任 路径 会话数量' },
-  { catId: 'workspace', page: 'switch', title: '切换工作区', detail: '工作区路径、已收藏的工作区', keywords: '收藏工作区 常用工作区 目录 switch favorites' },
-  { catId: 'workspace', page: 'prompt', title: '项目提示词', detail: '工作区 · 项目指令、AGENTS.md', keywords: 'prompt 说明文件 上级目录 当前目录 预览' },
-  { catId: 'workspace', page: 'resources', title: '扩展与技能', detail: '工作区 · 项目资源、资源包', keywords: 'extensions skills 重新加载 扫描' },
+  { catId: 'workspace', title: '工作区', detail: '当前工作区' },
+  ...['名称', '目录', '对话数量', '信任策略'].map(title => ({ catId: 'workspace', title, detail: '工作区' })),
+  { catId: 'workspace', page: 'switch', title: '切换工作区', detail: '工作区' },
+  { catId: 'workspace', page: 'prompt', title: '项目提示词', detail: '工作区' },
+  { catId: 'workspace', page: 'resources', title: '扩展与技能', detail: '工作区' },
 ];
 
 // Fixtures live only for the lifetime of this preview. Names can change, IDs cannot.
