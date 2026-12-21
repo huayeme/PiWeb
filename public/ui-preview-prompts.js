@@ -1,6 +1,6 @@
 import {
   setFormActions, createButton, createFormSection, createIconButton, createReadOnlyText,
-  createSwitch, createSwitchRow, el, openConfirmDialog,
+  createSwitch, createSwitchRow, el,
 } from './ui/components.js';
 
 function renderPromptInput(body, label, draft, { rows, onChange }) {
@@ -75,16 +75,6 @@ export function openPromptPage(modal, prompt, sources) {
       if (sources) renderProjectPrompt(body, draft, sources);
       else renderPromptInput(body, '系统指令', draft, { rows: 16 });
 
-      const reset = createButton('清空指令', {
-        onClick: () => openConfirmDialog({
-          title: '清空' + title + '？', confirmLabel: '清空指令',
-          description: '只清空编辑框中的内容。保存后生效，开关状态不变。',
-          onConfirm() {
-            draft.body = '';
-            ctx.rerender();
-          },
-        }),
-      });
       const save = createButton('保存', {
         variant: 'primary',
         onClick() {
@@ -92,10 +82,7 @@ export function openPromptPage(modal, prompt, sources) {
           ctx.back();
         },
       });
-      setFormActions(body, {
-        left: reset, submit: save, isDirty,
-        syncLeft: () => { reset.disabled = !draft.body; },
-      });
+      setFormActions(body, { submit: save, isDirty });
     },
   });
 }
