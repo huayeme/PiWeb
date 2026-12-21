@@ -614,8 +614,9 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
       if (cat.icon) btn.append(iconEl(cat.icon));
       btn.append(el('span', '', cat.label));
       btn.setAttribute('aria-current', cat.id === activeId ? 'page' : 'false');
-      btn.onclick = () => {
-        if (cat.id !== activeId) (onNavigate || select)(cat.id);
+      btn.onclick = async () => {
+        if (cat.id !== activeId && await (onNavigate || select)(cat.id) === false) return;
+        if (q) cat.onSearch?.(q);
       };
       nav.append(btn);
       navItems.push({ cat, btn });

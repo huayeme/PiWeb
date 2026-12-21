@@ -7,7 +7,7 @@ import { openPromptPage } from './ui-preview-prompts.js';
 
 export const workspaceEntries = [
   { catId: 'workspace', title: '工作区', detail: '名称、目录、会话数量、信任策略', keywords: 'workspace 项目信任 路径' },
-  { catId: 'workspace', page: 'switch', title: '切换工作区', detail: '工作区路径、常用工作区', keywords: '收藏 目录 switch favorites' },
+  { catId: 'workspace', page: 'switch', title: '切换工作区', detail: '工作区路径、已收藏的工作区', keywords: '收藏工作区 常用工作区 目录 switch favorites' },
   { catId: 'workspace', page: 'prompt', title: '项目提示词', detail: '工作区 · 项目指令、AGENTS.md', keywords: 'prompt 说明文件 上级目录 当前目录 预览' },
   { catId: 'workspace', page: 'resources', title: '扩展与技能', detail: '工作区 · 项目资源、资源包', keywords: 'extensions skills 重新加载 扫描' },
 ];
@@ -219,13 +219,13 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
     form.append(line);
     body.append(form);
 
-    const list = createFormSection('常用工作区');
+    const list = createFormSection('已收藏的工作区');
     const heading = list.firstElementChild;
     body.append(list);
     function renderFavorites() {
       syncActions();
       list.replaceChildren(heading);
-      if (!favorites.size) list.append(createEmptyState({ title: '暂无常用工作区' }));
+      if (!favorites.size) list.append(createEmptyState({ title: '还没有收藏的工作区' }));
       for (const [key, ws] of favorites) {
         const row = el('div', 'ui-row');
         const select = createSearchItem({ icon: 'folder', title: ws.name, detail: ws.dir });

@@ -1005,20 +1005,20 @@ if (!standalone) {
       label: '引用回复', size: 'sm',
       onClick: () => setQuote(messageText(content)),
     });
-    const resetReply = createIconButton('refresh', {
-      label: '重置', size: 'sm', onClick: () => showToast('重置回复'),
+    const regenerateReply = createIconButton('refresh', {
+      label: '重新生成回复', size: 'sm', onClick: () => showToast('重新生成回复'),
     });
     const forkReply = createIconButton('fork', { label: '分支', size: 'sm' });
     replyActions.append(
       createIconButton('copy', { label: '复制回复', size: 'sm', onClick: e => copyText(messageText(content), { button: e.currentTarget }) }),
-      quoteReply, resetReply, forkReply,
+      quoteReply, regenerateReply, forkReply,
     );
     reply.append(...content, replyActions);
     const prompt = turn.layout ? layoutPrompt.cloneNode(true) : user;
     if (turn.layout) prompt.append(user);
     stream.append(prompt, reply);
-    writableActions.push(quotePrompt, editPrompt, forkPrompt, quoteReply, resetReply, forkReply);
-    idleActions.push(editPrompt, forkPrompt, resetReply, forkReply);
+    writableActions.push(quotePrompt, editPrompt, forkPrompt, quoteReply, regenerateReply, forkReply);
+    idleActions.push(editPrompt, forkPrompt, regenerateReply, forkReply);
     return replyActions;
   }
 
@@ -1350,25 +1350,39 @@ if (!standalone) {
     catId: 'models', page: 'systemPrompt', title: '系统提示词',
     detail: '模型与服务商', keywords: '系统指令 全局提示词 system prompt',
   };
-  {
-    const searchableSettings = [
-      { catId: 'general', title: '个人资料', detail: '头像、显示名称、首页称呼', keywords: 'profile account avatar name' },
-      { catId: 'appearance', title: '主题模式', detail: '外观 · 跟随系统 / 浅色 / 深色', keywords: 'theme light dark' },
-      { catId: 'appearance', title: '在首页显示个人问候语', detail: '外观', keywords: 'greeting' },
-      { catId: 'appearance', title: '显示思考过程', detail: '外观 · 控制推理链路展示', keywords: 'thinking reasoning' },
-      { catId: 'appearance', title: '工具执行详情', detail: '外观 · 默认展开 / 默认折叠', keywords: 'tools details' },
-      { catId: 'models', title: '默认模型与思考等级', detail: '模型与服务商 · 默认服务商、默认模型', keywords: 'model provider default thinking' },
-      systemPromptEntry,
-      { catId: 'models', title: '上下文自动压缩', detail: '模型与服务商 · 预留 Token 与保留最近 Token', keywords: 'compaction context token' },
-      { catId: 'models', title: '服务商账号管理', detail: '模型与服务商 · 添加与管理服务商', keywords: 'anthropic openai deepseek oauth api key' },
-      ...workspaceEntries,
-      archiveEntry,
-      importEntry,
-      { catId: 'security', title: '登录保持时长与修改密码', detail: '安全与登录 · 密码校验、退出站点', keywords: 'password security login logout' },
-      { catId: 'advanced', title: '思考预算（Tokens）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
-      { catId: 'advanced', title: '连接、缓存与自动重试', detail: '高级 · 传输方式、缓存预热、空闲超时', keywords: 'transport sse websocket cache retry timeout' },
-    ];
+  const searchableSettings = [
+    { catId: 'general', title: '个人资料', detail: '头像、显示名称、首页称呼', keywords: 'profile account avatar name' },
+    { catId: 'appearance', title: '主题模式', detail: '外观 · 跟随系统 / 浅色 / 深色', keywords: 'theme light dark' },
+    { catId: 'appearance', title: '在首页显示个人问候语', detail: '外观', keywords: 'greeting' },
+    { catId: 'appearance', title: '显示思考过程', detail: '外观 · 控制推理链路展示', keywords: 'thinking reasoning' },
+    { catId: 'appearance', title: '工具执行详情', detail: '外观 · 默认展开 / 默认折叠', keywords: 'tools details' },
+    { catId: 'models', title: '默认模型与思考等级', section: '默认模型', detail: '模型与服务商 · 默认服务商、默认模型', keywords: 'model provider default thinking' },
+    systemPromptEntry,
+    { catId: 'models', title: '上下文自动压缩', section: '上下文压缩', detail: '模型与服务商 · 预留 Token 与保留最近 Token', keywords: 'compaction context token' },
+    { catId: 'models', title: '服务商账号管理', section: '服务商', detail: '模型与服务商 · 添加与管理服务商', keywords: 'anthropic openai deepseek oauth api key' },
+    ...workspaceEntries,
+    archiveEntry,
+    importEntry,
+    { catId: 'security', title: '登录保持时长与修改密码', detail: '安全与登录 · 密码校验、退出站点', keywords: 'password security login logout session' },
+    { catId: 'advanced', title: '思考预算（Tokens）', detail: '高级 · 极低 / 低 / 中 / 高预算', keywords: 'budget thinking tokens' },
+    { catId: 'advanced', title: '连接与缓存', detail: '高级 · 传输方式、缓存预热', keywords: 'transport sse websocket cache' },
+    { catId: 'advanced', title: '重试与超时', detail: '高级 · 自动重试、最大重试次数、基础重试间隔、空闲超时', keywords: 'retry timeout' },
+  ];
 
+  const settingText = entry => `${entry.title} ${entry.detail} ${entry.keywords}`.toLowerCase();
+
+  function revealSetting({ section, title }, words) {
+    const pane = settingsModal.root.querySelector('.ui-modal-subpage:not([hidden]) .ui-modal-subpage-body')
+      || settingsModal.root.querySelector('.ui-settings-content');
+    const heading = [...pane.querySelectorAll('.ui-section-title')].find(el => el.textContent === (section || title));
+    const group = heading?.closest('.ui-section');
+    const labels = (group || pane).querySelectorAll('.ui-row-label, .ui-section-title');
+    const match = [...labels].find(el => words.every(word => el.textContent.toLowerCase().includes(word)));
+    const target = match?.closest('.ui-row, .ui-section') || group;
+    target?.scrollIntoView({ block: 'center', container: 'nearest' });
+  }
+
+  {
     function runGlobalSearch(rawQuery) {
       const q = rawQuery.trim().toLowerCase();
       if (!q) return [];
@@ -1395,9 +1409,9 @@ if (!standalone) {
       }
 
       const settingHits = searchableSettings
-        .filter(s => matchText(`${s.title} ${s.detail} ${s.keywords}`))
+        .filter(s => matchText(settingText(s)))
         .slice(0, 6)
-        .map(s => ({ type: 'setting', ...s }));
+        .map(s => ({ type: 'setting', ...s, words }));
 
       return [
         { label: '会话标题', icon: 'chat', items: titleHits },
@@ -1412,12 +1426,14 @@ if (!standalone) {
         if (!target) return;
         selectSession(target);
         if (item.type === 'message') {
-          chatBody.querySelectorAll('.pv-msg-user')[item.turnIndex]?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+          const selector = target.role === '助手' ? '.pv-msg-ai' : '.pv-msg-user';
+          chatBody.querySelectorAll(selector)[item.turnIndex]?.scrollIntoView({ block: 'nearest', container: 'nearest' });
         }
         sec?.scrollIntoView({ behavior: 'smooth' });
         showToast(`已跳转到会话「${target.title}」`);
       } else if (item.type === 'setting') {
         if (!await openSettingsCategory(item.catId, item.page)) return;
+        revealSetting(item, item.words);
         showToast(`已定位到设置「${item.title}」`);
       }
     }
@@ -1791,14 +1807,25 @@ if (!standalone) {
       searchable: true,
       searchPlaceholder: '搜索',
       categories: [
-        { id: 'general', label: '账户与常规', icon: 'sliders', keywords: 'profile account 名称 头像' },
-        { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true, keywords: 'theme 浅色 深色 问候 思考 工具' },
-        { id: 'models', label: '模型与服务商', icon: 'cpu', keywords: `provider api key deepseek anthropic openai 压缩 compaction ${systemPromptEntry.title} ${systemPromptEntry.keywords}` },
-        { id: 'workspace', label: '工作区', icon: 'folder', keywords: workspaceEntries.map(s => `${s.title} ${s.detail} ${s.keywords}`).join(' ') },
-        { id: 'privacy', label: '数据与隐私', icon: 'database', keywords: [archiveEntry, importEntry].map(s => `${s.title} ${s.keywords}`).join(' ') },
-        { id: 'security', label: '安全与登录', icon: 'shield', keywords: 'password session 密码 登录 退出' },
-        { id: 'advanced', label: '高级', icon: 'wrench', dividerBefore: true, keywords: 'budget transport cache retry 预算 传输 缓存 重试 超时' },
-      ],
+        { id: 'general', label: '账户与常规', icon: 'sliders' },
+        { id: 'appearance', label: '外观', icon: 'palette', dividerBefore: true },
+        { id: 'models', label: '模型与服务商', icon: 'cpu' },
+        { id: 'workspace', label: '工作区', icon: 'folder' },
+        { id: 'privacy', label: '数据与隐私', icon: 'database' },
+        { id: 'security', label: '安全与登录', icon: 'shield' },
+        { id: 'advanced', label: '高级', icon: 'wrench', dividerBefore: true },
+      ].map(category => {
+        const entries = searchableSettings.filter(item => item.catId === category.id);
+        return {
+          ...category,
+          keywords: entries.map(settingText).join(' '),
+          onSearch(query) {
+            const hit = entries.find(item => item.section === query || item.title === query)
+              || entries.find(item => settingText(item).includes(query));
+            if (hit) revealSetting(hit, [query]);
+          },
+        };
+      }),
       isDirty: () => rootDirty?.(),
       confirmDiscard: confirmDiscardChanges,
       onClose: closeSettings,
@@ -2946,7 +2973,7 @@ if (!standalone) {
       if (page === archiveEntry.page) showHistory();
       else if (page === systemPromptEntry.page) openPromptPage(settingsModal, systemPrompt);
       else if (page) workspaces.open(page, settingsModal);
-      if (!standalone) stage.parentElement.scrollIntoView({ behavior: 'smooth' });
+      if (!standalone) stage.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return true;
     };
   }
