@@ -166,7 +166,8 @@
 /* App Frame Mockup */
 .pv-app-frame {
   display: grid;
-  grid-template-columns: 256px minmax(0, 1fr);
+  --w-sidebar: 256px;
+  grid-template-columns: var(--w-sidebar) minmax(0, 1fr);
   width: 100%;
   /* 同一画幅容纳带附件、表格和代码的整轮问答。 */
   aspect-ratio: 11 / 8;
@@ -187,6 +188,13 @@
   border-radius: 0;
   box-shadow: none;
 }
+.pv-app-frame.drawer-mode {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  isolation: isolate;
+}
+.drawer-mode > :is(.pv-chat-pane, .pv-side-shade, .pv-side) { grid-area: 1 / 1; }
+.pv-side-shade { z-index: 1; background: var(--scrim); }
+.drawer-mode .pv-side { z-index: 2; width: min(var(--w-sidebar), 85%); }
 .pv-app-frame.side-collapsed {
   grid-template-columns: 0 minmax(0, 1fr);
 }
@@ -224,8 +232,6 @@
 .pv-side-group {
   min-height: var(--h-md);
   padding-left: var(--sp-3);
-  font-size: var(--fs-caption);
-  color: var(--fg-muted);
 }
 .pv-side-list {
   flex: 1;
@@ -246,8 +252,6 @@
   cursor: pointer;
   transition: background var(--dur) var(--ease);
 }
-.pv-sess:hover { background: var(--bg-control); }
-.pv-sess.active { background: var(--bg-active); }
 .pv-sess-main {
   flex: 1;
   min-width: 0;
@@ -259,8 +263,6 @@
 /* 没有行尾操作列时，标题和时间也要留出与行首相同的边距。 */
 .pv-sess-main:last-child { margin-inline-end: var(--sp-3); }
 .pv-sess-title {
-  font-size: var(--fs-body);
-  color: var(--fg);
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -284,7 +286,6 @@ input.pv-sess-title {
   box-shadow: none;
   text-overflow: clip;
 }
-.pv-sess-time { font-size: var(--fs-caption); color: var(--fg-muted); }
 .pv-sess-acts {
   display: grid;
   align-self: stretch;
@@ -297,12 +298,14 @@ input.pv-sess-title {
 .pv-sess-acts > * { grid-area: 1 / 1 / -1; }
 .pv-sess-acts .ui-dot { grid-row: 1; }
 .pv-sess-acts .ui-icon-btn { opacity: 0; pointer-events: none; }
+/* 触屏没有悬停，行尾操作始终可点。 */
+:root[data-mobile] .pv-sess-acts .ui-icon-btn,
 .pv-sess:hover .ui-icon-btn,
 .pv-sess-acts .ui-icon-btn:is(:focus-visible, [aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
 }
-.pv-sess:hover .ui-dot,
+.pv-sess:hover:has(.ui-icon-btn) .ui-dot,
 .pv-sess-acts:has(.ui-icon-btn:is(:focus-visible, [aria-expanded="true"])) .ui-dot { visibility: hidden; }
 .pv-side-foot {
   display: flex;
@@ -353,7 +356,7 @@ input.pv-sess-title {
   min-width: 0;
 }
 .pv-chat-top-left .t-heading,
-.pv-chat-foot .ui-alert-bar-text .t-body {
+.pv-chat-foot .ui-alert-bar-text .t-caption {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -377,7 +380,13 @@ input.pv-sess-title {
   align-items: center;
   gap: var(--gap-section);
 }
-.pv-chat-body.empty-mode .t-title { max-width: 100%; overflow-wrap: anywhere; text-align: center; text-wrap: balance; }
+.pv-greeting {
+  max-width: 100%;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.pv-chat-body.empty-mode > .pv-composer { flex: none; }
 .pv-composer {
   width: 100%;
   max-width: var(--w-chat);
@@ -413,9 +422,8 @@ input.pv-sess-title {
   font-size: var(--fs-body);
   line-height: 1.55;
 }
-.pv-composer textarea::placeholder { color: var(--fg-secondary); }
 .pv-composer .pv-send { color: var(--fg); }
-.pv-composer .pv-send:disabled { color: var(--fg-muted); opacity: 1; }
+.pv-composer .pv-send:disabled { color: var(--fg-muted); }
 .pv-composer .pv-send:hover:not(:disabled) { background: transparent; }
 .pv-composer-bar {
   display: flex;
@@ -487,9 +495,6 @@ input.pv-sess-title {
   align-items: flex-end;
   max-width: 82%;
   gap: var(--sp-1);
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
-  color: var(--fg);
 }
 .pv-msg-user > span {
   max-width: 100%;
@@ -507,6 +512,7 @@ input.pv-sess-title {
 .pv-msg-context .pv-msg-user { max-width: 100%; }
 .pv-msg-context .ui-attachment-thumb { cursor: default; }
 .pv-msg-ai { min-width: 0; }
+.pv-msg-ai > p, .pv-msg-user .ui-alert-bar-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .pv-code {
   border-radius: var(--r-md);
   border: 1px solid var(--hairline);
@@ -568,13 +574,12 @@ input.pv-sess-title {
   .pv-app-frame { grid-template-columns: minmax(0, 1fr); aspect-ratio: auto; height: clamp(520px, 75dvh, 680px); min-height: 0; }
   .pv-settings-stage, .pv-search-stage { aspect-ratio: auto; min-height: 460px; }
   .pv-settings-stage { height: calc(540px + 2 * var(--sp-6)); padding: var(--sp-2); }
-  .pv-side { display: none; }
 }
 @media (max-width: 680px) {
   .pv-header-inner, .pv-main { padding-inline: var(--sp-4); }
   .pv-section-head .ui-segmented { width: 100%; }
   .pv-section-head .ui-segmented > button { padding-inline: var(--sp-1); }
-  .pv-card, .pv-chat-body, .pv-chat-foot, .pv-chat-top, .pv-search-stage { padding-inline: var(--sp-4); }
+  .pv-card, .pv-search-stage { padding-inline: var(--sp-4); }
   .pv-search-stage { grid-template-columns: minmax(0, 1fr); }
   .pv-type-item { flex-wrap: wrap; gap: var(--sp-1); }
 }

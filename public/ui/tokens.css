@@ -57,7 +57,7 @@
   --lh-heading: 1.4;
   --fs-body: 14px;
   --lh-body: 1.6;
-  --lh-control: 1.25;
+  --lh-control: 18px;
   --fs-caption: 12px;
   --lh-caption: 1.45;
   --fs-mono: 13px;
@@ -103,13 +103,7 @@
 
   --ease: cubic-bezier(.32, .72, 0, 1);
   --dur: 150ms;
-}
-
-@media (width > 760px) {
-  :root {
-    /* Even line boxes keep the baseline stable at fractional row positions. */
-    --lh-control: 18px;
-  }
+  --disabled-opacity: .55;
 }
 
 /* Light theme: pure white paper, whisper hairlines, borderless soft gray fills */
@@ -123,11 +117,11 @@ html[data-theme="light"] {
   --bg-control-hover: #e9e9e9;
   --bg-recessed: #f4f4f4;
   --bg-code: #f7f7f7;
-  --bg-active: #ebebeb;
+  --bg-active: #e3e3e3;
 
   --fg: #181818;
-  --fg-secondary: #666666;
-  --fg-muted: #9a9a9a;
+  --fg-secondary: #525252;
+  --fg-muted: #656565;
   --fg-on-accent: #ffffff;
 
   --ink-btn: #1c1c1c;
@@ -179,11 +173,11 @@ html[data-theme="dark"] {
   --bg-control-hover: #383a3f;
   --bg-recessed: #111214;
   --bg-code: var(--bg-subtle);
-  --bg-active: #37393e;
+  --bg-active: #41444a;
 
   --fg: #e7e8ea;
   --fg-secondary: #b7bbc2;
-  --fg-muted: #a1a5ad;
+  --fg-muted: #afb2b8;
   --fg-on-accent: #101722;
 
   --ink-btn: #e1e3e6;

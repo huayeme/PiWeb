@@ -246,6 +246,7 @@ export function createAttachmentBar({ files = [], above = false } = {}) {
     }
     root.hidden = !root.childElementCount;
     root.scrollTop = root.scrollHeight;
+    if (mobile) root.scrollLeft = root.scrollWidth;
     if (items.length) root.dispatchEvent(new Event('input'));
   }
 
@@ -305,6 +306,7 @@ export function createSearchInput({ placeholder = '搜索', onChange } = {}) {
   return { root: wrap, input };
 }
 
+const mobile = document.documentElement.hasAttribute('data-mobile');
 let activeMenu = null;
 export function closeMenu({ restoreFocus = false } = {}) {
   if (!activeMenu) return;
@@ -329,11 +331,20 @@ document.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('resize', () => {
-  if (activeMenu) closeMenu();
+  if (activeMenu?.reposition) activeMenu.reposition();
+  else if (activeMenu) closeMenu();
 });
+for (const event of ['resize', 'scroll']) {
+  window.visualViewport?.addEventListener(event, () => activeMenu?.reposition?.());
+}
 document.addEventListener('scroll', event => {
   if (!activeMenu) return;
   if (event.target instanceof Node && activeMenu.menu.contains(event.target)) return;
+  // 键盘动画或消息区滚动不代表用户要收起菜单。仅滚动触发器所在列表时关闭。
+  if (activeMenu.reposition) {
+    if (event.target === document) return activeMenu.reposition();
+    if (!event.target.contains(activeMenu.trigger)) return;
+  }
   closeMenu();
 }, true);
 
@@ -342,24 +353,69 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   closeMenu();
   const menu = el('div', 'ui-menu');
   menu.setAttribute('role', 'listbox');
+  const thinkingMenu = mobile && trigger.classList.contains('ui-thinking-btn');
+  if (thinkingMenu) menu.classList.add('ui-thinking-menu');
+  const matchWidth = !thinkingMenu && !trigger.classList.contains('ui-icon-btn');
+  const centeredModel = mobile && trigger.classList.contains('ui-model-btn');
+  let modelWidth = 0;
   let query = '';
   let optionBtns = [];
   let activeIndex = -1;
 
   const listEl = el('div', 'ui-menu-list');
+  // 浮层挂在 body 下，补回触发器的排版继承。分组、说明、搜索框仍用各自的语义样式。
+  const type = getComputedStyle(trigger);
+  for (const key of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing']) {
+    listEl.style[key] = type[key];
+  }
+
+  function revealOption() {
+    const option = optionBtns[activeIndex];
+    if (!mobile) return option.scrollIntoView({ block: 'nearest' });
+    // 仅移动选项列表，避免 WebView 将外层页面一并滚动。
+    const row = option.getBoundingClientRect();
+    const list = listEl.getBoundingClientRect();
+    if (row.top < list.top) listEl.scrollTop += row.top - list.top;
+    else if (row.bottom > list.bottom) listEl.scrollTop += row.bottom - list.bottom;
+  }
   function setActive(index) {
     if (!optionBtns.length) { activeIndex = -1; return; }
     activeIndex = ((index % optionBtns.length) + optionBtns.length) % optionBtns.length;
     optionBtns.forEach((b, i) => b.dataset.active = i === activeIndex ? 'true' : 'false');
-    optionBtns[activeIndex].scrollIntoView({ block: 'nearest' });
+    revealOption();
   }
 
+  let pending = false;
+  function schedulePosition() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      if (activeMenu?.menu === menu) positionMenu();
+    });
+  }
   function positionMenu() {
     const rect = trigger.getBoundingClientRect();
+    if (matchWidth) menu.style.setProperty('--trigger-width', `${Math.max(rect.width, modelWidth)}px`);
     const gap = 5;
     const margin = 8;
-    const menuWidth = Math.max(rect.width, searchable ? 256 : 168);
-    menu.style.width = `${Math.min(menuWidth, window.innerWidth - margin * 2)}px`;
+
+    // 输入法改变可见区域时，浮层跟随触发按钮，优先让列表内部滚动。
+    if (mobile) {
+      const viewport = window.visualViewport;
+      const top = (viewport?.offsetTop || 0) + margin;
+      const bottom = top + (viewport?.height || window.innerHeight) - 2 * margin;
+      const up = rect.top - gap - top;
+      const down = bottom - rect.bottom - gap;
+      menu.style.maxHeight = `${Math.min(Math.max(up, down, 0), window.innerHeight * 0.55)}px`;
+      const height = menu.offsetHeight;
+      const placeUp = above ? up >= height : down < height;
+      menu.style.top = `${placeUp ? rect.top - gap - height : rect.bottom + gap}px`;
+      const width = menu.getBoundingClientRect().width;
+      const left = centeredModel || thinkingMenu ? rect.left + (rect.width - width) / 2 : rect.left;
+      menu.style.left = `${Math.max(margin, Math.min(left, window.innerWidth - margin - width))}px`;
+      return;
+    }
     const h = menu.offsetHeight;
     const fitsAbove = rect.top - gap - h >= margin;
     const fitsBelow = rect.bottom + gap + h <= window.innerHeight - margin;
@@ -380,16 +436,18 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
         `${group.label || ''} ${item.label} ${item.meta || ''}`.toLowerCase().includes(q));
       if (!items.length) continue;
       if (group.dividerBefore && optionBtns.length) listEl.append(createDivider());
-      if (group.label) listEl.append(el('div', 'ui-menu-group', group.label));
+      if (group.label) listEl.append(el('div', 'ui-menu-group t-group', group.label));
       for (const item of items) {
-        const btn = el('button', 'ui-menu-item');
+        const btn = el('button', 'ui-menu-item ui-option');
         btn.type = 'button';
         btn.setAttribute('role', 'option');
         const isSelected = item.value === value;
         btn.setAttribute('aria-selected', String(isSelected));
-        const icon = item.icon ? iconEl(item.icon, 'ui-menu-icon') : iconEl('check', 'ui-menu-tick');
-        btn.append(icon, el('span', 'ui-menu-label', item.label));
-        if (item.meta) btn.append(el('span', 'ui-menu-meta', item.meta));
+        if (item.icon) btn.append(iconEl(item.icon, 'ui-menu-icon'));
+        const label = el('span', 'ui-menu-label', item.label);
+        btn.append(label);
+        if (item.meta) btn.append(el('span', 'ui-menu-meta t-caption', item.meta));
+        btn.title = item.meta ? `${item.label} · ${item.meta}` : item.label;
         const idx = optionBtns.length;
         btn.onmouseenter = () => setActive(idx);
         btn.onclick = () => {
@@ -402,7 +460,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
         listEl.append(btn);
       }
     }
-    if (!optionBtns.length) listEl.append(el('div', 'ui-menu-group', '无匹配结果'));
+    if (!optionBtns.length) listEl.append(el('div', 'ui-menu-group t-caption', '无匹配结果'));
   }
 
   if (searchable) {
@@ -417,21 +475,28 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
     const wrap = el('div', 'ui-menu-search');
     wrap.append(search.root);
     menu.append(wrap);
-    queueMicrotask(() => search.input.focus());
+    if (!mobile) queueMicrotask(() => search.input.focus());
   }
   renderList();
   menu.append(listEl);
   document.body.append(menu);
+  if (centeredModel) {
+    // 只量一次完整列表，避免搜索筛选时浮层左右跳动。
+    menu.classList.add('measure-model-menu');
+    modelWidth = Math.ceil(menu.getBoundingClientRect().width);
+    menu.classList.remove('measure-model-menu');
+  }
   positionMenu();
 
   if (activeIndex >= 0) {
-    optionBtns[activeIndex].scrollIntoView({ block: 'nearest' });
+    revealOption();
   }
 
   trigger.setAttribute('aria-expanded', 'true');
   activeMenu = {
     menu,
     trigger,
+    reposition: mobile ? schedulePosition : null,
     onKeyDown(event) {
       if (!optionBtns.length) return;
       if (event.key === 'ArrowDown') {
@@ -486,19 +551,19 @@ export function createSelect({ options, value, label = '', variant = 'filled', o
 
 export function createFormSection(title, { subtitle = '', actions = null } = {}) {
   const sec = el('div', 'ui-section');
+  const heading = el('h4', 'ui-section-title t-heading', title);
   if (actions) {
     const head = el('div', 'ui-section-head');
-    head.append(el('h4', 'ui-section-title', title));
+    head.append(heading);
     const actWrap = el('div', 'ui-section-actions');
     if (Array.isArray(actions)) actWrap.append(...actions.filter(Boolean));
     else actWrap.append(actions);
     head.append(actWrap);
     sec.append(head);
-    if (subtitle) sec.append(el('p', 'ui-section-sub', subtitle));
   } else {
-    sec.append(el('h4', 'ui-section-title', title));
-    if (subtitle) sec.append(el('p', 'ui-section-sub', subtitle));
+    sec.append(heading);
   }
+  if (subtitle) sec.append(el('p', 'ui-section-sub t-caption', subtitle));
   return sec;
 }
 
@@ -521,7 +586,7 @@ export function createSettingRow(label, control, { description = '', badges = []
   } else {
     textWrap.append(el('span', 'ui-row-label', label));
   }
-  if (description) textWrap.append(el('span', 'ui-row-desc', description));
+  if (description) textWrap.append(el('span', 'ui-row-desc t-caption', description));
   row.append(textWrap);
   const right = el('div', 'ui-row-control');
   if (Array.isArray(control)) right.append(...control);
@@ -581,7 +646,7 @@ export function createSwitchRow(label, switchOpts = {}) {
   const sw = createSwitch({ ...switchOpts, label: switchOpts.label || label, inLabel: true });
   const textWrap = el('div', 'ui-row-text');
   textWrap.append(el('span', 'ui-row-label', label));
-  if (switchOpts.description) textWrap.append(el('span', 'ui-row-desc', switchOpts.description));
+  if (switchOpts.description) textWrap.append(el('span', 'ui-row-desc t-caption', switchOpts.description));
   const right = el('div', 'ui-row-control');
   right.append(sw.root);
   row.append(textWrap, right);
@@ -609,7 +674,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
       if (cat.dividerBefore && visibleCount > 0 && !q) {
         nav.append(el('div', 'ui-nav-divider'));
       }
-      const btn = el('button', 'ui-nav-item');
+      const btn = el('button', 'ui-nav-item ui-option');
       btn.type = 'button';
       if (cat.icon) btn.append(iconEl(cat.icon));
       btn.append(el('span', '', cat.label));
@@ -623,7 +688,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
       visibleCount++;
     }
     if (!visibleCount) {
-      nav.append(el('div', 'ui-menu-group', '无匹配设置'));
+      nav.append(el('div', 'ui-menu-group t-caption', '无匹配设置'));
     }
   }
 
@@ -860,7 +925,7 @@ export function openConfirmDialog({ title, description = '', confirmLabel = '确
   dialog.setAttribute('aria-label', title);
 
   dialog.append(el('h3', 't-heading', title));
-  if (description) dialog.append(el('p', 'ui-dialog-desc', description));
+  if (description) dialog.append(el('p', 'ui-dialog-desc t-caption', description));
 
   let closed = false;
   function dismiss(confirmed = false) {
@@ -907,14 +972,14 @@ export function createEmptyState({ icon, title = '', subtitle = '' } = {}) {
 }
 
 export function createSearchItem({ icon, title, detail, meta }) {
-  const btn = el('button', 'ui-search-item');
+  const btn = el('button', 'ui-search-item ui-option');
   btn.type = 'button';
   if (icon) btn.append(iconEl(icon, 'ui-search-item-icon'));
   const copy = el('span', 'ui-search-item-copy');
-  copy.append(el('span', 'ui-search-item-title', title));
-  if (detail) copy.append(el('span', 'ui-search-item-detail', detail));
+  copy.append(el('span', 'ui-search-item-title t-body', title));
+  if (detail) copy.append(el('span', 'ui-search-item-detail t-caption', detail));
   btn.append(copy);
-  if (meta) btn.append(el('span', 'ui-search-item-meta', meta));
+  if (meta) btn.append(el('span', 'ui-search-item-meta t-meta', meta));
   return btn;
 }
 
@@ -934,7 +999,7 @@ export function createGlobalSearchModal({
   modal.setAttribute('aria-label', title);
 
   const fieldWrap = el('div', 'ui-search-modal-field');
-  const closeBtn = createButton('关闭', { variant: 'outline', onClick: () => onClose?.() });
+  const closeBtn = createButton(mobile ? '取消' : '关闭', { variant: mobile ? 'ghost' : 'outline', onClick: onClose });
   closeBtn.ariaLabel = `关闭${title}`;
   const footer = el('div', 'ui-search-footer t-caption');
   const count = el('span');
@@ -979,10 +1044,10 @@ export function createGlobalSearchModal({
     options = [];
     activeIndex = -1;
     footer.hidden = true;
-    searchField.input.setAttribute('aria-expanded', String(!!q));
+    searchField.input.setAttribute('aria-expanded', String(mobile || !!q));
     searchField.input.removeAttribute('aria-activedescendant');
 
-    if (!q) {
+    if (!q && !mobile) {
       resultsWrap.hidden = true;
       fieldWrap.classList.remove('has-results');
       return;
@@ -997,28 +1062,31 @@ export function createGlobalSearchModal({
       return;
     }
 
-    const terms = q.split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const terms = q.split(/\s+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     const match = new RegExp(`(${terms.join('|')})`, 'gi');
     for (const group of groups) {
       const sec = el('div', 'ui-search-group');
       sec.setAttribute('role', 'group');
       sec.setAttribute('aria-label', group.label);
-      sec.append(el('div', 'ui-search-group-title', group.label));
+      sec.append(el('div', 'ui-search-group-title t-group', group.label));
 
       for (const item of group.items) {
         const btn = createSearchItem({ ...item, icon: item.icon || group.icon });
-        for (const line of btn.querySelectorAll('.ui-search-item-copy > span')) {
-          const parts = line.textContent.split(match);
-          if (parts.length === 1) continue;
-          line.replaceChildren(...parts.map((text, i) => i % 2 ? el('mark', '', text) : text));
-          break;
+        if (q) {
+          for (const line of btn.querySelectorAll('.ui-search-item-copy > span')) {
+            const parts = line.textContent.split(match);
+            if (parts.length === 1) continue;
+            if (mobile && parts[0].length > 8) parts[0] = '…' + parts[0].slice(-8);
+            line.replaceChildren(...parts.map((text, i) => i % 2 ? el('mark', '', text) : text));
+            break;
+          }
         }
         btn.id = `${resultsWrap.id}-${options.length}`;
         btn.setAttribute('role', 'option');
         btn.setAttribute('aria-selected', 'false');
 
         const idx = options.length;
-        btn.onmousemove = () => { if (idx !== activeIndex) setActive(idx, { scroll: false }); };
+        if (!mobile) btn.onmousemove = () => { if (idx !== activeIndex) setActive(idx, { scroll: false }); };
         btn.onpointerdown = e => e.preventDefault();
         btn.onclick = () => onSelect?.(item);
         options.push(btn);
@@ -1028,8 +1096,8 @@ export function createGlobalSearchModal({
     }
 
     count.textContent = `${title} · ${options.length} 条结果`;
-    footer.hidden = false;
-    setActive(0, { scroll: false });
+    footer.hidden = mobile;
+    if (!mobile) setActive(0, { scroll: false });
   }
 
   const searchField = createSearchInput({
@@ -1037,6 +1105,7 @@ export function createGlobalSearchModal({
     onChange: q => renderResults(q),
   });
   resultsWrap.id = `search-results-${++searchListId}`;
+  if (mobile) searchField.input.enterKeyHint = 'search';
   searchField.input.ariaLabel = title;
   searchField.input.setAttribute('aria-controls', resultsWrap.id);
   searchField.input.setAttribute('aria-expanded', 'false');
@@ -1044,7 +1113,10 @@ export function createGlobalSearchModal({
   searchField.input.setAttribute('aria-autocomplete', 'list');
   searchField.input.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229) return;
-    if (options.length && event.key === 'ArrowDown') {
+    if (mobile && event.key === 'Enter' && activeIndex < 0) {
+      event.preventDefault();
+      searchField.input.blur();
+    } else if (options.length && event.key === 'ArrowDown') {
       event.preventDefault();
       setActive(activeIndex + 1);
     } else if (options.length && event.key === 'ArrowUp') {
@@ -1070,7 +1142,7 @@ export function createGlobalSearchModal({
     searchField.input.dispatchEvent(new Event('input'));
   }
 
-  if (initialQuery) setQuery(initialQuery);
+  if (initialQuery || mobile) setQuery(initialQuery);
 
   return {
     root: modal,
