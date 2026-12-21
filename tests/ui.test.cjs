@@ -72,6 +72,31 @@ async function checkTouch(page, selector) {
   assert.deepEqual(errors, [], '图标触摸区域异常');
 }
 
+async function checkHeaderEditor(modal, back) {
+  await modal.getByText('添加服务商', { exact: true }).click();
+  await modal.getByText('Custom', { exact: true }).click();
+  const add = modal.getByRole('button', { name: '添加一行' });
+  const save = modal.getByRole('button', { name: '保存', exact: true });
+  for (const button of [add, save]) {
+    assert.deepEqual(await button.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [36, '14px']);
+  }
+  await add.click();
+  const rows = modal.locator('.ui-kv-row:visible');
+  assert.equal(await rows.count(), 2);
+  for (const row of await rows.all()) {
+    const name = await row.getByLabel('请求头名称').boundingBox();
+    const value = await row.getByLabel('请求头值').boundingBox();
+    const remove = await row.getByLabel('移除请求头').boundingBox();
+    assert.equal(name.height, 36);
+    assert.equal(value.height, 36);
+    assert.equal(remove.y + remove.height / 2, (name.y + value.y + value.height) / 2);
+  }
+  await rows.last().getByLabel('移除请求头').click();
+  assert.equal(await rows.count(), 1);
+  await back.click();
+  await back.click();
+}
+
 async function checkMobileSettings(page) {
   await page.getByRole('button', { name: '系统设置', exact: true }).click();
   const modal = page.locator('.pv-mobile-settings .ui-modal');
@@ -91,6 +116,7 @@ async function checkMobileSettings(page) {
       assert.equal(await title.innerText(), '系统提示词');
       await page.goBack();
       await title.filter({ hasText: name }).waitFor();
+      await checkHeaderEditor(modal, back);
     }
     if (name === '高级') {
       await modal.getByLabel('空闲超时 (ms)').fill('8888');
@@ -110,7 +136,7 @@ async function checkMobileSettings(page) {
 
 for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
   for (const colorScheme of ['light', 'dark']) {
-    test(`${width}×${height} ${colorScheme}`, { timeout: 20000 }, async t => {
+    test(`${width}×${height} ${colorScheme}`, { timeout: 30000 }, async t => {
       const mobile = width < 600;
       const page = await browser.newPage({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, colorScheme, reducedMotion: 'reduce' });
       t.after(() => page.close());

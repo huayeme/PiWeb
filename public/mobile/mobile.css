@@ -143,3 +143,7 @@ body { overflow: hidden; overscroll-behavior: none; }
 .pv-mobile-settings .ui-row-desc { overflow-wrap: anywhere; }
 .pv-mobile-settings .ui-row-control:has(> .ui-switch) { margin-left: auto; }
 .pv-mobile-settings .ui-row:has(> .ui-row-control > .ui-switch) { flex-wrap: nowrap; }
+
+@media (max-width: 760px) {
+  .pv-mobile-settings .ui-kv-row > .ui-icon-btn { grid-row: 1 / span 2; align-self: center; }
+}
