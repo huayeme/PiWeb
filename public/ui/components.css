@@ -171,7 +171,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
   transition: transform 160ms var(--ease);
 }
-.ui-switch input:checked + .ui-switch-track { background: var(--accent); }
+.ui-switch input:checked + .ui-switch-track { background: var(--switch-on, var(--accent)); }
 .ui-switch input:checked + .ui-switch-track::after { transform: translateX(16px); }
 .ui-switch input:focus-visible + .ui-switch-track { box-shadow: var(--ring); }
 .ui-switch:has(input:disabled) { cursor: default; }
