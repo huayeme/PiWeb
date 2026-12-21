@@ -1,6 +1,6 @@
 import {
   setFormActions, createButton, createFormSection, createIconButton, createReadOnlyText,
-  createSwitch, createSwitchRow, el, openConfirmDialog, showToast,
+  createSwitch, createSwitchRow, el, openConfirmDialog,
 } from './ui/components.js';
 
 function renderPromptInput(body, label, draft, { rows, onChange }) {
@@ -90,7 +90,6 @@ export function openPromptPage(modal, prompt, sources) {
         onClick() {
           Object.assign(prompt, draft);
           ctx.back();
-          showToast(title + '已保存', 'success');
         },
       });
       setFormActions(body, {
@@ -157,7 +156,6 @@ export function openSessionSettings(item, confirmDiscard) {
       item.prompt = draft.prompt;
       item.tools = draft.tools;
       dismiss();
-      showToast('会话设置已保存', 'success');
     },
   });
   const isDirty = () => JSON.stringify(draft) !== JSON.stringify(initial);

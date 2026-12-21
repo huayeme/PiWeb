@@ -552,20 +552,13 @@ export function createActionBar({ left = [], right = [] } = {}) {
 }
 
 // 操作栏是滚动区的兄弟节点，长表单也不会遮住最后一项。
-export function setFormActions(body, { submit, left, cancel, isDirty, blocked, syncLeft, pending = '有未保存的更改' }) {
+export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft }) {
   const bar = createActionBar({ left, right: [cancel, submit] });
   bar.classList.add('ui-form-actions');
-  const note = el('span', 't-caption');
-  note.setAttribute('role', 'status');
-  bar.lastElementChild.before(note);
   body.after(bar);
   function sync() {
     syncLeft?.();
-    const reason = blocked?.();
-    const dirty = isDirty();
-    submit.disabled = !!reason || !dirty;
-    const text = reason || (dirty ? pending : '');
-    if (note.textContent !== text) note.textContent = text;
+    submit.disabled = !isDirty();
   }
   if (isDirty) {
     body.oninput = body.onchange = body.onclick = sync;

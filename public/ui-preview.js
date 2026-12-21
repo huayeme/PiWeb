@@ -2109,11 +2109,9 @@ if (!standalone) {
       });
     }
 
-    function createModelRefresh(getName, blocked) {
+    function createModelRefresh(getName, canRefresh) {
       function sync() {
-        const reason = blocked();
-        button.title = reason;
-        button.disabled = !!reason || button.dataset.loading === 'true';
+        button.disabled = !canRefresh() || button.dataset.loading === 'true';
       }
       const button = createButton('刷新模型', {
         icon: 'refresh',
@@ -2201,13 +2199,9 @@ if (!standalone) {
               })
             : null;
 
-          let headersSection;
+          let keyField, headersSection;
           const oauth = draft.authMode === 'oauth';
-          function blocked() {
-            if (oauth) return authorized ? '' : '请先完成授权';
-            return draft.apiKey.trim() ? '' : `请先填写 ${keyLabel}`;
-          }
-          const refresh = createModelRefresh(() => provider.name, blocked);
+          const refresh = createModelRefresh(() => provider.name, () => oauth ? authorized : !!draft.apiKey.trim());
           if (oauth) {
             const authorize = createButton(authorized ? '重新授权' : '前往授权', {
               variant: provider.connected ? 'default' : 'primary',
@@ -2231,13 +2225,18 @@ if (!standalone) {
             sAuth.append(createSettingRow('OAuth 授权', authorized ? [disconnectBtn, authorize] : authorize));
           } else {
             const keyInput = createPasswordInput({ placeholder: keyLabels[provider.id] || 'sk-...', value: draft.apiKey });
-            keyInput.input.oninput = () => { draft.apiKey = keyInput.input.value; refresh.sync(); };
+            keyField = createField(keyInput.root);
+            keyInput.input.oninput = () => {
+              draft.apiKey = keyInput.input.value;
+              keyField.setError('');
+              refresh.sync();
+            };
             const urlInput = el('input', 'ui-input');
             urlInput.value = draft.baseUrl;
             urlInput.placeholder = '默认地址（可选填代理地址）';
             urlInput.oninput = () => { draft.baseUrl = urlInput.value; };
             sAuth.append(
-              createSettingRow(keyLabel, keyInput.root),
+              createSettingRow(keyLabel, keyField.root),
               createSettingRow('接口地址', urlInput),
             );
             headersSection = createHeadersSection(draft.headers);
@@ -2282,10 +2281,11 @@ if (!standalone) {
           if (headersSection) container.append(headersSection.root);
           container.append(sModels);
           if (oauth && !authorized) return;
-          const save = createButton('保存配置', {
+          const save = createButton('保存', {
             variant: 'primary',
             onClick() {
               if (!oauth) {
+                if (!draft.apiKey.trim()) return keyField.fail(`请输入 ${keyLabel}`);
                 if (!headersSection.validate()) return;
                 provider.authMode = 'apikey';
                 provider.apiKey = draft.apiKey;
@@ -2294,49 +2294,31 @@ if (!standalone) {
                 provider.connected = true;
               }
               provider.models = draft.models;
-              showToast(`已保存 ${provider.name} 配置`, 'success');
               if (fromPicker) settingsModal.clearSubpages({ refreshRoot: true });
               else ctx.back();
             },
           });
-          setFormActions(container, { submit: save, isDirty, blocked });
+          setFormActions(container, { submit: save, isDirty });
         },
       });
     }
 
-    function openCustomProviderSubpage(providerId, { fromPicker = false } = {}) {
-      const existing = providerId ? providersState.find(p => p.id === providerId) : null;
-      const draft = existing
-        ? {
-            ...existing,
-            headers: (existing.headers || []).map(h => ({ ...h })),
-            models: existing.models.map(m => ({ ...m, cost: { ...(m.cost || {}) } })),
-          }
-        : {
-            id: 'custom-' + Date.now(),
-            name: '',
-            custom: true,
-            connected: true,
-            protocol: 'openai-completions',
-            baseUrl: '',
-            apiKey: '',
-            headers: [],
-            models: [],
-          };
-      const snapshot = value => JSON.stringify({
-        name: value.name,
-        protocol: value.protocol,
-        baseUrl: value.baseUrl,
-        apiKey: value.apiKey,
-        headers: normalizeHeaders(value.headers),
-        models: value.models,
-      });
-      const initialSnapshot = snapshot(draft);
-      const isDirty = () => snapshot(draft) !== initialSnapshot;
+    function openCustomProviderSubpage(existing) {
+      // 模型由编辑页直接保存；服务商表单只管理连接信息和开关。
+      const models = existing?.models ?? [];
+      const switches = new Map();
+      const draft = {
+        name: existing?.name ?? '',
+        protocol: existing?.protocol ?? 'openai-completions',
+        baseUrl: existing?.baseUrl ?? '',
+        apiKey: existing?.apiKey ?? '',
+        headers: structuredClone(existing?.headers ?? []),
+      };
+      const snapshot = () => JSON.stringify({ ...draft, headers: normalizeHeaders(draft.headers) });
+      const initialSnapshot = snapshot();
+      const isDirty = () => switches.size > 0 || snapshot() !== initialSnapshot;
 
-      function openModelEditorSubpage(modelIndex, onSaved) {
-        const isEdit = modelIndex != null;
-        const source = isEdit ? draft.models[modelIndex] : null;
+      function openModelEditorSubpage(source, onSaved) {
         const modelDraft = source
           ? { ...source, cost: { input: '', output: '', cacheRead: '', cacheWrite: '', ...(source.cost || {}) } }
           : {
@@ -2356,7 +2338,7 @@ if (!standalone) {
         const modelChanged = () => modelSnapshot() !== initialModelSnapshot;
 
         settingsModal.pushSubpage({
-          title: isEdit ? (source.name || source.id) : '添加模型',
+          title: source ? (source.name || source.id) : '添加模型',
           layout: 'single',
           refreshParent: false,
           isDirty: modelChanged,
@@ -2438,31 +2420,29 @@ if (!standalone) {
               sCost.append(createSettingRow(label, fld.root));
             }
 
-            const deleteModelBtn = isEdit && draft.models.length > 1
+            const deleteModelBtn = source && models.length > 1
               ? createButton('移除模型', {
                   variant: 'destructive',
                   onClick: () => openConfirmDialog({
                     title: `移除「${source.name || source.id}」？`,
-                    description: '仅从服务商草稿中移除，保存配置后生效。',
+                    description: `将从 ${existing.name} 移除此模型。`,
                     confirmLabel: '移除',
                     onConfirm() {
-                      draft.models.splice(modelIndex, 1);
-                      showToast('已从草稿移除，保存配置后生效');
-                      ctx.back({ force: true });
+                      switches.delete(source);
+                      models.splice(models.indexOf(source), 1);
+                      ctx.back();
                       onSaved();
                     },
                   }),
                 })
               : null;
 
-            const saveModelBtn = createButton('应用到草稿', {
+            const saveModelBtn = createButton('保存', {
               variant: 'primary',
               onClick() {
                 const id = idInput.value.trim();
-                if (!id) {
-                  idField.fail('请输入模型 ID');
-                  return;
-                }
+                if (!id) return idField.fail('请输入模型 ID');
+                if (models.some(m => m !== source && m.id === id)) return idField.fail('模型 ID 已存在');
                 const ctxRaw = ctxInput.value.trim();
                 const ctxNum = ctxRaw ? Number(ctxRaw) : 128000;
                 if (ctxRaw && (!Number.isInteger(ctxNum) || ctxNum <= 0)) {
@@ -2495,20 +2475,22 @@ if (!standalone) {
                   cost: parsedCost,
                   enabled: modelDraft.enabled !== false,
                 };
-                if (isEdit) draft.models[modelIndex] = saved;
-                else draft.models.push(saved);
-                showToast('已应用到草稿，保存配置后生效');
-                ctx.back({ force: true });
+                if (source) {
+                  if (selectedModel === `${existing.id}/${source.id}`) selectedModel = `${existing.id}/${id}`;
+                  if (defaultModelState.provider === existing.id && defaultModelState.model === source.id) {
+                    defaultModelState.model = id;
+                  }
+                  Object.assign(source, saved);
+                } else {
+                  models.push(saved);
+                }
+                ctx.back();
                 onSaved();
               },
             });
 
             container.append(sInfo, sCap, sCost);
-            setFormActions(container, {
-              left: deleteModelBtn, submit: saveModelBtn, isDirty: modelChanged,
-              blocked: () => idInput.value.trim() ? '' : '请先填写模型 ID',
-              pending: '保存服务商配置后生效',
-            });
+            setFormActions(container, { left: deleteModelBtn, submit: saveModelBtn, isDirty: modelChanged });
           },
         });
       }
@@ -2557,28 +2539,62 @@ if (!standalone) {
             const url = draft.baseUrl.trim();
             return /^https?:\/\//i.test(url) && URL.canParse(url);
           }
-          const refresh = createModelRefresh(
-            () => draft.name || '服务商',
-            () => validEndpoint() ? '' : '请先填写有效的接口地址',
-          );
-          const addModelBtn = createButton('添加模型', {
-            icon: 'plus',
-            onClick: () => openModelEditorSubpage(null, () => ctx.rerender()),
-          });
+          function validateProvider() {
+            if (!validEndpoint()) {
+              urlField.fail(draft.baseUrl.trim() ? '请输入以 http:// 或 https:// 开头的接口地址' : '请输入接口地址');
+              return false;
+            }
+            return headersSection.validate();
+          }
+
+          function saveProvider() {
+            const provider = existing ?? { id: 'custom-' + Date.now(), custom: true, connected: true, models };
+            Object.assign(provider, draft, {
+              name: draft.name.trim() || '自定义服务商',
+              baseUrl: draft.baseUrl.trim(),
+              headers: normalizeHeaders(draft.headers),
+            });
+            for (const [model, enabled] of switches) model.enabled = enabled;
+            if (existing) ctx.back();
+            else {
+              providersState.push(provider);
+              settingsModal.clearSubpages({ refreshRoot: true });
+            }
+            return provider;
+          }
+
+          function editModel(model) {
+            if (!existing && !validateProvider()) return;
+            openModelEditorSubpage(model, () => {
+              if (existing) {
+                syncModel();
+                ctx.rerender();
+              } else {
+                // 首个模型和新服务商一起保存，取消编辑则两者都不创建。
+                const provider = saveProvider();
+                openCustomProviderSubpage(provider);
+              }
+            });
+          }
+
+          const refresh = createModelRefresh(() => draft.name || '服务商', validEndpoint);
+          const addModelBtn = createButton('添加模型', { icon: 'plus', onClick: () => editModel() });
           const sList = createFormSection('模型列表', { actions: [refresh.button, addModelBtn] });
-          for (let i = 0; i < draft.models.length; i++) {
-            const m = draft.models[i];
+          for (const m of models) {
             const sw = createSwitch({
-              checked: m.enabled !== false,
+              checked: switches.get(m) ?? m.enabled,
               label: m.name || m.id,
-              onChange(v) { m.enabled = v; },
+              onChange(v) {
+                if (v === m.enabled) switches.delete(m);
+                else switches.set(m, v);
+              },
             });
             sList.append(createSettingRow(
               m.name || m.id,
               [
                 createIconButton('settings', {
                   label: `配置模型：${m.name || m.id}`,
-                  onClick: () => openModelEditorSubpage(i, () => ctx.rerender()),
+                  onClick: () => editModel(m),
                 }),
                 sw.root,
               ],
@@ -2603,32 +2619,15 @@ if (!standalone) {
               })
             : null;
 
-          const saveBtn = createButton('保存配置', {
+          const saveBtn = createButton('保存', {
             variant: 'primary',
             onClick() {
-              const u = draft.baseUrl.trim();
-              if (!validEndpoint()) {
-                urlField.fail('请输入以 http:// 或 https:// 开头的接口地址');
-                return;
-              }
-              urlField.setError('');
-              if (!headersSection.validate()) return;
-              draft.headers = normalizeHeaders(draft.headers);
-              draft.name = draft.name.trim() || '自定义服务商';
-              draft.baseUrl = u;
-              if (existing) Object.assign(existing, draft);
-              else providersState.push(draft);
-              showToast(`已保存「${draft.name}」`, 'success');
-              if (fromPicker) settingsModal.clearSubpages({ refreshRoot: true });
-              else ctx.back({ force: true });
+              if (validateProvider()) saveProvider();
             },
           });
 
           container.append(sBase, headersSection.root, sList);
-          const syncActions = setFormActions(container, {
-            left: deleteBtn, submit: saveBtn, isDirty,
-            blocked: () => draft.baseUrl.trim() ? '' : '请先填写接口地址',
-          });
+          const syncActions = setFormActions(container, { left: deleteBtn, submit: saveBtn, isDirty });
         },
       });
     }
@@ -2656,7 +2655,7 @@ if (!standalone) {
 
           const customRow = providerRow(
             'Custom', ['OpenAI', 'Anthropic', 'Gemini'],
-            () => openCustomProviderSubpage(null, { fromPicker: true }),
+            () => openCustomProviderSubpage(),
           );
 
           container.append(search.root, customRow);
@@ -2802,7 +2801,7 @@ if (!standalone) {
             p.name,
             createButton('管理', {
               onClick() {
-                if (p.custom) openCustomProviderSubpage(p.id);
+                if (p.custom) openCustomProviderSubpage(p);
                 else openOfficialProviderSubpage(p.id);
               },
             }),
@@ -2888,10 +2887,9 @@ if (!standalone) {
             field.setError('');
           }
           syncActions();
-          showToast(rootDirty() ? '已填入默认值，保存后生效' : '已还原为默认值');
         },
       });
-      const saveBtn = createButton('保存设置', {
+      const saveBtn = createButton('保存', {
         variant: 'primary',
         onClick() {
           for (const { input, field, min } of fields) {
@@ -2907,7 +2905,6 @@ if (!standalone) {
           }
           Object.assign(advancedState, structuredClone(draft));
           syncActions();
-          showToast('高级设置已保存', 'success');
         },
       });
 
