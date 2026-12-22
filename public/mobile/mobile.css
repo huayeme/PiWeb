@@ -12,6 +12,7 @@ body { overflow: hidden; overscroll-behavior: none; }
 }
 .pv-standalone > .pv-app-frame { height: 100%; }
 .drawer-mode .pv-side { width: 80%; touch-action: pan-y pinch-zoom; }
+html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 @media (orientation: landscape) {
   .drawer-mode .pv-side { max-width: 360px; }
 }
