@@ -144,6 +144,9 @@ body { overflow: hidden; overscroll-behavior: none; }
 .pv-mobile-settings .ui-section {
   padding: var(--sp-4); border-radius: var(--r-xl); background: var(--bg-panel);
 }
+html[data-theme="light"] .pv-mobile-settings .ui-section {
+  box-shadow: 0 0 0 1px var(--hairline), var(--shadow-sm);
+}
 .pv-mobile-settings .ui-row { column-gap: var(--sp-3); }
 .pv-mobile-settings .ui-row-text { flex: 1 1 auto; }
 .pv-mobile-settings .ui-row-switch { min-height: 44px; }

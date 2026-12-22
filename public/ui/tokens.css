@@ -108,30 +108,31 @@
   --disabled-opacity: .55;
 }
 
-/* Light theme: pure white paper, whisper hairlines, borderless soft gray fills */
+/* 浅色：白色内容面，浅灰分层，近黑突出标题，保留强调色与状态色。 */
 :root,
 html[data-theme="light"] {
   color-scheme: light;
   --bg: #ffffff;
-  --bg-subtle: #fafafa;
+  --bg-subtle: #fcfcfc;
   --bg-panel: #ffffff;
-  --bg-control: #f2f2f2;
+  --bg-control: #f6f6f6;
   /* 按钮同时用于面板和下沉页底，禁用填充介于普通按钮与页底之间。 */
-  --bg-button: #e4e4e4;
-  --bg-button-hover: #dadada;
-  --bg-button-disabled: #ebebeb;
-  --fg-button-disabled: #808080;
-  --bg-control-hover: #e9e9e9;
-  --bg-recessed: #f4f4f4;
-  --bg-code: #f7f7f7;
-  --bg-active: #e3e3e3;
+  --bg-button: #ededed;
+  --bg-button-hover: #e4e4e4;
+  --bg-button-disabled: #f0f0f0;
+  --fg-button-disabled: #858585;
+  --bg-control-hover: #efefef;
+  --bg-recessed: #f8f8f8;
+  --bg-code: #fafafa;
+  --bg-active: #efefef;
 
-  --fg: #181818;
-  --fg-secondary: #525252;
-  --fg-muted: #656565;
+  --fg-heading: #111111;
+  --fg: #262626;
+  --fg-secondary: #555555;
+  --fg-muted: #717171;
   --fg-on-accent: #ffffff;
 
-  --ink-btn: #1c1c1c;
+  --ink-btn: #191919;
   --ink-btn-hover: #333333;
   --ink-btn-fg: #ffffff;
 
@@ -156,18 +157,18 @@ html[data-theme="light"] {
   --success: #1f9d60;
   --success-soft: rgba(31, 157, 96, .10);
 
-  --switch-track: #d9d9dc;
+  --switch-track: #dcdcdc;
   --switch-thumb: #ffffff;
 
-  --seg-bg: #f2f2f2;
+  --seg-bg: #f4f4f4;
   --seg-active-bg: #ffffff;
   --seg-active-fg: #181818;
-  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+  --seg-active-shadow: 0 1px 3px rgba(0, 0, 0, .10), 0 0 0 1px rgba(0, 0, 0, .035);
 
-  --scrim: rgba(0, 0, 0, .34);
+  --scrim: rgba(0, 0, 0, .24);
   --ring: 0 0 0 2.5px rgba(0, 0, 0, .09);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .03);
-  --shadow-composer: 0 1px 2px rgba(0, 0, 0, .03), 0 4px 16px rgba(0, 0, 0, .035);
+  --shadow-composer: 0 2px 4px rgba(0, 0, 0, .025), 0 6px 22px rgba(0, 0, 0, .055);
   --shadow-md: 0 6px 24px -4px rgba(0, 0, 0, .08), 0 1px 3px rgba(0, 0, 0, .04);
   --shadow-modal: 0 20px 56px -12px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .05);
 }

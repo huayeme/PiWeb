@@ -35,8 +35,8 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-icon svg { display: block; }
 
 /* Global text classes */
-.t-title { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: -0.015em; color: var(--fg); }
-.t-heading, .t-section { margin: 0; font-size: var(--fs-heading); line-height: var(--lh-heading); font-weight: var(--fw-semibold); color: var(--fg); }
+.t-title { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: -0.015em; color: var(--fg-heading, var(--fg)); }
+.t-heading, .t-section { margin: 0; font-size: var(--fs-heading); line-height: var(--lh-heading); font-weight: var(--fw-semibold); color: var(--fg-heading, var(--fg)); }
 .t-section { font-size: var(--fs-section); }
 .t-body { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-regular); color: var(--fg); }
 .t-caption, .t-group, .t-menu-group, .t-meta { margin: 0; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-regular); color: var(--fg-secondary); }
