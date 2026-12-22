@@ -145,8 +145,11 @@ html[data-theme="light"] {
   --accent-soft: rgba(37, 99, 235, .10);
   --accent-fg: #1d58d8;
 
-  --danger: #d13b47;
-  --danger-hover: #be2f3b;
+  --danger-solid: #d13b47;
+  --danger-solid-hover: #be2f3b;
+  --fg-on-danger-solid: #ffffff;
+  --danger: var(--danger-solid);
+  --danger-hover: var(--danger-solid-hover);
   --danger-fg: #c93542;
   --danger-soft: rgba(209, 59, 71, .10);
 

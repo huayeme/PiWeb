@@ -72,8 +72,41 @@ async function checkTouch(page, selector) {
   assert.deepEqual(errors, [], '图标触摸区域异常');
 }
 
+async function checkInlineActions(modal, labels) {
+  const actions = modal.locator('.ui-form-inline:visible');
+  const buttons = actions.getByRole('button');
+  assert.deepEqual(await buttons.allTextContents(), labels);
+  const card = await modal.locator('.ui-section:visible').last().boundingBox();
+  const box = await actions.boundingBox();
+  assert.equal(box.x, card.x);
+  assert.equal(box.width, card.width);
+  assert.equal(box.y - card.y - card.height, 16);
+  const first = await buttons.first().boundingBox();
+  for (const button of await buttons.all()) {
+    const rect = await button.boundingBox();
+    assert.equal(rect.width, first.width);
+    assert.equal(rect.height, 36);
+    assert.equal(rect.y, first.y);
+    assert.ok(await button.evaluate(n => !n.classList.contains('primary') && n.scrollWidth <= n.clientWidth));
+  }
+}
+
+async function checkModelRows(modal) {
+  const rows = modal.locator('.ui-row-text:visible').filter({ has: modal.page().locator('.ui-badge') });
+  assert.ok(await rows.count() >= 2);
+  for (const row of await rows.all()) {
+    const label = await row.locator('.ui-row-label').boundingBox();
+    const id = await row.locator('.ui-row-desc').boundingBox();
+    const badge = await row.locator('.ui-badge').first().boundingBox();
+    assert.ok(label.y + label.height <= id.y && id.y + id.height <= badge.y);
+    assert.equal(label.x, id.x);
+    assert.equal(id.x, badge.x);
+    assert.ok(await row.evaluate(n => n.scrollWidth <= n.clientWidth));
+  }
+}
+
 async function checkHeaderEditor(modal, back) {
-  await modal.getByText('添加服务商', { exact: true }).click();
+  await modal.getByRole('button', { name: '添加服务商' }).click();
   await modal.getByText('Custom', { exact: true }).click();
   const add = modal.getByRole('button', { name: '添加一行' });
   const save = modal.getByRole('button', { name: '保存', exact: true });
@@ -88,15 +121,16 @@ async function checkHeaderEditor(modal, back) {
   assert.equal(first.width, second.width);
   assert.equal(first.x, 32);
   assert.equal(second.x + second.width, width - 32);
-  const models = await modal.locator('.pv-custom-models').boundingBox();
+  const modelsCard = modal.locator('.ui-section:visible').filter({ hasText: '模型列表' });
+  const models = await modelsCard.boundingBox();
   const radius = node => getComputedStyle(node).borderRadius;
-  const cardRadius = await modal.locator('.pv-custom-models').evaluate(radius);
+  const cardRadius = await modelsCard.evaluate(radius);
   assert.equal(await save.evaluate(radius), cardRadius);
   assert.equal(await addModel.evaluate(radius), '8px');
   assert.equal(await refresh.evaluate(radius), '8px');
   assert.equal(saveBox.width, models.width);
   assert.equal(saveBox.x, models.x);
-  assert.equal(saveBox.height, 44);
+  assert.equal(saveBox.height, 36);
   assert.equal(saveBox.y, models.y + models.height + 16);
   assert.equal(await modal.locator('.ui-form-actions:visible').count(), 0);
   const surface = node => {
@@ -120,7 +154,7 @@ async function checkHeaderEditor(modal, back) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const background = node => getComputedStyle(node).backgroundColor;
-  const panelBg = await modal.locator('.pv-custom-models').evaluate(background);
+  const panelBg = await modelsCard.evaluate(background);
   for (const bg of [panelBg, await modal.evaluate(background)]) {
     const gap = Math.abs(lightness(disabled[0]) - lightness(bg));
     assert.ok(gap >= 8 && gap < Math.abs(lightness(enabled[0]) - lightness(bg)));
@@ -145,6 +179,23 @@ async function checkHeaderEditor(modal, back) {
   await rows.last().getByLabel('移除请求头').click();
   assert.equal(await rows.count(), 1);
   await back.click();
+  await modal.getByLabel('配置 Google Gemini', { exact: true }).click();
+  await checkModelRows(modal);
+  await checkInlineActions(modal, ['保存']);
+  assert.equal(await add.textContent(), '');
+  await back.click();
+  await back.click();
+  await modal.locator('.ui-row').filter({ hasText: 'DeepSeek' }).getByText('管理').click();
+  await checkInlineActions(modal, ['删除服务商', '保存']);
+  await checkModelRows(modal);
+  assert.equal(await add.textContent(), '');
+  assert.equal((await refresh.boundingBox()).width, (await addModel.boundingBox()).width);
+  await addModel.click();
+  await checkInlineActions(modal, ['保存']);
+  await back.click();
+  await modal.getByLabel('配置模型：DeepSeek R1').click();
+  await checkInlineActions(modal, ['移除模型', '保存']);
+  await back.click();
   await back.click();
 }
 
@@ -165,14 +216,46 @@ async function checkMobileSettings(page) {
     if (name === '模型与服务商') {
       await modal.getByText('编辑', { exact: true }).click();
       assert.equal(await title.innerText(), '系统提示词');
+      await checkInlineActions(modal, ['保存']);
       await page.goBack();
       await title.filter({ hasText: name }).waitFor();
+      await modal.locator('.ui-row').filter({ hasText: 'Anthropic' }).getByText('管理').click();
+      const card = modal.locator('.ui-section:visible').first();
+      const auth = card.getByRole('button', { name: '重新授权' });
+      await modal.getByLabel('Claude Haiku 4.5').check({ force: true });
+      await back.click();
+      const dialog = page.getByRole('alertdialog');
+      await dialog.waitFor();
+      const edges = node => {
+        const { left, right } = node.getBoundingClientRect();
+        const padding = parseFloat(getComputedStyle(node).paddingLeft);
+        return [left, right, padding];
+      };
+      assert.deepEqual(await dialog.evaluate(edges), await card.evaluate(edges));
+      const discard = dialog.getByRole('button', { name: '放弃更改' });
+      const right = node => node.getBoundingClientRect().right;
+      assert.equal(await discard.evaluate(right), await auth.evaluate(right));
+      const colors = node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color];
+      assert.deepEqual(await discard.evaluate(colors), await card.getByRole('button', { name: '取消授权' }).evaluate(colors));
+      assert.equal((await discard.evaluate(colors))[1], 'rgb(255, 255, 255)');
+      if (size.width === 390) {
+        await page.setViewportSize({ width: size.height, height: size.width });
+        for (const button of [auth, discard]) assert.equal((await button.boundingBox()).width, 88);
+        assert.equal(await discard.evaluate(right), await auth.evaluate(right));
+        await page.setViewportSize(size);
+      }
+      await discard.click();
       await checkHeaderEditor(modal, back);
     }
+    if (name === '安全与登录') await checkInlineActions(modal, ['更新密码']);
     if (name === '高级') {
+      await checkInlineActions(modal, ['恢复默认', '保存']);
       await modal.getByLabel('空闲超时 (ms)').fill('8888');
       await page.goBack();
-      await page.getByRole('button', { name: '继续编辑' }).click();
+      const dialog = page.getByRole('alertdialog');
+      await dialog.waitFor();
+      assert.deepEqual(await dialog.getByRole('button').evaluateAll(buttons => buttons.map(b => b.offsetHeight)), [36, 36]);
+      await dialog.getByRole('button', { name: '继续编辑' }).click();
       assert.equal(await modal.getByLabel('空闲超时 (ms)').inputValue(), '8888');
       await back.click();
       await page.getByRole('button', { name: '放弃更改' }).click();
@@ -260,6 +343,14 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       }
       await anchor.evaluate(n => n.remove());
       await page.locator('.pv-chat-top button[aria-label*="搜索"]').click();
+      if (mobile) {
+        const search = page.locator('.ui-search-modal');
+        const box = await search.boundingBox();
+        assert.equal(box.x, 16);
+        assert.equal(box.width, width - 32);
+        assert.deepEqual(await search.locator('.ui-search-modal-field :is(input, .ui-btn)').evaluateAll(
+          controls => controls.map(n => n.offsetHeight)), [36, 36]);
+      }
       await page.locator('.ui-search-modal input').fill('登录');
       await checkGroup(page, '.ui-search-group-title', '.ui-search-item-title');
       for (const key of ['Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {

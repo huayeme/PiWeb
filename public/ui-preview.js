@@ -1659,14 +1659,18 @@ if (!standalone) {
       return String(n);
     }
 
-    function modelBadges(m) {
+    function modelRowOptions(m) {
       const ctx = formatContextWindow(m.contextWindow);
       const list = [];
       if (ctx) list.push(ctx);
       list.push('文本');
       if (m.image) list.push('图片');
       if (m.thinking) list.push('思考');
-      return list;
+      return {
+        description: m.name && m.name !== m.id ? m.id : '',
+        badges: list,
+        badgesBelow: !!mobile,
+      };
     }
 
     // Static preview of Pi 1.8.0's builtinProviders(). Model lists are examples.
@@ -2107,7 +2111,7 @@ if (!standalone) {
             createSettingRow('确认新密码', confirmField.root),
           );
           const updatePassword = createButton('更新密码', {
-            variant: 'primary', disabled: true,
+            variant: 'submit', disabled: true,
             onClick() {
               if (!oldPw.input.value.trim()) {
                 oldPwField.fail('请输入当前密码');
@@ -2134,8 +2138,9 @@ if (!standalone) {
           password.oninput = () => {
             updatePassword.disabled = !oldPw.input.value.trim() || !newPw.input.value || !confirmPw.input.value;
           };
-          password.append(createActionBar({ right: updatePassword }));
           content.append(login, password);
+          if (mobile) setFormActions(content, { submit: updatePassword });
+          else password.append(createActionBar({ right: updatePassword }));
         } else if (catId === 'advanced') {
           renderAdvancedPane(content);
         }
@@ -2148,10 +2153,10 @@ if (!standalone) {
         .filter(({ key, value }) => key || value);
     }
 
-    function createHeadersSection(headers, { compactAdd = false } = {}) {
+    function createHeadersSection(headers) {
       const fields = new Map();
       const onClick = () => appendBlankRow().focus();
-      const add = compactAdd
+      const add = mobile
         ? createIconButton('plus', { label: '添加一行', onClick })
         : createButton('添加一行', { icon: 'plus', onClick });
       const root = createFormSection('自定义请求头', { actions: add });
@@ -2245,7 +2250,7 @@ if (!standalone) {
             onClick: () => ctx.back({ force: false }),
           });
           const doneBtn = createButton('完成授权', {
-            variant: 'primary',
+            variant: 'submit',
             onClick() {
               doneBtn.setLoading(true);
               setTimeout(() => {
@@ -2424,7 +2429,7 @@ if (!standalone) {
                 label: m.name, disabled: oauth && !authorized,
                 onChange(v) { m.enabled = v; },
               });
-              sModels.append(createSettingRow(m.name || m.id, sw.root, { description: m.name && m.name !== m.id ? m.id : '', badges: modelBadges(m) }));
+              sModels.append(createSettingRow(m.name || m.id, sw.root, modelRowOptions(m)));
             }
           }
           if (modelQuery) searchModels.input.dispatchEvent(new Event('input'));
@@ -2435,7 +2440,7 @@ if (!standalone) {
           container.append(sModels);
           if (oauth && !authorized) return;
           const save = createButton('保存', {
-            variant: 'primary',
+            variant: 'submit',
             onClick() {
               if (!oauth) {
                 if (!draft.apiKey.trim()) return keyField.fail(`请输入 ${keyLabel}`);
@@ -2592,7 +2597,7 @@ if (!standalone) {
               : null;
 
             const saveModelBtn = createButton('保存', {
-              variant: 'primary',
+              variant: 'submit',
               onClick() {
                 const id = idInput.value.trim();
                 if (!id) return idField.fail('请输入模型 ID');
@@ -2688,8 +2693,7 @@ if (!standalone) {
             createSettingRow('接口地址', urlField.root),
             createSettingRow('API Key', keyInput.root),
           );
-          const mobileCreate = mobile && !existing;
-          const headersSection = createHeadersSection(draft.headers, { compactAdd: mobileCreate });
+          const headersSection = createHeadersSection(draft.headers);
 
           function validEndpoint() {
             const url = draft.baseUrl.trim();
@@ -2754,7 +2758,7 @@ if (!standalone) {
                 }),
                 sw.root,
               ],
-              { description: m.name && m.name !== m.id ? m.id : '', badges: modelBadges(m) },
+              modelRowOptions(m),
             ));
           }
 
@@ -2776,8 +2780,7 @@ if (!standalone) {
             : null;
 
           const saveBtn = createButton('保存', {
-            variant: mobileCreate ? 'default' : 'primary',
-            radius: mobileCreate ? 'xl' : 'auto',
+            variant: 'submit',
             onClick() {
               if (!validateProvider()) return;
               saveProvider();
@@ -2785,9 +2788,8 @@ if (!standalone) {
             },
           });
 
-          if (mobileCreate) sList.classList.add('pv-custom-models');
           container.append(sBase, headersSection.root, sList);
-          const syncActions = setFormActions(container, { left: deleteBtn, submit: saveBtn, isDirty, inlineSubmit: mobileCreate });
+          const syncActions = setFormActions(container, { left: deleteBtn, submit: saveBtn, isDirty });
         },
       });
     }
@@ -2946,7 +2948,9 @@ if (!standalone) {
       sCompact.append(compactToggle.root, ...tokenRows);
       syncTokenRows();
 
-      const addProvider = createButton('添加服务商', { icon: 'plus', onClick: openAddProviderSubpage });
+      const addProvider = mobile
+        ? createIconButton('plus', { label: '添加服务商', onClick: openAddProviderSubpage })
+        : createButton('添加服务商', { icon: 'plus', onClick: openAddProviderSubpage });
       const s2 = createFormSection('服务商', { actions: addProvider });
       if (connectedProviders.length) {
         for (const p of connectedProviders) {
@@ -3043,7 +3047,7 @@ if (!standalone) {
         },
       });
       const saveBtn = createButton('保存', {
-        variant: 'primary',
+        variant: 'submit',
         onClick() {
           for (const { input, field, min } of fields) {
             const n = Number(input.value);

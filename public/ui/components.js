@@ -14,6 +14,7 @@ export function iconEl(name, className = '') {
 }
 
 export function createButton(label, { variant = 'default', size = 'md', radius = 'auto', icon = '', disabled = false, loading = false, type = 'button', onClick } = {}) {
+  if (variant === 'submit') variant = mobile ? 'default' : 'primary';
   const classes = [
     'ui-btn', variant !== 'default' ? variant : '',
     size === 'sm' ? 'sm' : '', radius === 'xl' ? 'radius-xl' : '',
@@ -571,22 +572,24 @@ export function createDivider() {
   return el('div', 'ui-divider');
 }
 
-export function createSettingRow(label, control, { description = '', badges = [], onClick } = {}) {
+export function createSettingRow(label, control, { description = '', badges = [], badgesBelow = false, onClick } = {}) {
   const row = onClick ? el('button', 'ui-row ui-row-link') : el('div', 'ui-row');
   if (onClick) {
     row.type = 'button';
     row.onclick = onClick;
   }
   const textWrap = el('div', 'ui-row-text');
-  if (badges.length) {
-    const labelWrap = el('div', 'ui-row-label-wrap');
-    labelWrap.append(el('span', 'ui-row-label', label));
-    for (const badge of badges) labelWrap.append(el('span', 'ui-badge', badge));
-    textWrap.append(labelWrap);
+  const labelNode = el('span', 'ui-row-label', label);
+  const badgeGroup = badges.length ? el('div', 'ui-row-label-wrap') : null;
+  if (badgeGroup && !badgesBelow) {
+    badgeGroup.append(labelNode);
+    textWrap.append(badgeGroup);
   } else {
-    textWrap.append(el('span', 'ui-row-label', label));
+    textWrap.append(labelNode);
   }
   if (description) textWrap.append(el('span', 'ui-row-desc t-caption', description));
+  if (badgeGroup && badgesBelow) textWrap.append(badgeGroup);
+  for (const badge of badges) badgeGroup.append(el('span', 'ui-badge', badge));
   row.append(textWrap);
   const right = el('div', 'ui-row-control');
   if (Array.isArray(control)) right.append(...control);
@@ -616,10 +619,15 @@ export function createActionBar({ left = [], right = [] } = {}) {
   return bar;
 }
 
-// 单个提交操作可随表单滚动，其余操作栏默认固定在滚动区外。
-export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft, inlineSubmit = false }) {
-  if (inlineSubmit && !left && !cancel) {
-    body.append(submit);
+// 手机表单操作跟随内容滚动，桌面操作栏固定在滚动区外。
+export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft }) {
+  if (mobile) {
+    const actions = el('div', 'ui-form-inline');
+    for (const button of [left, cancel, submit].filter(Boolean)) {
+      button.classList.add('radius-xl');
+      actions.append(button);
+    }
+    body.append(actions);
   } else {
     const bar = createActionBar({ left, right: [cancel, submit] });
     bar.classList.add('ui-form-actions');

@@ -200,7 +200,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
         input.select();
       },
     });
-    const change = createButton('切换', { type: 'submit', variant: 'primary' });
+    const change = createButton('切换', { type: 'submit', variant: 'submit' });
     function syncActions() {
       const dir = input.value.trim();
       const key = directoryKey(dir);

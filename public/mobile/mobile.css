@@ -1,5 +1,9 @@
 /* 手机入口只管理可见视口和页面层级。安全区在页面外扣除，不改变组件留白。 */
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html[data-mobile] {
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+  --w-setting-action: 88px;
+  --h-mobile-control: 36px;
+}
 body { overflow: hidden; overscroll-behavior: none; }
 .pv-standalone, .ui-backdrop {
   position: fixed;
@@ -43,12 +47,23 @@ body { overflow: hidden; overscroll-behavior: none; }
 .pv-composer, .pv-chat-foot > .ui-alert-bar { flex: none; }
 .pv-chat-body.empty-mode { justify-content: safe center; }
 .ui-backdrop { grid-template-columns: minmax(0, 1fr); }
+.ui-backdrop:has(> :is(.ui-dialog, .ui-search-modal)) { padding: var(--sp-4); }
+.ui-dialog { width: 100%; padding: var(--sp-4); border: 0; }
 .ui-backdrop:has(> .ui-search-modal) { align-content: start; }
 
+/* 手机端标准按钮统一高度，含独立挂载的弹窗；小号按钮另有规格。 */
+.ui-btn { height: var(--h-mobile-control); }
+.ui-search-modal-field .ui-input { height: var(--h-mobile-control); }
+.ui-btn:is(.danger, .destructive):not(:disabled) {
+  background: var(--danger-solid);
+  color: var(--fg-on-danger-solid);
+}
+.ui-btn:is(.danger, .destructive):hover:not(:disabled) { background: var(--danger-solid-hover); }
+
 /* 只利用空隙扩展点击区；相邻按钮各占一半，视觉边界不变。 */
-:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions) :is(.ui-icon-btn, .ui-btn),
+:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions, .ui-form-inline) :is(.ui-icon-btn, .ui-btn),
 .ui-menu-item { position: relative; }
-:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions) :is(.ui-icon-btn, .ui-btn):enabled::after,
+:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions, .ui-form-inline) :is(.ui-icon-btn, .ui-btn):enabled::after,
 .ui-model-pill > button:enabled::after,
 .ui-menu-item:enabled::after {
   content: '';
@@ -79,7 +94,6 @@ body { overflow: hidden; overscroll-behavior: none; }
   grid-template-rows: minmax(0, 1fr);
   --pad-panel-x: var(--sp-4);
   --gap-section: var(--sp-4);
-  --w-setting-action: 88px;
 }
 .pv-mobile-settings .ui-modal {
   width: 100%; height: 100%;
@@ -133,17 +147,23 @@ body { overflow: hidden; overscroll-behavior: none; }
 .pv-mobile-settings .ui-row-switch .ui-row-control { margin-left: auto; }
 .pv-mobile-settings .ui-section-head { flex-wrap: wrap; }
 .pv-mobile-settings .ui-section-actions { max-width: 100%; }
-.pv-mobile-settings .ui-form-actions { padding: var(--sp-3) var(--sp-4); }
-/* 新建自定义兼容接口 */
-.pv-mobile-settings .pv-custom-models .ui-section-actions { width: 100%; }
-.pv-custom-models + .ui-btn { width: 100%; height: 44px; margin-top: var(--gap-section); }
-.pv-mobile-settings .ui-btn:not(.sm) { min-height: 36px; }
-.pv-mobile-settings :is(.ui-segmented, .ui-select-trigger, .ui-input) { min-height: 36px; }
+.pv-mobile-settings .ui-section-actions:has(> :nth-child(2)) { width: 100%; }
+.ui-form-inline {
+  --hit-y: -4px;
+  --hit-x: 0px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--gap-inline);
+  margin-top: var(--gap-section);
+}
+.pv-mobile-settings :is(.ui-segmented, .ui-select-trigger, .ui-input) { min-height: var(--h-mobile-control); }
 .pv-mobile-settings .ui-row:has(> .ui-search-item),
 .pv-mobile-settings .ui-row-link { flex-wrap: nowrap; }
 .pv-mobile-settings .ui-row-link .ui-icon { width: auto; }
 .pv-mobile-settings .ui-row:has(.pv-avatar) .ui-btn { min-width: auto; padding-inline: var(--sp-3); }
 .pv-mobile-settings .ui-row-desc { overflow-wrap: anywhere; }
+.pv-mobile-settings .ui-row-control:has(> .ui-btn + .ui-btn),
 .pv-mobile-settings .ui-row-control:has(> .ui-switch) { margin-left: auto; }
 .pv-mobile-settings .ui-row:has(> .ui-row-control > .ui-switch) { flex-wrap: nowrap; }
 

@@ -76,7 +76,7 @@ export function openPromptPage(modal, prompt, sources) {
       else renderPromptInput(body, '系统指令', draft, { rows: 16 });
 
       const save = createButton('保存', {
-        variant: 'primary',
+        variant: 'submit',
         onClick() {
           Object.assign(prompt, draft);
           ctx.back();
@@ -139,7 +139,7 @@ export function openSessionSettings(item, confirmDiscard) {
 
   const cancel = createButton('取消', { onClick: requestClose });
   const save = createButton('保存', {
-    variant: 'primary',
+    variant: 'submit',
     onClick() {
       item.prompt = draft.prompt;
       item.tools = draft.tools;
