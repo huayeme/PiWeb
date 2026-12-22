@@ -1,7 +1,7 @@
 import {
   createButton, createEmptyState, createField, createFormSection,
   createIconButton, createReadOnlyText, createSearchItem, createSegmented, createSettingRow,
-  createSwitch, el, iconEl, openConfirmDialog, showCopyFeedback, showToast,
+  createSwitch, el, iconEl, withInputTarget, openConfirmDialog, showCopyFeedback, showToast,
 } from './ui/components.js';
 import { openPromptPage } from './ui-preview-prompts.js';
 
@@ -216,7 +216,7 @@ export function createWorkspacePreview({ onRename, onSwitch }) {
     };
     const actions = el('div', 'ui-section-actions');
     actions.append(save, change);
-    line.append(input, actions);
+    line.append(withInputTarget(input), actions);
     form.append(line);
     body.append(form);
 

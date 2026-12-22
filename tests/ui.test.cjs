@@ -93,9 +93,10 @@ async function checkFixedActions(modal, labels) {
     const rect = await button.boundingBox();
     assert.equal(await button.evaluate(n => getComputedStyle(n).borderRadius), '8px');
     assert.equal(rect.width, 88);
-    assert.equal(rect.height, 36);
+    assert.equal(rect.height, 32);
     assert.equal(rect.y, first.y);
-    assert.ok(await button.evaluate(n => !n.classList.contains('primary') && n.scrollWidth <= n.clientWidth));
+    assert.ok(await button.evaluate(n => n.scrollWidth <= n.clientWidth));
+    assert.equal(await button.evaluate(n => n.classList.contains('primary')), rect.x === last.x);
   }
 }
 
@@ -136,7 +137,7 @@ async function checkHeaderEditor(modal, back) {
   await checkFixedActions(modal, ['保存']);
   const surface = node => {
     const css = getComputedStyle(node);
-    return [css.backgroundColor, css.fontWeight, css.opacity, css.color, css.padding];
+    return [css.backgroundColor, css.fontWeight, css.opacity, css.color, css.padding, css.borderColor, css.boxShadow];
   };
   const disabled = await save.evaluate(surface);
   assert.deepEqual(disabled, await refresh.evaluate(surface));
@@ -147,24 +148,35 @@ async function checkHeaderEditor(modal, back) {
   assert.ok(await save.isEnabled());
   await save.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
   assert.equal(await save.evaluate(radius), '8px');
-  const enabled = await save.evaluate(surface);
-  assert.deepEqual(enabled, await addModel.evaluate(surface));
-  // 明暗主题下，禁用按钮与两种承载背景的反差都应弱于正常态，但不能融入底色。
+  const primary = await save.evaluate(surface);
+  const enabled = await addModel.evaluate(surface);
+  assert.notEqual(primary[0], enabled[0]);
+  assert.notEqual(primary[3], enabled[3]);
+  // 浅色用描边和阴影区分白底按钮，深色保留填充反差。
   const lightness = rgb => {
     const [r, g, b] = rgb.match(/\d+/g).map(Number);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const background = node => getComputedStyle(node).backgroundColor;
   const panelBg = await modelsCard.evaluate(background);
-  for (const bg of [panelBg, await modal.evaluate(background)]) {
-    const gap = Math.abs(lightness(disabled[0]) - lightness(bg));
-    assert.ok(gap >= 8 && gap < Math.abs(lightness(enabled[0]) - lightness(bg)));
+  assert.equal(disabled[6], 'none');
+  if (await modal.evaluate(n => n.ownerDocument.documentElement.dataset.theme === 'light')) {
+    assert.equal(enabled[0], 'rgb(255, 255, 255)');
+    assert.match(enabled[5], /^rgba?\(/);
+    assert.notEqual(enabled[5], 'rgba(0, 0, 0, 0)');
+    assert.notEqual(enabled[6], 'none');
+    assert.ok(lightness(disabled[0]) < lightness(panelBg));
+  } else {
+    for (const bg of [panelBg, await modal.evaluate(background)]) {
+      const gap = Math.abs(lightness(disabled[0]) - lightness(bg));
+      assert.ok(gap >= 8 && gap < Math.abs(lightness(enabled[0]) - lightness(bg)));
+    }
   }
   const textGap = state => Math.abs(lightness(state[3]) - lightness(state[0]));
   assert.ok(textGap(disabled) < textGap(enabled));
   await input.fill('');
   for (const button of [refresh, addModel]) {
-    assert.deepEqual(await button.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [36, '14px']);
+    assert.deepEqual(await button.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [32, '14px']);
   }
   await add.click();
   await checkFixedActions(modal, ['保存']);
@@ -174,8 +186,8 @@ async function checkHeaderEditor(modal, back) {
     const name = await row.getByLabel('请求头名称').boundingBox();
     const value = await row.getByLabel('请求头值').boundingBox();
     const remove = await row.getByLabel('移除请求头').boundingBox();
-    assert.equal(name.height, 36);
-    assert.equal(value.height, 36);
+    assert.equal(name.height, 32);
+    assert.equal(value.height, 32);
     assert.equal(remove.y + remove.height / 2, (name.y + value.y + value.height) / 2);
   }
   await rows.last().getByLabel('移除请求头').click();
@@ -209,14 +221,25 @@ async function checkMobileSettings(page) {
   const nav = modal.locator('.ui-settings-nav');
   const size = page.viewportSize();
   assert.deepEqual(await modal.boundingBox(), { x: 0, y: 0, ...size });
+  const search = modal.locator('.ui-modal-rail .ui-input');
+  assert.ok(await search.evaluate(n => getComputedStyle(n, '::placeholder').fontSize === getComputedStyle(n).fontSize));
+  const rect = await search.boundingBox();
+  assert.equal(rect.height, 32);
+  await page.touchscreen.tap(rect.x + 40, rect.y - 3);
+  assert.ok(await search.evaluate(n => n === document.activeElement));
   const categories = ['账户与常规', '外观', '模型与服务商', '工作区', '数据与隐私', '安全与登录', '高级'];
   for (const name of categories) {
     await nav.getByText(name, { exact: true }).click();
     assert.equal(await title.innerText(), name);
     assert.equal(await nav.isVisible(), false);
     assert.ok(await modal.locator('.ui-settings-content').evaluate(n => n.scrollWidth <= n.clientWidth), name);
+    const controls = modal.locator('.ui-settings-content :is(.ui-input, .ui-select-trigger, .ui-segmented, .ui-btn:not(.sm)):visible');
+    assert.deepEqual(await controls.evaluateAll(nodes => nodes.filter(n => n.offsetHeight !== 32).map(n => n.outerHTML)), []);
     if (name === '模型与服务商') {
-      await modal.getByText('编辑', { exact: true }).click();
+      const edit = modal.getByRole('button', { name: '编辑', exact: true });
+      await edit.scrollIntoViewIfNeeded();
+      const box = await edit.boundingBox();
+      await page.touchscreen.tap(box.x + 20, box.y - 3);
       assert.equal(await title.innerText(), '系统提示词');
       await checkFixedActions(modal, ['保存']);
       await page.goBack();
@@ -265,7 +288,7 @@ async function checkMobileSettings(page) {
       await page.goBack();
       const dialog = page.getByRole('alertdialog');
       await dialog.waitFor();
-      assert.deepEqual(await dialog.getByRole('button').evaluateAll(buttons => buttons.map(b => b.offsetHeight)), [36, 36]);
+      assert.deepEqual(await dialog.getByRole('button').evaluateAll(buttons => buttons.map(b => b.offsetHeight)), [32, 32]);
       await dialog.getByRole('button', { name: '继续编辑' }).click();
       assert.equal(await modal.getByLabel('空闲超时 (ms)').inputValue(), '8888');
       await back.click();
@@ -299,7 +322,15 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       if (!mobile) {
         await page.locator('button[aria-label="系统设置"]').click();
         await page.locator('.ui-settings-nav').getByText('外观').click();
-        await page.getByText(colorScheme === 'dark' ? '深色' : '浅色', { exact: true }).click();
+        const theme = page.locator('.ui-segmented').first();
+        await theme.getByText('浅色', { exact: true }).click();
+        for (const [key, expected] of [['ArrowRight', 'dark'], ['ArrowLeft', 'light']]) {
+          await page.keyboard.press(key);
+          assert.equal(await page.locator('html').getAttribute('data-theme'), expected);
+          assert.equal(await theme.locator('[aria-checked=true]:focus').count(), 1);
+          assert.equal(await theme.locator('[tabindex="0"]').count(), 1);
+        }
+        if (colorScheme === 'dark') await page.keyboard.press('ArrowRight');
         await checkHeading(page, '.ui-modal-head-left h3', 16);
         await checkHeading(page, '.ui-section-title', 15);
         assert.equal((await typography(page, '.ui-row-label')).size, 14);
@@ -316,6 +347,7 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       }
       assert.equal(await page.locator('html').getAttribute('data-theme'), colorScheme);
       await page.evaluate(() => document.fonts.ready);
+      if (colorScheme === 'dark') assert.equal((await typography(page, '.pv-greeting')).color, 'rgb(231, 232, 234)');
       const model = page.locator('.ui-model-btn');
       await model.click();
       assert.deepEqual(await model.evaluate(n => [getComputedStyle(n).paddingLeft, getComputedStyle(n).paddingRight]), ['8px', '8px']);
@@ -330,6 +362,15 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await checkMenu(page, trigger);
         assert.ok(await page.locator('.ui-menu-label').evaluateAll(labels => labels.every(n => n.scrollWidth <= n.clientWidth)));
         await page.keyboard.press('Escape');
+      }
+      if (!mobile) {
+        for (const [key, target] of [['Tab', '[aria-label="语音输入"]'], ['Shift+Tab', '.ui-model-btn']]) {
+          await page.locator('.ui-thinking-btn').press('Enter');
+          await page.locator('.ui-menu').waitFor();
+          await page.keyboard.press(key);
+          assert.equal(await page.locator('.ui-menu').count(), 0);
+          assert.equal(await page.locator(`${target}:focus`).count(), 1);
+        }
       }
       // 用同一公共菜单覆盖短内容、超长名称和左右两个临界位置。
       const anchor = page.locator('#test-anchor');
@@ -360,7 +401,7 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         assert.equal(box.x, 16);
         assert.equal(box.width, width - 32);
         assert.deepEqual(await search.locator('.ui-search-modal-field :is(input, .ui-btn)').evaluateAll(
-          controls => controls.map(n => n.offsetHeight)), [36, 36]);
+          controls => controls.map(n => n.offsetHeight)), [32, 32]);
       }
       await page.locator('.ui-search-modal input').fill('登录');
       await checkGroup(page, '.ui-search-group-title', '.ui-search-item-title');

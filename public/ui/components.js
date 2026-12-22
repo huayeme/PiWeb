@@ -14,9 +14,9 @@ export function iconEl(name, className = '') {
 }
 
 export function createButton(label, { variant = 'default', size = 'md', radius = 'auto', icon = '', disabled = false, loading = false, type = 'button', onClick } = {}) {
-  if (variant === 'submit') variant = mobile ? 'default' : 'primary';
+  if (variant === 'submit') variant = 'primary';
   const classes = [
-    'ui-btn', variant !== 'default' ? variant : '',
+    'ui-btn', variant,
     size === 'sm' ? 'sm' : '', radius === 'xl' ? 'radius-xl' : '',
   ].filter(Boolean).join(' ');
   const btn = el('button', classes);
@@ -105,13 +105,38 @@ export function createSegmented({ options, value, label = '', onChange } = {}) {
     return { btn, value: opt.value };
   });
   function sync() {
-    for (const item of buttons) item.btn.setAttribute('aria-checked', String(item.value === current));
+    const selected = buttons.find(item => item.value === current);
+    const tabStop = selected || buttons[0];
+    for (const item of buttons) {
+      item.btn.setAttribute('aria-checked', String(item === selected));
+      item.btn.tabIndex = item === tabStop ? 0 : -1;
+    }
   }
+  group.onkeydown = event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    const enabled = buttons.filter(item => !item.btn.disabled);
+    const index = enabled.findIndex(item => item.btn === event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = enabled[(index + step + enabled.length) % enabled.length].btn;
+    next.focus();
+    next.click();
+  };
   sync();
   return {
     root: group,
     setValue(next) { current = next; sync(); },
   };
+}
+
+// 原生 label 将上下留白计入触控区，不改变输入框的可见高度。
+export function withInputTarget(control) {
+  if (!mobile || !control.matches?.('input.ui-input')) return control;
+  const target = el('label', 'ui-input-target');
+  target.append(control);
+  return target;
 }
 
 export function createField(control, { error = '' } = {}) {
@@ -132,7 +157,7 @@ export function createField(control, { error = '' } = {}) {
     }
   }
 
-  wrap.append(control, errEl);
+  wrap.append(withInputTarget(control), errEl);
   setError(error);
   function fail(message) {
     setError(message);
@@ -281,7 +306,7 @@ export function createPasswordInput({ placeholder = '', value = '' } = {}) {
     },
   });
   toggle.classList.add('ui-input-action');
-  wrap.append(input, toggle);
+  wrap.append(withInputTarget(input), toggle);
   return { root: wrap, input };
 }
 
@@ -306,7 +331,7 @@ export function createSearchInput({ placeholder = '搜索', onChange } = {}) {
     clear.hidden = !input.value;
     onChange?.(input.value);
   };
-  wrap.append(icon, input, clear);
+  wrap.append(icon, withInputTarget(input), clear);
   return { root: wrap, input };
 }
 
@@ -328,7 +353,8 @@ document.addEventListener('pointerdown', event => {
 });
 document.addEventListener('keydown', event => {
   if (!activeMenu) return;
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    // Tab 先收起菜单，再由浏览器从触发按钮继续正向或反向导航。
     closeMenu({ restoreFocus: true });
   } else if (activeMenu.onKeyDown) {
     activeMenu.onKeyDown(event);
@@ -593,7 +619,7 @@ export function createSettingRow(label, control, { description = '', badges = []
   row.append(textWrap);
   const right = el('div', 'ui-row-control');
   if (Array.isArray(control)) right.append(...control);
-  else right.append(control);
+  else right.append(withInputTarget(control));
   const field = right.querySelector('input, textarea, .ui-select-trigger, .ui-segmented');
   if (field && !field.hasAttribute('aria-label') && !field.hasAttribute('aria-labelledby')) {
     field.setAttribute('aria-label', label);

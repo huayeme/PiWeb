@@ -229,12 +229,6 @@
 }
 .pv-chat-top-left .pv-side-name { max-width: 50%; }
 .pv-side-new { justify-content: flex-start; }
-html[data-theme="light"] .pv-side-new {
-  --bg-button: var(--bg-panel);
-  --bg-button-hover: var(--bg-control);
-  border-color: var(--border-strong);
-}
-html[data-theme="light"] .pv-side-new:not(:focus-visible) { box-shadow: var(--shadow-sm); }
 html[data-theme="light"] .drawer-mode .pv-side { box-shadow: var(--shadow-md); }
 .pv-side-group {
   min-height: var(--h-md);

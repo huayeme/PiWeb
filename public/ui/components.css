@@ -54,7 +54,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-input,
 .ui-select-trigger { height: var(--h-md); }
 
-/* 1. Button (borderless soft fill by default, crisp ink primary) */
+/* 1. Buttons */
 .ui-btn {
   position: relative;
   display: inline-flex;
@@ -71,6 +71,12 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   line-height: var(--lh-control);
   white-space: nowrap;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+html[data-theme="light"] .ui-btn.default:enabled {
+  border-color: var(--border-strong);
+}
+html[data-theme="light"] .ui-btn.default:enabled:not(:focus-visible) {
+  box-shadow: var(--shadow-sm);
 }
 .ui-btn svg { width: 16px; height: 16px; flex: none; }
 @media (hover: hover) {
@@ -250,7 +256,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-input { padding: 0 var(--sp-3); }
 .ui-textarea { min-height: 76px; padding: var(--sp-2) var(--sp-3); resize: vertical; }
 ::placeholder {
-  font-size: var(--fs-caption);
+  font-size: inherit;
   font-weight: var(--fw-regular);
   color: var(--fg-muted);
   opacity: 1;
