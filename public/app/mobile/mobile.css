@@ -10,7 +10,16 @@ body { overflow: hidden; overscroll-behavior: none; }
   height: calc(var(--viewport-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 #app > .pv-app-frame { height: 100%; }
-.drawer-mode .pv-side { width: 80%; touch-action: pan-y pinch-zoom; }
+/* 手机侧栏：正文距边 20px，右侧图标和会话状态共用 40px 一列。 */
+.drawer-mode .pv-side {
+  --h-md: 40px;
+  --h-sm: var(--h-md);
+  width: 80%;
+  padding: var(--sp-2) var(--sp-3) var(--sp-4);
+  border: 0;
+  border-radius: 0 var(--r-xl) var(--r-xl) 0;
+  touch-action: pan-y pinch-zoom;
+}
 html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 @media (orientation: landscape) {
   .drawer-mode .pv-side { max-width: 22.5rem; }
@@ -19,6 +28,54 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   .pv-side { animation: drawer-in var(--dur) var(--ease); }
   @keyframes drawer-in { from { transform: translateX(-100%); } }
 }
+.pv-side-head { height: 44px; padding-left: var(--sp-2); }
+.pv-side-head .pv-side-name { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: -.018em; }
+.pv-side .ui-icon-btn svg { width: 22px; height: 22px; }
+.pv-side .pv-side-new {
+  --bg-button: var(--bg-hover);
+  --bg-button-hover: var(--bg-active);
+  --hit-y: 0px;
+  flex: none;
+  height: 48px;
+  margin-inline: var(--sp-2);
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-lg);
+  color: var(--fg-heading);
+  font-size: var(--fs-heading);
+}
+.pv-side-new svg { width: 20px; height: 20px; }
+.pv-side-new:enabled:active { background: var(--new-chat-pressed); }
+/* 列表两侧留出图标的扩展触控区。归档列表沿用原来的行距。 */
+.pv-side .pv-side-list {
+  margin-inline: calc(-1 * var(--sp-1));
+  padding-inline: var(--sp-1);
+  gap: 0;
+}
+.pv-side-group {
+  min-height: var(--sp-6);
+  margin-block: var(--sp-3) var(--sp-1);
+  padding-inline: var(--sp-2);
+  font-size: var(--fs-body);
+  color: var(--fg-muted);
+}
+.pv-side .pv-sess { padding: var(--sp-3) 0 var(--sp-3) var(--sp-2); }
+.pv-side .pv-sess-title { font-size: var(--fs-heading); line-height: var(--sp-6); color: var(--fg-heading); }
+.pv-side .pv-sess-time { font-size: var(--fs-body); line-height: var(--sp-5); }
+.pv-side .pv-sess-acts { line-height: var(--sp-6); }
+.pv-side .ui-spinner { width: 16px; height: 16px; }
+.pv-side .ui-dot { width: var(--sp-2); height: var(--sp-2); }
+.pv-side-foot {
+  position: relative;
+  padding: var(--sp-4) 0 0 var(--sp-2);
+  border-top: 0;
+}
+.pv-side-foot::before {
+  content: ''; position: absolute; inset: 0 var(--sp-2) auto; height: 1px; background: var(--border);
+}
+.pv-side .pv-avatar { font-size: var(--fs-heading); }
+.pv-side-user { margin-left: var(--sp-1); font-size: var(--fs-heading); font-weight: var(--fw-medium); }
+
 .pv-chat-body, .pv-side-list, .ui-menu-list, .ui-search-results { overscroll-behavior: contain; }
 /* 附件始终单行，横滑只移动附件，不触发侧栏。 */
 .ui-attachments { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }

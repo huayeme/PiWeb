@@ -480,9 +480,18 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await page.setViewportSize({ width, height });
         assert.equal((await sidebar.boundingBox()).width, width * 0.8);
       }
-      await checkHeading(page, '.pv-side-head .pv-side-name', 16);
+      await checkHeading(page, '.pv-side-head .pv-side-name', mobile ? 20 : 16);
       await checkGroup(page, '.pv-side-group', '.pv-sess-title');
       if (mobile) {
+        assert.equal((await sidebar.locator('.pv-side-new').boundingBox()).height, 48);
+        assert.equal((await typography(page, '.pv-side .pv-sess-title')).size, 16);
+        assert.equal((await typography(page, '.pv-side .pv-sess-time')).size, 14);
+        const list = sidebar.locator('.pv-side-list');
+        assert.ok(await list.evaluate(n => n.scrollWidth === n.clientWidth), '侧栏不应横向滚动');
+        const unread = list.locator('.pv-sess:has(.ui-dot)').first();
+        const title = await unread.locator('.pv-sess-title').boundingBox();
+        const dot = await unread.locator('.ui-dot').boundingBox();
+        assert.equal(dot.y + dot.height / 2, title.y + title.height / 2);
         await checkTouch(page, '.pv-side .ui-icon-btn');
         const footer = sidebar.locator('.pv-side-foot');
         assert.deepEqual(await footer.getByRole('button').evaluateAll(nodes => nodes.map(n => n.ariaLabel)), ['系统设置', '退出站点']);
