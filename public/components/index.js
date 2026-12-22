@@ -813,7 +813,7 @@ export function createNavigationModal({ title, categories, active, searchable = 
   modal.setAttribute('aria-modal', 'true');
   modal.setAttribute('aria-label', title);
 
-  const head = el('div', 'ui-modal-head');
+  const head = el('div', 'ui-topbar ui-modal-head');
   const headLeft = el('div', 'ui-modal-head-left');
   const backBtn = createIconButton('arrowLeft', {
     label: '返回',

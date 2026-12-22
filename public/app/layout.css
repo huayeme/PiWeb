@@ -31,19 +31,17 @@
 .pv-side {
   display: flex;
   flex-direction: column;
-  padding: var(--sp-3);
-  gap: var(--gap-control);
+  padding: 0 var(--sp-3) var(--sp-3);
   background: var(--bg-subtle);
   border-right: 1px solid var(--hairline);
   min-height: 0;
 }
 .pv-side-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--gap-inline);
-  height: var(--h-md);
   padding-left: var(--sp-3);
+  /* 收起按钮与会话状态栏共用水平中心。 */
+  margin-inline-end: calc((var(--h-md) - var(--topbar-button)) / 2);
+  box-shadow: none;
 }
 .pv-side-name,
 .pv-side-user {
@@ -71,6 +69,7 @@ html[data-theme="light"] .drawer-mode .pv-side { box-shadow: var(--shadow-md); }
   min-height: var(--h-md);
   padding-left: var(--sp-3);
 }
+.pv-side .pv-side-list { margin-block: var(--gap-control); }
 .pv-side-list {
   flex: 1;
   min-height: 0;
@@ -176,14 +175,7 @@ input.pv-sess-title {
   background: var(--bg);
 }
 .pv-chat-top {
-  min-height: 3.5rem;
-  flex: none;
   padding: 0 var(--sp-6);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-control);
-  border-bottom: 1px solid var(--hairline);
 }
 .pv-chat-top-left {
   display: inline-flex;

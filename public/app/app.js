@@ -38,7 +38,7 @@ export function mountApp(app, layout, compact) {
 
   // Sidebar
   const side = el('aside', 'pv-side');
-  const sideHead = el('div', 'pv-side-head');
+  const sideHead = el('div', 'ui-topbar pv-side-head');
   const collapseSideBtn = createIconButton('sidebar', {
     label: '收起侧栏',
   });
@@ -443,7 +443,7 @@ export function mountApp(app, layout, compact) {
 
   // Chat pane
   const pane = el('div', 'pv-chat-pane');
-  const chatTop = el('div', 'pv-chat-top');
+  const chatTop = el('div', 'ui-topbar pv-chat-top');
   const chatTopLeft = el('div', 'pv-chat-top-left');
   const chatTopRight = el('div', 'pv-chat-top-right');
   const expandSideBtn = createIconButton('sidebar', {

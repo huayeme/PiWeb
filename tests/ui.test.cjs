@@ -23,6 +23,23 @@ async function checkHeading(page, selector, size) {
   assert.equal(heading.weight, 600, selector);
 }
 
+// 测量实际图标和按钮的中心，避免分隔线或外层留白造成半像素偏移。
+async function checkTopbar(page, selector, expectedButtons) {
+  const bar = page.locator(selector);
+  const rect = await bar.boundingBox();
+  assert.equal(rect.height, 56, selector);
+  const buttons = bar.locator('.ui-icon-btn:visible');
+  assert.equal(await buttons.count(), expectedButtons, selector);
+  for (const button of await buttons.all()) {
+    const box = await button.boundingBox();
+    const icon = await button.locator('svg').boundingBox();
+    assert.deepEqual([box.width, box.height, icon.width, icon.height], [40, 40, 22, 22], selector);
+    assert.equal(box.y + box.height / 2, rect.y + 28, selector);
+    assert.equal(icon.y + icon.height / 2, rect.y + 28, selector);
+    assert.equal(icon.x + icon.width / 2, box.x + box.width / 2, selector);
+  }
+}
+
 async function checkGroup(page, heading, item) {
   const group = await typography(page, heading);
   const row = await typography(page, item);
@@ -221,6 +238,8 @@ async function checkMobileSettings(page) {
   const nav = modal.locator('.ui-settings-nav');
   const size = page.viewportSize();
   assert.deepEqual(await modal.boundingBox(), { x: 0, y: 0, ...size });
+  await checkTopbar(page, '.ui-modal-head', 1);
+  await checkTouch(page, '.ui-modal-head .ui-icon-btn');
   const search = modal.locator('.ui-modal-rail .ui-input');
   assert.ok(await search.evaluate(n => getComputedStyle(n, '::placeholder').fontSize === getComputedStyle(n).fontSize));
   const rect = await search.boundingBox();
@@ -231,6 +250,7 @@ async function checkMobileSettings(page) {
   for (const name of categories) {
     await nav.getByText(name, { exact: true }).click();
     assert.equal(await title.innerText(), name);
+    await checkTopbar(page, '.ui-modal-head', 1);
     assert.equal(await nav.isVisible(), false);
     assert.ok(await modal.locator('.ui-settings-content').evaluate(n => n.scrollWidth <= n.clientWidth), name);
     const controls = modal.locator('.ui-settings-content :is(.ui-input, .ui-select-trigger, .ui-segmented, .ui-btn:not(.sm)):visible');
@@ -351,8 +371,10 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       await loadApp(page);
       await checkHeading(page, '.pv-greeting', 20);
       await checkHeading(page, '.pv-chat-top .t-heading', 16);
+      await checkTopbar(page, '.pv-chat-top', mobile ? 2 : 1);
       if (!mobile) {
         await page.locator('button[aria-label="系统设置"]').click();
+        await checkTopbar(page, '.ui-modal-head', 1);
         await page.locator('.ui-settings-nav').getByText('外观').click();
         const theme = page.locator('.ui-segmented').first();
         await theme.getByText('浅色', { exact: true }).click();
@@ -474,6 +496,9 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       if (mobile) await page.locator('[aria-label="展开侧栏"]').click();
       const sidebar = page.locator('.pv-side');
       assert.equal((await sidebar.boundingBox()).width, mobile ? width * 0.8 : 256);
+      await checkTopbar(page, '.pv-side-head', 1);
+      assert.equal((await page.locator('.pv-side-head').boundingBox()).y,
+        (await page.locator('.pv-chat-top').boundingBox()).y);
       if (mobile) {
         await page.setViewportSize({ width: height, height: width });
         assert.equal((await sidebar.boundingBox()).width, 360);

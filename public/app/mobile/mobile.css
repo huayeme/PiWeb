@@ -15,7 +15,7 @@ body { overflow: hidden; overscroll-behavior: none; }
   --h-md: 40px;
   --h-sm: var(--h-md);
   width: 80%;
-  padding: var(--sp-2) var(--sp-3) var(--sp-4);
+  padding-bottom: var(--sp-4);
   border: 0;
   border-radius: 0 var(--r-xl) var(--r-xl) 0;
   touch-action: pan-y pinch-zoom;
@@ -28,16 +28,16 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   .pv-side { animation: drawer-in var(--dur) var(--ease); }
   @keyframes drawer-in { from { transform: translateX(-100%); } }
 }
-.pv-side-head { height: 44px; padding-left: var(--sp-2); }
+.pv-side-head { padding-left: var(--sp-2); }
 .pv-side-head .pv-side-name { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: -.018em; }
-.pv-side .ui-icon-btn svg { width: 22px; height: 22px; }
+.pv-side :is(.pv-side-list, .pv-side-foot) .ui-icon-btn svg { width: 22px; height: 22px; }
 .pv-side .pv-side-new {
   --bg-button: var(--bg-hover);
   --bg-button-hover: var(--bg-active);
   --hit-y: 0px;
   flex: none;
   height: 48px;
-  margin-inline: var(--sp-2);
+  margin: var(--sp-2) var(--sp-2) 0;
   justify-content: center;
   border: 0;
   border-radius: var(--r-lg);
@@ -80,12 +80,12 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 /* 附件始终单行，横滑只移动附件，不触发侧栏。 */
 .ui-attachments { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
 .ui-attachment { flex: none; width: max-content; max-width: min(14em, 100%); }
-/* 顶栏图标中心落在正文边线上：32px 按钮外留 8px，图形距屏边约 16px。 */
+/* 顶栏图标中心与正文边线对齐。 */
 .pv-chat-pane {
   container-type: size;
   --content-inset: var(--sp-6);
 }
-.pv-chat-top { padding-inline: calc(var(--content-inset) - var(--h-md) / 2); }
+.pv-chat-top { padding-inline: calc(var(--content-inset) - var(--topbar-button) / 2); }
 .pv-chat-body, .pv-chat-foot { padding-inline: var(--content-inset); }
 .pv-chat-body { touch-action: pan-y pinch-zoom; }
 .pv-chat-foot { max-height: 100%; overflow-y: auto; }
@@ -128,9 +128,9 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .ui-btn:is(.danger, .destructive):hover:not(:disabled) { background: var(--danger-solid-hover); }
 
 /* 只利用空隙扩展点击区；相邻按钮各占一半，视觉边界不变。 */
-:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head) .ui-icon-btn,
+:where(.ui-topbar, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head) .ui-icon-btn,
 .ui-menu-item { position: relative; }
-:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head) .ui-icon-btn:enabled::after,
+:where(.ui-topbar, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head) .ui-icon-btn:enabled::after,
 :is(.ui-btn, .ui-select-trigger, .ui-segmented > button):enabled::after,
 .ui-model-pill > button:enabled::after,
 .ui-menu-item:enabled::after {
@@ -169,10 +169,8 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   background: var(--bg-recessed);
 }
 .pv-mobile-settings .ui-modal-head {
-  min-height: 3.5rem;
-  padding-inline: var(--sp-2);
+  padding-inline: calc(var(--sp-6) - var(--topbar-button) / 2);
 }
-.pv-mobile-settings .ui-modal-head .ui-icon-btn { width: 40px; height: 40px; }
 .pv-mobile-settings .ui-modal-body { display: flex; flex-direction: column; }
 .pv-mobile-settings :is(.ui-modal-rail, .ui-modal-main, .ui-modal-subpage) {
   flex: 1; background: transparent; border: none;

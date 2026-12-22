@@ -100,6 +100,20 @@ html[data-theme="light"] .ui-btn.default:enabled:not(:focus-visible) {
 .ui-icon-btn.sm { width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-sm); }
 .ui-icon-btn.sm svg { width: 16px; height: 16px; }
 
+/* 侧栏、聊天和设置共用顶栏。分隔线画在内部，不占用居中空间。 */
+.ui-topbar {
+  --topbar-button: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-control);
+  flex: none;
+  min-height: 3.5rem;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.ui-topbar .ui-icon-btn { width: var(--topbar-button); height: var(--topbar-button); }
+.ui-topbar .ui-icon-btn svg { width: 22px; height: 22px; }
+
 /* 3. Selection and switches */
 .ui-checkbox {
   flex: none;
@@ -655,14 +669,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   overflow: hidden;
 }
 .ui-modal-head {
-  min-height: 3.25rem;
-  flex: none;
-  padding: 0 var(--sp-4) 0 var(--sp-5);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-control);
-  border-bottom: 1px solid var(--hairline);
+  padding: 0 var(--sp-3) 0 var(--sp-5);
   background: var(--bg-panel);
 }
 .ui-modal-head.has-back { padding-left: var(--sp-3); }

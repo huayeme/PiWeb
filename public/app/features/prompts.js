@@ -111,7 +111,7 @@ export function openSessionSettings(item, confirmDiscard) {
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
   dialog.ariaLabel = '对话设置';
-  const head = el('div', 'ui-modal-head');
+  const head = el('div', 'ui-topbar ui-modal-head');
   const left = el('div', 'ui-modal-head-left');
   left.append(el('h3', 't-heading', '对话设置'));
   const right = el('div', 'ui-modal-head-right');
