@@ -370,6 +370,14 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       }
       await page.keyboard.press('Escape');
       if (mobile) await page.locator('[aria-label="展开侧栏"]').click();
+      const sidebar = page.locator('.pv-side');
+      assert.equal((await sidebar.boundingBox()).width, mobile ? width * 0.8 : 256);
+      if (mobile) {
+        await page.setViewportSize({ width: height, height: width });
+        assert.equal((await sidebar.boundingBox()).width, 360);
+        await page.setViewportSize({ width, height });
+        assert.equal((await sidebar.boundingBox()).width, width * 0.8);
+      }
       await checkHeading(page, '.pv-side-head .pv-side-name', 16);
       await checkGroup(page, '.pv-side-group', '.pv-sess-title');
       if (mobile) {

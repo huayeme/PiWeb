@@ -11,7 +11,10 @@ body { overflow: hidden; overscroll-behavior: none; }
   height: calc(var(--viewport-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 .pv-standalone > .pv-app-frame { height: 100%; }
-.pv-side { touch-action: pan-y pinch-zoom; }
+.drawer-mode .pv-side { width: 80%; touch-action: pan-y pinch-zoom; }
+@media (orientation: landscape) {
+  .drawer-mode .pv-side { max-width: 360px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .pv-side { animation: drawer-in var(--dur) var(--ease); }
   @keyframes drawer-in { from { transform: translateX(-100%); } }
