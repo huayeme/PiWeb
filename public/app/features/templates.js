@@ -1,4 +1,4 @@
-// 两个入口共用的静态图文问答示例。
+// 两端共用的静态图文问答示例。
 const templates = document.createElement('template');
 templates.innerHTML = `<template id="layoutPrompt">
     <div class="pv-col pv-msg-context">

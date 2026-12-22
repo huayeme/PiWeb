@@ -1,6 +1,6 @@
-import { closeMenu, el } from '../ui/components.js';
+import { closeMenu, el } from '../../components/index.js';
 
-// 手机端控制可见视口、手势和返回，控件和对话状态由共享预览维护。
+// 手机端控制可见视口、手势和返回，控件和对话状态由主页面维护。
 function fitViewport() {
   const viewport = window.visualViewport;
   if (!viewport || viewport.scale !== 1) return;
@@ -30,7 +30,9 @@ function swipe(node, direction, run) {
   });
 }
 
-export function mountDrawer({ side, pane, expand, collapse }) {
+export function mountSidebar({ frame, side, pane, expand, collapse }) {
+  frame.classList.add('drawer-mode');
+  expand.hidden = false;
   const shade = el('div', 'pv-side-shade');
   side.before(shade);
   side.id = 'sessionDrawer';

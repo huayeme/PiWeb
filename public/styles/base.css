@@ -1,0 +1,45 @@
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-body);
+  color: var(--fg);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Hidden scrollbars: prevent layout shift when scroll appears/disappears */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
+
+/* Global text classes */
+.t-title { margin: 0; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); letter-spacing: -0.015em; color: var(--fg-heading, var(--fg)); }
+.t-heading, .t-section { margin: 0; font-size: var(--fs-heading); line-height: var(--lh-heading); font-weight: var(--fw-semibold); color: var(--fg-heading, var(--fg)); }
+.t-section { font-size: var(--fs-section); }
+.t-body { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-regular); color: var(--fg); }
+.t-caption, .t-group, .t-menu-group, .t-meta { margin: 0; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-regular); color: var(--fg-secondary); }
+
+/* 同一辅助字号：分组用于扫读，描述解释内容，时间等元信息退后一级。 */
+.t-group, .t-menu-group { font-weight: var(--fw-medium); }
+.t-menu-group { font-size: var(--fs-menu-group); color: var(--fg-muted); }
+.t-meta { color: var(--fg-muted); }

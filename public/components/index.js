@@ -1,4 +1,4 @@
-import { ICONS } from './icons.js';
+import { ICONS } from '../icons/index.js';
 
 export function el(tag, className = '', text) {
   const node = document.createElement(tag);
@@ -424,8 +424,10 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
   }
   function positionMenu() {
     const rect = trigger.getBoundingClientRect();
-    const gap = 5;
-    const margin = 8;
+    // DOMRect 和 visualViewport 均使用 CSS 像素，按根字号换算菜单间距。
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const gap = rem * 0.3125;
+    const margin = rem * 0.5;
     const viewport = window.visualViewport;
     const start = (viewport?.offsetLeft ?? 0) + margin;
     const available = Math.max(0, (viewport?.width ?? window.innerWidth) - 2 * margin);
@@ -443,7 +445,7 @@ export function openPopoverMenu({ trigger, groups, value, searchable = false, se
       const bottom = top + (viewport?.height || window.innerHeight) - 2 * margin;
       const up = rect.top - gap - top;
       const down = bottom - rect.bottom - gap;
-      menu.style.maxHeight = `${Math.min(Math.max(up, down, 0), window.innerHeight * 0.55)}px`;
+      menu.style.maxHeight = `${Math.min(Math.max(up, down, 0), (viewport?.height ?? window.innerHeight) * 0.55)}px`;
       const height = menu.offsetHeight;
       const placeUp = above ? up >= height : down < height;
       menu.style.top = `${placeUp ? rect.top - gap - height : rect.bottom + gap}px`;
@@ -646,14 +648,14 @@ export function createActionBar({ left = [], right = [] } = {}) {
 }
 
 // 两端共用滚动区外的底部操作栏。
-export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft }) {
+export function setFormActions(body, { submit, left, secondary, isDirty, syncSecondary }) {
   const bar = createActionBar(mobile
-    ? { right: [left, cancel, submit] }
-    : { left, right: [cancel, submit] });
+    ? { right: [left, secondary, submit] }
+    : { left, right: [secondary, submit] });
   bar.classList.add('ui-form-actions');
   body.after(bar);
   function sync() {
-    syncLeft?.();
+    syncSecondary?.();
     submit.disabled = !isDirty();
   }
   if (isDirty) {
@@ -738,7 +740,7 @@ function buildSplitPane({ categories, active, searchable = false, searchPlacehol
   }
   rail.append(nav);
 
-  // Keep the current tab visible in the horizontal rail without scrolling the preview page.
+  // Keep the current tab visible in the horizontal rail without scrolling the page.
   function revealSelection() {
     if (nav.scrollWidth <= nav.clientWidth) return;
     const current = navItems.find(item => item.cat.id === activeId);
@@ -1089,8 +1091,6 @@ export function createGlobalSearchModal({
   modal.setAttribute('aria-label', title);
 
   const fieldWrap = el('div', 'ui-search-modal-field');
-  const closeBtn = createButton(mobile ? '取消' : '关闭', { variant: mobile ? 'ghost' : 'outline', onClick: onClose });
-  closeBtn.ariaLabel = `关闭${title}`;
   const footer = el('div', 'ui-search-footer t-caption');
   const count = el('span');
   const hints = el('span', 'ui-search-hints');
@@ -1220,7 +1220,12 @@ export function createGlobalSearchModal({
     }
   });
 
-  fieldWrap.append(searchField.root, closeBtn);
+  fieldWrap.append(searchField.root);
+  if (mobile) {
+    const cancel = createButton('取消', { variant: 'ghost', onClick: onClose });
+    cancel.ariaLabel = `关闭${title}`;
+    fieldWrap.append(cancel);
+  }
   modal.append(fieldWrap, resultsWrap, footer);
 
   function setQuery(next) {

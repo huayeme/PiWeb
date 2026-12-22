@@ -302,6 +302,45 @@ async function checkMobileSettings(page) {
   assert.ok(await page.locator('.pv-side').isVisible());
 }
 
+// 挂在子路径，确保整个 public 目录可以独立部署。
+async function loadApp(page) {
+  const base = 'http://piweb.test/piweb/';
+  await page.route('**/*', route => {
+    const url = route.request().url();
+    if (!url.startsWith(base)) return route.abort();
+    return route.fulfill({ path: path.join(__dirname, '../public', url.slice(base.length) || 'index.html') });
+  });
+  await page.goto(base);
+  await page.locator('.pv-greeting').waitFor();
+}
+
+test('同一地址切换手机与桌面模式，两端均保留实际发送的提问', { timeout: 20000 }, async t => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await loadApp(page);
+  const url = page.url();
+  for (const width of [390, 980, 390]) {
+    if (width !== page.viewportSize().width) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.reload();
+      await page.locator('.pv-greeting').waitFor();
+    }
+    assert.equal(page.url(), url);
+    assert.equal(await page.title(), 'PiWeb');
+    assert.equal(await page.locator('.pv-app-frame').count(), 1);
+    assert.equal(await page.locator('html[data-mobile]').count(), Number(width === 390));
+    assert.equal(await page.locator('.pv-side').isVisible(), width === 980);
+    const message = `来自 ${width} 的消息`;
+    await page.locator('.pv-composer textarea').fill(message);
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await page.locator('.pv-msg-user').getByText(message, { exact: true }).waitFor();
+  }
+  assert.deepEqual(errors, []);
+});
+
 for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
   for (const colorScheme of ['light', 'dark']) {
     test(`${width}×${height} ${colorScheme}`, { timeout: 30000 }, async t => {
@@ -309,14 +348,7 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       const page = await browser.newPage({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, colorScheme, reducedMotion: 'reduce' });
       t.after(() => page.close());
       page.setDefaultTimeout(10000);
-      // 离线加载预览，不要求启动服务或占用固定端口。
-      await page.route('**/*', route => {
-        const url = new URL(route.request().url());
-        if (url.origin !== 'http://piweb.test') return route.abort();
-        return route.fulfill({ path: path.join(__dirname, '../public', url.pathname) });
-      });
-      await page.goto('http://piweb.test/' + (mobile ? 'mobile/index.html' : 'index.html?app'));
-      await page.locator('.pv-greeting').waitFor();
+      await loadApp(page);
       await checkHeading(page, '.pv-greeting', 20);
       await checkHeading(page, '.pv-chat-top .t-heading', 16);
       if (!mobile) {
@@ -335,6 +367,13 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await checkHeading(page, '.ui-section-title', 15);
         assert.equal((await typography(page, '.ui-row-label')).size, 14);
         await page.locator('.ui-settings-nav').getByText('高级').click();
+        const actions = page.locator('.ui-form-actions:visible');
+        assert.deepEqual(await actions.getByRole('button').allTextContents(), ['恢复默认', '保存']);
+        const [reset, save] = await actions.getByRole('button').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+        const bar = await actions.boundingBox();
+        const padding = await actions.evaluate(n => parseFloat(getComputedStyle(n).paddingRight));
+        assert.equal(save.left - reset.right, 8);
+        assert.equal(save.right, bar.x + bar.width - padding);
         await page.getByLabel('空闲超时 (ms)').press('Tab');
         assert.equal(await page.evaluate(() => document.activeElement.ariaLabel), '关闭系统设置');
         await page.keyboard.press('Shift+Tab');
@@ -383,7 +422,7 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       for (const [x, triggerWidth, long] of [[width / 2 - 60, 120, false], [0, 120, true], [width - 120, 120, true], [0, 240, true]]) {
         await anchor.evaluate((node, w) => { node.style.width = `${w}px`; }, triggerWidth);
         await anchor.evaluate(async (trigger, { x, long }) => {
-          const { openPopoverMenu } = await import('/ui/components.js');
+          const { openPopoverMenu } = await import('./components/index.js');
           trigger.style.left = `${x}px`;
           const label = long ? '长名称'.repeat(30) : '短名称';
           openPopoverMenu({ trigger, groups: [{ items: [{ value: 'test', label }] }] });
@@ -402,6 +441,28 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         assert.equal(box.width, width - 32);
         assert.deepEqual(await search.locator('.ui-search-modal-field :is(input, .ui-btn)').evaluateAll(
           controls => controls.map(n => n.offsetHeight)), [32, 32]);
+      } else {
+        const field = page.locator('.ui-search-modal-field');
+        assert.equal(await field.locator(':scope > .ui-btn').count(), 0);
+        assert.ok(await field.evaluate(n => {
+          const css = getComputedStyle(n);
+          return n.querySelector('.ui-search').offsetWidth === n.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+        }));
+        const modal = page.locator('.ui-search-modal');
+        for (const h of [540, 900, 1080, height]) {
+          await page.setViewportSize({ width, height: h });
+          for (const query of ['', '模型']) {
+            await field.locator('input').fill(query);
+            const box = await modal.boundingBox();
+            assert.ok(Math.abs(box.y - h * 0.2) < 1);
+            assert.ok(box.y + box.height <= h);
+          }
+        }
+        await field.getByRole('button', { name: '清空' }).click();
+        assert.equal(await field.locator('input').inputValue(), '');
+        await page.mouse.click(10, 10);
+        await field.waitFor({ state: 'detached' });
+        await page.keyboard.press('Control+k');
       }
       await page.locator('.ui-search-modal input').fill('登录');
       await checkGroup(page, '.ui-search-group-title', '.ui-search-item-title');
@@ -423,9 +484,36 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       await checkGroup(page, '.pv-side-group', '.pv-sess-title');
       if (mobile) {
         await checkTouch(page, '.pv-side .ui-icon-btn');
+        const footer = sidebar.locator('.pv-side-foot');
+        assert.deepEqual(await footer.getByRole('button').evaluateAll(nodes => nodes.map(n => n.ariaLabel)), ['系统设置', '退出站点']);
+        await footer.getByRole('button', { name: '退出站点' }).click();
+        const logout = page.getByRole('alertdialog', { name: '退出站点？' });
+        await logout.waitFor();
+        await page.goBack();
+        await logout.waitFor({ state: 'detached' });
+        assert.ok(await sidebar.isVisible());
         await checkMobileSettings(page);
       }
+      if (!mobile) {
+        const unread = sidebar.locator('.pv-sess:has(.ui-dot)').first();
+        const dot = unread.locator('.ui-dot');
+        const before = await dot.boundingBox();
+        await unread.hover();
+        assert.deepEqual(await dot.boundingBox(), before);
+        for (const status of [dot, sidebar.locator('.ui-spinner').first()]) {
+          const offset = await status.evaluate(node => {
+            const cy = el => { const r = el.getBoundingClientRect(); return r.y + r.height / 2; };
+            return cy(node) - cy(node.closest('.pv-sess'));
+          });
+          assert.ok(Math.abs(offset) < 0.5);
+        }
+        await dot.click();
+        await page.locator('.ui-menu').waitFor();
+        await page.keyboard.press('Escape');
+        assert.ok(await dot.isVisible());
+      }
       await page.locator('.pv-sess').first().click();
+      if (!mobile) await sidebar.locator('.pv-sess').first().getByRole('button', { name: '更多操作', exact: true }).waitFor();
       if (mobile) await checkTouch(page, '.pv-msg-actions .ui-icon-btn, .pv-code-head .ui-icon-btn');
     });
   }

@@ -1,7 +1,7 @@
 import {
   closeMenu, createActionBar, createButton, createCheckbox, createEmptyState,
   createSearchInput, el,
-} from './ui/components.js';
+} from '../../components/index.js';
 
 export function openHistory(modal, { title, workspace, createRow, onOpen, onRestore, onDelete, onExport, onLeave }) {
   const trigger = document.activeElement;
@@ -150,7 +150,7 @@ export function openHistory(modal, { title, workspace, createRow, onOpen, onRest
   return {
     renderList,
     syncCurrent() {
-      // 预览中可以从侧栏或全局搜索切换对话。选择模式的高亮只跟随勾选。
+      // 可以从侧栏或全局搜索切换对话。选择模式的高亮只跟随勾选。
       if (selecting) return;
       for (const row of rows) row.sync();
     },

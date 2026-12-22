@@ -1,113 +1,3 @@
-/* 保持升部与降部相差 80%，给单行输入框中的 p、g、j 留足下伸空间。 */
-@font-face {
-  font-family: "Inter";
-  src: url("/vendor/fonts/inter-latin-wght-normal.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-  ascent-override: 103%;
-  descent-override: 23%;
-  line-gap-override: 0%;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "HarmonyOS Sans SC";
-  src: url("/vendor/fonts/HarmonyOS_Sans_SC_Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-  ascent-override: 103%;
-  descent-override: 23%;
-  line-gap-override: 0%;
-}
-@font-face {
-  font-family: "HarmonyOS Sans SC";
-  src: url("/vendor/fonts/HarmonyOS_Sans_SC_Medium.woff2") format("woff2");
-  font-weight: 500;
-  font-display: swap;
-  ascent-override: 103%;
-  descent-override: 23%;
-  line-gap-override: 0%;
-}
-@font-face {
-  font-family: "HarmonyOS Sans SC";
-  src: url("/vendor/fonts/HarmonyOS_Sans_SC_Bold.woff2") format("woff2");
-  font-weight: 600 700;
-  font-display: swap;
-  ascent-override: 103%;
-  descent-override: 23%;
-  line-gap-override: 0%;
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
-  font-weight: 100 800;
-  font-display: swap;
-  ascent-override: 103%;
-  descent-override: 23%;
-  line-gap-override: 0%;
-}
-
-:root {
-  --font-sans: "Inter", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "HarmonyOS Sans SC", monospace;
-
-  /* Global typography scale */
-  --fs-title: 20px;
-  --lh-title: 1.3;
-  --fs-heading: 16px;
-  --lh-heading: 1.4;
-  --fs-section: 15px;
-  --fs-body: 14px;
-  --lh-body: 1.6;
-  --lh-control: 18px;
-  --fs-caption: 12px;
-  --fs-menu-group: 11px;
-  --lh-caption: 1.45;
-  --fs-mono: 13px;
-
-  --fw-regular: 400;
-  --fw-medium: 500;
-  --fw-semibold: 600;
-
-  /* Spacing scale (4px base grid) */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --sp-8: 32px;
-
-  /* Semantic layout & component spacing */
-  --gap-inline: var(--sp-2);     /* 8px: 同组相邻按钮与行内控件 */
-  --gap-control: var(--sp-3);    /* 12px: 控件块/列表与行内添加栏 */
-  --gap-item: var(--sp-3);       /* 12px: 设置行上下内边距 */
-  --gap-actions: var(--sp-5);    /* 20px: 内容底部到操作按钮栏 */
-  --gap-section: var(--sp-6);    /* 24px: 分区与分区之间 */
-  --pad-panel-y: var(--sp-6);    /* 24px: 弹窗/内容画布上下内边距 */
-  --pad-panel-x: var(--sp-8);    /* 32px: 弹窗/内容画布左右内边距 */
-
-  /* Radii */
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 16px;
-  --r-pill: 999px;
-
-  /* Refined desktop control heights */
-  --h-sm: 28px;
-  --h-md: 32px;
-  --h-lg: 38px;
-  --h-modal: 580px;
-  --h-search: 544px;
-  --w-chat: 640px;
-  --w-setting-control: 256px;
-  --w-setting-action: calc((var(--w-setting-control) - var(--gap-inline)) / 2);
-
-  --ease: cubic-bezier(.32, .72, 0, 1);
-  --dur: 150ms;
-  --disabled-opacity: .55;
-}
-
 /* 浅色：白色内容面，浅灰分层，近黑突出标题，保留强调色与状态色。 */
 :root,
 html[data-theme="light"] {
@@ -117,7 +7,10 @@ html[data-theme="light"] {
   --bg-panel: #ffffff;
   --bg-control: #f6f6f6;
   --bg-button: var(--bg-panel);
-  --bg-button-hover: var(--bg-control);
+  --bg-hover: #f2f2f2;
+  --bg-button-hover: var(--bg-hover);
+  --new-chat-hover: #f5f5f5;
+  --new-chat-pressed: #eaeaea;
   --bg-button-disabled: #f4f4f4;
   --fg-button-disabled: #888888;
   --bg-control-hover: #efefef;
@@ -181,7 +74,10 @@ html[data-theme="dark"] {
   --bg-panel: #242528;
   --bg-control: #303236;
   --bg-button: #3c3e43;
-  --bg-button-hover: #46494f;
+  --bg-hover: #37393e;
+  --bg-button-hover: #4b4e54;
+  --new-chat-hover: #4b4e54;
+  --new-chat-pressed: #56595f;
   --bg-button-disabled: #303236;
   --fg-button-disabled: #93969b;
   --bg-control-hover: #383a3f;

@@ -1,7 +1,7 @@
 import {
   setFormActions, createButton, createFormSection, createIconButton, createReadOnlyText,
   createSwitch, createSwitchRow, el, showToast,
-} from './ui/components.js';
+} from '../../components/index.js';
 
 function renderPromptInput(body, label, draft, { rows, onChange }) {
   const input = el('textarea', 'ui-textarea');
@@ -88,7 +88,7 @@ export function openPromptPage(modal, prompt, sources) {
   });
 }
 
-// Pi 1.8.0 docs/cli.md#tools，含两个默认关闭的内置扩展工具。状态仅在本页预览中有效。
+// Pi 1.8.0 docs/cli.md#tools，含两个默认关闭的内置扩展工具。状态仅在本页中有效。
 const toolCatalog = [
   { name: 'read', description: '读取文本文件或查看图片。', defaultEnabled: true },
   { name: 'edit', description: '替换文件中指定的文本。', defaultEnabled: true },
@@ -149,7 +149,7 @@ export function openSessionSettings(item, confirmDiscard) {
   });
   const isDirty = () => JSON.stringify(draft) !== JSON.stringify(initial);
   dialog.append(head, body);
-  setFormActions(body, { cancel, submit: save, isDirty });
+  setFormActions(body, { secondary: cancel, submit: save, isDirty });
 
   function dismiss() {
     backdrop.remove();

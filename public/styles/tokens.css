@@ -1,0 +1,64 @@
+:root {
+  --font-sans: "Inter", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "HarmonyOS Sans SC", monospace;
+
+  /* Global typography scale */
+  --fs-title: 1.25rem;
+  --lh-title: 1.3;
+  --fs-heading: 1rem;
+  --lh-heading: 1.4;
+  --fs-section: 0.9375rem;
+  --fs-body: 0.875rem;
+  --lh-body: 1.6;
+  --lh-control: 1.125rem;
+  --fs-caption: 0.75rem;
+  --fs-menu-group: 0.6875rem;
+  --lh-caption: 1.45;
+  --fs-mono: 0.8125rem;
+
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* Spacing scale (0.25rem base grid) */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.25rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+
+  /* Semantic layout & component spacing */
+  --gap-inline: var(--sp-2);     /* 同组相邻按钮与行内控件 */
+  --gap-control: var(--sp-3);    /* 控件块/列表与行内添加栏 */
+  --gap-item: var(--sp-3);       /* 设置行上下内边距 */
+  --gap-actions: var(--sp-5);    /* 内容底部到操作按钮栏 */
+  --gap-section: var(--sp-6);    /* 分区与分区之间 */
+  --pad-panel-y: var(--sp-6);    /* 弹窗/内容画布上下内边距 */
+  --pad-panel-x: var(--sp-8);    /* 弹窗/内容画布左右内边距 */
+
+  /* Radii */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-pill: 999px;
+
+  /* 固定控件与响应式布局尺寸 */
+  --h-sm: 28px;
+  --h-md: 32px;
+  --h-lg: 38px;
+  --w-sidebar: 16rem;
+  --w-dialog: 25rem;
+  --w-modal: 52.5rem;
+  --h-modal: 36.25rem;
+  --w-search: 35rem;
+  --w-chat: 40rem;
+  --w-setting-control: 16rem;
+  --w-setting-action: calc((var(--w-setting-control) - var(--gap-inline)) / 2);
+
+  --ease: cubic-bezier(.32, .72, 0, 1);
+  --dur: 150ms;
+  --disabled-opacity: .55;
+}

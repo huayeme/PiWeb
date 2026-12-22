@@ -4,16 +4,16 @@ html[data-mobile] {
   --w-setting-action: 88px;
 }
 body { overflow: hidden; overscroll-behavior: none; }
-.pv-standalone, .ui-backdrop {
+#app, .ui-backdrop {
   position: fixed;
   inset: calc(var(--viewport-top, 0px) + env(safe-area-inset-top)) env(safe-area-inset-right) auto env(safe-area-inset-left);
   height: calc(var(--viewport-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
-.pv-standalone > .pv-app-frame { height: 100%; }
+#app > .pv-app-frame { height: 100%; }
 .drawer-mode .pv-side { width: 80%; touch-action: pan-y pinch-zoom; }
 html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 @media (orientation: landscape) {
-  .drawer-mode .pv-side { max-width: 360px; }
+  .drawer-mode .pv-side { max-width: 22.5rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .pv-side { animation: drawer-in var(--dur) var(--ease); }
@@ -31,28 +31,27 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .pv-chat-top { padding-inline: calc(var(--content-inset) - var(--h-md) / 2); }
 .pv-chat-body, .pv-chat-foot { padding-inline: var(--content-inset); }
 .pv-chat-body { touch-action: pan-y pinch-zoom; }
-.pv-chat-foot, .ui-dialog { max-height: 100%; overflow-y: auto; }
+.pv-chat-foot { max-height: 100%; overflow-y: auto; }
 /* 空间不足时从底部排列，先收缩输入行，再让上方引用、附件滚动。 */
 .pv-chat-foot { flex-shrink: 1; flex-direction: column-reverse; }
 .pv-chat-foot > .ui-alert-bar { order: 1; }
-@container (height < 430px) {
+@container (height < 26.875rem) {
   .pv-chat-body { padding-block: var(--sp-2); }
   .pv-composer:has(.ui-attachments:not([hidden])) textarea { max-height: 2lh; }
 }
-@container (height < 370px) {
+@container (height < 23.125rem) {
   .pv-composer textarea { max-height: 2lh; }
   .pv-composer:has(.ui-attachments:not([hidden])) textarea { max-height: 1lh; }
 }
-@container (height < 332px) {
+@container (height < 20.75rem) {
   .pv-chat-body { padding-block: var(--sp-1); }
   .pv-chat-foot { padding-block: var(--sp-1); }
 }
 .pv-composer, .pv-chat-foot > .ui-alert-bar { flex: none; }
-.pv-chat-body.empty-mode { justify-content: safe center; }
 .ui-backdrop { grid-template-columns: minmax(0, 1fr); }
 .ui-backdrop:has(> :is(.ui-dialog, .ui-search-modal)) { padding: var(--sp-4); }
 .ui-dialog { width: 100%; padding: var(--sp-4); border: 0; }
-.ui-backdrop:has(> .ui-search-modal) { align-content: start; }
+.ui-backdrop:has(> .ui-search-modal) { grid-template-rows: min(100%, 34rem); align-content: start; }
 
 /* 沿用共享的 32px 控件高度，借用上下各 4px 留白作为触控区。 */
 .ui-input-target {
@@ -113,7 +112,7 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   background: var(--bg-recessed);
 }
 .pv-mobile-settings .ui-modal-head {
-  height: 56px;
+  min-height: 3.5rem;
   padding-inline: var(--sp-2);
 }
 .pv-mobile-settings .ui-modal-head .ui-icon-btn { width: 40px; height: 40px; }
@@ -128,7 +127,7 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 }
 .pv-mobile-settings .ui-nav-divider { display: block; flex: none; height: var(--sp-4); margin: 0; background: none; }
 .pv-mobile-settings .ui-nav-item {
-  flex: none; position: relative; min-height: 52px; height: auto;
+  flex: none; position: relative; min-height: 3.25rem; height: auto;
   padding: var(--sp-3) var(--sp-4); gap: var(--sp-3);
   border-radius: 0; background: var(--bg-panel); color: var(--fg);
 }
@@ -137,7 +136,7 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   border-bottom-left-radius: var(--r-xl); border-bottom-right-radius: var(--r-xl);
 }
 .pv-mobile-settings .ui-nav-item + .ui-nav-item::before {
-  content: ''; position: absolute; inset: 0 var(--sp-4) auto 48px; height: 1px; background: var(--hairline);
+  content: ''; position: absolute; inset: 0 var(--sp-4) auto calc(var(--sp-4) + 20px + var(--sp-3)); height: 1px; background: var(--hairline);
 }
 .pv-mobile-settings .ui-nav-item:active { background: var(--bg-control-hover); }
 .pv-mobile-settings .ui-nav-item svg { width: 20px; height: 20px; opacity: 1; }
@@ -173,6 +172,6 @@ html[data-theme="light"] .pv-mobile-settings .ui-section {
 .pv-mobile-settings .ui-row-control:has(> .ui-switch) { margin-left: auto; }
 .pv-mobile-settings .ui-row:has(> .ui-row-control > .ui-switch) { flex-wrap: nowrap; }
 
-@media (max-width: 760px) {
+@media (max-width: 47.5em) {
   .pv-mobile-settings .ui-kv-row > .ui-icon-btn { grid-row: 1 / span 2; align-self: center; }
 }
