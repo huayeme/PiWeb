@@ -72,19 +72,25 @@ async function checkTouch(page, selector) {
   assert.deepEqual(errors, [], '图标触摸区域异常');
 }
 
-async function checkInlineActions(modal, labels) {
-  const actions = modal.locator('.ui-form-inline:visible');
+async function checkFixedActions(modal, labels) {
+  const actions = modal.locator('.ui-form-actions:visible');
   const buttons = actions.getByRole('button');
   assert.deepEqual(await buttons.allTextContents(), labels);
-  const card = await modal.locator('.ui-section:visible').last().boundingBox();
+  const pane = modal.locator('.ui-settings-content:visible, .ui-modal-subpage-body:visible').last();
   const box = await actions.boundingBox();
-  assert.equal(box.x, card.x);
-  assert.equal(box.width, card.width);
-  assert.equal(box.y - card.y - card.height, 16);
+  const content = await pane.boundingBox();
+  const { width, height } = modal.page().viewportSize();
+  assert.equal(box.y + box.height, height);
+  assert.equal(content.y + content.height, box.y);
+  const last = await buttons.last().boundingBox();
+  assert.equal(last.x + last.width, width - 16);
+  await pane.evaluate(n => { n.scrollTop = n.scrollHeight; });
+  assert.deepEqual(await actions.boundingBox(), box);
+  await pane.evaluate(n => { n.scrollTop = 0; });
   const first = await buttons.first().boundingBox();
   for (const button of await buttons.all()) {
     const rect = await button.boundingBox();
-    assert.equal(rect.width, first.width);
+    assert.equal(rect.width, 88);
     assert.equal(rect.height, 36);
     assert.equal(rect.y, first.y);
     assert.ok(await button.evaluate(n => !n.classList.contains('primary') && n.scrollWidth <= n.clientWidth));
@@ -115,24 +121,18 @@ async function checkHeaderEditor(modal, back) {
   const addModel = modal.getByRole('button', { name: '添加模型' });
   const first = await refresh.boundingBox();
   const second = await addModel.boundingBox();
-  const saveBox = await save.boundingBox();
   const width = modal.page().viewportSize().width;
   assert.equal(first.y, second.y);
   assert.equal(first.width, second.width);
   assert.equal(first.x, 32);
   assert.equal(second.x + second.width, width - 32);
   const modelsCard = modal.locator('.ui-section:visible').filter({ hasText: '模型列表' });
-  const models = await modelsCard.boundingBox();
   const radius = node => getComputedStyle(node).borderRadius;
   const cardRadius = await modelsCard.evaluate(radius);
   assert.equal(await save.evaluate(radius), cardRadius);
   assert.equal(await addModel.evaluate(radius), '8px');
   assert.equal(await refresh.evaluate(radius), '8px');
-  assert.equal(saveBox.width, models.width);
-  assert.equal(saveBox.x, models.x);
-  assert.equal(saveBox.height, 36);
-  assert.equal(saveBox.y, models.y + models.height + 16);
-  assert.equal(await modal.locator('.ui-form-actions:visible').count(), 0);
+  await checkFixedActions(modal, ['保存']);
   const surface = node => {
     const css = getComputedStyle(node);
     return [css.backgroundColor, css.fontWeight, css.opacity, css.color, css.padding];
@@ -166,6 +166,7 @@ async function checkHeaderEditor(modal, back) {
     assert.deepEqual(await button.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [36, '14px']);
   }
   await add.click();
+  await checkFixedActions(modal, ['保存']);
   const rows = modal.locator('.ui-kv-row:visible');
   assert.equal(await rows.count(), 2);
   for (const row of await rows.all()) {
@@ -181,20 +182,20 @@ async function checkHeaderEditor(modal, back) {
   await back.click();
   await modal.getByLabel('配置 Google Gemini', { exact: true }).click();
   await checkModelRows(modal);
-  await checkInlineActions(modal, ['保存']);
+  await checkFixedActions(modal, ['保存']);
   assert.equal(await add.textContent(), '');
   await back.click();
   await back.click();
   await modal.locator('.ui-row').filter({ hasText: 'DeepSeek' }).getByText('管理').click();
-  await checkInlineActions(modal, ['删除服务商', '保存']);
+  await checkFixedActions(modal, ['删除服务商', '保存']);
   await checkModelRows(modal);
   assert.equal(await add.textContent(), '');
   assert.equal((await refresh.boundingBox()).width, (await addModel.boundingBox()).width);
   await addModel.click();
-  await checkInlineActions(modal, ['保存']);
+  await checkFixedActions(modal, ['保存']);
   await back.click();
   await modal.getByLabel('配置模型：DeepSeek R1').click();
-  await checkInlineActions(modal, ['移除模型', '保存']);
+  await checkFixedActions(modal, ['移除模型', '保存']);
   await back.click();
   await back.click();
 }
@@ -216,12 +217,15 @@ async function checkMobileSettings(page) {
     if (name === '模型与服务商') {
       await modal.getByText('编辑', { exact: true }).click();
       assert.equal(await title.innerText(), '系统提示词');
-      await checkInlineActions(modal, ['保存']);
+      await checkFixedActions(modal, ['保存']);
       await page.goBack();
       await title.filter({ hasText: name }).waitFor();
       await modal.locator('.ui-row').filter({ hasText: 'Anthropic' }).getByText('管理').click();
       const card = modal.locator('.ui-section:visible').first();
       const auth = card.getByRole('button', { name: '重新授权' });
+      await auth.click();
+      await checkFixedActions(modal, ['取消', '完成授权']);
+      await back.click();
       await modal.getByLabel('Claude Haiku 4.5').check({ force: true });
       await back.click();
       const dialog = page.getByRole('alertdialog');
@@ -247,9 +251,15 @@ async function checkMobileSettings(page) {
       await discard.click();
       await checkHeaderEditor(modal, back);
     }
-    if (name === '安全与登录') await checkInlineActions(modal, ['更新密码']);
+    if (name === '安全与登录') await checkFixedActions(modal, ['更新密码']);
     if (name === '高级') {
-      await checkInlineActions(modal, ['恢复默认', '保存']);
+      await checkFixedActions(modal, ['恢复默认', '保存']);
+      if (size.width === 390) {
+        await page.setViewportSize({ width: size.height, height: size.width });
+        await page.waitForFunction(() => document.querySelector('.pv-mobile-settings .ui-modal').offsetHeight === innerHeight);
+        await checkFixedActions(modal, ['恢复默认', '保存']);
+        await page.setViewportSize(size);
+      }
       await modal.getByLabel('空闲超时 (ms)').fill('8888');
       await page.goBack();
       const dialog = page.getByRole('alertdialog');

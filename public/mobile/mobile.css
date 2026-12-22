@@ -61,9 +61,9 @@ body { overflow: hidden; overscroll-behavior: none; }
 .ui-btn:is(.danger, .destructive):hover:not(:disabled) { background: var(--danger-solid-hover); }
 
 /* 只利用空隙扩展点击区；相邻按钮各占一半，视觉边界不变。 */
-:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions, .ui-form-inline) :is(.ui-icon-btn, .ui-btn),
+:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions, .ui-form-actions) :is(.ui-icon-btn, .ui-btn),
 .ui-menu-item { position: relative; }
-:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions, .ui-form-inline) :is(.ui-icon-btn, .ui-btn):enabled::after,
+:where(.pv-chat-top, .pv-side, .pv-composer-bar, .pv-msg-actions, .pv-code-head, .ui-dialog-actions, .ui-form-actions) :is(.ui-icon-btn, .ui-btn):enabled::after,
 .ui-model-pill > button:enabled::after,
 .ui-menu-item:enabled::after {
   content: '';
@@ -148,15 +148,11 @@ body { overflow: hidden; overscroll-behavior: none; }
 .pv-mobile-settings .ui-section-head { flex-wrap: wrap; }
 .pv-mobile-settings .ui-section-actions { max-width: 100%; }
 .pv-mobile-settings .ui-section-actions:has(> :nth-child(2)) { width: 100%; }
-.ui-form-inline {
+.ui-form-actions {
   --hit-y: -4px;
   --hit-x: 0px;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: var(--gap-inline);
-  margin-top: var(--gap-section);
 }
+.ui-form-actions .ui-actions-group { min-width: 0; }
 .pv-mobile-settings :is(.ui-segmented, .ui-select-trigger, .ui-input) { min-height: var(--h-mobile-control); }
 .pv-mobile-settings .ui-row:has(> .ui-search-item),
 .pv-mobile-settings .ui-row-link { flex-wrap: nowrap; }

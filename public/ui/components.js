@@ -619,20 +619,14 @@ export function createActionBar({ left = [], right = [] } = {}) {
   return bar;
 }
 
-// 手机表单操作跟随内容滚动，桌面操作栏固定在滚动区外。
+// 两端共用滚动区外的底部操作栏。
 export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft }) {
+  const bar = createActionBar({ left, right: [cancel, submit] });
+  bar.classList.add('ui-form-actions');
   if (mobile) {
-    const actions = el('div', 'ui-form-inline');
-    for (const button of [left, cancel, submit].filter(Boolean)) {
-      button.classList.add('radius-xl');
-      actions.append(button);
-    }
-    body.append(actions);
-  } else {
-    const bar = createActionBar({ left, right: [cancel, submit] });
-    bar.classList.add('ui-form-actions');
-    body.after(bar);
+    for (const button of [left, cancel, submit]) button?.classList.add('radius-xl');
   }
+  body.after(bar);
   function sync() {
     syncLeft?.();
     submit.disabled = !isDirty();
