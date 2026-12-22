@@ -621,11 +621,10 @@ export function createActionBar({ left = [], right = [] } = {}) {
 
 // 两端共用滚动区外的底部操作栏。
 export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft }) {
-  const bar = createActionBar({ left, right: [cancel, submit] });
+  const bar = createActionBar(mobile
+    ? { right: [left, cancel, submit] }
+    : { left, right: [cancel, submit] });
   bar.classList.add('ui-form-actions');
-  if (mobile) {
-    for (const button of [left, cancel, submit]) button?.classList.add('radius-xl');
-  }
   body.after(bar);
   function sync() {
     syncLeft?.();

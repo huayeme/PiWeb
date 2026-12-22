@@ -88,8 +88,10 @@ async function checkFixedActions(modal, labels) {
   assert.deepEqual(await actions.boundingBox(), box);
   await pane.evaluate(n => { n.scrollTop = 0; });
   const first = await buttons.first().boundingBox();
+  if (labels.length === 2) assert.equal(last.x - first.x - first.width, 8);
   for (const button of await buttons.all()) {
     const rect = await button.boundingBox();
+    assert.equal(await button.evaluate(n => getComputedStyle(n).borderRadius), '8px');
     assert.equal(rect.width, 88);
     assert.equal(rect.height, 36);
     assert.equal(rect.y, first.y);
@@ -128,8 +130,7 @@ async function checkHeaderEditor(modal, back) {
   assert.equal(second.x + second.width, width - 32);
   const modelsCard = modal.locator('.ui-section:visible').filter({ hasText: '模型列表' });
   const radius = node => getComputedStyle(node).borderRadius;
-  const cardRadius = await modelsCard.evaluate(radius);
-  assert.equal(await save.evaluate(radius), cardRadius);
+  assert.equal(await save.evaluate(radius), '8px');
   assert.equal(await addModel.evaluate(radius), '8px');
   assert.equal(await refresh.evaluate(radius), '8px');
   await checkFixedActions(modal, ['保存']);
@@ -145,7 +146,7 @@ async function checkHeaderEditor(modal, back) {
   await input.fill('test');
   assert.ok(await save.isEnabled());
   await save.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
-  assert.equal(await save.evaluate(radius), cardRadius);
+  assert.equal(await save.evaluate(radius), '8px');
   const enabled = await save.evaluate(surface);
   assert.deepEqual(enabled, await addModel.evaluate(surface));
   // 明暗主题下，禁用按钮与两种承载背景的反差都应弱于正常态，但不能融入底色。
