@@ -77,7 +77,39 @@ async function checkHeaderEditor(modal, back) {
   await modal.getByText('Custom', { exact: true }).click();
   const add = modal.getByRole('button', { name: '添加一行' });
   const save = modal.getByRole('button', { name: '保存', exact: true });
-  for (const button of [add, save]) {
+  assert.deepEqual(await add.evaluate(n => [n.offsetWidth, n.offsetHeight, n.textContent]), [32, 32, '']);
+  const refresh = modal.getByRole('button', { name: '刷新模型' });
+  const addModel = modal.getByRole('button', { name: '添加模型' });
+  const first = await refresh.boundingBox();
+  const second = await addModel.boundingBox();
+  const saveBox = await save.boundingBox();
+  const width = modal.page().viewportSize().width;
+  assert.equal(first.y, second.y);
+  assert.equal(first.width, second.width);
+  assert.equal(first.x, 32);
+  assert.equal(second.x + second.width, width - 32);
+  const models = await modal.locator('.pv-custom-models').boundingBox();
+  assert.equal(await save.getAttribute('class'), await addModel.getAttribute('class'));
+  assert.equal(saveBox.width, models.width);
+  assert.equal(saveBox.x, models.x);
+  assert.equal(saveBox.height, 44);
+  assert.equal(saveBox.y, models.y + models.height + 16);
+  assert.equal(await modal.locator('.ui-form-actions:visible').count(), 0);
+  const surface = node => {
+    const css = getComputedStyle(node);
+    return [css.backgroundColor, css.borderRadius, css.opacity, css.color, css.fontWeight, css.padding];
+  };
+  const disabled = await save.evaluate(surface);
+  assert.deepEqual(disabled, await refresh.evaluate(surface));
+  assert.equal(disabled[2], '1');
+  for (const color of [disabled[0], disabled[3]]) assert.match(color, /^rgb\(/);
+  const input = modal.getByLabel('请求头值').first();
+  await input.fill('test');
+  assert.ok(await save.isEnabled());
+  await save.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  assert.deepEqual(await save.evaluate(surface), await addModel.evaluate(surface));
+  await input.fill('');
+  for (const button of [refresh, addModel]) {
     assert.deepEqual(await button.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [36, '14px']);
   }
   await add.click();

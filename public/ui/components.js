@@ -613,11 +613,15 @@ export function createActionBar({ left = [], right = [] } = {}) {
   return bar;
 }
 
-// 操作栏是滚动区的兄弟节点，长表单也不会遮住最后一项。
-export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft }) {
-  const bar = createActionBar({ left, right: [cancel, submit] });
-  bar.classList.add('ui-form-actions');
-  body.after(bar);
+// 单个提交操作可随表单滚动，其余操作栏默认固定在滚动区外。
+export function setFormActions(body, { submit, left, cancel, isDirty, syncLeft, inlineSubmit = false }) {
+  if (inlineSubmit && !left && !cancel) {
+    body.append(submit);
+  } else {
+    const bar = createActionBar({ left, right: [cancel, submit] });
+    bar.classList.add('ui-form-actions');
+    body.after(bar);
+  }
   function sync() {
     syncLeft?.();
     submit.disabled = !isDirty();

@@ -2144,12 +2144,12 @@ if (!standalone) {
         .filter(({ key, value }) => key || value);
     }
 
-    function createHeadersSection(headers) {
+    function createHeadersSection(headers, { compactAdd = false } = {}) {
       const fields = new Map();
-      const add = createButton('添加一行', {
-        icon: 'plus',
-        onClick() { appendBlankRow().focus(); },
-      });
+      const onClick = () => appendBlankRow().focus();
+      const add = compactAdd
+        ? createIconButton('plus', { label: '添加一行', onClick })
+        : createButton('添加一行', { icon: 'plus', onClick });
       const root = createFormSection('自定义请求头', { actions: add });
 
       function appendBlankRow() {
@@ -2684,7 +2684,8 @@ if (!standalone) {
             createSettingRow('接口地址', urlField.root),
             createSettingRow('API Key', keyInput.root),
           );
-          const headersSection = createHeadersSection(draft.headers);
+          const mobileCreate = mobile && !existing;
+          const headersSection = createHeadersSection(draft.headers, { compactAdd: mobileCreate });
 
           function validEndpoint() {
             const url = draft.baseUrl.trim();
@@ -2771,7 +2772,7 @@ if (!standalone) {
             : null;
 
           const saveBtn = createButton('保存', {
-            variant: 'primary',
+            variant: mobileCreate ? 'default' : 'primary',
             onClick() {
               if (!validateProvider()) return;
               saveProvider();
@@ -2779,8 +2780,9 @@ if (!standalone) {
             },
           });
 
+          if (mobileCreate) sList.classList.add('pv-custom-models');
           container.append(sBase, headersSection.root, sList);
-          const syncActions = setFormActions(container, { left: deleteBtn, submit: saveBtn, isDirty });
+          const syncActions = setFormActions(container, { left: deleteBtn, submit: saveBtn, isDirty, inlineSubmit: mobileCreate });
         },
       });
     }

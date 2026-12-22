@@ -92,10 +92,9 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .ui-btn.ghost { background: transparent; color: var(--fg-secondary); }
 .ui-btn.ghost:hover:not(:disabled) { background: var(--bg-control); color: var(--fg); }
 .ui-btn:disabled:not([data-loading="true"]) {
-  background: var(--bg-control);
+  background: var(--bg-button-disabled);
   border-color: transparent;
-  color: var(--fg-muted);
-  opacity: var(--disabled-button-opacity, var(--disabled-opacity));
+  color: var(--fg-button-disabled);
   cursor: default;
 }
 .ui-btn[data-loading="true"] {

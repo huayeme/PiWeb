@@ -134,6 +134,9 @@ body { overflow: hidden; overscroll-behavior: none; }
 .pv-mobile-settings .ui-section-head { flex-wrap: wrap; }
 .pv-mobile-settings .ui-section-actions { max-width: 100%; }
 .pv-mobile-settings .ui-form-actions { padding: var(--sp-3) var(--sp-4); }
+/* 新建自定义兼容接口 */
+.pv-mobile-settings .pv-custom-models .ui-section-actions { width: 100%; }
+.pv-custom-models + .ui-btn { width: 100%; height: 44px; margin-top: var(--gap-section); }
 .pv-mobile-settings .ui-btn:not(.sm) { min-height: 36px; }
 .pv-mobile-settings :is(.ui-segmented, .ui-select-trigger, .ui-input) { min-height: 36px; }
 .pv-mobile-settings .ui-row:has(> .ui-search-item),
