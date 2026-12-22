@@ -64,7 +64,7 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
   padding: 0 var(--sp-3);
   border-radius: var(--r-md);
   border: 1px solid transparent;
-  background: var(--bg-control);
+  background: var(--bg-button);
   color: var(--fg);
   font-size: var(--fs-body);
   font-weight: var(--fw-medium);
@@ -74,10 +74,11 @@ code, pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
 }
 .ui-btn svg { width: 16px; height: 16px; flex: none; }
 @media (hover: hover) {
-  .ui-btn:hover:not(:disabled) { background: var(--bg-control-hover); }
+  .ui-btn:hover:not(:disabled) { background: var(--bg-button-hover); }
 }
-.ui-btn:where(:active:not(:disabled)) { background: var(--bg-control-hover); }
+.ui-btn:where(:active:not(:disabled)) { background: var(--bg-button-hover); }
 .ui-btn.sm { height: var(--h-sm); padding: 0 var(--sp-3); gap: var(--sp-1); font-size: var(--fs-caption); border-radius: var(--r-sm); }
+.ui-btn.radius-xl { border-radius: var(--r-xl); }
 .ui-btn.sm svg { width: 14px; height: 14px; }
 .ui-btn.primary { background: var(--ink-btn); color: var(--ink-btn-fg); }
 .ui-btn.primary:hover:not(:disabled) { background: var(--ink-btn-hover); }

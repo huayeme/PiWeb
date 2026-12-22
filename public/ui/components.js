@@ -13,8 +13,11 @@ export function iconEl(name, className = '') {
   return span;
 }
 
-export function createButton(label, { variant = 'default', size = 'md', icon = '', disabled = false, loading = false, type = 'button', onClick } = {}) {
-  const classes = ['ui-btn', variant !== 'default' ? variant : '', size === 'sm' ? 'sm' : ''].filter(Boolean).join(' ');
+export function createButton(label, { variant = 'default', size = 'md', radius = 'auto', icon = '', disabled = false, loading = false, type = 'button', onClick } = {}) {
+  const classes = [
+    'ui-btn', variant !== 'default' ? variant : '',
+    size === 'sm' ? 'sm' : '', radius === 'xl' ? 'radius-xl' : '',
+  ].filter(Boolean).join(' ');
   const btn = el('button', classes);
   btn.type = type;
 

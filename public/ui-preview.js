@@ -109,6 +109,10 @@ if (!standalone) {
     ['侧栏底色', '--bg-subtle'],
     ['弹窗 / 卡片', '--bg-panel'],
     ['控件填充', '--bg-control'],
+    ['普通按钮', '--bg-button'],
+    ['按钮悬停', '--bg-button-hover'],
+    ['禁用按钮', '--bg-button-disabled'],
+    ['禁用文字', '--fg-button-disabled'],
     ['代码底色', '--bg-code'],
     ['强调蓝', '--accent'],
     ['危险红', '--danger'],
@@ -2773,6 +2777,7 @@ if (!standalone) {
 
           const saveBtn = createButton('保存', {
             variant: mobileCreate ? 'default' : 'primary',
+            radius: mobileCreate ? 'xl' : 'auto',
             onClick() {
               if (!validateProvider()) return;
               saveProvider();

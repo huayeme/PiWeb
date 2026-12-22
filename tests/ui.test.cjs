@@ -89,7 +89,11 @@ async function checkHeaderEditor(modal, back) {
   assert.equal(first.x, 32);
   assert.equal(second.x + second.width, width - 32);
   const models = await modal.locator('.pv-custom-models').boundingBox();
-  assert.equal(await save.getAttribute('class'), await addModel.getAttribute('class'));
+  const radius = node => getComputedStyle(node).borderRadius;
+  const cardRadius = await modal.locator('.pv-custom-models').evaluate(radius);
+  assert.equal(await save.evaluate(radius), cardRadius);
+  assert.equal(await addModel.evaluate(radius), '8px');
+  assert.equal(await refresh.evaluate(radius), '8px');
   assert.equal(saveBox.width, models.width);
   assert.equal(saveBox.x, models.x);
   assert.equal(saveBox.height, 44);
@@ -97,7 +101,7 @@ async function checkHeaderEditor(modal, back) {
   assert.equal(await modal.locator('.ui-form-actions:visible').count(), 0);
   const surface = node => {
     const css = getComputedStyle(node);
-    return [css.backgroundColor, css.borderRadius, css.opacity, css.color, css.fontWeight, css.padding];
+    return [css.backgroundColor, css.fontWeight, css.opacity, css.color, css.padding];
   };
   const disabled = await save.evaluate(surface);
   assert.deepEqual(disabled, await refresh.evaluate(surface));
@@ -107,7 +111,22 @@ async function checkHeaderEditor(modal, back) {
   await input.fill('test');
   assert.ok(await save.isEnabled());
   await save.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
-  assert.deepEqual(await save.evaluate(surface), await addModel.evaluate(surface));
+  assert.equal(await save.evaluate(radius), cardRadius);
+  const enabled = await save.evaluate(surface);
+  assert.deepEqual(enabled, await addModel.evaluate(surface));
+  // 明暗主题下，禁用按钮与两种承载背景的反差都应弱于正常态，但不能融入底色。
+  const lightness = rgb => {
+    const [r, g, b] = rgb.match(/\d+/g).map(Number);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const background = node => getComputedStyle(node).backgroundColor;
+  const panelBg = await modal.locator('.pv-custom-models').evaluate(background);
+  for (const bg of [panelBg, await modal.evaluate(background)]) {
+    const gap = Math.abs(lightness(disabled[0]) - lightness(bg));
+    assert.ok(gap >= 8 && gap < Math.abs(lightness(enabled[0]) - lightness(bg)));
+  }
+  const textGap = state => Math.abs(lightness(state[3]) - lightness(state[0]));
+  assert.ok(textGap(disabled) < textGap(enabled));
   await input.fill('');
   for (const button of [refresh, addModel]) {
     assert.deepEqual(await button.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [36, '14px']);

@@ -116,8 +116,11 @@ html[data-theme="light"] {
   --bg-subtle: #fafafa;
   --bg-panel: #ffffff;
   --bg-control: #f2f2f2;
-  --bg-button-disabled: #f8f8f8;
-  --fg-button-disabled: #aaaaaa;
+  /* 按钮同时用于面板和下沉页底，禁用填充介于普通按钮与页底之间。 */
+  --bg-button: #e4e4e4;
+  --bg-button-hover: #dadada;
+  --bg-button-disabled: #ebebeb;
+  --fg-button-disabled: #808080;
   --bg-control-hover: #e9e9e9;
   --bg-recessed: #f4f4f4;
   --bg-code: #f7f7f7;
@@ -174,7 +177,9 @@ html[data-theme="dark"] {
   --bg-subtle: #151618;
   --bg-panel: #242528;
   --bg-control: #303236;
-  --bg-button-disabled: #2e2f33;
+  --bg-button: #3c3e43;
+  --bg-button-hover: #46494f;
+  --bg-button-disabled: #303236;
   --fg-button-disabled: #93969b;
   --bg-control-hover: #383a3f;
   --bg-recessed: #111214;
