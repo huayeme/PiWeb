@@ -592,12 +592,14 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   padding: var(--gap-item) 0;
   border-bottom: 1px solid var(--hairline);
 }
-:is(.ui-settings-content, .ui-modal-subpage-body) > .ui-row:first-child {
+/* 整行可点击时，首尾也要保留高亮区域内的留白。 */
+:is(.ui-settings-content, .ui-modal-subpage-body) > .ui-row:not(.ui-row-link):first-child {
   padding-top: 0;
 }
-.ui-row:last-child,
-.ui-row:has(+ .ui-actions) {
+.ui-row:is(:last-child, :has(+ .ui-actions)) {
   border-bottom: 0;
+}
+.ui-row:not(.ui-row-link):is(:last-child, :has(+ .ui-actions)) {
   padding-bottom: 0;
 }
 .ui-row.ui-row-switch { cursor: pointer; user-select: none; }
@@ -656,12 +658,13 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-modal .ui-field { scroll-margin-block: var(--gap-item); }
 .ui-row-link {
   width: 100%;
+  padding-inline: var(--sp-3);
   text-align: left;
   border-radius: var(--r-md);
 }
 .ui-search + .ui-row-link { margin-top: var(--gap-control); }
 .ui-row-link + .ui-row-link { margin-top: var(--gap-option); }
-.ui-row-link .ui-icon { width: var(--h-md); color: var(--fg-secondary); }
+.ui-row-link .ui-icon { color: var(--fg-secondary); }
 .ui-row-link svg { width: 18px; height: 18px; }
 
 /* 9. Unified-Header Same-Surface Settings Modal (Claude Settings structure) */

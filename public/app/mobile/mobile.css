@@ -218,7 +218,6 @@ html[data-theme="light"] .pv-mobile-settings .ui-section {
 .ui-form-actions .ui-actions-group { min-width: 0; }
 .pv-mobile-settings .ui-row:has(> .ui-search-item),
 .pv-mobile-settings .ui-row-link { flex-wrap: nowrap; }
-.pv-mobile-settings .ui-row-link .ui-icon { width: auto; }
 .pv-mobile-settings .ui-row:has(.pv-avatar) .ui-btn { min-width: auto; padding-inline: var(--sp-3); }
 .pv-mobile-settings .ui-row-desc { overflow-wrap: anywhere; }
 .pv-mobile-settings .ui-row-control:has(> .ui-btn + .ui-btn),

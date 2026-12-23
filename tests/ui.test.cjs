@@ -63,11 +63,21 @@ async function openProviderPicker(modal) {
   const search = modal.getByPlaceholder('搜索服务商…');
   const first = modal.getByRole('button', { name: '配置 Custom', exact: true });
   await checkItemGaps(modal, '.ui-row-link');
-  for (const query of ['Google', '']) {
+  for (const query of ['Google', 'Custom', '']) {
     await search.fill(query);
     const field = await search.boundingBox();
     const row = await first.boundingBox();
     assert.equal(row.y - field.y - field.height, 12, '搜索框与服务商首行间距');
+    const insets = await modal.locator('.ui-row-link').evaluateAll(items => items.map(item => {
+      const box = item.getBoundingClientRect();
+      const text = item.querySelector('.ui-row-text').getBoundingClientRect();
+      const label = item.querySelector('.ui-row-label').getBoundingClientRect();
+      const arrow = item.querySelector('.ui-row-control svg').getBoundingClientRect();
+      const bottom = box.bottom - parseFloat(getComputedStyle(item).borderBottomWidth);
+      return [label.left - box.left, box.right - arrow.right, text.top - box.top, bottom - text.bottom];
+    }));
+    if (query === 'Custom') assert.equal(insets.length, 1);
+    for (const inset of insets) assert.deepEqual(inset, [12, 12, 12, 12], '服务商行左、右、上、下内边距');
   }
   return first;
 }
