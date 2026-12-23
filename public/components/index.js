@@ -600,8 +600,9 @@ export function createDivider() {
   return el('div', 'ui-divider');
 }
 
-export function createSettingRow(label, control, { description = '', badges = [], badgesBelow = false, onClick } = {}) {
+export function createSettingRow(label, control, { description = '', badges = [], badgesBelow = false, fullWidth = false, onClick } = {}) {
   const row = onClick ? el('button', 'ui-row ui-row-link') : el('div', 'ui-row');
+  if (fullWidth) row.classList.add('ui-row-full');
   if (onClick) {
     row.type = 'button';
     row.onclick = onClick;

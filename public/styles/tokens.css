@@ -56,8 +56,10 @@
   --h-modal: 36.25rem;
   --w-search: 35rem;
   --w-chat: 40rem;
-  --w-setting-control: 16rem;
-  --w-setting-short: 9rem;
+  /* 四列设置区：合并相邻列时包含中间的间距。 */
+  --w-setting-long: 35rem;
+  --w-setting-control: calc((var(--w-setting-long) - var(--gap-inline)) / 2);
+  --w-setting-short: calc((var(--w-setting-control) - var(--gap-inline)) / 2);
 
   --ease: cubic-bezier(.32, .72, 0, 1);
   --dur: 150ms;

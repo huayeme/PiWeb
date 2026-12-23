@@ -197,6 +197,11 @@ html[data-theme="light"] .pv-mobile-settings .ui-section {
   box-shadow: 0 0 0 1px var(--hairline), var(--shadow-sm);
 }
 .pv-mobile-settings .ui-row { column-gap: var(--sp-3); }
+/* 仅短字段和短选项组同行，长选项和三段选择器保留整行。 */
+.pv-mobile-settings .ui-row:has(> .ui-row-control > .pv-mobile-short) { flex-wrap: nowrap; }
+.pv-mobile-settings .ui-row-control:has(> .pv-mobile-short) { width: var(--w-setting-short); }
+.pv-mobile-settings .ui-row-control > .pv-mobile-short { width: 100%; }
+.pv-mobile-settings .pv-mobile-short .ui-input { text-align: center; }
 .pv-mobile-settings .ui-row-text { flex: 1 1 auto; }
 .pv-mobile-settings .ui-row-switch { min-height: 44px; }
 .pv-mobile-settings .ui-row-switch .ui-row-control { margin-left: auto; }

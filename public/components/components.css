@@ -189,7 +189,7 @@
   height: 100%;
   padding: 0 var(--sp-3);
   border-radius: var(--r-sm);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-body);
   font-weight: var(--fw-medium);
   line-height: 1.2;
   color: var(--fg-secondary);
@@ -318,7 +318,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-attachment-preview img {
   display: block;
   --preview-width: calc(100dvw - 2 * min(8dvw, var(--sp-8)));
-  min-width: min(var(--w-setting-control), var(--preview-width));
+  min-width: min(16rem, var(--preview-width));
   max-width: var(--preview-width);
   max-height: calc(100dvh - 2 * min(8dvh, var(--sp-8)));
   object-fit: contain;
@@ -549,7 +549,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-section-actions:has(> :nth-child(2)) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(100%, calc(2 * var(--w-setting-short) + var(--gap-inline)));
+  width: min(100%, var(--w-setting-control));
   margin-inline-start: auto;
 }
 .ui-section-actions:has(> :nth-child(2)) > .ui-btn:not(.sm) { min-width: 0; }
@@ -608,6 +608,12 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-row-control .ui-field,
 .ui-row-control .ui-segmented,
 .ui-row-control .ui-select-trigger { width: var(--w-setting-control); }
+/* 长字段独占一行；两段和三段选择器共用中栏，内部等分。 */
+.ui-row-full { flex-direction: column; align-items: stretch; gap: var(--gap-inline); }
+.ui-row-full > .ui-row-control { width: min(100%, var(--w-setting-long)); }
+.ui-row-full > .ui-row-control > :is(.ui-input, .ui-input-wrap, .ui-field) { width: 100%; }
+.ui-row-control .ui-segmented { grid-auto-columns: minmax(0, 1fr); }
+.ui-row-control .ui-segmented > button { padding-inline: var(--sp-1); }
 /* 数值设置只占一列，整数与小数共用，含校验提示的字段也保持同宽。 */
 .ui-row:has(> .ui-row-control input:is([inputmode="numeric"], [inputmode="decimal"], [type="number"])) {
   flex-wrap: nowrap;
@@ -1157,7 +1163,6 @@ html:not([data-mobile]) .ui-backdrop:has(> .ui-search-modal) {
   .ui-row-control { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
   .ui-row-control:has(> .ui-btn:only-child) { margin-inline-start: auto; }
   .ui-row-control:has(.ui-input-wrap, .ui-input, .ui-segmented, .ui-select-trigger) { width: 100%; }
-  .ui-row-control .ui-segmented > button { padding-inline: var(--sp-1); }
   .ui-actions-group:has(> :nth-child(3)) { width: 100%; }
   .ui-actions-group:has(> :nth-child(3)) .ui-btn { min-width: 0; padding-inline: var(--sp-2); }
   .ui-row-control .ui-input-wrap,

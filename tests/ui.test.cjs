@@ -66,7 +66,7 @@ async function checkNumberRows(page, count) {
     return { width: box.width, right: row.getBoundingClientRect().right - box.right,
       inline: label.right < box.left && Math.abs(label.top + label.height / 2 - box.top - box.height / 2) < 1 };
   }));
-  assert.deepEqual(rows, Array(count).fill({ width: 144, right: 0, inline: true }));
+  assert.deepEqual(rows, Array(count).fill({ width: 134, right: 0, inline: true }));
 }
 
 async function openProviderPicker(modal) {
@@ -155,7 +155,7 @@ async function checkFixedActions(modal, labels) {
   for (const button of await buttons.all()) {
     const rect = await button.boundingBox();
     assert.equal(await button.evaluate(n => getComputedStyle(n).borderRadius), '8px');
-    assert.equal(rect.width, Math.min(144, (width - 32 - 8 * (labels.length - 1)) / labels.length));
+    assert.equal(rect.width, Math.min(134, (width - 32 - 8 * (labels.length - 1)) / labels.length));
     assert.equal(rect.height, 32);
     assert.equal(rect.y, first.y);
     assert.ok(await button.evaluate(n => n.scrollWidth <= n.clientWidth));
@@ -193,7 +193,7 @@ async function checkHeaderEditor(modal, back) {
   const width = modal.page().viewportSize().width;
   assert.equal(first.y, second.y);
   assert.equal(first.width, second.width);
-  assert.equal(first.width, Math.min(144, (width - 72) / 2));
+  assert.equal(first.width, Math.min(134, (width - 72) / 2));
   assert.equal(second.x + second.width, width - 32);
   const modelsCard = modal.locator('.ui-section:visible').filter({ hasText: '模型列表' });
   const radius = node => getComputedStyle(node).borderRadius;
@@ -335,7 +335,7 @@ async function checkMobileSettings(page) {
       assert.equal((await discard.evaluate(colors))[1], 'rgb(255, 255, 255)');
       if (size.width === 390) {
         await page.setViewportSize({ width: size.height, height: size.width });
-        for (const button of [auth, discard]) assert.equal((await button.boundingBox()).width, 144);
+        for (const button of [auth, discard]) assert.equal((await button.boundingBox()).width, 134);
         assert.equal(await discard.evaluate(right), await auth.evaluate(right));
         await page.setViewportSize(size);
       }
@@ -431,14 +431,24 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await page.locator('.ui-settings-nav').getByText('安全与登录').click();
         const login = page.locator('.ui-modal');
         for (const label of ['登录保持时长', '退出站点', '更新密码']) {
-          assert.equal((await login.getByRole('button', { name: label, exact: true }).boundingBox()).width, 144);
+          assert.equal((await login.getByRole('button', { name: label, exact: true }).boundingBox()).width, 134);
         }
-        assert.equal((await login.locator('input[type=password]').first().boundingBox()).width, 256);
+        assert.equal((await login.locator('input[type=password]').first().boundingBox()).width, 276);
         await page.locator('.ui-settings-nav').getByText('模型与服务商').click();
         await checkNumberRows(page, 2);
-        await openProviderPicker(page.locator('.ui-modal'));
+        const custom = await openProviderPicker(login);
+        await custom.click();
+        for (const label of ['接口地址', 'API Key']) {
+          assert.equal((await login.getByLabel(label, { exact: true }).boundingBox()).width, 560);
+        }
+        await page.locator('.ui-modal-head [aria-label="返回"]').click();
         await page.locator('.ui-modal-head [aria-label="返回"]').click();
         await page.locator('.ui-settings-nav').getByText('外观').click();
+        for (const group of await login.locator('.ui-segmented:visible').all()) {
+          assert.equal((await group.boundingBox()).width, 276);
+          const widths = await group.locator('button').evaluateAll(nodes => nodes.map(n => n.offsetWidth));
+          assert.ok(Math.max(...widths) - Math.min(...widths) <= 1);
+        }
         const theme = page.locator('.ui-segmented').first();
         await theme.getByText('浅色', { exact: true }).click();
         for (const [key, expected] of [['ArrowRight', 'dark'], ['ArrowLeft', 'light']]) {

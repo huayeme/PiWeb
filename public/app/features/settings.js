@@ -485,7 +485,7 @@ export function createSettings({
         sStep.append(
           createSettingRow('授权链接', openLinkBtn, { description: authUrl }),
           createSettingRow('设备验证码', copyCodeBtn, { description: deviceCode }),
-          createSettingRow('回调授权码', codeInput),
+          createSettingRow('回调授权码', codeInput, { fullWidth: true }),
         );
 
         const cancelBtn = createButton('取消', {
@@ -636,8 +636,8 @@ export function createSettings({
           urlInput.placeholder = '默认地址（可选填代理地址）';
           urlInput.oninput = () => { draft.baseUrl = urlInput.value; };
           sAuth.append(
-            createSettingRow(keyLabel, keyField.root),
-            createSettingRow('接口地址', urlInput),
+            createSettingRow(keyLabel, keyField.root, { fullWidth: true }),
+            createSettingRow('接口地址', urlInput, { fullWidth: true }),
           );
           headersSection = createHeadersSection(draft.headers);
         }
@@ -932,8 +932,8 @@ export function createSettings({
         sBase.append(
           createSettingRow('服务商名称', nameInput),
           createSettingRow('接口协议', protoSelect.root),
-          createSettingRow('接口地址', urlField.root),
-          createSettingRow('API Key', keyInput.root),
+          createSettingRow('接口地址', urlField.root, { fullWidth: true }),
+          createSettingRow('API Key', keyInput.root, { fullWidth: true }),
         );
         const headersSection = createHeadersSection(draft.headers);
 

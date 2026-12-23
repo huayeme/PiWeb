@@ -225,6 +225,7 @@ export function createWorkspaceStore({ onRename, onSwitch }) {
     name.maxLength = 80;
     name.value = ws.name;
     const field = createField(name);
+    field.root.classList.add('pv-mobile-short');
     name.oninput = () => field.setError('');
     name.onkeydown = e => {
       if (e.isComposing) return;
@@ -286,6 +287,7 @@ export function createWorkspaceStore({ onRename, onSwitch }) {
         } else apply();
       },
     });
+    policy.root.classList.add('pv-mobile-short');
     project.append(
       createSettingRow('信任策略', policy.root),
       createSettingRow('项目提示词', createButton('编辑', { onClick: () => open('prompt', modal) })),
