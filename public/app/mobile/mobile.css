@@ -91,6 +91,10 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 /* 空间不足时从底部排列，先收缩输入行，再让上方引用、附件滚动。 */
 .pv-chat-foot { flex-shrink: 1; flex-direction: column-reverse; }
 .pv-chat-foot > .ui-alert-bar { order: 1; }
+/* 窄屏从输入栏两侧各借一格，保留模型名宽度和同组按钮间距。 */
+@container (width <= 23rem) {
+  .pv-composer-bar { margin-inline: calc(-1 * var(--sp-1)); }
+}
 @container (height < 26.875rem) {
   .pv-chat-body { padding-block: var(--sp-2); }
   .pv-composer:has(.ui-attachments:not([hidden])) textarea { max-height: 2lh; }
@@ -139,7 +143,6 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 }
 /* 图标四边等量扩展，普通按钮 40px、小按钮 36px。 */
 .ui-icon-btn { --hit-y: -4px; --hit-x: -4px; }
-.pv-composer-left { gap: var(--sp-1); }
 .ui-model-pill { --hit-x: 0px; }
 .pv-composer .ui-model-pill > button > .ui-icon { display: none; }
 /* 双字按钮居中，借两侧各半个间距扩展触控区，保留模型名的可用宽度。 */

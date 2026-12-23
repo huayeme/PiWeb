@@ -58,6 +58,20 @@ async function checkItemGaps(root, selector, horizontal = false) {
   assert.deepEqual([...new Set(gaps)], [horizontal ? 8 : 4], selector);
 }
 
+async function openProviderPicker(modal) {
+  await modal.getByRole('button', { name: '添加服务商' }).click();
+  const search = modal.getByPlaceholder('搜索服务商…');
+  const first = modal.getByRole('button', { name: '配置 Custom', exact: true });
+  await checkItemGaps(modal, '.ui-row-link');
+  for (const query of ['Google', '']) {
+    await search.fill(query);
+    const field = await search.boundingBox();
+    const row = await first.boundingBox();
+    assert.equal(row.y - field.y - field.height, 12, '搜索框与服务商首行间距');
+  }
+  return first;
+}
+
 async function checkMenu(page, trigger) {
   const menu = page.locator('.ui-menu');
   const rect = await menu.boundingBox();
@@ -143,9 +157,11 @@ async function checkModelRows(modal) {
 }
 
 async function checkHeaderEditor(modal, back) {
-  await modal.getByRole('button', { name: '添加服务商' }).click();
-  await checkItemGaps(modal, '.ui-row-link');
-  await modal.getByText('Custom', { exact: true }).click();
+  const custom = await openProviderPicker(modal);
+  // 从行顶点进 2px，验证搜索框扩展的触控区没有盖住首行。
+  const row = await custom.boundingBox();
+  await modal.page().touchscreen.tap(row.x + 80, row.y + 2);
+  assert.equal(await modal.locator('.ui-modal-head h3').innerText(), '自定义兼容接口');
   const add = modal.getByRole('button', { name: '添加一行' });
   const save = modal.getByRole('button', { name: '保存', exact: true });
   assert.deepEqual(await add.evaluate(n => [n.offsetWidth, n.offsetHeight, n.textContent]), [32, 32, '']);
@@ -394,6 +410,9 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await page.locator('button[aria-label="系统设置"]').click();
         await checkItemGaps(page, '.ui-nav-item');
         await checkTopbar(page, '.ui-modal-head', 1);
+        await page.locator('.ui-settings-nav').getByText('模型与服务商').click();
+        await openProviderPicker(page.locator('.ui-modal'));
+        await page.locator('.ui-modal-head [aria-label="返回"]').click();
         await page.locator('.ui-settings-nav').getByText('外观').click();
         const theme = page.locator('.ui-segmented').first();
         await theme.getByText('浅色', { exact: true }).click();
@@ -429,6 +448,8 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       await page.evaluate(() => document.fonts.ready);
       if (colorScheme === 'dark') assert.equal((await typography(page, '.pv-greeting')).color, 'rgb(231, 232, 234)');
       const model = page.locator('.ui-model-btn');
+      const attach = await page.locator('.pv-composer-left .ui-icon-btn').boundingBox();
+      assert.equal((await model.boundingBox()).x - attach.x - attach.width, 8, '附件与模型按钮间距');
       await checkItemGaps(page.locator('.ui-model-pill'), 'button', true);
       await model.click();
       await checkItemGaps(page, '.ui-menu-item');

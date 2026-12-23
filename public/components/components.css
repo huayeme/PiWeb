@@ -659,6 +659,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   text-align: left;
   border-radius: var(--r-md);
 }
+.ui-search + .ui-row-link { margin-top: var(--gap-control); }
 .ui-row-link + .ui-row-link { margin-top: var(--gap-option); }
 .ui-row-link .ui-icon { width: var(--h-md); color: var(--fg-secondary); }
 .ui-row-link svg { width: 18px; height: 18px; }
