@@ -24,12 +24,6 @@
   white-space: nowrap;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), opacity var(--dur) var(--ease);
 }
-html[data-theme="light"] .ui-btn.default:enabled {
-  border-color: var(--border-strong);
-}
-html[data-theme="light"] .ui-btn.default:enabled:not(:focus-visible) {
-  box-shadow: var(--shadow-sm);
-}
 .ui-btn svg { width: 16px; height: 16px; flex: none; }
 @media (hover: hover) {
   .ui-btn:hover:not(:disabled) { background: var(--bg-button-hover); }
@@ -555,9 +549,10 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-section-actions:has(> :nth-child(2)) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(100%, var(--w-setting-control));
+  width: min(100%, calc(2 * var(--w-setting-short) + var(--gap-inline)));
   margin-inline-start: auto;
 }
+.ui-section-actions:has(> :nth-child(2)) > .ui-btn:not(.sm) { min-width: 0; }
 .ui-section-actions .ui-input:placeholder-shown { padding-inline-end: var(--sp-2); }
 .ui-section-title {
   display: flex;
@@ -613,6 +608,12 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-row-control .ui-field,
 .ui-row-control .ui-segmented,
 .ui-row-control .ui-select-trigger { width: var(--w-setting-control); }
+/* 数值设置只占一列，整数与小数共用，含校验提示的字段也保持同宽。 */
+.ui-row:has(> .ui-row-control input:is([inputmode="numeric"], [inputmode="decimal"], [type="number"])) {
+  flex-wrap: nowrap;
+  & > .ui-row-control { width: var(--w-setting-short); max-width: 60%; }
+  & > .ui-row-control > :is(.ui-input, .ui-field, .ui-input-wrap) { width: 100%; }
+}
 .ui-row-control .ui-field .ui-input-wrap,
 .ui-row-control .ui-field .ui-input,
 .ui-row-control .ui-input-wrap .ui-input { width: 100%; }
@@ -1118,19 +1119,32 @@ html:not([data-mobile]) .ui-backdrop:has(> .ui-search-modal) {
 }
 
 .ui-btn:not(.sm) {
-  min-width: var(--w-setting-action);
+  min-width: var(--w-setting-short);
   padding-inline: var(--sp-2);
+}
+/* 并排按钮保持等宽，容器不足时按可用空间收缩。 */
+:is(.ui-dialog-actions, .ui-actions-group):has(> .ui-btn + .ui-btn) {
+  max-width: 100%;
+  grid-auto-columns: minmax(0, var(--w-setting-short));
+}
+:is(.ui-dialog-actions, .ui-actions-group) > .ui-btn:not(.sm):not(:only-child) {
+  width: var(--w-setting-short);
+  max-width: 100%;
+  min-width: 0;
+}
+.ui-row-control:has(> .ui-btn + .ui-btn) { max-width: 100%; }
+.ui-row-control:has(> .ui-btn + .ui-btn) > .ui-btn:not(.sm) {
+  min-width: 0;
+  width: var(--w-setting-short);
+  max-width: calc((100% - var(--gap-inline)) / 2);
 }
 @media (width > 47.5em) {
   .ui-nav-item { flex: none; }
 }
 
 @media (max-width: 47.5em) {
-  :is(.ui-row-control, .ui-actions, .ui-dialog-actions) .ui-btn { min-width: 88px; }
+
   :is(.ui-row-control, .ui-actions, .ui-dialog-actions) .ui-btn.sm { min-width: 80px; }
-  :is(.ui-section-actions, .ui-row-control, .ui-actions-group) > .ui-btn:only-child:not(.sm) {
-    min-width: var(--w-setting-action);
-  }
   .ui-modal { height: min(100%, 40rem); }
   .ui-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .ui-modal-rail { border-right: 0; border-bottom: 1px solid var(--hairline); padding: var(--sp-3) var(--sp-4); }

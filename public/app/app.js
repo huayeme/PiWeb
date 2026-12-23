@@ -29,7 +29,7 @@ export function mountApp(app, layout, compact) {
   const blank = { mode: 'empty' };
   let activeSession = blank;
   let sidebar;
-  const profileState = { displayName: 'Huaye', callName: 'Huaye', customAvatar: false };
+  const profileState = { displayName: 'Huaye', customAvatar: false };
   const appearance = { greet: true, thinking: true, tools: 'collapsed' };
   const model = { selected: 'deepseek/deepseek-chat' };
   let selectedThinking = { value: 'high', label: '高' };
@@ -225,9 +225,11 @@ export function mountApp(app, layout, compact) {
       showToast('已将对话预览添加到「' + workspace.name + '」', 'success');
     };
     const choose = createButton('选择文件', { onClick: () => picker.click() });
+    const importRow = createSettingRow(importEntry.title, choose);
+    importRow.append(picker);
     const rows = [
       createSettingRow(archiveEntry.title, createButton('管理', { onClick: showHistory })),
-      createSettingRow(importEntry.title, [choose, picker]),
+      importRow,
     ];
     if (mobile) {
       const section = el('div', 'ui-section');

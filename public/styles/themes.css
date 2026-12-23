@@ -6,9 +6,9 @@ html[data-theme="light"] {
   --bg-subtle: #fcfcfc;
   --bg-panel: #ffffff;
   --bg-control: #f6f6f6;
-  --bg-button: var(--bg-panel);
+  --bg-button: var(--bg-control);
   --bg-hover: #f2f2f2;
-  --bg-button-hover: var(--bg-hover);
+  --bg-button-hover: var(--bg-control-hover);
   --new-chat-mobile-bg: #f2f2f2;
   --new-chat-mobile-hover: #efefef;
   --new-chat-hover: #f5f5f5;
@@ -80,9 +80,9 @@ html[data-theme="dark"] {
   --bg-subtle: #151618;
   --bg-panel: #242528;
   --bg-control: #303236;
-  --bg-button: #3c3e43;
+  --bg-button: var(--bg-control);
   --bg-hover: #37393e;
-  --bg-button-hover: #4b4e54;
+  --bg-button-hover: var(--bg-control-hover);
   --new-chat-mobile-bg: #37393e;
   --new-chat-mobile-hover: #41444a;
   --new-chat-hover: #4b4e54;

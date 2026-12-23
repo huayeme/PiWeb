@@ -9,7 +9,7 @@ function settingRows(catId, section, titles) {
 }
 export const searchableSettings = [
   { catId: 'general', title: '个人资料', detail: '账户与常规' },
-  ...settingRows('general', '个人资料', ['头像', '显示名称', '首页称呼']),
+  ...settingRows('general', '个人资料', ['头像', '显示名称']),
   ...settingRows('appearance', '界面与阅读', ['主题模式', '在首页显示个人问候语', '显示思考过程', '工具执行详情']),
   ...settingRows('models', '默认模型', ['默认服务商', '默认模型', '默认思考等级']),
   systemPromptEntry,
@@ -26,5 +26,5 @@ export const searchableSettings = [
   { catId: 'advanced', title: '连接与缓存', detail: '高级' },
   ...settingRows('advanced', '连接与缓存', ['传输方式', '缓存预热']),
   { catId: 'advanced', title: '重试与超时', detail: '高级' },
-  ...settingRows('advanced', '重试与超时', ['自动重试', '最大重试次数', '基础重试间隔 (ms)', '空闲超时 (ms)']),
+  ...settingRows('advanced', '重试与超时', ['自动重试', '最大重试次数', '重试间隔 (ms)', '空闲超时 (ms)']),
 ];

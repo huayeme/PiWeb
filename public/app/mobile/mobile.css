@@ -1,7 +1,6 @@
 /* 手机入口只管理可见视口和页面层级。安全区在页面外扣除，不改变组件留白。 */
 html[data-mobile] {
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
-  --w-setting-action: 88px;
 }
 body { overflow: hidden; overscroll-behavior: none; }
 #app, .ui-backdrop {
@@ -17,7 +16,7 @@ body { overflow: hidden; overscroll-behavior: none; }
   width: 80%;
   padding-bottom: var(--sp-4);
   border: 0;
-  border-radius: 0 var(--r-xl) var(--r-xl) 0;
+  border-radius: 0 1.5rem 1.5rem 0;
   touch-action: pan-y pinch-zoom;
 }
 html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
@@ -29,20 +28,16 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   @keyframes drawer-in { from { transform: translateX(-100%); } }
 }
 .pv-side-head { padding-left: var(--sp-2); }
-.pv-side-head .pv-side-name { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: -.018em; }
 .pv-side :is(.pv-side-list, .pv-side-foot) .ui-icon-btn svg { width: 22px; height: 22px; }
 .pv-side .pv-side-new {
   --bg-button: var(--new-chat-mobile-bg);
   --bg-button-hover: var(--new-chat-mobile-hover);
   --hit-y: 0px;
   flex: none;
-  height: 48px;
-  margin: var(--sp-2) var(--sp-2) 0;
+  height: var(--h-md);
   justify-content: center;
   border: 0;
   border-radius: var(--r-lg);
-  color: var(--fg-heading);
-  font-size: var(--fs-heading);
 }
 .pv-side-new svg { width: 20px; height: 20px; }
 .pv-side-new:enabled:active { background: var(--new-chat-pressed); }
@@ -51,29 +46,19 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   margin-inline: calc(-1 * var(--sp-1));
   padding-inline: var(--sp-1);
 }
-.pv-side-group {
-  min-height: var(--sp-6);
-  margin-top: var(--sp-3);
-  padding-inline: var(--sp-2);
-  font-size: var(--fs-body);
-  color: var(--fg-muted);
-}
-.pv-side .pv-sess { padding: var(--sp-3) 0 var(--sp-3) var(--sp-2); }
-.pv-side .pv-sess-title { font-size: var(--fs-heading); line-height: var(--sp-6); color: var(--fg-heading); }
-.pv-side .pv-sess-time { font-size: var(--fs-body); line-height: var(--sp-5); }
-.pv-side .pv-sess-acts { line-height: var(--sp-6); }
+.pv-side-group { min-height: var(--sp-6); padding-inline: var(--sp-2); }
+.pv-side .pv-sess { padding-block: calc(var(--gap-control) / 2); padding-left: var(--sp-2); }
 .pv-side .ui-spinner { width: 16px; height: 16px; }
 .pv-side .ui-dot { width: var(--sp-2); height: var(--sp-2); }
 .pv-side-foot {
   position: relative;
-  padding: var(--sp-4) 0 0 var(--sp-2);
+  padding: var(--gap-inline) 0 0 var(--sp-2);
   border-top: 0;
 }
 .pv-side-foot::before {
   content: ''; position: absolute; inset: 0 var(--sp-2) auto; height: 1px; background: var(--border);
 }
-.pv-side .pv-avatar { font-size: var(--fs-heading); }
-.pv-side-user { margin-left: var(--sp-1); font-size: var(--fs-heading); font-weight: var(--fw-medium); }
+.pv-side-user { margin-left: var(--sp-1); font-weight: var(--fw-medium); }
 
 .pv-chat-body, .pv-side-list, .ui-menu-list, .ui-search-results { overscroll-behavior: contain; }
 /* 附件始终单行，横滑只移动附件，不触发侧栏。 */
@@ -177,10 +162,10 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .pv-mobile-settings .ui-modal-rail { padding: var(--sp-4); gap: var(--sp-4); }
 .pv-mobile-settings .ui-modal-rail .ui-search .ui-input { background: var(--bg-panel); }
 .pv-mobile-settings .ui-settings-nav {
-  flex-direction: column; overflow-x: hidden; overscroll-behavior: contain;
+  flex-direction: column; gap: 0; overflow-x: hidden; overscroll-behavior: contain;
 }
 .pv-mobile-settings .ui-nav-divider {
-  display: block; flex: none; height: calc(var(--gap-section) - 2 * var(--gap-option));
+  display: block; flex: none; height: var(--sp-4);
   margin: 0; background: none;
 }
 :where(.pv-mobile-settings) .ui-nav-item {
@@ -191,6 +176,9 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .pv-mobile-settings .ui-nav-item:is(:first-child, .ui-nav-divider + *) { border-radius: var(--r-xl) var(--r-xl) 0 0; }
 .pv-mobile-settings .ui-nav-item:is(:last-child, :has(+ .ui-nav-divider)) {
   border-bottom-left-radius: var(--r-xl); border-bottom-right-radius: var(--r-xl);
+}
+.pv-mobile-settings .ui-nav-item + .ui-nav-item::before {
+  content: ''; position: absolute; inset: 0 var(--sp-4) auto; height: 1px; background: var(--hairline);
 }
 .pv-mobile-settings .ui-nav-item svg { width: 20px; height: 20px; opacity: 1; }
 .pv-mobile-settings .ui-nav-chevron { margin-left: auto; color: var(--fg-muted); }
@@ -214,11 +202,10 @@ html[data-theme="light"] .pv-mobile-settings .ui-section {
 .pv-mobile-settings .ui-row-switch .ui-row-control { margin-left: auto; }
 .pv-mobile-settings .ui-section-head { flex-wrap: wrap; }
 .pv-mobile-settings .ui-section-actions { max-width: 100%; }
-.pv-mobile-settings .ui-section-actions:has(> :nth-child(2)) { width: 100%; }
 .ui-form-actions .ui-actions-group { min-width: 0; }
 .pv-mobile-settings .ui-row:has(> .ui-search-item),
 .pv-mobile-settings .ui-row-link { flex-wrap: nowrap; }
-.pv-mobile-settings .ui-row:has(.pv-avatar) .ui-btn { min-width: auto; padding-inline: var(--sp-3); }
+.pv-mobile-settings .ui-row-control:has(> .pv-avatar + .ui-btn + .ui-btn) > .ui-btn { width: auto; padding-inline: var(--sp-3); }
 .pv-mobile-settings .ui-row-desc { overflow-wrap: anywhere; }
 .pv-mobile-settings .ui-row-control:has(> .ui-btn + .ui-btn),
 .pv-mobile-settings .ui-row-control:has(> .ui-switch) { margin-left: auto; }

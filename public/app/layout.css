@@ -61,9 +61,6 @@ html:not([data-mobile]) .pv-side-new svg { width: 18px; height: 18px; }
 html:not([data-mobile]) .pv-side-new:enabled:active {
   background: var(--new-chat-pressed);
 }
-html[data-theme="light"]:not([data-mobile]) .pv-side-new.default:enabled:active:not(:focus-visible) {
-  box-shadow: none;
-}
 html[data-theme="light"] .drawer-mode .pv-side { box-shadow: var(--shadow-md); }
 .pv-side-group {
   min-height: var(--h-md);
@@ -131,8 +128,6 @@ input.pv-sess-title {
   flex: none;
   color: var(--fg-muted);
 }
-/* 手机端未读点仍与标题对齐，桌面端状态与整行居中。 */
-:root[data-mobile] .pv-sess-acts:has(.ui-dot) { grid-template-rows: 1lh 1fr; }
 .pv-sess-acts .ui-icon-btn { opacity: 0; pointer-events: none; }
 /* 触屏没有悬停，行尾操作始终可点。 */
 :root[data-mobile] .pv-sess-acts .ui-icon-btn,
@@ -372,3 +367,10 @@ input.pv-sess-title {
 .pv-history label { cursor: pointer; }
 .pv-history-list { overscroll-behavior: contain; }
 .pv-stream mark { background: transparent; color: var(--accent-fg); font-weight: var(--fw-medium); }
+
+/* 短字段与标签同行，右侧与标准操作按钮等宽。 */
+.ui-row:has(> .ui-row-control :is(.pv-login-duration, .pv-default-thinking, .pv-profile-name)) {
+  flex-wrap: nowrap;
+}
+.ui-row-control:has(:is(.pv-login-duration, .pv-default-thinking, .pv-profile-name)) { width: var(--w-setting-short); }
+.ui-row-control :is(.pv-login-duration, .pv-default-thinking, .pv-profile-name) { width: 100%; }

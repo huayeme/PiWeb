@@ -57,7 +57,7 @@
   --w-search: 35rem;
   --w-chat: 40rem;
   --w-setting-control: 16rem;
-  --w-setting-action: calc((var(--w-setting-control) - var(--gap-inline)) / 2);
+  --w-setting-short: 9rem;
 
   --ease: cubic-bezier(.32, .72, 0, 1);
   --dur: 150ms;

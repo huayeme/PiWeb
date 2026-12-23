@@ -58,6 +58,17 @@ async function checkItemGaps(root, selector, horizontal = false) {
   assert.deepEqual([...new Set(gaps)], [horizontal ? 8 : 4], selector);
 }
 
+async function checkNumberRows(page, count) {
+  const rows = await page.locator('.ui-row input:is([inputmode="numeric"], [inputmode="decimal"]):visible').evaluateAll(inputs => inputs.map(input => {
+    const row = input.closest('.ui-row');
+    const label = row.querySelector('.ui-row-label').getBoundingClientRect();
+    const box = input.getBoundingClientRect();
+    return { width: box.width, right: row.getBoundingClientRect().right - box.right,
+      inline: label.right < box.left && Math.abs(label.top + label.height / 2 - box.top - box.height / 2) < 1 };
+  }));
+  assert.deepEqual(rows, Array(count).fill({ width: 144, right: 0, inline: true }));
+}
+
 async function openProviderPicker(modal) {
   await modal.getByRole('button', { name: '添加服务商' }).click();
   const search = modal.getByPlaceholder('搜索服务商…');
@@ -144,7 +155,7 @@ async function checkFixedActions(modal, labels) {
   for (const button of await buttons.all()) {
     const rect = await button.boundingBox();
     assert.equal(await button.evaluate(n => getComputedStyle(n).borderRadius), '8px');
-    assert.equal(rect.width, 88);
+    assert.equal(rect.width, Math.min(144, (width - 32 - 8 * (labels.length - 1)) / labels.length));
     assert.equal(rect.height, 32);
     assert.equal(rect.y, first.y);
     assert.ok(await button.evaluate(n => n.scrollWidth <= n.clientWidth));
@@ -182,7 +193,7 @@ async function checkHeaderEditor(modal, back) {
   const width = modal.page().viewportSize().width;
   assert.equal(first.y, second.y);
   assert.equal(first.width, second.width);
-  assert.equal(first.x, 32);
+  assert.equal(first.width, Math.min(144, (width - 72) / 2));
   assert.equal(second.x + second.width, width - 32);
   const modelsCard = modal.locator('.ui-section:visible').filter({ hasText: '模型列表' });
   const radius = node => getComputedStyle(node).borderRadius;
@@ -207,26 +218,17 @@ async function checkHeaderEditor(modal, back) {
   const enabled = await addModel.evaluate(surface);
   assert.notEqual(primary[0], enabled[0]);
   assert.notEqual(primary[3], enabled[3]);
-  // 浅色用描边和阴影区分白底按钮，深色保留填充反差。
+  // 普通按钮与未聚焦输入框共用底色，不叠加描边或投影。
+  const field = await modal.getByLabel('请求头名称').first().evaluate(surface);
+  assert.equal(enabled[0], field[0]);
+  assert.equal(enabled[5], 'rgba(0, 0, 0, 0)');
+  assert.equal(enabled[6], 'none');
+  assert.equal(disabled[6], 'none');
+  assert.notEqual(enabled[0], await modelsCard.evaluate(n => getComputedStyle(n).backgroundColor));
   const lightness = rgb => {
     const [r, g, b] = rgb.match(/\d+/g).map(Number);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  const background = node => getComputedStyle(node).backgroundColor;
-  const panelBg = await modelsCard.evaluate(background);
-  assert.equal(disabled[6], 'none');
-  if (await modal.evaluate(n => n.ownerDocument.documentElement.dataset.theme === 'light')) {
-    assert.equal(enabled[0], 'rgb(255, 255, 255)');
-    assert.match(enabled[5], /^rgba?\(/);
-    assert.notEqual(enabled[5], 'rgba(0, 0, 0, 0)');
-    assert.notEqual(enabled[6], 'none');
-    assert.ok(lightness(disabled[0]) < lightness(panelBg));
-  } else {
-    for (const bg of [panelBg, await modal.evaluate(background)]) {
-      const gap = Math.abs(lightness(disabled[0]) - lightness(bg));
-      assert.ok(gap >= 8 && gap < Math.abs(lightness(enabled[0]) - lightness(bg)));
-    }
-  }
   const textGap = state => Math.abs(lightness(state[3]) - lightness(state[0]));
   assert.ok(textGap(disabled) < textGap(enabled));
   await input.fill('');
@@ -274,7 +276,11 @@ async function checkMobileSettings(page) {
   const title = modal.locator('.ui-modal-head h3');
   const back = modal.getByRole('button', { name: '返回', exact: true });
   const nav = modal.locator('.ui-settings-nav');
-  await checkItemGaps(nav, '.ui-nav-item');
+  const seams = await nav.locator('.ui-nav-item + .ui-nav-item').evaluateAll(rows => rows.map(row => [
+    row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom,
+    getComputedStyle(row, '::before').height,
+  ]));
+  assert.deepEqual(seams, Array(4).fill([0, '1px']), '外观至安全与登录共用一块面板');
   const size = page.viewportSize();
   assert.deepEqual(await modal.boundingBox(), { x: 0, y: 0, ...size });
   await checkTopbar(page, '.ui-modal-head', 1);
@@ -294,7 +300,9 @@ async function checkMobileSettings(page) {
     assert.ok(await modal.locator('.ui-settings-content').evaluate(n => n.scrollWidth <= n.clientWidth), name);
     const controls = modal.locator('.ui-settings-content :is(.ui-input, .ui-select-trigger, .ui-segmented, .ui-btn:not(.sm)):visible');
     assert.deepEqual(await controls.evaluateAll(nodes => nodes.filter(n => n.offsetHeight !== 32).map(n => n.outerHTML)), []);
+    if (name === '高级') await checkNumberRows(page, 7);
     if (name === '模型与服务商') {
+      await checkNumberRows(page, 2);
       const edit = modal.getByRole('button', { name: '编辑', exact: true });
       await edit.scrollIntoViewIfNeeded();
       const box = await edit.boundingBox();
@@ -327,7 +335,7 @@ async function checkMobileSettings(page) {
       assert.equal((await discard.evaluate(colors))[1], 'rgb(255, 255, 255)');
       if (size.width === 390) {
         await page.setViewportSize({ width: size.height, height: size.width });
-        for (const button of [auth, discard]) assert.equal((await button.boundingBox()).width, 88);
+        for (const button of [auth, discard]) assert.equal((await button.boundingBox()).width, 144);
         assert.equal(await discard.evaluate(right), await auth.evaluate(right));
         await page.setViewportSize(size);
       }
@@ -420,7 +428,14 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await page.locator('button[aria-label="系统设置"]').click();
         await checkItemGaps(page, '.ui-nav-item');
         await checkTopbar(page, '.ui-modal-head', 1);
+        await page.locator('.ui-settings-nav').getByText('安全与登录').click();
+        const login = page.locator('.ui-modal');
+        for (const label of ['登录保持时长', '退出站点', '更新密码']) {
+          assert.equal((await login.getByRole('button', { name: label, exact: true }).boundingBox()).width, 144);
+        }
+        assert.equal((await login.locator('input[type=password]').first().boundingBox()).width, 256);
         await page.locator('.ui-settings-nav').getByText('模型与服务商').click();
+        await checkNumberRows(page, 2);
         await openProviderPicker(page.locator('.ui-modal'));
         await page.locator('.ui-modal-head [aria-label="返回"]').click();
         await page.locator('.ui-settings-nav').getByText('外观').click();
@@ -437,6 +452,7 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await checkHeading(page, '.ui-section-title', 15);
         assert.equal((await typography(page, '.ui-row-label')).size, 14);
         await page.locator('.ui-settings-nav').getByText('高级').click();
+        await checkNumberRows(page, 7);
         const actions = page.locator('.ui-form-actions:visible');
         assert.deepEqual(await actions.getByRole('button').allTextContents(), ['恢复默认', '保存']);
         const [reset, save] = await actions.getByRole('button').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
@@ -559,23 +575,30 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await page.setViewportSize({ width, height });
         assert.equal((await sidebar.boundingBox()).width, width * 0.8);
       }
-      await checkHeading(page, '.pv-side-head .pv-side-name', mobile ? 20 : 16);
+      await checkHeading(page, '.pv-side-head .pv-side-name', 16);
       await checkGroup(page, '.pv-side-group', '.pv-sess-title');
       await checkItemGaps(sidebar, '.pv-sess');
+      for (const status of [sidebar.locator('.ui-dot').first(), sidebar.locator('.ui-spinner').first(), sidebar.locator('.pv-sess-acts .ui-icon-btn:not(:has(.ui-dot))').first()]) {
+        const offset = await status.evaluate(node => {
+          const cy = el => { const r = el.getBoundingClientRect(); return r.y + r.height / 2; };
+          return cy(node) - cy(node.closest('.pv-sess'));
+        });
+        assert.ok(Math.abs(offset) < 0.5);
+      }
       if (mobile) {
-        assert.equal((await sidebar.locator('.pv-side-new').boundingBox()).height, 48);
-        assert.equal((await typography(page, '.pv-side .pv-sess-title')).size, 16);
-        assert.equal((await typography(page, '.pv-side .pv-sess-time')).size, 14);
+        assert.equal((await sidebar.locator('.pv-side-new').boundingBox()).height, 40);
+        assert.equal((await typography(page, '.pv-side .pv-sess-title')).size, 14);
+        assert.equal((await typography(page, '.pv-side .pv-sess-time')).size, 12);
         const list = sidebar.locator('.pv-side-list');
-        assert.equal((await list.locator('.pv-sess').first().boundingBox()).height, 72);
+        const createBox = await sidebar.locator(".pv-side-new").boundingBox();
+        const sessionBox = await list.locator(".pv-sess").first().boundingBox();
+        assert.deepEqual([createBox.x, createBox.width], [sessionBox.x, sessionBox.width], "新建对话与会话行两侧对齐");
+        const rowHeight = (await list.locator('.pv-sess').first().boundingBox()).height;
+        assert.ok(Math.round(rowHeight) === 56, `侧栏行高 ${rowHeight}`);
         await list.getByRole('button', { name: '更多操作', exact: true }).last().click();
         await checkItemGaps(page, '.ui-menu-item');
         await page.keyboard.press('Escape');
         assert.ok(await list.evaluate(n => n.scrollWidth === n.clientWidth), '侧栏不应横向滚动');
-        const unread = list.locator('.pv-sess:has(.ui-dot)').first();
-        const title = await unread.locator('.pv-sess-title').boundingBox();
-        const dot = await unread.locator('.ui-dot').boundingBox();
-        assert.equal(dot.y + dot.height / 2, title.y + title.height / 2);
         await checkTouch(page, '.pv-side .ui-icon-btn');
         const footer = sidebar.locator('.pv-side-foot');
         assert.deepEqual(await footer.getByRole('button').evaluateAll(nodes => nodes.map(n => n.ariaLabel)), ['系统设置', '退出站点']);
@@ -593,13 +616,6 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         const before = await dot.boundingBox();
         await unread.hover();
         assert.deepEqual(await dot.boundingBox(), before);
-        for (const status of [dot, sidebar.locator('.ui-spinner').first()]) {
-          const offset = await status.evaluate(node => {
-            const cy = el => { const r = el.getBoundingClientRect(); return r.y + r.height / 2; };
-            return cy(node) - cy(node.closest('.pv-sess'));
-          });
-          assert.ok(Math.abs(offset) < 0.5);
-        }
         await dot.click();
         await page.locator('.ui-menu').waitFor();
         await checkItemGaps(page, '.ui-menu-item');

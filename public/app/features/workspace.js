@@ -14,7 +14,7 @@ export const workspaceEntries = [
   { catId: 'workspace', page: 'resources', title: '扩展与技能', detail: '工作区' },
 ];
 
-const isTrusted = ws => ws.policy === 'inherit' ? ws.trustedByPi : ws.policy === 'trust';
+const isTrusted = ws => ws.policy === 'trust';
 
 function renderResources(body, ctx, ws) {
   const trusted = isTrusted(ws);
@@ -102,7 +102,7 @@ function directoryKey(dir) {
 function emptyWorkspace(dir) {
   return {
     name: dir.split(/[\\/]/).filter(Boolean).at(-1) || dir,
-    dir, sessions: [], policy: 'inherit', trustedByPi: false,
+    dir, sessions: [], policy: 'block',
     prompt: { enabled: true, files: {}, body: '' },
     sources: [], resources: [], packages: [],
   };
@@ -269,7 +269,6 @@ export function createWorkspaceStore({ onRename, onSwitch }) {
     const policy = createSegmented({
       label: '信任策略', value: ws.policy,
       options: [
-        { value: 'inherit', label: '跟随 Pi' },
         { value: 'trust', label: '信任' },
         { value: 'block', label: '不信任' },
       ],
@@ -278,7 +277,7 @@ export function createWorkspaceStore({ onRename, onSwitch }) {
           ws.policy = value;
           modal.refresh();
         }
-        if (!isTrusted(ws) && (value === 'trust' || (value === 'inherit' && ws.trustedByPi))) {
+        if (!isTrusted(ws) && value === 'trust') {
           openConfirmDialog({
             title: '信任「' + ws.name + '」？', tone: 'primary', confirmLabel: '信任',
             description: '信任后，Pi 可以加载这个目录的配置并运行项目扩展。',

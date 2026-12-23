@@ -133,7 +133,7 @@ export function createSettings({
   ];
 
   const defaultModelState = {
-    provider: 'auto',
+    provider: '',
     model: '',
     thinking: 'auto',
   };
@@ -242,6 +242,7 @@ export function createSettings({
         const avatarControls = [avatarEl, pickAvatarBtn, clearAvatarBtn].filter(Boolean);
 
         const nameInput = el('input', 'ui-input');
+        nameInput.classList.add('pv-profile-name');
         nameInput.value = profileState.displayName;
         nameInput.onchange = () => {
           profileState.displayName = nameInput.value.trim() || 'Huaye';
@@ -250,19 +251,9 @@ export function createSettings({
           showToast('显示名称已保存', 'success');
         };
 
-        const callInput = el('input', 'ui-input');
-        callInput.value = profileState.callName;
-        callInput.onchange = () => {
-          profileState.callName = callInput.value.trim() || profileState.displayName;
-          callInput.value = profileState.callName;
-          syncAppearance();
-          showToast('首页称呼已保存', 'success');
-        };
-
         s1.append(
           createSettingRow('头像', avatarControls),
           createSettingRow('显示名称', nameInput),
-          createSettingRow('首页称呼', callInput),
         );
         content.append(s1);
       } else if (catId === 'appearance') {
@@ -351,6 +342,7 @@ export function createSettings({
         confirmPw.input.oninput = validateConfirm;
 
         const logout = createButton('退出站点', { onClick: confirmLogout });
+        duration.root.classList.add('pv-login-duration');
         login.append(
           createSettingRow('登录保持时长', duration.root),
           createSettingRow('当前登录', logout),
@@ -1108,17 +1100,17 @@ export function createSettings({
     syncModel();
 
     const connectedProviders = providersState.filter(p => p.connected);
-    if (defaultModelState.provider !== 'auto' && !connectedProviders.some(p => p.id === defaultModelState.provider)) {
-      defaultModelState.provider = 'auto';
-      defaultModelState.model = '';
+    if (!connectedProviders.some(p => p.id === defaultModelState.provider)) {
+      const current = connectedProviders.find(p => model.selected?.startsWith(p.id + '/'));
+      defaultModelState.provider = current?.id ?? connectedProviders[0]?.id ?? '';
+      defaultModelState.model = current ? model.selected.slice(current.id.length + 1) : '';
     }
     const s1 = createFormSection('默认模型');
     const defProvider = createSelect({
       value: defaultModelState.provider,
-      options: [
-        { value: 'auto', label: '跟随 Pi 默认' },
-        ...connectedProviders.map(p => ({ value: p.id, label: p.name })),
-      ],
+      options: connectedProviders.length
+        ? connectedProviders.map(p => ({ value: p.id, label: p.name }))
+        : [{ value: '', label: '暂无已连接的服务商' }],
       onChange(next) {
         if (next === defaultModelState.provider) return;
         defaultModelState.provider = next;
@@ -1126,6 +1118,7 @@ export function createSettings({
         syncDefaultModel();
       },
     });
+    defProvider.root.disabled = !connectedProviders.length;
     const providerRow = createSettingRow('默认服务商', defProvider.root);
     s1.append(providerRow);
 
@@ -1158,6 +1151,7 @@ export function createSettings({
         defaultModelState.thinking = next;
       },
     });
+    defThinking.root.classList.add('pv-default-thinking');
     s1.append(
       createSettingRow('默认思考等级', defThinking.root),
       createSettingRow(systemPromptEntry.title, createButton('编辑', {
@@ -1277,7 +1271,7 @@ export function createSettings({
     sRetry.append(
       retryRow.root,
       integerRow('最大重试次数', 'maxRetries'),
-      integerRow('基础重试间隔 (ms)', 'baseDelayMs'),
+      integerRow('重试间隔 (ms)', 'baseDelayMs'),
       integerRow('空闲超时 (ms)', 'httpIdleTimeoutMs'),
     );
 

@@ -35,7 +35,7 @@ export function createWorkspaceData(id, name, trusted) {
   }
   return {
     id, name, dir: 'D:/Projects/' + name, sessions,
-    policy: 'inherit', trustedByPi: trusted,
+    policy: trusted ? 'trust' : 'block',
     prompt: {
       enabled: true,
       files: Object.fromEntries(sources.map(file => [file.path, !file.parent])),
