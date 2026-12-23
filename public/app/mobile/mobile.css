@@ -32,8 +32,8 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .pv-side-head .pv-side-name { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: -.018em; }
 .pv-side :is(.pv-side-list, .pv-side-foot) .ui-icon-btn svg { width: 22px; height: 22px; }
 .pv-side .pv-side-new {
-  --bg-button: var(--bg-hover);
-  --bg-button-hover: var(--bg-active);
+  --bg-button: var(--new-chat-mobile-bg);
+  --bg-button-hover: var(--new-chat-mobile-hover);
   --hit-y: 0px;
   flex: none;
   height: 48px;
@@ -181,7 +181,7 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
   flex-direction: column; gap: 0; overflow-x: hidden; overscroll-behavior: contain;
 }
 .pv-mobile-settings .ui-nav-divider { display: block; flex: none; height: var(--sp-4); margin: 0; background: none; }
-.pv-mobile-settings .ui-nav-item {
+:where(.pv-mobile-settings) .ui-nav-item {
   flex: none; position: relative; min-height: 3.25rem; height: auto;
   padding: var(--sp-3) var(--sp-4); gap: var(--sp-3);
   border-radius: 0; background: var(--bg-panel); color: var(--fg);
@@ -193,7 +193,6 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .pv-mobile-settings .ui-nav-item + .ui-nav-item::before {
   content: ''; position: absolute; inset: 0 var(--sp-4) auto calc(var(--sp-4) + 20px + var(--sp-3)); height: 1px; background: var(--hairline);
 }
-.pv-mobile-settings .ui-nav-item:active { background: var(--bg-control-hover); }
 .pv-mobile-settings .ui-nav-item svg { width: 20px; height: 20px; opacity: 1; }
 .pv-mobile-settings .ui-nav-chevron { margin-left: auto; color: var(--fg-muted); }
 .pv-mobile-settings .ui-nav-chevron svg { width: 16px; height: 16px; }

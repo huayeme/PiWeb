@@ -89,13 +89,18 @@ html[data-theme="light"] .ui-btn.default:enabled:not(:focus-visible) {
 .ui-icon-btn svg { width: 18px; height: 18px; display: block; }
 /* 浮层展开、持续选中和短暂按下分别处理，触屏不保留悬停底色。 */
 @media (hover: hover) {
-  :is(.ui-icon-btn, .ui-model-pill > button):enabled:hover { background: var(--bg-hover); color: var(--fg); }
+  :is(.ui-icon-btn, .ui-model-pill > button):enabled:hover { background: var(--bg-item-hover); color: var(--fg); }
 }
+:is(.ui-icon-btn, .ui-model-pill > button):enabled:active { background: var(--bg-item-pressed); color: var(--fg); }
 :is(.ui-icon-btn, .ui-model-pill > button):enabled:is([aria-expanded="true"], [aria-pressed="true"]) {
-  background: var(--bg-active);
+  background: var(--bg-item-selected);
   color: var(--fg);
 }
-:is(.ui-icon-btn, .ui-model-pill > button):enabled:active { background: var(--bg-control-hover); color: var(--fg); }
+/* 内嵌按钮下方已有控件底色，深色下不能再用同色悬停。 */
+.ui-attachment > .ui-icon-btn, .ui-input-action, .ui-search-clear {
+  --bg-item-hover: var(--bg-hover);
+  --bg-item-pressed: var(--bg-control-hover);
+}
 .ui-icon-btn:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .ui-icon-btn.sm { width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-sm); }
 .ui-icon-btn.sm svg { width: 16px; height: 16px; }
@@ -307,7 +312,6 @@ html[data-theme="light"] .ui-btn.default:enabled:not(:focus-visible) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ui-attachment > .ui-icon-btn:hover { background: var(--bg-control-hover); }
 .ui-attachment-preview {
   padding: 0;
   border: 0;
@@ -452,13 +456,26 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-menu-icon svg { width: 16px; height: 16px; }
 .ui-menu-group { padding: var(--sp-2) var(--sp-2) var(--sp-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 
-/* 会话、菜单和搜索共用行状态。键盘游标不替代已选项，焦点环由控件保留。 */
+/* 选中优先于短暂反馈。辅助字色只随当前行的底色变化。 */
 @media (hover: hover) {
-  .ui-option:where(:not(:disabled):hover) { background: var(--bg-hover); }
+  :where(.ui-option, .ui-row-link, .ui-details > summary):not(:disabled):hover {
+    background: var(--bg-item-hover);
+    --fg-muted: var(--fg-item-muted);
+  }
 }
-.ui-option[data-active="true"] { background: var(--bg-hover); }
-.ui-option:is(.active, [aria-selected="true"], [aria-current="page"]) { background: var(--bg-active); }
-.ui-option:active:not(:disabled) { background: var(--bg-control-hover); }
+.ui-option[data-active="true"] {
+  background: var(--bg-item-hover);
+  --fg-muted: var(--fg-item-muted);
+}
+:where(.ui-option, .ui-row-link, .ui-details > summary):not(:disabled):active {
+  background: var(--bg-item-pressed);
+  --fg-muted: var(--fg-item-muted);
+}
+.ui-option:is(.active, [aria-selected="true"], [aria-current="page"]) {
+  background: var(--bg-item-selected);
+  --fg-muted: var(--fg-item-muted);
+}
+.ui-option[aria-selected="true"] :is(.ui-menu-meta, .ui-search-item-detail) { color: var(--fg-item-muted); }
 .ui-menu-item {
   display: flex;
   align-items: center;
@@ -642,7 +659,6 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   text-align: left;
   border-radius: var(--r-md);
 }
-.ui-row-link:hover { background: var(--bg-hover); }
 .ui-row-link .ui-icon { width: var(--h-md); color: var(--fg-secondary); }
 .ui-row-link svg { width: 18px; height: 18px; }
 
@@ -820,7 +836,6 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   transition: background var(--dur) var(--ease);
 }
 .ui-details summary::-webkit-details-marker { display: none; }
-.ui-details summary:hover { background: var(--bg-hover); }
 .ui-details .ui-details-chev { display: inline-grid; place-items: center; color: var(--fg-muted); transition: transform var(--dur) var(--ease); }
 .ui-details .ui-details-chev svg { width: 13px; height: 13px; }
 .ui-details[open] > summary .ui-details-chev { transform: rotate(90deg); }

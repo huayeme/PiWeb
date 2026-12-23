@@ -9,6 +9,8 @@ html[data-theme="light"] {
   --bg-button: var(--bg-panel);
   --bg-hover: #f2f2f2;
   --bg-button-hover: var(--bg-hover);
+  --new-chat-mobile-bg: #f2f2f2;
+  --new-chat-mobile-hover: #efefef;
   --new-chat-hover: #f5f5f5;
   --new-chat-pressed: #eaeaea;
   --bg-button-disabled: #f4f4f4;
@@ -16,7 +18,12 @@ html[data-theme="light"] {
   --bg-control-hover: #efefef;
   --bg-recessed: #f8f8f8;
   --bg-code: #fafafa;
-  --bg-active: #efefef;
+
+  /* 可点行与独立图标共用，和表单底色、普通按钮分开。 */
+  --bg-item-hover: #f5f5f5;
+  --bg-item-pressed: #f2f2f2;
+  --bg-item-selected: #e5e5e5;
+  --fg-item-muted: #606060;
 
   --fg-heading: #111111;
   --fg: #262626;
@@ -76,6 +83,8 @@ html[data-theme="dark"] {
   --bg-button: #3c3e43;
   --bg-hover: #37393e;
   --bg-button-hover: #4b4e54;
+  --new-chat-mobile-bg: #37393e;
+  --new-chat-mobile-hover: #41444a;
   --new-chat-hover: #4b4e54;
   --new-chat-pressed: #56595f;
   --bg-button-disabled: #303236;
@@ -83,7 +92,11 @@ html[data-theme="dark"] {
   --bg-control-hover: #383a3f;
   --bg-recessed: #111214;
   --bg-code: var(--bg-subtle);
-  --bg-active: #41444a;
+
+  --bg-item-hover: #303236;
+  --bg-item-pressed: #37393e;
+  --bg-item-selected: #45484e;
+  --fg-item-muted: var(--fg-secondary);
 
   --fg-heading: var(--fg);
   --fg: #e7e8ea;
