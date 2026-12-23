@@ -450,9 +450,8 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-menu:has(> .ui-menu-list > .ui-divider) { max-height: 55dvh; }
 .ui-menu-search { contain: inline-size; padding: var(--sp-1) var(--sp-1) var(--sp-2); }
 .ui-menu-search .ui-input:placeholder-shown { padding-right: var(--sp-2); text-overflow: ellipsis; }
-.ui-menu-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; }
-.ui-menu-list:has(> .ui-divider) { gap: 0; }
-.ui-menu-list > .ui-divider { flex: none; width: auto; margin: var(--sp-1) var(--gap-inline); }
+.ui-menu-list { display: flex; flex-direction: column; gap: var(--gap-option); overflow-y: auto; min-height: 0; }
+.ui-menu-list > .ui-divider { flex: none; width: auto; margin: 0 var(--gap-inline); }
 .ui-menu-icon svg { width: 16px; height: 16px; }
 .ui-menu-group { padding: var(--sp-2) var(--sp-2) var(--sp-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 
@@ -497,6 +496,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-model-pill {
   display: inline-flex;
   align-items: center;
+  gap: var(--gap-inline);
   min-width: 0;
   max-width: 100%;
   height: var(--h-md);
@@ -522,7 +522,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 .ui-model-pill .ui-thinking-btn::before {
   content: "";
   position: absolute;
-  left: 0;
+  left: calc(var(--gap-inline) / -2);
   top: 50%;
   transform: translateY(-50%);
   height: 11px;
@@ -659,6 +659,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   text-align: left;
   border-radius: var(--r-md);
 }
+.ui-row-link + .ui-row-link { margin-top: var(--gap-option); }
 .ui-row-link .ui-icon { width: var(--h-md); color: var(--fg-secondary); }
 .ui-row-link svg { width: 18px; height: 18px; }
 
@@ -749,7 +750,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--gap-option);
   overflow-y: auto;
 }
 .ui-nav-divider {
@@ -984,6 +985,7 @@ html:not([data-mobile]) .ui-backdrop:has(> .ui-search-modal) {
   flex-direction: column;
 }
 .ui-search-group-title { padding: var(--sp-1) var(--sp-2); }
+.ui-search-item + .ui-search-item { margin-top: var(--gap-option); }
 .ui-search-item {
   display: flex;
   align-items: center;

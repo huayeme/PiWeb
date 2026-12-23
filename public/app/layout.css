@@ -76,7 +76,7 @@ html[data-theme="light"] .drawer-mode .pv-side { box-shadow: var(--shadow-md); }
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--gap-option);
 }
 .pv-sess {
   display: flex;
@@ -356,7 +356,7 @@ input.pv-sess-title {
 .pv-msg-actions {
   display: flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--gap-inline);
 }
 
 .ui-modal-subpage-body.pv-history {

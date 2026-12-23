@@ -30,6 +30,7 @@
   --sp-8: 2rem;
 
   /* Semantic layout & component spacing */
+  --gap-option: var(--sp-1);     /* 相邻列表项的底板间距 */
   --gap-inline: var(--sp-2);     /* 同组相邻按钮与行内控件 */
   --gap-control: var(--sp-3);    /* 控件块/列表与行内添加栏 */
   --gap-item: var(--sp-3);       /* 设置行上下内边距 */

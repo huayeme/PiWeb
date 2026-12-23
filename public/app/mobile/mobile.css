@@ -46,15 +46,14 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 }
 .pv-side-new svg { width: 20px; height: 20px; }
 .pv-side-new:enabled:active { background: var(--new-chat-pressed); }
-/* 列表两侧留出图标的扩展触控区。归档列表沿用原来的行距。 */
+/* 列表两侧留出图标的扩展触控区，行距与归档共用。 */
 .pv-side .pv-side-list {
   margin-inline: calc(-1 * var(--sp-1));
   padding-inline: var(--sp-1);
-  gap: 0;
 }
 .pv-side-group {
   min-height: var(--sp-6);
-  margin-block: var(--sp-3) var(--sp-1);
+  margin-top: var(--sp-3);
   padding-inline: var(--sp-2);
   font-size: var(--fs-body);
   color: var(--fg-muted);
@@ -140,21 +139,18 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 }
 /* 图标四边等量扩展，普通按钮 40px、小按钮 36px。 */
 .ui-icon-btn { --hit-y: -4px; --hit-x: -4px; }
-.pv-msg-actions { gap: var(--sp-2); }
 .pv-composer-left { gap: var(--sp-1); }
 .ui-model-pill { --hit-x: 0px; }
 .pv-composer .ui-model-pill > button > .ui-icon { display: none; }
-/* 栏位和点击范围容纳双字，按钮背景按实际文字宽度收放。 */
-.pv-composer .ui-model-pill {
-  --level-slot: calc(2 * var(--fs-caption) + 2 * var(--sp-2));
-  display: inline-grid;
-  grid-template-columns: minmax(0, auto) var(--level-slot);
+/* 双字按钮居中，借两侧各半个间距扩展触控区，保留模型名的可用宽度。 */
+.pv-composer .ui-thinking-btn {
+  --hit-x: calc(var(--gap-inline) / -2);
+  min-width: var(--h-md);
+  padding-inline: var(--sp-1);
+  justify-content: center;
 }
-.pv-composer .ui-thinking-btn { justify-self: start; min-width: var(--h-md); justify-content: center; }
-.pv-composer .ui-thinking-btn:enabled::after { inset-inline-end: calc(100% - var(--level-slot)); }
 .ui-thinking-menu .ui-menu-item { justify-content: center; }
-.ui-menu-list { --hit-x: 0px; --hit-y: -2px; }
-.ui-menu-list:has(> .ui-divider) { --hit-y: 0px; }
+.ui-menu-list { --hit-x: 0px; --hit-y: calc(var(--gap-option) / -2); }
 
 /* 手机设置：目录和内容独占一屏，表单仍由共享组件渲染。 */
 .pv-mobile-settings {
@@ -178,9 +174,12 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .pv-mobile-settings .ui-modal-rail { padding: var(--sp-4); gap: var(--sp-4); }
 .pv-mobile-settings .ui-modal-rail .ui-search .ui-input { background: var(--bg-panel); }
 .pv-mobile-settings .ui-settings-nav {
-  flex-direction: column; gap: 0; overflow-x: hidden; overscroll-behavior: contain;
+  flex-direction: column; overflow-x: hidden; overscroll-behavior: contain;
 }
-.pv-mobile-settings .ui-nav-divider { display: block; flex: none; height: var(--sp-4); margin: 0; background: none; }
+.pv-mobile-settings .ui-nav-divider {
+  display: block; flex: none; height: calc(var(--gap-section) - 2 * var(--gap-option));
+  margin: 0; background: none;
+}
 :where(.pv-mobile-settings) .ui-nav-item {
   flex: none; position: relative; min-height: 3.25rem; height: auto;
   padding: var(--sp-3) var(--sp-4); gap: var(--sp-3);
@@ -189,9 +188,6 @@ html[data-theme="light"] .drawer-mode .pv-side { background: var(--bg-panel); }
 .pv-mobile-settings .ui-nav-item:is(:first-child, .ui-nav-divider + *) { border-radius: var(--r-xl) var(--r-xl) 0 0; }
 .pv-mobile-settings .ui-nav-item:is(:last-child, :has(+ .ui-nav-divider)) {
   border-bottom-left-radius: var(--r-xl); border-bottom-right-radius: var(--r-xl);
-}
-.pv-mobile-settings .ui-nav-item + .ui-nav-item::before {
-  content: ''; position: absolute; inset: 0 var(--sp-4) auto calc(var(--sp-4) + 20px + var(--sp-3)); height: 1px; background: var(--hairline);
 }
 .pv-mobile-settings .ui-nav-item svg { width: 20px; height: 20px; opacity: 1; }
 .pv-mobile-settings .ui-nav-chevron { margin-left: auto; color: var(--fg-muted); }

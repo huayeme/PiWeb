@@ -47,6 +47,17 @@ async function checkGroup(page, heading, item) {
   assert.notEqual(group.color, row.color, `${heading} 与选项颜色相同`);
 }
 
+// 按相邻底板的实际边界测量，避免内部 padding 被当成行间留白。
+async function checkItemGaps(root, selector, horizontal = false) {
+  const gaps = await root.locator(`${selector} + ${selector}`).evaluateAll((items, horizontal) =>
+    items.map(item => {
+      const prev = item.previousElementSibling.getBoundingClientRect();
+      const next = item.getBoundingClientRect();
+      return horizontal ? next.left - prev.right : next.top - prev.bottom;
+    }), horizontal);
+  assert.deepEqual([...new Set(gaps)], [horizontal ? 8 : 4], selector);
+}
+
 async function checkMenu(page, trigger) {
   const menu = page.locator('.ui-menu');
   const rect = await menu.boundingBox();
@@ -133,6 +144,7 @@ async function checkModelRows(modal) {
 
 async function checkHeaderEditor(modal, back) {
   await modal.getByRole('button', { name: '添加服务商' }).click();
+  await checkItemGaps(modal, '.ui-row-link');
   await modal.getByText('Custom', { exact: true }).click();
   const add = modal.getByRole('button', { name: '添加一行' });
   const save = modal.getByRole('button', { name: '保存', exact: true });
@@ -236,6 +248,7 @@ async function checkMobileSettings(page) {
   const title = modal.locator('.ui-modal-head h3');
   const back = modal.getByRole('button', { name: '返回', exact: true });
   const nav = modal.locator('.ui-settings-nav');
+  await checkItemGaps(nav, '.ui-nav-item');
   const size = page.viewportSize();
   assert.deepEqual(await modal.boundingBox(), { x: 0, y: 0, ...size });
   await checkTopbar(page, '.ui-modal-head', 1);
@@ -294,6 +307,11 @@ async function checkMobileSettings(page) {
       }
       await discard.click();
       await checkHeaderEditor(modal, back);
+    }
+    if (name === '数据与隐私') {
+      await modal.getByRole('button', { name: '管理', exact: true }).click();
+      await checkItemGaps(modal.locator('.pv-history-list'), '.pv-sess');
+      await back.click();
     }
     if (name === '安全与登录') await checkFixedActions(modal, ['更新密码']);
     if (name === '高级') {
@@ -374,6 +392,7 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       await checkTopbar(page, '.pv-chat-top', mobile ? 2 : 1);
       if (!mobile) {
         await page.locator('button[aria-label="系统设置"]').click();
+        await checkItemGaps(page, '.ui-nav-item');
         await checkTopbar(page, '.ui-modal-head', 1);
         await page.locator('.ui-settings-nav').getByText('外观').click();
         const theme = page.locator('.ui-segmented').first();
@@ -410,7 +429,9 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       await page.evaluate(() => document.fonts.ready);
       if (colorScheme === 'dark') assert.equal((await typography(page, '.pv-greeting')).color, 'rgb(231, 232, 234)');
       const model = page.locator('.ui-model-btn');
+      await checkItemGaps(page.locator('.ui-model-pill'), 'button', true);
       await model.click();
+      await checkItemGaps(page, '.ui-menu-item');
       assert.deepEqual(await model.evaluate(n => [getComputedStyle(n).paddingLeft, getComputedStyle(n).paddingRight]), ['8px', '8px']);
       await checkMenu(page, model);
       await checkGroup(page, '.ui-menu-group.t-menu-group', '.ui-menu-label');
@@ -486,6 +507,8 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         await field.waitFor({ state: 'detached' });
         await page.keyboard.press('Control+k');
       }
+      await page.locator('.ui-search-modal input').fill('模型');
+      await checkItemGaps(page, '.ui-search-item');
       await page.locator('.ui-search-modal input').fill('登录');
       await checkGroup(page, '.ui-search-group-title', '.ui-search-item-title');
       for (const key of ['Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
@@ -507,11 +530,16 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
       }
       await checkHeading(page, '.pv-side-head .pv-side-name', mobile ? 20 : 16);
       await checkGroup(page, '.pv-side-group', '.pv-sess-title');
+      await checkItemGaps(sidebar, '.pv-sess');
       if (mobile) {
         assert.equal((await sidebar.locator('.pv-side-new').boundingBox()).height, 48);
         assert.equal((await typography(page, '.pv-side .pv-sess-title')).size, 16);
         assert.equal((await typography(page, '.pv-side .pv-sess-time')).size, 14);
         const list = sidebar.locator('.pv-side-list');
+        assert.equal((await list.locator('.pv-sess').first().boundingBox()).height, 72);
+        await list.getByRole('button', { name: '更多操作', exact: true }).last().click();
+        await checkItemGaps(page, '.ui-menu-item');
+        await page.keyboard.press('Escape');
         assert.ok(await list.evaluate(n => n.scrollWidth === n.clientWidth), '侧栏不应横向滚动');
         const unread = list.locator('.pv-sess:has(.ui-dot)').first();
         const title = await unread.locator('.pv-sess-title').boundingBox();
@@ -543,10 +571,12 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         }
         await dot.click();
         await page.locator('.ui-menu').waitFor();
+        await checkItemGaps(page, '.ui-menu-item');
         await page.keyboard.press('Escape');
         assert.ok(await dot.isVisible());
       }
       await page.locator('.pv-sess').first().click();
+      await checkItemGaps(page.locator('.pv-msg-actions'), '.ui-icon-btn', true);
       if (!mobile) await sidebar.locator('.pv-sess').first().getByRole('button', { name: '更多操作', exact: true }).waitFor();
       if (mobile) await checkTouch(page, '.pv-msg-actions .ui-icon-btn, .pv-code-head .ui-icon-btn');
     });
