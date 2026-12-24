@@ -163,6 +163,14 @@ async function checkFixedActions(modal, labels) {
   }
 }
 
+async function checkModelSearch(modal) {
+  assert.equal(await modal.getByRole('button', { name: '刷新模型' }).count(), 0);
+  const heading = await modal.getByRole('heading', { name: '可用模型' }).boundingBox();
+  const search = await modal.getByPlaceholder('搜索模型…').boundingBox();
+  assert.ok(heading.x + heading.width < search.x);
+  assert.ok(Math.abs(heading.y + heading.height / 2 - search.y - search.height / 2) < 1);
+}
+
 async function checkModelRows(modal) {
   const rows = modal.locator('.ui-row-text:visible').filter({ has: modal.page().locator('.ui-badge') });
   assert.ok(await rows.count() >= 2);
@@ -183,30 +191,33 @@ async function checkHeaderEditor(modal, back) {
   const row = await custom.boundingBox();
   await modal.page().touchscreen.tap(row.x + 80, row.y + 2);
   assert.equal(await modal.locator('.ui-modal-head h3').innerText(), '自定义兼容接口');
+  for (const input of await modal.locator('.ui-input:visible').all()) {
+    assert.deepEqual(await input.evaluate(node => [getComputedStyle(node).fontSize,
+      getComputedStyle(node, '::placeholder').fontSize]), ['13px', '13px']);
+  }
   const add = modal.getByRole('button', { name: '添加一行' });
   const save = modal.getByRole('button', { name: '保存', exact: true });
   assert.deepEqual(await add.evaluate(n => [n.offsetWidth, n.offsetHeight, n.textContent]), [32, 32, '']);
-  const refresh = modal.getByRole('button', { name: '刷新模型' });
   const addModel = modal.getByRole('button', { name: '添加模型' });
-  const first = await refresh.boundingBox();
-  const second = await addModel.boundingBox();
-  const width = modal.page().viewportSize().width;
-  assert.equal(first.y, second.y);
-  assert.equal(first.width, second.width);
-  assert.equal(first.width, Math.min(134, (width - 72) / 2));
-  assert.equal(second.x + second.width, width - 32);
   const modelsCard = modal.locator('.ui-section:visible').filter({ hasText: '模型列表' });
+  async function checkModelHeader() {
+    assert.equal(await modal.getByRole('button', { name: '刷新模型' }).count(), 0);
+    const title = await modelsCard.locator('.ui-section-title').boundingBox();
+    const btn = await addModel.boundingBox();
+    assert.ok(Math.abs(title.y + title.height / 2 - btn.y - btn.height / 2) < 1);
+    assert.equal(btn.width, 134);
+    assert.equal(btn.x + btn.width, modal.page().viewportSize().width - 32);
+  }
+  await checkModelHeader();
   const radius = node => getComputedStyle(node).borderRadius;
   assert.equal(await save.evaluate(radius), '8px');
   assert.equal(await addModel.evaluate(radius), '8px');
-  assert.equal(await refresh.evaluate(radius), '8px');
   await checkFixedActions(modal, ['保存']);
   const surface = node => {
     const css = getComputedStyle(node);
     return [css.backgroundColor, css.fontWeight, css.opacity, css.color, css.padding, css.borderColor, css.boxShadow];
   };
   const disabled = await save.evaluate(surface);
-  assert.deepEqual(disabled, await refresh.evaluate(surface));
   assert.equal(disabled[2], '1');
   for (const color of [disabled[0], disabled[3]]) assert.match(color, /^rgb\(/);
   const input = modal.getByLabel('请求头值').first();
@@ -216,6 +227,16 @@ async function checkHeaderEditor(modal, back) {
   assert.equal(await save.evaluate(radius), '8px');
   const primary = await save.evaluate(surface);
   const enabled = await addModel.evaluate(surface);
+  const themeColor = token => modal.evaluate((node, key) => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${key})`;
+    node.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, token);
+  assert.equal(enabled[3], await themeColor('--fg'));
+  assert.equal(disabled[3], await themeColor('--fg-button-disabled'));
   assert.notEqual(primary[0], enabled[0]);
   assert.notEqual(primary[3], enabled[3]);
   // 普通按钮与未聚焦输入框共用底色，不叠加描边或投影。
@@ -232,9 +253,7 @@ async function checkHeaderEditor(modal, back) {
   const textGap = state => Math.abs(lightness(state[3]) - lightness(state[0]));
   assert.ok(textGap(disabled) < textGap(enabled));
   await input.fill('');
-  for (const button of [refresh, addModel]) {
-    assert.deepEqual(await button.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [32, '14px']);
-  }
+  assert.deepEqual(await addModel.evaluate(node => [node.offsetHeight, getComputedStyle(node).fontSize]), [32, '13px']);
   await add.click();
   await checkFixedActions(modal, ['保存']);
   const rows = modal.locator('.ui-kv-row:visible');
@@ -251,6 +270,7 @@ async function checkHeaderEditor(modal, back) {
   assert.equal(await rows.count(), 1);
   await back.click();
   await modal.getByLabel('配置 Google Gemini', { exact: true }).click();
+  await checkModelSearch(modal);
   await checkModelRows(modal);
   await checkFixedActions(modal, ['保存']);
   assert.equal(await add.textContent(), '');
@@ -260,7 +280,7 @@ async function checkHeaderEditor(modal, back) {
   await checkFixedActions(modal, ['删除服务商', '保存']);
   await checkModelRows(modal);
   assert.equal(await add.textContent(), '');
-  assert.equal((await refresh.boundingBox()).width, (await addModel.boundingBox()).width);
+  await checkModelHeader();
   await addModel.click();
   await checkFixedActions(modal, ['保存']);
   await back.click();
@@ -268,6 +288,28 @@ async function checkHeaderEditor(modal, back) {
   await checkFixedActions(modal, ['移除模型', '保存']);
   await back.click();
   await back.click();
+}
+
+async function checkSelectTypography(modal) {
+  const selects = modal.locator('.ui-select-trigger:visible');
+  assert.ok(await selects.count());
+  for (const select of await selects.all()) {
+    assert.deepEqual(await select.locator('.ui-select-label').evaluate(node => {
+      const s = getComputedStyle(node);
+      return [s.fontSize, s.fontWeight, s.lineHeight];
+    }), ['13px', '400', '18px']);
+  }
+}
+
+async function checkFullButtonPair(reference, buttons) {
+  const field = await reference.boundingBox();
+  assert.equal(await buttons.count(), 2);
+  const [left, right] = await Promise.all([buttons.first().boundingBox(), buttons.last().boundingBox()]);
+  assert.equal(left.x, field.x);
+  assert.equal(right.x + right.width, field.x + field.width);
+  assert.equal(left.y, right.y);
+  assert.equal(left.width, right.width);
+  assert.equal(right.x - left.x - left.width, 8);
 }
 
 async function checkMobileSettings(page) {
@@ -300,10 +342,33 @@ async function checkMobileSettings(page) {
     assert.ok(await modal.locator('.ui-settings-content').evaluate(n => n.scrollWidth <= n.clientWidth), name);
     const controls = modal.locator('.ui-settings-content :is(.ui-input, .ui-select-trigger, .ui-segmented, .ui-btn:not(.sm)):visible');
     assert.deepEqual(await controls.evaluateAll(nodes => nodes.filter(n => n.offsetHeight !== 32).map(n => n.outerHTML)), []);
+    if (name === '工作区') {
+      const section = modal.locator('.pv-workspace-section');
+      const styles = await section.locator('.ui-btn, .ui-segmented > button').evaluateAll(nodes =>
+        nodes.map(node => {
+          const s = getComputedStyle(node);
+          return [s.fontSize, s.fontWeight, s.lineHeight];
+        }));
+      assert.deepEqual(styles, Array(5).fill(['13px', '400', '18px']));
+      assert.equal((await typography(page, '.pv-workspace-section .ui-row-label')).weight, 500);
+      const inset = await section.locator('input').evaluate(node => {
+        const s = getComputedStyle(node);
+        return [s.textAlign, parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth)];
+      });
+      assert.ok(['left', 'start'].includes(inset[0]));
+      assert.equal(await section.locator('.pv-workspace-count').evaluate(node => parseFloat(getComputedStyle(node).paddingRight)), inset[1]);
+      await section.getByRole('button', { name: '切换', exact: true }).click();
+      await checkFullButtonPair(modal.getByLabel('工作区路径'), modal.locator('form .ui-section-actions > .ui-btn'));
+      await back.click();
+    }
     if (name === '高级') await checkNumberRows(page, 7);
     if (name === '模型与服务商') {
+      await checkSelectTypography(modal);
       await checkNumberRows(page, 2);
       const edit = modal.getByRole('button', { name: '编辑', exact: true });
+      assert.ok(await edit.isEnabled());
+      assert.equal(await edit.evaluate(n => getComputedStyle(n).color),
+        (await typography(page, '.ui-settings-content .ui-row-label')).color);
       await edit.scrollIntoViewIfNeeded();
       const box = await edit.boundingBox();
       await page.touchscreen.tap(box.x + 20, box.y - 3);
@@ -314,6 +379,7 @@ async function checkMobileSettings(page) {
       await modal.locator('.ui-row').filter({ hasText: 'Anthropic' }).getByText('管理').click();
       const card = modal.locator('.ui-section:visible').first();
       const auth = card.getByRole('button', { name: '重新授权' });
+      await checkFullButtonPair(card.locator('.ui-segmented'), card.locator('.ui-row-control > .ui-btn'));
       await auth.click();
       await checkFixedActions(modal, ['取消', '完成授权']);
       await back.click();
@@ -436,11 +502,15 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         assert.equal((await login.locator('input[type=password]').first().boundingBox()).width, 276);
         await page.locator('.ui-settings-nav').getByText('模型与服务商').click();
         await checkNumberRows(page, 2);
+        await checkSelectTypography(login);
         const custom = await openProviderPicker(login);
         await custom.click();
         for (const label of ['接口地址', 'API Key']) {
           assert.equal((await login.getByLabel(label, { exact: true }).boundingBox()).width, 560);
         }
+        await page.locator('.ui-modal-head [aria-label="返回"]').click();
+        await login.getByLabel('配置 OpenAI', { exact: true }).click();
+        await checkModelSearch(login);
         await page.locator('.ui-modal-head [aria-label="返回"]').click();
         await page.locator('.ui-modal-head [aria-label="返回"]').click();
         await page.locator('.ui-settings-nav').getByText('外观').click();
@@ -460,7 +530,12 @@ for (const [width, height] of [[320, 568], [390, 844], [1280, 720]]) {
         if (colorScheme === 'dark') await page.keyboard.press('ArrowRight');
         await checkHeading(page, '.ui-modal-head-left h3', 16);
         await checkHeading(page, '.ui-section-title', 15);
-        assert.equal((await typography(page, '.ui-row-label')).size, 14);
+        const labelType = await typography(page, '.ui-row-label');
+        assert.equal(labelType.size, 14);
+        assert.equal(labelType.weight, 500);
+        const optionType = await typography(page, '.ui-segmented > button');
+        assert.equal(optionType.size, 13);
+        assert.equal(optionType.weight, 400);
         await page.locator('.ui-settings-nav').getByText('高级').click();
         await checkNumberRows(page, 7);
         const actions = page.locator('.ui-form-actions:visible');

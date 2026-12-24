@@ -201,7 +201,15 @@ html[data-theme="light"] .pv-mobile-settings .ui-section {
 .pv-mobile-settings .ui-row:has(> .ui-row-control > .pv-mobile-short) { flex-wrap: nowrap; }
 .pv-mobile-settings .ui-row-control:has(> .pv-mobile-short) { width: var(--w-setting-short); }
 .pv-mobile-settings .ui-row-control > .pv-mobile-short { width: 100%; }
-.pv-mobile-settings .pv-mobile-short .ui-input { text-align: center; }
+
+.pv-mobile-settings .pv-workspace-section {
+  & .pv-workspace-count { color: var(--fg-secondary); padding-inline-end: calc(var(--sp-3) + 1px); }
+  & .pv-mobile-short .ui-input:not(:focus, [aria-invalid="true"]) {
+    background: var(--bg-panel);
+    border-color: var(--border-strong);
+  }
+}
+
 .pv-mobile-settings .ui-row-text { flex: 1 1 auto; }
 .pv-mobile-settings .ui-row-switch { min-height: 44px; }
 .pv-mobile-settings .ui-row-switch .ui-row-control { margin-left: auto; }
@@ -217,5 +225,16 @@ html[data-theme="light"] .pv-mobile-settings .ui-section {
 .pv-mobile-settings .ui-row:has(> .ui-row-control > .ui-switch) { flex-wrap: nowrap; }
 
 @media (max-width: 47.5em) {
+  /* 独占一行的双按钮与上方控件两端对齐，不影响头像行和底部操作栏。 */
+  .pv-mobile-settings :is(.ui-row-control, .ui-section-actions):has(> .ui-btn:first-child + .ui-btn:last-child) {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--gap-inline);
+  }
+  .pv-mobile-settings .ui-row-control:has(> .ui-btn:first-child + .ui-btn:last-child) > .ui-btn {
+    width: 100%;
+    max-width: none;
+  }
   .pv-mobile-settings .ui-kv-row > .ui-icon-btn { grid-row: 1 / span 2; align-self: center; }
 }

@@ -57,7 +57,7 @@ export function createSettings({
     target?.scrollIntoView({ block: 'center', container: 'nearest' });
   }
 
-  const stage = el('div', 'ui-backdrop');
+  const stage = el('div', 'ui-backdrop ui-settings');
   let settingsTrigger, stopTracking;
   if (mobile) stage.classList.add('pv-mobile-settings');
 
@@ -509,26 +509,6 @@ export function createSettings({
     });
   }
 
-  function createModelRefresh(getName, canRefresh) {
-    function sync() {
-      button.disabled = !canRefresh() || button.dataset.loading === 'true';
-    }
-    const button = createButton('刷新模型', {
-      icon: 'refresh',
-      onClick() {
-        button.setLoading(true);
-        setTimeout(() => {
-          if (!button.isConnected) return;
-          button.setLoading(false);
-          sync();
-          if (!button.disabled) showToast(`已刷新 ${getName()} 模型列表`, 'success');
-        }, 500);
-      },
-    });
-    sync();
-    return { button, sync };
-  }
-
   function openOfficialProviderSubpage(providerId, { fromPicker = false, onBack } = {}) {
     const provider = providersState.find(p => p.id === providerId);
     if (!provider) return;
@@ -601,7 +581,6 @@ export function createSettings({
 
         let keyField, headersSection;
         const oauth = draft.authMode === 'oauth';
-        const refresh = createModelRefresh(() => provider.name, () => oauth ? authorized : !!draft.apiKey.trim());
         if (oauth) {
           const authorize = createButton(authorized ? '重新授权' : '前往授权', {
             variant: provider.connected ? 'default' : 'primary',
@@ -629,7 +608,6 @@ export function createSettings({
           keyInput.input.oninput = () => {
             draft.apiKey = keyInput.input.value;
             keyField.setError('');
-            refresh.sync();
           };
           const urlInput = el('input', 'ui-input');
           urlInput.value = draft.baseUrl;
@@ -653,7 +631,7 @@ export function createSettings({
           },
         });
         searchModels.input.value = modelQuery;
-        const sModels = createFormSection('可用模型', { actions: [searchModels.root, refresh.button] });
+        const sModels = createFormSection('可用模型', { actions: searchModels.root });
         const headAnchor = sModels.firstElementChild;
 
         function renderModelRows() {
@@ -923,7 +901,6 @@ export function createSettings({
         urlInput.oninput = () => {
           draft.baseUrl = urlInput.value;
           urlField.setError('');
-          refresh.sync();
         };
 
         const keyInput = createPasswordInput({ placeholder: '输入 API Key（选填）', value: draft.apiKey });
@@ -979,9 +956,8 @@ export function createSettings({
           });
         }
 
-        const refresh = createModelRefresh(() => draft.name || '服务商', validEndpoint);
         const addModelBtn = createButton('添加模型', { icon: 'plus', onClick: () => editModel() });
-        const sList = createFormSection('模型列表', { actions: [refresh.button, addModelBtn] });
+        const sList = createFormSection('模型列表', { actions: addModelBtn });
         for (const m of models) {
           const sw = createSwitch({
             checked: switches.get(m) ?? m.enabled,

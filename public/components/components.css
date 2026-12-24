@@ -553,6 +553,7 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
   margin-inline-start: auto;
 }
 .ui-section-actions:has(> :nth-child(2)) > .ui-btn:not(.sm) { min-width: 0; }
+.ui-section-actions > .ui-search:only-child { width: var(--w-setting-short); }
 .ui-section-actions .ui-input:placeholder-shown { padding-inline-end: var(--sp-2); }
 .ui-section-title {
   display: flex;
@@ -599,6 +600,14 @@ html:has(.ui-attachment-preview:modal) { overflow: hidden; }
 }
 .ui-row.ui-row-switch { cursor: pointer; user-select: none; }
 .ui-row-text { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+/* 设置面板只统一排版，颜色与交互状态由各控件自身管理。 */
+.ui-settings .ui-row-label { font-weight: var(--fw-medium); }
+.ui-settings .ui-input { font-size: var(--fs-control); }
+.ui-settings :is(.ui-btn, .ui-segmented > button, .ui-select-trigger) {
+  font-size: var(--fs-control);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-control);
+}
 .ui-row-label-wrap { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
 .ui-row-label { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--fg); min-width: 0; overflow-wrap: anywhere; }
 .ui-row-desc { overflow-wrap: anywhere; }

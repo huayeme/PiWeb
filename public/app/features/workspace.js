@@ -263,7 +263,7 @@ export function createWorkspaceStore({ onRename, onSwitch }) {
     info.append(
       createSettingRow('名称', field.root),
       createSettingRow('目录', path),
-      createSettingRow('对话数量', el('span', 't-body', ws.sessions.length)),
+      createSettingRow('对话数量', el('span', 't-body pv-workspace-count', ws.sessions.length)),
     );
 
     const project = createFormSection('项目配置');
@@ -293,6 +293,8 @@ export function createWorkspaceStore({ onRename, onSwitch }) {
       createSettingRow('项目提示词', createButton('编辑', { onClick: () => open('prompt', modal) })),
       createSettingRow('扩展与技能', createButton('管理', { onClick: () => open('resources', modal) })),
     );
+    info.classList.add('pv-workspace-section');
+    project.classList.add('pv-workspace-section');
     content.append(info, project);
   }
 
